@@ -95,8 +95,22 @@ jobs:
             exit 1
           fi
           KEY_FILE="${RUNNER_TEMP}/gha_deploy_key"
-          printf '%s' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
+          # Try raw paste first, then printf %b so literal \n in the secret becomes real newlines (common paste mistake)
+          write_key() {
+            printf '%s' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
+            chmod 600 "$KEY_FILE"
+            if ssh-keygen -lf "$KEY_FILE" &>/dev/null; then return 0; fi
+            printf '%b' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
+            chmod 600 "$KEY_FILE"
+            if ssh-keygen -lf "$KEY_FILE" &>/dev/null; then return 0; fi
+            return 1
+          }
+          if ! write_key; then
+            echo "::error::SSH_PRIVATE_KEY is not a valid private key on disk (ssh-keygen rejected it)."
+            echo "Re-copy from your laptop: cat ~/.ssh/lyftrr_github_deploy"
+            echo "In GitHub: Secrets → SSH_PRIVATE_KEY → paste ALL lines (BEGIN through END), no quotes, multiline."
+            exit 1
+          fi
           echo "Key fingerprint (must match a line in ~/.ssh/authorized_keys on the server):"
           ssh-keygen -lf "$KEY_FILE"
           PORT="${DEPLOY_SSH_PORT:-22}"
