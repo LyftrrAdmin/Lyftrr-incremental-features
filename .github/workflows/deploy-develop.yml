@@ -3,8 +3,9 @@
 #   Optional variable: DEPLOY_SSH_PORT (default 22 if unset)
 #   Secret: SSH_PRIVATE_KEY — unencrypted deploy key (see ssh-keygen -t ed25519 -N "")
 #
-# Server: public key line must be in ~DEPLOY_USER/.ssh/authorized_keys (mode 600, dir 700).
-# Local test: ssh -p PORT -i private_key DEPLOY_USER@DEPLOY_HOST "echo ok"
+# DEPLOY_USER: use `root` if that is your only SSH user (common on small VPS).
+#   Then put the public key in /root/.ssh/authorized_keys and set e.g. DEPLOY_PATH=/root/lyftrr
+# Local test: ssh -p PORT -i private_key root@DEPLOY_HOST "echo ok"
 name: CI and deploy (develop)
 
 on:
