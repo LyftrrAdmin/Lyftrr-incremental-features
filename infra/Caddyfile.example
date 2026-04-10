@@ -1,0 +1,12 @@
+# Optional TLS reverse proxy on the Hostinger VPS (install Caddy separately or add a caddy service).
+# Point DNS to the server, replace the host name, then proxy to Compose-published ports.
+
+dev.example.com {
+	encode gzip
+	handle /api/* {
+		reverse_proxy localhost:4000
+	}
+	handle {
+		reverse_proxy localhost:3000
+	}
+}
