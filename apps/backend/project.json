@@ -1,0 +1,31 @@
+{
+  "name": "backend",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/backend/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:backend"],
+  "targets": {
+    "dev": {
+      "command": "ts-node-dev --respawn --transpile-only src/index.ts",
+      "options": {
+        "cwd": "apps/backend"
+      }
+    },
+    "build": {
+      "command": "tsc",
+      "options": {
+        "cwd": "apps/backend"
+      },
+      "cache": true,
+      "inputs": ["production", "^production"],
+      "outputs": ["{projectRoot}/dist"]
+    },
+    "start": {
+      "command": "node dist/index.js",
+      "options": {
+        "cwd": "apps/backend"
+      },
+      "dependsOn": ["build"]
+    }
+  }
+}

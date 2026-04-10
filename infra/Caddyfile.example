@@ -1,0 +1,12 @@
+# Optional TLS reverse proxy on the Hostinger VPS.
+# Point DNS A/AAAA records for dev.lyftrr.ai and api-dev.lyftrr.ai to this server.
+
+api-dev.lyftrr.ai {
+	encode gzip
+	reverse_proxy localhost:4000
+}
+
+dev.lyftrr.ai {
+	encode gzip
+	reverse_proxy localhost:3000
+}
