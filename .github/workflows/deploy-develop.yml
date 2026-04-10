@@ -1,5 +1,6 @@
-# Required secrets (repository or "development" environment):
-#   DEPLOY_HOST, DEPLOY_USER, SSH_PRIVATE_KEY, DEPLOY_PATH (absolute path to repo on the VPS)
+# Required:
+#   Variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH (repo or Environment "development" → Variables)
+#   Secret:     SSH_PRIVATE_KEY
 name: CI and deploy (develop)
 
 on:
@@ -40,35 +41,35 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
     steps:
-      - name: Verify deploy secrets are set
+      - name: Verify deploy config is set
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           missing=""
-          [ -z "$DEPLOY_HOST" ] && missing="$missing DEPLOY_HOST"
-          [ -z "$DEPLOY_USER" ] && missing="$missing DEPLOY_USER"
-          [ -z "$SSH_PRIVATE_KEY" ] && missing="$missing SSH_PRIVATE_KEY"
-          [ -z "$DEPLOY_PATH" ] && missing="$missing DEPLOY_PATH"
+          [ -z "$DEPLOY_HOST" ] && missing="$missing DEPLOY_HOST (variable)"
+          [ -z "$DEPLOY_USER" ] && missing="$missing DEPLOY_USER (variable)"
+          [ -z "$DEPLOY_PATH" ] && missing="$missing DEPLOY_PATH (variable)"
+          [ -z "$SSH_PRIVATE_KEY" ] && missing="$missing SSH_PRIVATE_KEY (secret)"
           if [ -n "$missing" ]; then
-            echo "::error::Missing GitHub Actions secret(s):$missing"
-            echo "Add them under: Repo Settings → Secrets and variables → Actions"
-            echo "If this job uses Environment 'development', add the same names under:"
-            echo "Settings → Environments → development → Environment secrets"
+            echo "::error::Missing:$missing"
+            echo "Variables: Settings → Secrets and variables → Actions → Variables tab"
+            echo "Secrets:   Settings → Secrets and variables → Actions → Secrets tab (SSH_PRIVATE_KEY)"
+            echo "Or set the same names under Environment → development."
             exit 1
           fi
 
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
+          host: ${{ vars.DEPLOY_HOST }}
+          username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           script_stop: true
           script: |
             set -euo pipefail
-            cd "${{ secrets.DEPLOY_PATH }}"
+            cd "${{ vars.DEPLOY_PATH }}"
             bash scripts/deploy-on-server.sh
