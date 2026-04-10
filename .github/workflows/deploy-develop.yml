@@ -1,6 +1,10 @@
 # Required (repository only — Settings → Secrets and variables → Actions):
 #   Variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH
-#   Secret:     SSH_PRIVATE_KEY
+#   Secrets:    SSH_PRIVATE_KEY (full private key: BEGIN…PRIVATE KEY…END — not the .pub file)
+#   Optional:   SSH_KEY_PASSPHRASE — only if the private key is encrypted
+#
+# Server: same key’s public line must be in ~/.ssh/authorized_keys for DEPLOY_USER.
+# Test locally: ssh -i /path/to/private_key DEPLOY_USER@DEPLOY_HOST
 name: CI and deploy (develop)
 
 on:
@@ -71,12 +75,31 @@ jobs:
             exit 1
           fi
 
+      # Write key to a file (strips Windows \\r) — fixes "unable to authenticate" from bad line endings
+      - name: Prepare SSH private key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          if printf '%s' "$SSH_PRIVATE_KEY" | grep -qE '^ssh-(rsa|ed25519|ecdsa) '; then
+            echo "::error::SSH_PRIVATE_KEY looks like a PUBLIC key (.pub). Paste the private key file instead."
+            exit 1
+          fi
+          if ! printf '%s' "$SSH_PRIVATE_KEY" | grep -q 'BEGIN.*PRIVATE KEY'; then
+            echo "::error::SSH_PRIVATE_KEY must be a PEM/OpenSSH private key (include BEGIN/END lines)."
+            exit 1
+          fi
+          KEY_FILE="${RUNNER_TEMP}/gha_deploy_key"
+          printf '%s' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          echo "SSH_KEY_FILE=$KEY_FILE" >> "$GITHUB_ENV"
+
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ vars.DEPLOY_HOST }}
           username: ${{ vars.DEPLOY_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          key_path: ${{ env.SSH_KEY_FILE }}
+          passphrase: ${{ secrets.SSH_KEY_PASSPHRASE }}
           port: 22
           script_stop: true
           script: |
