@@ -1,0 +1,23 @@
+{
+  "name": "lyftrr",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "scripts": {
+    "dev": "nx run-many -t dev",
+    "dev:frontend": "nx dev frontend",
+    "dev:backend": "nx dev backend",
+    "build": "nx run-many -t build",
+    "build:frontend": "nx build frontend",
+    "build:backend": "nx build backend",
+    "lint": "nx run-many -t lint",
+    "test": "nx run-many -t test"
+  },
+  "devDependencies": {
+    "nx": "^22.6.4",
+    "@nx/workspace": "^22.6.4"
+  }
+}
