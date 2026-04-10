@@ -1,5 +1,5 @@
-# Required:
-#   Variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH (repo or Environment "development" → Variables)
+# Required (repository only — Settings → Secrets and variables → Actions):
+#   Variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH
 #   Secret:     SSH_PRIVATE_KEY
 name: CI and deploy (develop)
 
@@ -39,7 +39,6 @@ jobs:
     needs: ci
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    environment: development
     steps:
       - name: Verify deploy config is set
         env:
@@ -57,7 +56,6 @@ jobs:
             echo "::error::Missing:$missing"
             echo "Variables: Settings → Secrets and variables → Actions → Variables tab"
             echo "Secrets:   Settings → Secrets and variables → Actions → Secrets tab (SSH_PRIVATE_KEY)"
-            echo "Or set the same names under Environment → development."
             exit 1
           fi
 
