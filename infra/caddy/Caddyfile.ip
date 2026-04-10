@@ -1,0 +1,12 @@
+# HTTP on port 80 — use with: docker compose -f docker-compose.yml -f docker-compose.proxy.yml
+# Site: http://<VPS_IP>/  → frontend ; http://<VPS_IP>/api/* → backend
+
+:80 {
+	encode gzip
+	handle /api/* {
+		reverse_proxy backend:4000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

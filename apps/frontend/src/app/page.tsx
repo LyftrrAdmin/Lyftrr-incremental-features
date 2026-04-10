@@ -13,8 +13,13 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-    fetch(`${apiUrl}/api/health`)
+    const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
+    // Empty / unset: same-origin (e.g. Caddy on :80 proxying /api → backend)
+    const base = raw || "";
+    const healthUrl = base
+      ? `${base.replace(/\/$/, "")}/api/health`
+      : "/api/health";
+    fetch(healthUrl)
       .then((res) => res.json())
       .then((data) => setHealth(data))
       .catch(() => setError("Could not reach backend"));

@@ -29,3 +29,19 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # HTTP on port 80 — same host for UI + /api (until you add TLS/domains)
+  #   docker compose --profile proxy up -d --build
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./caddy/Caddyfile.ip:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
