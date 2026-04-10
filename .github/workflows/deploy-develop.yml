@@ -1,10 +1,10 @@
 # Required (repository only — Settings → Secrets and variables → Actions):
 #   Variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH
-#   Secrets:    SSH_PRIVATE_KEY (full private key: BEGIN…PRIVATE KEY…END — not the .pub file)
-#   Optional:   SSH_KEY_PASSPHRASE — only if the private key is encrypted
+#   Optional variable: DEPLOY_SSH_PORT (default 22 if unset)
+#   Secret: SSH_PRIVATE_KEY — unencrypted deploy key (see ssh-keygen -t ed25519 -N "")
 #
-# Server: same key’s public line must be in ~/.ssh/authorized_keys for DEPLOY_USER.
-# Test locally: ssh -i /path/to/private_key DEPLOY_USER@DEPLOY_HOST
+# Server: public key line must be in ~DEPLOY_USER/.ssh/authorized_keys (mode 600, dir 700).
+# Local test: ssh -p PORT -i private_key DEPLOY_USER@DEPLOY_HOST "echo ok"
 name: CI and deploy (develop)
 
 on:
@@ -75,11 +75,16 @@ jobs:
             exit 1
           fi
 
-      # Write key to a file (strips Windows \\r) — fixes "unable to authenticate" from bad line endings
-      - name: Prepare SSH private key
+      # Uses the runner OpenSSH client (not drone-ssh). Use an unencrypted deploy key in GitHub Secrets.
+      - name: Deploy over SSH
         env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_SSH_PORT: ${{ vars.DEPLOY_SSH_PORT }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
+          set -euo pipefail
           if printf '%s' "$SSH_PRIVATE_KEY" | grep -qE '^ssh-(rsa|ed25519|ecdsa) '; then
             echo "::error::SSH_PRIVATE_KEY looks like a PUBLIC key (.pub). Paste the private key file instead."
             exit 1
@@ -91,18 +96,17 @@ jobs:
           KEY_FILE="${RUNNER_TEMP}/gha_deploy_key"
           printf '%s' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-          echo "SSH_KEY_FILE=$KEY_FILE" >> "$GITHUB_ENV"
-
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ vars.DEPLOY_HOST }}
-          username: ${{ vars.DEPLOY_USER }}
-          key_path: ${{ env.SSH_KEY_FILE }}
-          passphrase: ${{ secrets.SSH_KEY_PASSPHRASE }}
-          port: 22
-          script_stop: true
-          script: |
-            set -euo pipefail
-            cd "${{ vars.DEPLOY_PATH }}"
-            bash scripts/deploy-on-server.sh
+          echo "Key fingerprint (must match a line in ~/.ssh/authorized_keys on the server):"
+          ssh-keygen -lf "$KEY_FILE"
+          PORT="${DEPLOY_SSH_PORT:-22}"
+          echo "Connecting to ${DEPLOY_USER}@${DEPLOY_HOST} port ${PORT} → ${DEPLOY_PATH}"
+          SSH_OPTS=(
+            -p "$PORT"
+            -i "$KEY_FILE"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=accept-new
+            -o PreferredAuthentications=publickey
+          )
+          ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "set -euo pipefail; cd $(printf %q "$DEPLOY_PATH"); bash scripts/deploy-on-server.sh"
