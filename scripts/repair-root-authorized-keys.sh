@@ -9,16 +9,20 @@ AUTH=/root/.ssh/authorized_keys
 cp -a "$AUTH" "${AUTH}.bak.$(date +%s)"
 echo "Backup created. Repairing merged lines in $AUTH ..."
 
-# Insert newline before ssh-ed25519 / ssh-rsa / ecdsa-* only when not already at line start
+# Insert newline before key type when glued (e.g. "...3551ssh-ed25519 AAAA..." — no space before "ssh")
 perl -i -0777 -pe '
-  s/([^\n])(ssh-ed25519 )/$1\n$2/g;
-  s/([^\n])(ssh-rsa )/$1\n$2/g;
-  s/([^\n])(ecdsa-sha2-nistp256 )/$1\n$2/g;
-  s/([^\n])(ecdsa-sha2-nistp384 )/$1\n$2/g;
-  s/([^\n])(ecdsa-sha2-nistp521 )/$1\n$2/g;
+  s/([^\n])(ssh-ed25519[[:space:]])/$1\n$2/g;
+  s/([^\n])(ssh-rsa[[:space:]])/$1\n$2/g;
+  s/([^\n])(ecdsa-sha2-nistp256[[:space:]])/$1\n$2/g;
+  s/([^\n])(ecdsa-sha2-nistp384[[:space:]])/$1\n$2/g;
+  s/([^\n])(ecdsa-sha2-nistp521[[:space:]])/$1\n$2/g;
 ' "$AUTH"
 
-echo "Done. Verify:"
+# Drop exact duplicate lines (e.g. same lyftrr key added twice)
+awk 'NF && !seen[$0]++' "$AUTH" > "${AUTH}.dedupe" && mv "${AUTH}.dedupe" "$AUTH"
+chmod 600 "$AUTH"
+
+echo "Done. Verify (one clean line per key):"
 ssh-keygen -lf "$AUTH"
 echo ""
 echo "If this looks wrong, restore: cp ${AUTH}.bak.* $AUTH  (pick the newest .bak)"

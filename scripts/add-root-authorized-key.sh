@@ -21,6 +21,19 @@ AUTH=/root/.ssh/authorized_keys
 touch "$AUTH"
 chmod 600 "$AUTH"
 
+# Fix older broken files where two keys were glued on one line; remove duplicate lines
+if [[ -s "$AUTH" ]]; then
+  perl -i -0777 -pe '
+    s/([^\n])(ssh-ed25519[[:space:]])/$1\n$2/g;
+    s/([^\n])(ssh-rsa[[:space:]])/$1\n$2/g;
+    s/([^\n])(ecdsa-sha2-nistp256[[:space:]])/$1\n$2/g;
+    s/([^\n])(ecdsa-sha2-nistp384[[:space:]])/$1\n$2/g;
+    s/([^\n])(ecdsa-sha2-nistp521[[:space:]])/$1\n$2/g;
+  ' "$AUTH" 2>/dev/null || true
+  awk 'NF && !seen[$0]++' "$AUTH" > "${AUTH}.tmp" && mv "${AUTH}.tmp" "$AUTH"
+  chmod 600 "$AUTH"
+fi
+
 if grep -qxF "$PUB" "$AUTH" 2>/dev/null; then
   echo "This key is already in $AUTH"
 else
