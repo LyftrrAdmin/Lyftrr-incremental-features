@@ -45,9 +45,10 @@ if gcloud sql instances describe "${INSTANCE_NAME}" --project "${GCP_PROJECT_ID}
     --authorized-networks="${DEV_IP}/32" \
     --quiet
 else
-  echo "Creating instance ${INSTANCE_NAME} (db-f1-micro, Postgres 16)…"
+  echo "Creating instance ${INSTANCE_NAME} (Enterprise edition, db-f1-micro, Postgres 16)…"
   gcloud sql instances create "${INSTANCE_NAME}" \
     --project "${GCP_PROJECT_ID}" \
+    --edition=enterprise \
     --database-version=POSTGRES_16 \
     --tier=db-f1-micro \
     --region="${REGION}" \
@@ -78,5 +79,5 @@ echo "2) apps/backend/.env:"
 echo "   DATABASE_URL=postgresql://postgres:${ROOT_PASSWORD}@${CONN_IP}:5432/${DB_NAME}"
 echo "   DATABASE_SSL_REJECT_UNAUTHORIZED=false"
 echo ""
-echo "GCP has no permanent free Cloud SQL tier; db-f1-micro is the usual lowest-cost dev size."
+echo "GCP defaults new instances to enterprise-plus; this script uses --edition=enterprise so db-f1-micro is valid (lowest-cost dev shape)."
 echo "Authorize only trusted IPs; rotate ROOT_PASSWORD if it was logged here."
