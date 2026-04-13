@@ -145,9 +145,11 @@ export default function Home() {
                     : "text-zinc-500"
                 }
               >
-                {dbStatus.pgvector.hnswIndexSupported
-                  ? "Supported (pgvector ≥ 0.5)"
-                  : "Upgrade pgvector for HNSW"}
+                {!dbStatus.pgvector.installed
+                  ? "Install extension first"
+                  : dbStatus.pgvector.hnswIndexSupported
+                    ? "Supported (pgvector ≥ 0.5)"
+                    : "Upgrade pgvector for HNSW"}
               </span>
             </div>
             <p className="text-xs text-zinc-400">
@@ -155,7 +157,7 @@ export default function Home() {
               <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">
                 CREATE INDEX … USING hnsw
               </code>{" "}
-              when pgvector supports it.
+              after pgvector is installed (≥ 0.5 for HNSW).
             </p>
           </div>
         )}
