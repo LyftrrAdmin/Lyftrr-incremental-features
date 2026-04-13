@@ -32,8 +32,8 @@ app.get("/api/db-status", async (_req, res) => {
   }
 
   try {
-    const versionRow = await p.query<{ version: string }>(
-      "SELECT version() AS version"
+    const versionRow = await p.query<{ version: string; db: string }>(
+      "SELECT version() AS version, current_database() AS db"
     );
     const extRow = await p.query<{ extversion: string | null }>(
       "SELECT extversion FROM pg_extension WHERE extname = 'vector' LIMIT 1"
@@ -51,6 +51,7 @@ app.get("/api/db-status", async (_req, res) => {
 
     res.json({
       connected: true,
+      currentDatabase: versionRow.rows[0]?.db ?? null,
       postgresVersion: versionRow.rows[0]?.version ?? null,
       pgvector: {
         installed: extVersion !== null,

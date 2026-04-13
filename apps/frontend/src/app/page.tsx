@@ -10,6 +10,7 @@ interface HealthResponse {
 
 interface DbStatusOk {
   connected: true;
+  currentDatabase: string | null;
   postgresVersion: string | null;
   pgvector: {
     installed: boolean;
@@ -106,6 +107,12 @@ export default function Home() {
               <span className="shrink-0 text-zinc-500">Connection</span>
               <span className="font-medium text-green-500">Connected</span>
             </div>
+            {dbStatus.currentDatabase && (
+              <div className="flex justify-between gap-4">
+                <span className="shrink-0 text-zinc-500">Database</span>
+                <span className="font-mono font-medium">{dbStatus.currentDatabase}</span>
+              </div>
+            )}
             {dbStatus.postgresVersion && (
               <div>
                 <div className="text-xs font-medium uppercase text-zinc-400">
