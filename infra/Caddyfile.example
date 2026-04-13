@@ -1,11 +1,5 @@
-# Optional TLS reverse proxy on the VPS (Caddy obtains certs via ACME).
-# Cloudflare DNS: A (or AAAA) for each hostname → this server’s public IP (orange-cloud “Proxied” is OK if SSL mode is Full).
-#
-# Hostnames (pick one pair; match DNS + env vars exactly):
-#   dev-app.lyftrr.ai  → frontend :3000
-#   dev-api.lyftrr.ai  → backend  :4000
-#
-# Legacy names in comments elsewhere: dev.lyftrr.ai + api-dev.lyftrr.ai — same idea.
+# Host Caddy (optional): same hostnames, paths match infra/caddy/Caddyfile.prod (Docker uses backend/frontend service names).
+# Docker + TLS on 443: use infra/caddy/Caddyfile.prod + certs — see infra/.env.example.
 
 dev-api.lyftrr.ai {
 	encode gzip
