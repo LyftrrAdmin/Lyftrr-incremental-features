@@ -58,7 +58,6 @@ else
     --storage-auto-increase \
     --root-password="${ROOT_PASSWORD}" \
     --authorized-networks="${DEV_IP}/32" \
-    --database-flags=cloudsql.enable_pgvector=on \
     --quiet
 fi
 
@@ -79,5 +78,6 @@ echo "2) apps/backend/.env:"
 echo "   DATABASE_URL=postgresql://postgres:${ROOT_PASSWORD}@${CONN_IP}:5432/${DB_NAME}"
 echo "   DATABASE_SSL_REJECT_UNAUTHORIZED=false"
 echo ""
-echo "GCP defaults new instances to enterprise-plus; this script uses --edition=enterprise so db-f1-micro is valid (lowest-cost dev shape)."
+echo "GCP defaults new instances to enterprise-plus; this script uses --edition=enterprise so db-f1-micro is valid."
+echo "pgvector is enabled with CREATE EXTENSION (see infra/sql/bootstrap-pgvector.sql); there is no cloudsql.enable_pgvector DB flag."
 echo "Authorize only trusted IPs; rotate ROOT_PASSWORD if it was logged here."
