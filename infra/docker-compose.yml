@@ -29,3 +29,22 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
+  # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
+  #   docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/${CADDYFILE:-Caddyfile.ip}:/etc/caddy/Caddyfile:ro
+      - ./caddy/certs:/etc/caddy/certs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started

@@ -1,12 +1,12 @@
-# Optional TLS reverse proxy on the Hostinger VPS.
-# Point DNS A/AAAA records for dev.lyftrr.ai and api-dev.lyftrr.ai to this server.
+# Host Caddy (optional): same hostnames, paths match infra/caddy/Caddyfile.prod (Docker uses backend/frontend service names).
+# Docker + TLS on 443: use infra/caddy/Caddyfile.prod + certs — see infra/.env.example.
 
-api-dev.lyftrr.ai {
+dev-api.lyftrr.ai {
 	encode gzip
 	reverse_proxy localhost:4000
 }
 
-dev.lyftrr.ai {
+dev-app.lyftrr.ai {
 	encode gzip
 	reverse_proxy localhost:3000
 }
