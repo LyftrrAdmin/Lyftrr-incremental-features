@@ -1,12 +1,18 @@
-# Optional TLS reverse proxy on the Hostinger VPS.
-# Point DNS A/AAAA records for dev.lyftrr.ai and api-dev.lyftrr.ai to this server.
+# Optional TLS reverse proxy on the VPS (Caddy obtains certs via ACME).
+# Cloudflare DNS: A (or AAAA) for each hostname → this server’s public IP (orange-cloud “Proxied” is OK if SSL mode is Full).
+#
+# Hostnames (pick one pair; match DNS + env vars exactly):
+#   dev-app.lyftrr.ai  → frontend :3000
+#   dev-api.lyftrr.ai  → backend  :4000
+#
+# Legacy names in comments elsewhere: dev.lyftrr.ai + api-dev.lyftrr.ai — same idea.
 
-api-dev.lyftrr.ai {
+dev-api.lyftrr.ai {
 	encode gzip
 	reverse_proxy localhost:4000
 }
 
-dev.lyftrr.ai {
+dev-app.lyftrr.ai {
 	encode gzip
 	reverse_proxy localhost:3000
 }
