@@ -39,9 +39,11 @@ gcloud config set project "${GCP_PROJECT_ID}"
 gcloud services enable sqladmin.googleapis.com --project "${GCP_PROJECT_ID}"
 
 if gcloud sql instances describe "${INSTANCE_NAME}" --project "${GCP_PROJECT_ID}" >/dev/null 2>&1; then
-  echo "Instance ${INSTANCE_NAME} already exists; patching authorized networks only."
+  echo "Instance ${INSTANCE_NAME} already exists; patching networking and protection settings."
   gcloud sql instances patch "${INSTANCE_NAME}" \
     --project "${GCP_PROJECT_ID}" \
+    --assign-ip \
+    --no-deletion-protection \
     --authorized-networks="${DEV_IP}/32" \
     --quiet
 else
@@ -57,6 +59,8 @@ else
     --storage-size=10GB \
     --storage-auto-increase \
     --root-password="${ROOT_PASSWORD}" \
+    --assign-ip \
+    --no-deletion-protection \
     --authorized-networks="${DEV_IP}/32" \
     --quiet
 fi
@@ -79,5 +83,6 @@ echo "   DATABASE_URL=postgresql://postgres:${ROOT_PASSWORD}@${CONN_IP}:5432/${D
 echo "   DATABASE_SSL_REJECT_UNAUTHORIZED=false"
 echo ""
 echo "GCP defaults new instances to enterprise-plus; this script uses --edition=enterprise so db-f1-micro is valid."
-echo "pgvector is enabled with CREATE EXTENSION (see infra/sql/bootstrap-pgvector.sql); there is no cloudsql.enable_pgvector DB flag."
+echo "Public IPv4: --assign-ip. Deletion protection: off (--no-deletion-protection, same as console 'Instance deletion prevention is disabled')."
+echo "pgvector: run bootstrap SQL (infra/sql/bootstrap-pgvector.sql); there is no cloudsql.enable_pgvector DB flag."
 echo "Authorize only trusted IPs; rotate ROOT_PASSWORD if it was logged here."
