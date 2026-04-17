@@ -123,7 +123,7 @@ CREATE INDEX idx_match_scores_riser ON match_scores(riser_id, score DESC);
   "learningStyle": 7,
   "availabilityAlignment": 6,
   "engagementLevel": 4,
-  "trajectorysimilarity": 1
+  "trajectorySimilarity": 1
 }
 ```
 

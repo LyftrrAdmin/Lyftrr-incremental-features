@@ -187,7 +187,7 @@ When a user visits the Home page, the Pulse AI engine delivers up to 3 contextua
 - **FR-022**: When a Riser attempts to book beyond their monthly session quota, they MUST be blocked with an upgrade prompt and no session or payment is initiated.
 - **FR-023**: Plan upgrades MUST be managed via Razorpay Subscriptions API. On subscription creation webhook, `users.plan` MUST be updated and a `subscription_created` audit log entry written.
 - **FR-024**: On subscription cancellation, a `subscription_cancelled` audit log entry MUST be written and the plan reverts to Free at the end of the billing period.
-- **FR-025**: After each successful session payment, a PDF receipt MUST be generated and emailed to the Riser via Postmark. The receipt includes: session date, Lifter name, amount paid, order ID.
+- **FR-025**: After each successful session payment, an HTML receipt email MUST be sent to the Riser via Postmark. The receipt includes: session date, Lifter name, amount paid, order ID.
 - **FR-026**: Settings > Billing History MUST list all past session payments and subscription events with date, amount, and status.
 
 **Career Trajectory AI**

@@ -35,7 +35,7 @@ speckit-specify  →  speckit-clarify  →  speckit-plan  →  speckit-tasks  �
 | **Sprint 3 — Home + Rise** | ✅ Done | ✅ Done⁵ | ✅ Done | ✅ Done⁶ | ✅ Done⁶ᵃ | ⏸ Deferred |
 | **Sprint 4 — Connect + Profile + Settings** | ✅ Done | ✅ Done⁷ | ✅ Done⁸ | ✅ Done⁹ | ⏭ Skipped¹⁰ | ⏸ Deferred |
 | **Sprint 5 — Sessions + Feed + Verification** | ✅ Done | ✅ Done¹¹ | ✅ Done¹² | ✅ Done¹³ | ✅ Done¹⁴ | ⏸ Deferred |
-| **Sprint 6 — AI + Payments + Polish** | ✅ Done¹⁵ | ✅ Done¹⁶ | ✅ Done¹⁷ | ⬜ | ⬜ | ⏸ Deferred |
+| **Sprint 6 — AI + Payments + Polish** | ✅ Done¹⁵ | ✅ Done¹⁶ | ✅ Done¹⁷ | ✅ Done¹⁸ | ✅ Done¹⁹ | ⏸ Deferred |
 
 **Footnotes:**
 1. Skipped — spec had no NEEDS CLARIFICATION markers left after specify resolved them interactively.
@@ -57,6 +57,8 @@ speckit-specify  →  speckit-clarify  →  speckit-plan  →  speckit-tasks  �
 15. Specify: `specs/006-ai-payments-gamification/spec.md` — 45 FRs (FR-001–045), 10 edge cases, 10 success criteria, 6 user stories (P1–P6). Domains: Gamification XP + badges (P1), Razorpay session payments (P2), Subscription plans + receipts (P3), Career Trajectory AI (P4), Real 8-signal matching (P5), Pulse AI engine (P6). Zero NEEDS CLARIFICATION markers. All checklist items pass.
 16. Clarify: 3 Q&As (all recommendations accepted) — session value model (Q1: platform-wide constant, no per-Lifter pricing in Sprint 6), Pulse insights placement (Q2: replace Priority Actions section, renamed "Pulse Insights"), insight cap scope (Q3: per HTTP request, server-side impression idempotency). Applied to FR-015, FR-039, and Assumptions.
 17. Plan: 6 research decisions; contracts for gamification-api, payments-api, matching-api, pulse-api, trajectory-api; data-model.md (2 ALTER TABLEs + 6 new tables: `xp_grants`, `badges`, `match_scores`, `pulse_insights`, `razorpay_orders`, `subscription_records`); quickstart.md (5 seed users, 6 smoke test scenarios); plan.md (9 phases A–I, Constitution Check all 14 principles ✅). 3 new backend npm packages: `razorpay`, `@google-cloud/vertexai`, `@google-cloud/pubsub`.
+18. Tasks: 84 tasks (T001–T084) across 9 phases; TDD-ordered test tasks before each story's implementation; 6 user stories + Polish phase. MVP = US1+US2 (Phases 1–4, T001–T045). Key notes: `express.raw()` required for Razorpay webhook HMAC; `INSERT ON CONFLICT DO NOTHING` for xp_grants/badges/pulse_insights idempotency; Gemini failures silent to users; Redis key `match:${riserId}:${lifterId}` TTL 25h.
+19. Analyze: 0 CRITICAL, 4 HIGH, 5 MEDIUM, 2 LOW found across 11 findings (A1, C1, D1, E1–E5, I1–I2, U1). All 11 remediated: T025 amended (`checkDailyCap` DB helper vs pure fn); T033 amended (Dual user access on gamification routes); T039 amended (GET /api/payments/status/:orderId test + SC-003 <5s assert); T049 amended (Drizzle ORM replaces raw SQL + monthly quota cron `0 0 1 * *` in billing.worker.ts); T066 amended (nightly match cron `30 20 * * *` in matching.worker.ts); T084 amended (SC-002 <3s checkout assert); T085 added (XP trigger wiring into session.service.ts + feedback + profile); T086 added (auto match recompute wiring into profile + session services); T087 added (refund webhook handler + `refund_issued` audit log); spec.md FR-025 amended (PDF → HTML receipt); data-model.md camelCase fix (`trajectorySimilarity`). Final task count: 87 (T001–T087).
 
 ---
 
@@ -810,8 +812,8 @@ Automated reminders at T-24h, T-1h, T-15min before each session. Jobs MUST be:
 | Command 32: specify | ✅ Done — `specs/006-ai-payments-gamification/spec.md` (45 FRs, 6 user stories) |
 | Command 33: clarify | ✅ Done¹⁶ |
 | Command 34: plan | ✅ Done¹⁷ — `specs/006-ai-payments-gamification/plan.md` |
-| Command 35: tasks | ⬜ Not started |
-| Command 36: analyze | ⬜ Not started |
+| Command 35: tasks | ✅ Done¹⁸ — `specs/006-ai-payments-gamification/tasks.md` (87 tasks after remediation) |
+| Command 36: analyze | ✅ Done¹⁹ — 11 findings, all remediated; T085–T087 added |
 | Command 37: implement | ⏸ Deferred |
 
 ### Command 32: Create Sprint 6 Spec ✅ Done
@@ -958,17 +960,44 @@ Webhook handler MUST validate HMAC signature before writing any audit entry.
 > - 3 new backend npm packages: `razorpay`, `@google-cloud/vertexai`, `@google-cloud/pubsub` (zero frontend packages)
 > - Phase A (Foundation) → B (XP Engine) → C (Badges + Lifter Metrics) → D (Razorpay Payments) → E (Subscriptions + Billing) → F (Trajectory AI) → G (Matching Algorithm: 5→8 signals) → H (Pulse AI) → I (Polish)
 
-### Command 35: Generate Sprint 6 Tasks ⬜ Not started
+### Command 35: Generate Sprint 6 Tasks ✅ Done
 
 ```
 /speckit-tasks
 ```
 
-### Command 36: Analyze Sprint 6 ⬜ Not started
+> Output: `specs/006-ai-payments-gamification/tasks.md` — 84 tasks (T001–T084) across 9 phases; TDD-ordered test tasks before each story's implementation; 6 user stories (US1–US6) + Polish phase. MVP = US1+US2 (Phases 1–4, T001–T045).
+> - Phase 1: Setup (T001 — 3 npm packages)
+> - Phase 2: Foundational (T002–T020 — 6 schema files, migration, 5 constants, 5 Zod types, seed)
+> - Phase 3 (US1): Gamification — 17 tasks (T021–T037)
+> - Phase 4 (US2): Razorpay Payments — 8 tasks (T038–T045)
+> - Phase 5 (US3): Subscriptions + Billing — 8 tasks (T046–T053)
+> - Phase 6 (US4): Trajectory AI — 8 tasks (T054–T061)
+> - Phase 7 (US5): Matching Algorithm — 8 tasks (T062–T069)
+> - Phase 8 (US6): Pulse AI — 9 tasks (T070–T078)
+> - Phase 9: Polish — 9 tasks (T079–T087, including T085–T087 added post-analyze)
+
+### Command 36: Analyze Sprint 6 ✅ Done¹⁹
 
 ```
 /speckit-analyze
 ```
+
+**Findings:** 11 total (0 CRITICAL, 4 HIGH, 5 MEDIUM, 2 LOW)
+
+| ID | Severity | Summary | Fix Applied |
+|----|----------|---------|-------------|
+| A1 | MEDIUM | `trajectorysimilarity` snake_case in data-model.md JSONB example | ✅ Fixed camelCase in data-model.md |
+| C1 | HIGH | T049 raw SQL for monthly quota reset (Constitution VII) | ✅ T049 amended — Drizzle ORM |
+| D1 | HIGH | T033 "Riser only" / "Lifter only" excludes Dual users (Constitution III) | ✅ T033 amended — Dual user access |
+| E1 | HIGH | XP engine built but `grantXp()` never called from any service | ✅ T085 added — trigger wiring |
+| E2 | HIGH | Match recompute endpoint exists but auto-trigger not wired (FR-035) | ✅ T086 added — auto-trigger wiring |
+| E3 | MEDIUM | SC-002 Razorpay <3s checkout assertion missing from E2E test | ✅ T084 + T039 amended |
+| E4 | MEDIUM | BullMQ cron jobs not scheduled (billing.worker, matching.worker) | ✅ T049 + T066 amended with cron registration |
+| E5 | MEDIUM | `GET /api/payments/status/:orderId` endpoint not tested | ✅ T039 amended — test case added |
+| I1 | LOW | FR-025 "PDF receipt" (no PDF lib in stack — HTML email via Postmark) | ✅ spec.md FR-025 amended |
+| I2 | LOW | T025 `checkDailyCap` described as "pure function" (it queries DB) | ✅ T025 amended — pure vs async clarified |
+| U1 | MEDIUM | `refund_issued` audit event missing from tasks despite being a MUST | ✅ T087 added — refund webhook + audit log |
 
 ### Command 37: Implement Sprint 6 ⏸ Deferred
 
