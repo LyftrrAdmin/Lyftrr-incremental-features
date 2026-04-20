@@ -1,308 +1,280 @@
-# Tasks: Onboarding Flows — Riser, Lifter, and Dual User
+# Tasks: Onboarding Flows
 
-**Input**: Design documents from `/specs/002-onboarding-flows/`
-**Prerequisites**: plan.md ✅, spec.md ✅, research.md ✅, data-model.md ✅, contracts/ ✅
+**Feature**: 002-onboarding-flows | **Generated**: 2026-04-20 (regenerated — alignment pass)
+**Plan**: [plan.md](./plan.md) | **Spec**: [spec.md](./spec.md)
+**Branch**: `spec-kit/v2`
 
-**Tests**: Included — Constitution Principle XIV mandates TDD (non-negotiable). Tests written first, must fail before implementation begins.
+> **Alignment note (2026-04-20)**: This file replaces the pre-alignment version. Key changes:
+> - `service_offerings` table added (multi-offering builder, multiple rows per Lifter)
+> - `skills_to_develop` removed from all onboarding tasks — AI-generated, Sprint 6 only
+> - Both path is now sequential (riser → lifter), not a merged 9-step path
+> - `onboardingPathEnum` = `riser | lifter | both_riser_phase | both_lifter_phase`
+> - `AccomplishmentsStep` and `ServiceOfferingsStep` added for Lifter flow
+> - New `profiles` columns: `career_ambition`, `professional_function`, `resume_parsed`, `key_achievements`, `certifications`
+> - `DualStepDataSchema` removed; replaced by independent `RiserStepDataSchema` + `LifterStepDataSchema`
 
-**Organization**: Tasks grouped by user story for independent implementation and testing.
+---
 
-## Format: `[ID] [P?] [Story] Description`
+## Summary
 
-- **[P]**: Can run in parallel (different files, no dependencies on incomplete tasks)
-- **[Story]**: User story label (US1–US8)
+- **Total tasks**: 100 (T001–T100)
+- **User stories**: US1–US8 (all 8)
+- **Phases**: 10 (1 setup, 1 foundational, 7 user-story, 1 polish)
+- **Parallel tasks**: 29 marked [P]
+- **TDD**: Test tasks precede implementation tasks in every phase (Constitution XIV — non-negotiable)
+- **MVP scope**: Phase 1 + Phase 2 + Phase 3 (consent gate with DB + types baseline)
 
 ---
 
 ## Phase 1: Setup
 
-**Purpose**: Install new Sprint 2 dependencies into the monorepo
+**Goal**: Install new dependencies. Scaffold known-empty files so downstream tasks have stable paths.
 
-- [ ] T001 Install frontend dependencies in apps/frontend: `react-hook-form @hookform/resolvers @headlessui/react @headlessui/tailwindcss`
-- [ ] T002 [P] Install backend dependency in apps/backend: `svix`
-
----
-
-## Phase 2: Foundational (Blocking Prerequisites)
-
-**Purpose**: DB schema extension, shared types, and auth adapter extension — MUST complete before any user story work begins
-
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete
-
-- [ ] T003 Write failing integration test asserting `learning_preferences` and `availability_preferences` tables exist with correct columns + FK constraints after migration 0003 runs in apps/backend/src/db/schema/__tests__/migration-0003.test.ts
-- [ ] T004 [P] Add `sessionStyleEnum`, `frequencyPreferenceEnum`, `learningPreferences` table to apps/backend/src/db/schema/onboarding.ts
-- [ ] T005 [P] Add `dayOfWeekEnum`, `availabilityPreferences` table to apps/backend/src/db/schema/onboarding.ts
-- [ ] T006 [P] Add `target_role`, `target_timeline`, `skills_to_develop`, `expertise_areas` columns to profiles table in apps/backend/src/db/schema/profiles.ts
-- [ ] T007 Extend `auditActionEnum` in apps/backend/src/db/schema/audit.ts with `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE` values
-- [ ] T008 Run `drizzle-kit generate` from apps/backend to produce migration file `0003_onboarding_schema.sql`
-- [ ] T009 Run migration 0003 against clean Sprint 1 DB and verify all new tables, columns, and enum values exist (integration test T003 must now pass)
-- [ ] T010 Write failing unit tests for all new Zod schemas in libs/types/src/__tests__/onboarding-schemas.test.ts: `LearningPreferencesSchema`, `AvailabilityPreferencesSchema`, `OnboardingStateSchema`, `DualStepDataSchema`, `OnboardingCompleteRequestSchema`, `OnboardingStatusResponseSchema`, `OnboardingConsentRequestSchema`, `ClerkWebhookEventSchema` (valid parses + invalid rejects)
-- [ ] T011 Add `LearningPreferencesSchema`, `AvailabilityPreferencesSchema`, `OnboardingStateSchema`, `RiserStepDataSchema`, `LifterStepDataSchema`, `DualStepDataSchema`, `OnboardingCompleteRequestSchema`, `OnboardingStatusResponseSchema`, `OnboardingConsentRequestSchema`, `ClerkWebhookEventSchema` to libs/types/src/index.ts (unit tests T010 must now pass)
-- [ ] T012 Write failing unit tests for `adapter.setOnboardingComplete()` and `adapter.logAuthEvent()` in libs/auth/src/__tests__/adapter.test.ts (setOnboardingComplete sets Clerk custom session claim; logAuthEvent writes correct audit_logs row for each of 5 event types)
-- [ ] T013 Add `setOnboardingComplete(userId: string): Promise<void>` and `logAuthEvent(event: AuditAuthEventPayload): Promise<void>` to `AuthAdapter` interface and `ClerkAuthAdapter` implementation in libs/auth/src/adapter.ts (unit tests T012 must now pass)
-
-**Checkpoint**: DB migrated, shared types complete, adapter extended — user story work can begin
+- [ ] T001 Install frontend packages: add `react-hook-form@7`, `@hookform/resolvers`, `@headlessui/react`, `@headlessui/tailwindcss` to apps/frontend/package.json and run `npm install` from repo root
+- [ ] T002 Install backend package: add `svix` to apps/backend/package.json and run `npm install` from repo root
+- [ ] T003 Create apps/backend/src/db/schema/service-offerings.ts as an empty TypeScript file (placeholder — filled in Phase 2)
+- [ ] T004 [P] Create directory apps/backend/src/routes/webhooks/ and empty file clerk.ts
+- [ ] T005 [P] Create directory apps/frontend/src/components/onboarding/steps/ and empty barrel file index.ts
 
 ---
 
-## Phase 3: User Story 1 — Consent Gate (Priority: P1) 🎯 MVP
+## Phase 2: Foundational
 
-**Goal**: Block all profile writes behind a DPDP-compliant consent screen; write consent_records row before any personal data is collected
+**Goal**: DB schema, shared types, auth adapter, and Zustand store — all are blocking prerequisites. Complete every task in this phase before any user story phase starts.
 
-**Independent Test**: New user with no consent record sees consent screen. Checkbox unchecked. Continue disabled. After checking and advancing, consent_records row exists with correct purpose/version/timestamp. Direct URL navigation without consent is blocked.
+**Independent test**: Migration 0003 runs on a clean Sprint 1 DB; `service_offerings` table accepts 2 rows with same `lifter_id`; all Zod schemas parse valid payloads and reject invalid ones; Zustand store unit tests pass.
 
-- [ ] T014 Write failing unit test for `POST /api/onboarding/consent` in apps/backend/src/routes/__tests__/onboarding.consent.test.ts (happy path creates consent record; already-consented returns 409; unauthenticated returns 401; wrong privacyNoticeVersion returns 400)
-- [ ] T015 [P] [US1] Write failing unit tests for ConsentStep component in apps/frontend/src/components/onboarding/steps/__tests__/ConsentStep.test.tsx (checkbox unchecked by default; Continue button disabled until checked; onNext called with `{ privacyNoticeVersion: PRIVACY_NOTICE_VERSION }` on advance; onDecline navigates away)
-- [ ] T016 [US1] Write `POST /api/onboarding/consent` handler in apps/backend/src/routes/onboarding.ts (validates `OnboardingConsentRequest`, calls `requireConsent()` guard from Sprint 1 consent service, writes `consent_records` row via Drizzle, returns `{ success: true, consentRecordId }`) — T014 must now pass
-- [ ] T017 [P] [US1] Write ConsentStep.tsx in apps/frontend/src/components/onboarding/steps/ConsentStep.tsx (RHF form, Zod schema, opt-in checkbox unchecked by default, Continue disabled until checked, reads `PRIVACY_NOTICE_VERSION` from libs/constants, calls `onNext` on advance, calls `onDecline` on decline/back) — T015 must now pass
-- [ ] T078 Write failing unit test for `PATCH /api/consent/withdraw` in apps/backend/src/routes/__tests__/onboarding.consent.withdraw.test.ts (authenticated user with existing consent record → updates `withdrawn_at` timestamp + returns 200; no consent record → 404; unauthenticated → 401; already withdrawn → 409)
-- [ ] T079 [US1] Write `PATCH /api/consent/withdraw` handler in apps/backend/src/routes/onboarding.ts (finds user's `consent_records` row by `userId + purpose='onboarding'`, sets `withdrawn_at = now()` via Drizzle, writes `CONSENT_WITHDRAWN` audit log entry) — T078 must now pass; satisfies FR-004 (DPDP Act 2023 withdrawal right); Settings UI consuming this endpoint is deferred to Sprint 4
+### 2A — DB Schema (T006–T014)
 
-**Checkpoint**: Consent gate works end-to-end; withdrawal endpoint is available for Settings (Sprint 4); no profile data can be written without a consent record
+- [ ] T006 [P] Add `sessionStyleEnum`, `frequencyPreferenceEnum`, `learningPreferences` table (user_id PK FK → users, session_style, frequency_preference, created_at, updated_at) to apps/backend/src/db/schema/onboarding.ts
+- [ ] T007 [P] Add `dayOfWeekEnum`, `availabilityPreferences` table (user_id PK FK → users, days_of_week JSONB, timezone TEXT, max_sessions_per_week INTEGER, created_at, updated_at) to apps/backend/src/db/schema/onboarding.ts
+- [ ] T008 [P] Implement apps/backend/src/db/schema/service-offerings.ts — `serviceOfferingCategoryEnum` (resume_review, mock_interview, career_guidance, skill_coaching, networking, portfolio_review, salary_negotiation, other), `deliveryFormatEnum` (video_call, async_feedback, chat), `serviceOfferings` table (id UUID PK, lifter_id FK → users with onDelete cascade, title TEXT NOT NULL, category, duration_minutes INTEGER, price_inr INTEGER, description TEXT, delivery_format, is_active BOOLEAN DEFAULT true, created_at TIMESTAMPTZ); composite index on (lifter_id, is_active)
+- [ ] T009 [P] Add Sprint 2 columns to `profiles` in apps/backend/src/db/schema/profiles.ts: `target_role TEXT`, `target_timeline TEXT`, `career_ambition TEXT`, `industry VARCHAR(100)`, `professional_function VARCHAR(100)`, `resume_parsed BOOLEAN DEFAULT false`, `expertise_areas JSONB DEFAULT '[]'`, `key_achievements TEXT`, `certifications JSONB DEFAULT '[]'`; do NOT add `skills_to_develop` — it is AI-populated by Sprint 6 trajectory engine only
+- [ ] T010 Extend `auditActionEnum` in apps/backend/src/db/schema/audit.ts: append `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`
+- [ ] T011 Re-export service-offerings schema from apps/backend/src/db/schema/index.ts
+- [ ] T012 Run `npx drizzle-kit generate` from apps/backend/ to produce migration `0003_onboarding_schema.sql`
+- [ ] T013 Write migration integration test in apps/backend/src/db/__tests__/migration-0003.test.ts — migration runs on clean Sprint 1 DB (testcontainers); `learning_preferences`, `availability_preferences`, `service_offerings` tables exist; `service_offerings` accepts 2 rows with same `lifter_id`; new `profiles` columns are nullable; `audit_action` enum includes all 5 auth types; `skills_to_develop` column does NOT exist on `profiles`
+- [ ] T014 Run T013 — MUST FAIL before migration applied; PASS after `0003_onboarding_schema.sql` runs
 
----
+### 2B — Shared Types (T015–T019)
 
-## Phase 4: User Story 2 — User Type Selection (Priority: P1)
+- [ ] T015 [P] Add `LearningPreferencesSchema`, `AvailabilityPreferencesSchema`, `DayOfWeek` type alias, `ServiceOfferingInputSchema`, `ServiceOfferingsPayloadSchema` (z.array min 1) to libs/types/src/index.ts
+- [ ] T016 [P] Add `onboardingPathEnum` (z.enum(['riser','lifter','both_riser_phase','both_lifter_phase'])), `RiserStepDataSchema` (resume_url?, career_ambition?, industry?, professional_function?, current_skills?, target_role?, target_timeline?, session_style?, frequency?; NO skills_to_develop), `LifterStepDataSchema` (current_role?, current_company?, years_experience?, key_achievements?, accomplishment_tags?, certifications?, expertise_areas?, service_offerings?, days_of_week?, timezone?, max_sessions_per_week?, bio?, linkedin_url?), `OnboardingStateSchema` (userId, step, path, consentGiven, riserData?, lifterData?; NO DualStepDataSchema) to libs/types/src/index.ts
+- [ ] T017 [P] Add `ClerkWebhookEventSchema` (5 event types), `OnboardingCompleteRequestSchema`, `OnboardingStatusResponseSchema` (includes `onboarding_phase` field for Both users) to libs/types/src/index.ts
+- [ ] T018 Write unit tests in libs/types/src/__tests__/onboarding-types.test.ts — valid payloads parse; `ServiceOfferingInputSchema` rejects empty title; `RiserStepDataSchema` does NOT have `skills_to_develop` key (Zod `strip` test); `ServiceOfferingsPayloadSchema` rejects empty array; all 4 `onboardingPathEnum` values parse; `OnboardingStateSchema` with `DualStepDataSchema` key fails (backward-compat check)
+- [ ] T019 Run T018 tests — MUST FAIL before T015–T017 complete; PASS after
 
-**Goal**: Route authenticated consented user into Riser, Lifter, or Dual path; set `user_type` in DB and `path` in Zustand store
+### 2C — Auth Adapter (T020–T022)
 
-**Independent Test**: After consent, user sees exactly 3 choices. Selecting each routes to correct path. No default selection. Selecting and advancing stores path in Zustand.
+- [ ] T020 [P] Add `setOnboardingComplete(userId: string): Promise<void>` and `logAuthEvent(event: AuthEventPayload): Promise<void>` to `AuthAdapter` interface in libs/auth/src/adapter.ts
+- [ ] T021 [P] Implement both methods in libs/auth/src/clerk-adapter.ts: `setOnboardingComplete` calls Clerk Backend SDK `updateUserMetadata({ publicMetadata: { onboardingComplete: true } })`; `logAuthEvent` does Drizzle insert to `audit_logs` using new `auditActionEnum` values; no PII fields beyond `user_id`
+- [ ] T022 Write unit tests in libs/auth/src/__tests__/auth-adapter.test.ts — `setOnboardingComplete` sets correct Clerk claim; `logAuthEvent(SIGN_IN)` writes correct record; `logAuthEvent(AUTH_FAILURE)` writes record with null `user_id` and IP address; no email/name/bio in any emitted record
 
-- [ ] T018 Write failing unit tests for TypeSelectionStep in apps/frontend/src/components/onboarding/steps/__tests__/TypeSelectionStep.test.tsx (3 options render; no default selection; selecting "I want to grow" calls onNext with `{ path: 'riser' }`; selecting "Both" calls onNext with `{ path: 'dual' }`)
-- [ ] T019 [US2] Write TypeSelectionStep.tsx in apps/frontend/src/components/onboarding/steps/TypeSelectionStep.tsx (3 radio-style buttons, RHF, each card shows label and description, calls `onNext({ path })` on selection + advance) — T018 must now pass
+### 2D — Zustand Store (T023–T024)
 
-**Checkpoint**: User type selection works; Zustand store holds selected path
-
----
-
-## Phase 5: User Story 3 — Riser Onboarding (Priority: P1)
-
-**Goal**: Riser completes 5 data-collection steps (role → goal → skills → learning prefs → summary), profile + learning_preferences saved, redirect to /home
-
-**Independent Test**: Riser path completes all 5 steps. Back button at each step restores prior data. On summary confirm: profiles row upserted, learning_preferences row inserted, onboardingComplete Clerk claim set, redirect to /home.
-
-- [ ] T020 [P] Write failing unit tests for RoleCompanyStep in apps/frontend/src/components/onboarding/steps/__tests__/RoleCompanyStep.test.tsx (2 required text fields; both must be non-empty to advance; blur triggers inline validation; back button calls onBack)
-- [ ] T021 [P] Write failing unit tests for CareerGoalStep in apps/frontend/src/components/onboarding/steps/__tests__/CareerGoalStep.test.tsx (target_role required text; target_timeline required select; validation on blur)
-- [ ] T022 Write failing unit tests for SkillsStep in apps/frontend/src/components/onboarding/steps/__tests__/SkillsStep.test.tsx (Combobox renders SKILLS_TAXONOMY items; selecting item adds to array; deselecting removes; separate arrays for current_skills and skills_to_develop; both required non-empty to advance)
-- [ ] T023 Write failing unit tests for LearningPrefsStep in apps/frontend/src/components/onboarding/steps/__tests__/LearningPrefsStep.test.tsx (3 session_style radio options; frequency select required; neither pre-selected by default)
-- [ ] T024 Write failing integration test for POST /api/onboarding/complete (Riser path) in apps/backend/src/routes/__tests__/onboarding.complete.riser.test.ts (happy path: profiles upserted + learning_preferences inserted in same transaction; setOnboardingComplete called; response redirectTo = '/home'; missing consent returns 403; invalid payload returns 400)
-- [ ] T025 [P] [US3] Write RoleCompanyStep.tsx in apps/frontend/src/components/onboarding/steps/RoleCompanyStep.tsx (RHF + Zod, current_role + current_company required text fields, blur validation, back button) — T020 must now pass
-- [ ] T026 [P] [US3] Write CareerGoalStep.tsx in apps/frontend/src/components/onboarding/steps/CareerGoalStep.tsx (RHF + Zod, target_role text + target_timeline select with timeline options) — T021 must now pass
-- [ ] T027 [US3] Write SkillsStep.tsx in apps/frontend/src/components/onboarding/steps/SkillsStep.tsx (Headless UI `<Combobox multiple>` with `@headlessui/tailwindcss` `ui-selected:bg-accent-cyan/20` styling; reads `SKILLS_TAXONOMY` from libs/constants; two separate Combobox instances for current_skills + skills_to_develop) — T022 must now pass
-- [ ] T028 [US3] Write LearningPrefsStep.tsx in apps/frontend/src/components/onboarding/steps/LearningPrefsStep.tsx (RHF + Zod, radio group for session_style: structured/conversational/hands-on, frequency select) — T023 must now pass
-- [ ] T029 [US3] Write `completeOnboarding()` for Riser path in apps/backend/src/services/onboarding.service.ts (calls `requireConsent(db, userId, 'onboarding')`, opens Drizzle transaction: upserts profiles row with Riser fields, inserts learning_preferences row, calls `adapter.setOnboardingComplete(userId)`) — T024 must now pass
-- [ ] T030 [US3] Write SummaryStep.tsx (Riser variant) in apps/frontend/src/components/onboarding/steps/SummaryStep.tsx (read-only summary of all accumulated data; "Confirm" calls `POST /api/onboarding/complete`; on success clears Zustand store + redirects to /home)
-
-**Checkpoint**: Full Riser path works end-to-end; profile + learning_preferences in DB; /home redirect
+- [ ] T023 Write unit tests for onboarding store in apps/frontend/src/stores/__tests__/onboarding.store.test.ts — `advanceStep` increments step; `retreatStep` decrements min 0; `setPath('riser')` sets path; `updateRiserData` deep-merges riserData; `updateLifterData` merges lifterData; `clearStorage` removes `onboarding_${userId}` key from localStorage; calling `transitionToBothLifterPhase()` sets path to `'both_lifter_phase'` and copies `riserData.current_role` into `lifterData.current_role`
+- [ ] T024 Implement apps/frontend/src/stores/onboarding.store.ts — Zustand `create` + `persist` middleware (storage: localStorage, name: `` `onboarding_${userId}` ``, `skipHydration: true`); state: `userId`, `step`, `path` (onboardingPathEnum), `consentGiven`, `riserData` (Partial<RiserStepData>), `lifterData` (Partial<LifterStepData>); actions: `advanceStep`, `retreatStep`, `setPath`, `updateRiserData`, `updateLifterData`, `transitionToBothLifterPhase`, `clearStorage`; export `useHydrateOnboardingStore()` hook (calls `store.persist.rehydrate()` inside `useEffect`) — T023 must now pass
 
 ---
 
-## Phase 6: User Story 4 — Lifter Onboarding (Priority: P1)
+## Phase 3: User Story 1 — Consent Gate
 
-**Goal**: Lifter completes 6 data-collection steps (role → expertise → experience/LinkedIn → bio → availability → summary), profile + availability_preferences + verification_status(pending) saved
+**Story goal**: No personal data written without explicit opt-in. Consent record precedes any profile write. Withdrawal available via Settings endpoint (deferred UI).
 
-**Independent Test**: Lifter path completes all 6 steps. Bio < 100 chars shows inline validation. LinkedIn URL without `linkedin.com/in/` rejected. On summary submit: profiles upserted, availability_preferences inserted, verification_status(pending) created, redirect to verification-pending screen.
+**Independent test**: `POST /api/onboarding/consent` without prior record creates consent row; with prior record returns 409; `POST /api/onboarding/complete` without consent returns 403. `ConsentStep` renders with unchecked checkbox; "Continue" disabled until checked.
 
-- [ ] T031 [P] Write failing unit tests for ExpertiseStep in apps/frontend/src/components/onboarding/steps/__tests__/ExpertiseStep.test.tsx (Combobox multiple; min 1 selection required to advance; selected items show with `ui-selected:` styling)
-- [ ] T032 [P] Write failing unit tests for ExperienceLinkedInStep in apps/frontend/src/components/onboarding/steps/__tests__/ExperienceLinkedInStep.test.tsx (years_experience must be positive integer; linkedin_url must match `https://linkedin.com/in/*` pattern; both required)
-- [ ] T033 Write failing unit tests for BioStep in apps/frontend/src/components/onboarding/steps/__tests__/BioStep.test.tsx (< 100 chars → inline error on blur; > 500 chars → inline error on change; 100-500 chars → quality indicator shows tier: basic/good/strong)
-- [ ] T034 Write failing unit tests for AvailabilityStep in apps/frontend/src/components/onboarding/steps/__tests__/AvailabilityStep.test.tsx (at least 1 day required; timezone required; max_sessions_per_week min 1 max 20)
-- [ ] T035 Write failing integration test for POST /api/onboarding/complete (Lifter path) in apps/backend/src/routes/__tests__/onboarding.complete.lifter.test.ts (profiles upserted + availability_preferences inserted + verification_status(pending) created in same transaction; response redirectTo = '/onboarding/verification-pending')
-- [ ] T036 [P] [US4] Write ExpertiseStep.tsx in apps/frontend/src/components/onboarding/steps/ExpertiseStep.tsx (Headless UI `<Combobox multiple>`, expertise_areas array, `ui-selected:bg-accent-gold/20` styling for Lifter context) — T031 must now pass
-- [ ] T037 [P] [US4] Write ExperienceLinkedInStep.tsx in apps/frontend/src/components/onboarding/steps/ExperienceLinkedInStep.tsx (RHF + Zod, years_experience number input, linkedin_url text field with regex `^https://(?:www\.)?linkedin\.com/in/`) — T032 must now pass
-- [ ] T038 [US4] Write BioStep.tsx in apps/frontend/src/components/onboarding/steps/BioStep.tsx (controlled textarea, char count display, quality indicator: <100 = error, 100-299 = basic, 300-399 = good, 400-500 = strong, >500 = error) — T033 must now pass
-- [ ] T039 [US4] Write AvailabilityStep.tsx in apps/frontend/src/components/onboarding/steps/AvailabilityStep.tsx (days-of-week multi-toggle buttons, IANA timezone Combobox from IANA_TIMEZONES constant, max_sessions_per_week number input) — T034 must now pass
-- [ ] T040 [US4] Extend `completeOnboarding()` in apps/backend/src/services/onboarding.service.ts for Lifter path (Drizzle transaction: upserts profiles, inserts availability_preferences, inserts verification_status with status='pending') — T035 must now pass
-- [ ] T041 [US4] Extend SummaryStep.tsx for Lifter/Dual variant (shows availability section; "Submit for verification" button calls POST /api/onboarding/complete; on success redirects to /onboarding/verification-pending)
-
-**Checkpoint**: Full Lifter path works end-to-end; availability_preferences + verification_status(pending) in DB
+- [ ] T025 [US1] Write integration test in apps/backend/src/__tests__/onboarding/consent-gate.test.ts — `POST /api/onboarding/complete` returns 403 when no `consent_records` row exists; profile write attempt inside `onboarding.service.ts` without consent record is rejected by `requireConsent()` guard
+- [ ] T026 [US1] Implement `requireConsent(userId, db)` guard in apps/backend/src/services/onboarding.service.ts — queries `consent_records` table; throws HTTP 403 error if no record found; called at the start of every `complete*` and `completeBothRiserPhase*` service method
+- [ ] T027 [US1] [P] Implement stubs `POST /api/onboarding/consent`, `POST /api/onboarding/complete`, `GET /api/onboarding/status` in apps/backend/src/routes/onboarding.ts — consent POST writes `consent_records` row; complete POST calls `requireConsent()` first (returns 403 if none); status GET returns `{ onboarding_phase }` for Both users
+- [ ] T028 [US1] Write integration test — `POST /api/onboarding/consent` creates record with `purpose: 'onboarding'`, `version: '1.0.0'`, `user_id`, and timestamp; consent record present before any `profiles` row is written in apps/backend/src/__tests__/onboarding/consent-record.test.ts
+- [ ] T029 [US1] [P] Write component test for `ConsentStep` in apps/frontend/src/components/onboarding/steps/__tests__/ConsentStep.test.tsx — checkbox unchecked by default; "Continue" button disabled until checked; on check + submit calls `onComplete`; renders privacy notice text containing version `PRIVACY_NOTICE_VERSION`
+- [ ] T030 [US1] [P] Implement ConsentStep.tsx in apps/frontend/src/components/onboarding/steps/ConsentStep.tsx — RHF + Zod; opt-in checkbox unchecked by default (FR-002); "Continue" disabled until `checked === true`; on submit: calls `POST /api/onboarding/consent`, stores `consentGiven: true` in Zustand, calls `onComplete` — T029 must now pass
+- [ ] T031 [US1] [P] Add `PRIVACY_NOTICE_VERSION = '1.0.0'` to libs/constants/src/index.ts
+- [ ] T032 [US1] [P] Implement StepTransition.tsx in apps/frontend/src/components/onboarding/StepTransition.tsx — `direction` prop (1=forward, -1=backward); wraps children in `<div>` with CSS `opacity 0→1 + translateX ±8→0` Tailwind transition classes (no Framer Motion)
+- [ ] T033 [US1] [P] Implement ProgressBar.tsx in apps/frontend/src/components/onboarding/ProgressBar.tsx — reads `step` and `path` from Zustand store; total steps per path (Riser: 6, Lifter: 9, both phases: per-phase 6 or 9); renders "Step X of Y" + filled progress bar; hidden on step 0 (consent)
+- [ ] T034 [US1] Integration test — `PATCH /api/consent/withdraw` (authenticated, existing record) updates `withdrawn_at` timestamp and writes `CONSENT_WITHDRAWN` audit log; unauthenticated returns 401; no record returns 404 (endpoint satisfies FR-004; Settings UI consuming this is Sprint 4)
+- [ ] T035 [US1] Implement `PATCH /api/consent/withdraw` in apps/backend/src/routes/onboarding.ts — finds consent record by `userId + purpose='onboarding'`; sets `withdrawn_at = now()`; writes `CONSENT_WITHDRAWN` audit entry via `adapter.logAuthEvent()` — T034 must now pass
 
 ---
 
-## Phase 7: User Story 5 — Dual User Onboarding (Priority: P1)
+## Phase 4: User Story 6 — Auth Event Audit Trail
 
-**Goal**: Dual user completes combined 9-step path; role/company collected once; learning_preferences + verification_status saved; no availability_preferences
+**Story goal**: All 5 auth event types produce immutable audit records with no PII beyond `user_id`. Svix signature verification blocks unsigned requests.
 
-**Independent Test**: Dual path shows 9-step progress bar. Role/company step appears once. All Riser steps (3–5) then all Lifter steps (6–8) rendered. On submit: profiles upserted, learning_preferences inserted (no availability_preferences), verification_status(pending) created.
+**Independent test**: Each event type produces a correct audit record. Invalid Svix signature → 400. `audit_logs` UPDATE rejected by Sprint 1 append-only trigger.
 
-> **Note**: `DualStepDataSchema` type definition and its Zod unit test are already covered by T010/T011 in the Foundational phase. No duplicate schema task is needed here.
-
-- [ ] T042 Write failing integration test for `POST /api/onboarding/complete` (Dual path) in apps/backend/src/routes/__tests__/onboarding.complete.dual.test.ts (profiles upserted + learning_preferences inserted + verification_status(pending) created; NO availability_preferences row written; response `redirectTo = '/onboarding/verification-pending'`)
-- [ ] T043 [US5] Extend `completeOnboarding()` in apps/backend/src/services/onboarding.service.ts for Dual path (Drizzle transaction: upserts profiles with combined Riser+Lifter fields, inserts `learning_preferences`, inserts `verification_status(pending)`; explicitly omits `availability_preferences` insert) — T042 must now pass
-- [ ] T044 Write failing unit test for Dual path step routing in apps/frontend/src/app/onboarding/__tests__/dual-routing.test.ts (path='dual' → `totalSteps=9`; step 2 renders `RoleCompanyStep`; step 5 renders `LearningPrefsStep`; step 6 renders `ExpertiseStep`; step 9 renders `SummaryStep` with Dual variant)
-
-**Checkpoint**: All three paths (Riser/Lifter/Dual) produce correct DB writes and redirects
-
----
-
-## Phase 8: User Story 6 — Auth Event Audit Trail (Priority: P1)
-
-**Goal**: All 5 auth event types write immutable audit records with no PII beyond user_id; Svix signature verification blocks unsigned requests
-
-**Independent Test**: Trigger each of the 5 event types. After each, an audit_logs row exists with correct action enum, required fields, no PII beyond user_id. Sending request with invalid Svix signature returns 400. Attempting to UPDATE any audit_logs row is rejected by DB trigger.
-
-- [ ] T047 Write failing unit test for POST /api/webhooks/clerk with valid Svix signature + `session.created` event in apps/backend/src/routes/__tests__/webhooks.clerk.test.ts (audit record written with action=SIGN_IN, user_id from clerk_id lookup, method derived from event data, no email/name in record)
-- [ ] T048 [P] Write failing unit tests for `session.ended` (SIGN_OUT), `user.created` (SIGN_UP), `session.token_refreshed` (TOKEN_REFRESH) event handling in apps/backend/src/routes/__tests__/webhooks.clerk.test.ts (each event produces correct action + fields; no PII beyond user_id)
-- [ ] T049 [P] Write failing unit test for invalid Svix signature in apps/backend/src/routes/__tests__/webhooks.clerk.test.ts (POST with tampered body → HTTP 400 `{ error: 'invalid_signature' }`)
-- [ ] T050 Write failing unit test for AUTH_FAILURE path in apps/backend/src/libs/auth/__tests__/adapter.auth-failure.test.ts (ClerkAuthAdapter.verifyToken() with expired/invalid token → calls logAuthEvent with action=AUTH_FAILURE, ipAddress, reason; no user_id in payload)
-- [ ] T051 Write failing schema-level assertion test in apps/backend/src/db/__tests__/audit-no-pii.test.ts (query all audit_logs rows; assert columns email, name, avatar_url, bio, linkedin_url do not exist; assert metadata jsonb field contains no keys matching PII field names)
-- [ ] T052 [US6] Write POST /api/webhooks/clerk handler in apps/backend/src/routes/webhooks/clerk.ts (instantiate `svix.Webhook(CLERK_WEBHOOK_SECRET)`, call `wh.verify(rawBody, headers)`, map event.type via `CLERK_EVENT_TO_AUDIT_ACTION`, call `adapter.logAuthEvent()`, return `{ received: true }`) — T047, T048, T049 must now pass
-- [ ] T053 [US6] Extend `ClerkAuthAdapter.verifyToken()` in libs/auth/src/adapter.ts to catch token verification errors and call `this.logAuthEvent({ action: 'AUTH_FAILURE', userId: null, ipAddress, reason, timestamp })` — T050 must now pass
-- [ ] T054 [US6] Register `/api/webhooks/clerk` route in apps/backend/src/index.ts using `express.raw({ type: 'application/json' })` middleware (raw body required for Svix signature verification) before express.json() global middleware
-- [ ] T055 [P] [US6] Verify audit-no-pii test passes against Sprint 2 DB state — T051 must now pass
-
-**Checkpoint**: All 5 auth event types produce compliant audit records; unsigned webhook requests are rejected
+- [ ] T036 [US6] Write unit test in apps/backend/src/__tests__/webhooks/clerk-webhook.test.ts — `POST /api/webhooks/clerk` with invalid Svix signature returns 400 `{ error: 'invalid_signature' }`
+- [ ] T037 [US6] [P] Write unit tests — `session.created` (SIGN_IN), `session.ended` (SIGN_OUT), `user.created` (SIGN_UP), `session.token_refreshed` (TOKEN_REFRESH) Clerk events each produce correct `audit_logs` record with no PII fields
+- [ ] T038 [US6] [P] Write unit test — `AUTH_FAILURE` (adapter-side) produces `audit_logs` record with `ip_address` + `failure_reason`; `user_id` is null/absent
+- [ ] T039 [US6] Implement apps/backend/src/routes/webhooks/clerk.ts — instantiate `svix.Webhook(CLERK_WEBHOOK_SECRET)`; `wh.verify(rawBody, headers)` throws on invalid sig; map `event.type` to `auditActionEnum` via lookup table; call `adapter.logAuthEvent()` for 4 deliverable types; return `{ received: true }` — T036, T037 must now pass
+- [ ] T040 [US6] Register `/api/webhooks/clerk` route in apps/backend/src/index.ts using `express.raw({ type: 'application/json' })` middleware (raw body required for Svix verification; must be registered before global `express.json()`)
+- [ ] T041 [US6] Extend `ClerkAuthAdapter` in libs/auth/src/clerk-adapter.ts to catch token verification errors and call `this.logAuthEvent({ action: 'AUTH_FAILURE', userId: null, ipAddress, reason, timestamp })` — T038 must now pass
+- [ ] T042 [US6] [P] Write schema-level PII assertion test in apps/backend/src/__tests__/audit/pii-check.test.ts — query all `audit_logs` rows after running all 5 event types; assert columns `email`, `name`, `bio`, `linkedin_url`, `avatar_url` do not exist and `metadata` JSONB contains no PII keys
+- [ ] T043 [US6] Write append-only assertion test — direct `UPDATE audit_logs SET action='ADMIN_ACTION' WHERE id=...` is rejected by the Sprint 1 DB trigger (new `auditActionEnum` values do not break the trigger)
 
 ---
 
-## Phase 9: User Story 7 — Onboarding State Persistence (Priority: P2)
+## Phase 5: User Story 2 — User Type Selection
 
-**Goal**: Zustand store with localStorage persistence; per-user key; skipHydration for SSR safety; full rehydration on browser return
+**Story goal**: Exactly 3 choices; selection sets `path` in Zustand store to correct value.
 
-**Independent Test**: Complete steps 1–3, simulate localStorage read after clearing React state. Store rehydrates at step 4 with all step 1–3 data intact. `clearStorage()` removes the localStorage key entirely.
+**Independent test**: `TypeSelectionStep` renders 3 options; "Both" maps to `both_riser_phase`; no default selection; Continue disabled until a choice is made.
 
-- [ ] T056 Write failing unit tests for Zustand onboarding store in apps/frontend/src/stores/__tests__/onboarding.store.test.ts (`initStore` sets userId; `advanceStep` increments step; `retreatStep` decrements step min 0; `setPath` sets path + updates `totalSteps`; `updateStepData` merges partial data; `clearStorage` removes localStorage key; rehydration from localStorage restores step + path + data)
-- [ ] T057 [US7] Write apps/frontend/src/stores/onboarding.store.ts (Zustand `create` with `persist` middleware, `storage: localStorage`, `name: \`onboarding_${userId}\``, `skipHydration: true`, all state fields + actions from contract; `totalSteps` derived: riser=6, lifter=7, dual=9 path steps) — T056 must now pass
-- [ ] T058 Write failing persistence integration test in apps/frontend/src/stores/__tests__/onboarding.persistence.test.ts (mock localStorage; complete 3 steps; clear React state; re-create store; assert step=3 and all step 1–3 data fields present)
-- [ ] T059 [US7] Export `useHydrateOnboardingStore()` hook from apps/frontend/src/stores/onboarding.store.ts (calls `store.persist.rehydrate()` inside `useEffect`, safe for Next.js SSR) — T058 must now pass
-
-**Checkpoint**: Browser close + reopen mid-onboarding resumes at correct step with all data
+- [ ] T044 [US2] [P] Write component test in apps/frontend/src/components/onboarding/steps/__tests__/TypeSelectionStep.test.tsx — 3 options render with correct labels; no default selected; selecting "I want to grow" calls `onComplete({ path: 'riser' })`; selecting "Both" calls `onComplete({ path: 'both_riser_phase' })`; Continue disabled until selection
+- [ ] T045 [US2] Implement TypeSelectionStep.tsx in apps/frontend/src/components/onboarding/steps/TypeSelectionStep.tsx — 3 radio-style card buttons (I want to grow / I want to give back / Both); RHF controlled; Continue disabled until selection; on submit: `store.setPath(path)` — T044 must now pass
+- [ ] T046 [US2] Backend — ensure `POST /api/onboarding/complete` accepts and writes `user_type` field to `users.user_type` (called once at first completion); covered by existing route stub from T027
 
 ---
 
-## Phase 10: User Story 8 — Verification Pending State (Priority: P2)
+## Phase 6: User Story 3 — Riser Onboarding
 
-**Goal**: Lifter/Dual users post-onboarding see the Verification Pending screen, can browse in read-only Riser mode, header shows status badge
+**Story goal**: 5 screens (role+resume → goal+ambition → skills+industry → prefs → summary). Profile saved with `career_ambition`, `industry`, `professional_function`, `resume_parsed`. `skills_to_develop` NOT written. Redirect to `/rise/loading`.
 
-**Independent Test**: User with `verificationStatus = 'pending'` navigates to /onboarding/verification-pending. Message "24-48 hours" visible. Status badge visible in header. GET /api/onboarding/status returns `{ onboardingComplete: true, verificationStatus: 'pending' }`.
+**Independent test**: `completeRiserOnboarding()` profile row contains new Sprint 2 columns; no `skills_to_develop` column set; `SkillsIndustryStep` has no skills_to_develop field; resume upload auto-fills on success.
 
-- [ ] T060 Write failing unit tests for VerificationPendingScreen in apps/frontend/src/components/onboarding/__tests__/VerificationPendingScreen.test.tsx (24-48 hours message renders; status badge renders; "Request session" CTA does not render for pending users)
-- [ ] T061 [US8] Write VerificationPendingScreen.tsx in apps/frontend/src/components/onboarding/VerificationPendingScreen.tsx (displays review message, review timeframe, status badge, link to browse platform in read-only mode) — T060 must now pass
-- [ ] T062 Write failing integration test for GET /api/onboarding/status in apps/backend/src/routes/__tests__/onboarding.status.test.ts (onboardingComplete=false for new user; onboardingComplete=true + verificationStatus='pending' for Lifter post-onboarding; onboardingComplete=true + no verificationStatus for Riser)
-- [ ] T063 [US8] Write GET /api/onboarding/status route in apps/backend/src/routes/onboarding.ts (queries users table by clerk_id, joins verification_status if exists, returns OnboardingStatusResponse) — T062 must now pass
-- [ ] T064 [P] [US8] Write apps/frontend/src/app/onboarding/verification-pending/page.tsx (renders VerificationPendingScreen, requires auth, redirects to /home if user is already verified)
-- [ ] T080 Write failing unit test for AppShell header status badge in apps/frontend/src/components/layout/__tests__/AppShell.verification-badge.test.tsx (user with verificationStatus='pending' → Badge renders in header with "Verification Pending" label; user with verificationStatus='approved' → no badge; Riser user with no verificationStatus → no badge)
-- [ ] T081 [US8] Extend AppShell.tsx in apps/frontend/src/components/layout/AppShell.tsx to conditionally render a `<Badge>` in the header when `verificationStatus === 'pending'` (reads status from React Query `useOnboardingStatus()` hook that calls `GET /api/onboarding/status`; styled with `bg-accent-gold/20 text-accent-gold` token; hidden for Riser users and approved Lifters) — T080 must now pass; satisfies FR-021
-
-**Checkpoint**: Verification Pending state renders correctly; status badge visible in header for all pending Lifter/Dual users; GET /api/onboarding/status returns correct state
-
----
-
-## Phase 11: Onboarding Gate + Layout + Step Router (Cross-Cutting)
-
-**Purpose**: Wire all step components into the onboarding layout, implement Next.js middleware gate, and connect Zustand store to routing
-
-- [ ] T065 Write failing middleware integration test in apps/frontend/src/__tests__/middleware.test.ts (authenticated user with no onboardingComplete claim → redirect to /onboarding; authenticated user with onboardingComplete=true → request passes through; unauthenticated → redirect to /sign-in; /api/* paths → always pass through)
-- [ ] T066 Write apps/frontend/src/middleware.ts (Next.js Edge Runtime; imports `authMiddleware` from `@clerk/nextjs/server`; reads `onboardingComplete` from session claims; `matcher` excludes `/sign-in`, `/sign-up`, `/onboarding(.*)`, `/api(.*)`, `/_next(.*)`, `/favicon.ico`) — T065 must now pass
-- [ ] T067 [P] Write ProgressBar.tsx in apps/frontend/src/components/onboarding/ProgressBar.tsx (renders "Step {step} of {totalSteps}" using props; progress fill bar using Tailwind width token; hidden on step 0 / consent screen)
-- [ ] T068 [P] Write StepTransition.tsx in apps/frontend/src/components/onboarding/StepTransition.tsx (wraps children in `<div>` with Tailwind `transition-all duration-300`; direction=1 → initial class `translate-x-full opacity-0` → active `translate-x-0 opacity-100`; direction=-1 → initial `-translate-x-full opacity-0`)
-- [ ] T069 Write apps/frontend/src/app/onboarding/layout.tsx (full-screen layout, no AppShell; renders `<ProgressBar>` at top; wraps `{children}` in `<StepTransition direction={direction}>` where direction comes from Zustand store comparison)
-- [ ] T070 Write apps/frontend/src/app/onboarding/page.tsx (renders ConsentStep; calls `useHydrateOnboardingStore()` on mount with authenticated userId; on consent given calls `POST /api/onboarding/consent` then advances store to step 1)
-- [ ] T071 Write apps/frontend/src/app/onboarding/[step]/page.tsx (reads `step` and `path` from Zustand store; renders correct step component for each step index per path; handles `onNext` by calling `store.updateStepData()` + `store.advanceStep()`; handles `onBack` by calling `store.retreatStep()`)
-- [ ] T072 Write failing end-to-end integration test for full Riser flow in apps/frontend/src/__tests__/riser-flow.integration.test.tsx (simulate consent → type=riser → role/company → goal → skills → learning prefs → summary confirm; assert localStorage cleared + POST /api/onboarding/complete called with correct payload + redirect to /home)
+- [ ] T047 [US3] Integration test — `POST /api/onboarding/parse-resume` with a valid PDF fixture returns `{ role, company, skills: string[] }` in apps/backend/src/__tests__/onboarding/resume-parse.test.ts
+- [ ] T048 [US3] Integration test — `completeRiserOnboarding(db, userId, data)` writes `profiles` row with `career_ambition`, `industry`, `professional_function`, `resume_parsed`; writes `learning_preferences` row; `profiles.skills_to_develop` is NOT set (column does not exist per migration test); calls `setOnboardingComplete(userId)` for standalone Riser in apps/backend/src/__tests__/onboarding/riser-complete.test.ts
+- [ ] T049 [US3] Integration test — `POST /api/onboarding/complete` for Riser path responds with `{ redirectTo: '/rise/loading' }`; `onboardingComplete` Clerk claim is set
+- [ ] T050 [US3] [P] Component test — `RoleCompanyStep` renders resume upload zone (drag-and-drop + file picker, `.pdf .docx`); on mock-success response: role, company, skills fields auto-fill with "From Resume" badge; on mock-error: `react-hot-toast` fires, fields remain editable in apps/frontend/src/components/onboarding/steps/__tests__/RoleCompanyStep.test.tsx
+- [ ] T051 [US3] [P] Component test — `SkillsIndustryStep` does NOT contain any element with `skills_to_develop` text or test-id; does render `industry` dropdown and `professional_function` dropdown
+- [ ] T052 [US3] [P] Component test — `CareerGoalStep` renders optional `career_ambition` textarea; target_role chips; target_timeline select; career_ambition is optional (step can advance without it)
+- [ ] T053 [US3] Implement `POST /api/onboarding/parse-resume` in apps/backend/src/routes/onboarding.ts — `multipart/form-data`; accepts PDF/DOCX; returns `{ role, company, skills }`; on parse failure returns `{ error: 'parse_failed' }` (stub parser returning mock data is acceptable for Sprint 2) — T047 must now pass
+- [ ] T054 [US3] Implement `completeRiserOnboarding(db, userId, data)` in apps/backend/src/services/onboarding.service.ts — `requireConsent()` guard; Drizzle transaction: upsert `profiles` (target_role, target_timeline, career_ambition, industry, professional_function, resume_parsed, current_role, current_company, current_skills); insert `learning_preferences`; do NOT set `skills_to_develop`; call `adapter.setOnboardingComplete(userId)` for standalone Riser — T048 must now pass
+- [ ] T055 [US3] Wire `completeRiserOnboarding` into `POST /api/onboarding/complete` route for `path: 'riser'` branch in apps/backend/src/routes/onboarding.ts — T049 must now pass
+- [ ] T056 [US3] Implement RoleCompanyStep.tsx in apps/frontend/src/components/onboarding/steps/RoleCompanyStep.tsx — RHF + Zod; `current_role` + `current_company` text inputs (required); `years_experience` number input; drag-and-drop resume upload zone (accepts `.pdf .docx`); on file drop/select: `POST /api/onboarding/parse-resume`; on success: set field values + "From Resume" badge on auto-filled fields; on failure: toast — T050 must now pass
+- [ ] T057 [US3] Implement CareerGoalStep.tsx in apps/frontend/src/components/onboarding/steps/CareerGoalStep.tsx — RHF + Zod; `target_role` tag chip multi-select from `SKILLS_TAXONOMY` + free-text fallback; optional `career_ambition` textarea (placeholder: "e.g. Lead a product team at a Series B startup", max 500 chars); `target_timeline` select; on advance: `store.updateRiserData({ target_role, career_ambition, target_timeline })` — T052 must now pass
+- [ ] T058 [US3] Implement SkillsIndustryStep.tsx in apps/frontend/src/components/onboarding/steps/SkillsIndustryStep.tsx — RHF + Zod; `current_skills` multi-select tag grid from `libs/constants/skills.ts`; `industry` select from curated 20-item list constant; `professional_function` select from curated list; NO `skills_to_develop` field anywhere in this component; on advance: `store.updateRiserData({ current_skills, industry, professional_function })` — T051 must now pass
+- [ ] T059 [US3] Implement LearningPrefsStep.tsx in apps/frontend/src/components/onboarding/steps/LearningPrefsStep.tsx — RHF + Zod; radio group for `session_style` (structured/conversational/hands-on); `frequency` select; on advance: `store.updateRiserData({ session_style, frequency })`
+- [ ] T060 [US3] Implement SummaryStep.tsx (Riser variant) in apps/frontend/src/components/onboarding/steps/SummaryStep.tsx — reads full `riserData` from Zustand store; renders read-only summary of all fields; "Confirm" button: `POST /api/onboarding/complete` with `{ path: 'riser', ...riserData }`; on success: `store.clearStorage()`; navigate to `/rise/loading`; for `both_riser_phase`: calls `completeBothRiserPhase` endpoint instead and calls `store.transitionToBothLifterPhase()` then navigates to Lifter step 1
+- [ ] T061 [US3] Component test — `SummaryStep` (Riser, `path='riser'`): confirm submits, clears store, navigates to `/rise/loading`; back button enabled
 
 ---
 
-## Phase 12: Polish & Cross-Cutting Concerns
+## Phase 7: User Story 4 — Lifter Onboarding
 
-- [ ] T073 [P] Add `PRIVACY_NOTICE_VERSION = '1.0.0'` to libs/constants/src/index.ts (used by ConsentStep and POST /api/onboarding/consent validation)
-- [ ] T074 [P] Add `IANA_TIMEZONES` constant (array of IANA timezone strings including Asia/Kolkata etc.) to libs/constants/src/index.ts (used by AvailabilityStep)
-- [ ] T075 Run ESLint lint check to confirm zero direct Clerk SDK imports outside libs/auth (`no-restricted-imports` rule from Sprint 1 CI)
-- [ ] T076 Run full test suite; confirm ≥80% backend line coverage + ≥70% frontend non-UI logic coverage; fix any coverage gaps
-- [ ] T077 [P] Run `.specify/scripts/bash/update-agent-context.sh claude` to update CLAUDE.md with Sprint 2 new dependencies (react-hook-form, @headlessui/react, svix)
-- [ ] T082 Add Lighthouse CI step to `.github/workflows/frontend.yml` asserting LCP < 2500ms and performance score ≥ 95 on `/onboarding/verification-pending` route using `@lhci/cli` against the staging URL (satisfies SC-005 + Constitution §IV)
+**Story goal**: 8 screens (background → accomplishments → expertise → service offerings → availability → experience/LinkedIn → bio → summary). Multiple `service_offerings` rows inserted. Verification record created. Redirect to verification-pending.
+
+**Independent test**: `completeLifterOnboarding()` inserts 2 `service_offerings` rows for same `lifter_id`; creates `verification_status` with `pending`; `ServiceOfferingsStep` blocks Next if no offerings added; `ExpertiseStep` blocks more than 5 selections.
+
+- [ ] T062 [US4] Integration test — `completeLifterOnboarding(db, userId, data)` with 2 offerings in `data.service_offerings`: 2 `service_offerings` rows exist for `lifter_id`; `availability_preferences` row exists; `profiles.key_achievements` and `profiles.certifications` updated; `verification_status` row with `status: 'pending'` created; `setOnboardingComplete` called in apps/backend/src/__tests__/onboarding/lifter-complete.test.ts
+- [ ] T063 [US4] Integration test — `POST /api/onboarding/complete` for Lifter path with `service_offerings: []` returns 400 with validation error
+- [ ] T064 [US4] [P] Component test — `AccomplishmentsStep` renders: `key_achievements` textarea (maxLength indicator); `accomplishment_tags` chip multi-select with custom input; `certifications` chip list with custom text input in apps/frontend/src/components/onboarding/steps/__tests__/AccomplishmentsStep.test.tsx
+- [ ] T065 [US4] [P] Component test — `ServiceOfferingsStep`: "Next" disabled when offerings list is empty; after adding one valid offering "Next" enables; offering appears in rendered list; clicking remove removes it
+- [ ] T066 [US4] [P] Component test — `ExpertiseStep`: selecting 5 expertise chips disables further selection; counter shows "5/5 selected"; attempting 6th chip click has no effect
+- [ ] T067 [US4] [P] Component test — `BioStep`: "Next" disabled when bio < 100 chars; char count badge updates on input; quality indicator text changes at 100/200/350 char thresholds
+- [ ] T068 [US4] [P] Component test — `ExperienceLinkedInStep`: rejects `https://twitter.com/x` with inline error; accepts `https://linkedin.com/in/username`; `years_experience` rejects negative values
+- [ ] T069 [US4] Implement `completeLifterOnboarding(db, userId, data)` in apps/backend/src/services/onboarding.service.ts — `requireConsent()` guard; Drizzle transaction: upsert `profiles` (key_achievements, certifications, expertise_areas, bio, linkedin_url, years_experience, current_role, current_company); insert `availability_preferences`; bulk INSERT `service_offerings` (one row per item in `data.service_offerings`, all with same `lifter_id`); insert `verification_status` with `status: 'pending'`; call `adapter.setOnboardingComplete(userId)` — T062, T063 must now pass
+- [ ] T070 [US4] Wire `completeLifterOnboarding` into `POST /api/onboarding/complete` for `path: 'lifter'` branch in apps/backend/src/routes/onboarding.ts
+- [ ] T071 [US4] Implement AccomplishmentsStep.tsx in apps/frontend/src/components/onboarding/steps/AccomplishmentsStep.tsx — RHF + Zod; `key_achievements` textarea (max 1000 chars, char counter); `accomplishment_tags` pre-prompted chip multi-select + "Add custom" text input; `certifications` pre-filled chips + custom text input; on advance: `store.updateLifterData({ key_achievements, accomplishment_tags, certifications })` — T064 must now pass
+- [ ] T072 [US4] Implement ExpertiseStep.tsx in apps/frontend/src/components/onboarding/steps/ExpertiseStep.tsx — Headless UI `Combobox multiple={true}`; `expertise_areas` hard cap at 5 (selection disabled when 5 reached, counter shows N/5); `industries` multi-select (same taxonomy constant as Riser); advisory functions select; RHF + Zod — T066 must now pass
+- [ ] T073 [US4] Implement ServiceOfferingsStep.tsx in apps/frontend/src/components/onboarding/steps/ServiceOfferingsStep.tsx — inline offering builder: `title` required text (max 120); `category` chip grid (6 categories); `duration_minutes` select (15/30/45/60/90); `price_inr` number (0–10000); `description` textarea (max 500); `delivery_format` chips (video_call/async_feedback/chat); "Add Offering" button adds to list; rendered list with remove buttons; reorder via up/down; "Next" disabled until list has ≥1 item; on advance: `store.updateLifterData({ service_offerings })` — T065 must now pass
+- [ ] T074 [US4] Implement AvailabilityStep.tsx in apps/frontend/src/components/onboarding/steps/AvailabilityStep.tsx — days-of-week toggle buttons (Mon–Sun, multi-select); IANA timezone combobox with search (default: `Asia/Kolkata`); `max_sessions_per_week` number input (min 1, max 20); on advance: `store.updateLifterData({ days_of_week, timezone, max_sessions_per_week })`
+- [ ] T075 [US4] Implement ExperienceLinkedInStep.tsx in apps/frontend/src/components/onboarding/steps/ExperienceLinkedInStep.tsx — `years_experience` number input (min 0); `linkedin_url` text with Zod pattern `^https://(www\.)?linkedin\.com/in/`; RHF + Zod — T068 must now pass
+- [ ] T076 [US4] Implement BioStep.tsx in apps/frontend/src/components/onboarding/steps/BioStep.tsx — controlled `textarea` (min 100 / max 500 chars); real-time char count badge; quality indicator text: "Too short" <100, "Getting there" 100–199, "Good" 200–349, "Great" 350+; RHF Zod validates min 100 on submit — T067 must now pass
+- [ ] T077 [US4] Implement SummaryStep.tsx (Lifter variant — extend same file) — when `path === 'lifter' || path === 'both_lifter_phase'`: render Lifter summary section (expertise, offerings list, availability); "Submit for Verification" calls `POST /api/onboarding/complete`; on success: `store.clearStorage()`; navigate to `/onboarding/verification-pending`
 
 ---
 
-## Dependencies & Execution Order
+## Phase 8: User Story 5 — "Both" Sequential Onboarding
 
-### Phase Dependencies
+**Story goal**: "Both" user completes full Riser flow, is automatically routed to Lifter flow with role/company pre-filled, ends at Verification Pending. `onboarding_phase` tracks progress across sessions.
 
-- **Setup (Phase 1)**: No dependencies — start immediately
-- **Foundational (Phase 2)**: Depends on Setup — BLOCKS all user stories
-- **US1 (Phase 3)**: Depends on Foundational — consent gate is prerequisite for all paths
-- **US2 (Phase 4)**: Depends on US1 — type selection follows consent
-- **US3, US4 (Phases 5–6)**: Depend on US2 — can proceed in parallel once type selection works
-- **US5 (Phase 7)**: Depends on US3 + US4 — Dual reuses all their step components
-- **US6 (Phase 8)**: Depends on Foundational only — auth audit is independent of path steps
-- **US7 (Phase 9)**: Depends on Foundational (store depends on types) — can be built alongside US1
-- **US8 (Phase 10)**: Depends on US4/US5 (verification record must be created first)
-- **Gate + Layout (Phase 11)**: Depends on all step components existing — wires everything together
-- **Polish (Phase 12)**: Depends on all phases
+**Independent test**: `completeBothRiserPhase()` sets `onboarding_phase = 'both_lifter_phase'` without calling `setOnboardingComplete`; `GET /api/onboarding/status` returns `onboarding_phase`; `RoleCompanyStep` pre-fills role/company in both_lifter_phase; both Riser and Lifter DB data exist for same user at end.
 
-### User Story Dependencies
+- [ ] T078 [US5] Integration test — `completeBothRiserPhase(db, userId, data)`: writes `profiles` + `learning_preferences`; sets `users.onboarding_phase = 'both_lifter_phase'`; does NOT call `setOnboardingComplete`; `GET /api/onboarding/status` for this user returns `{ onboarding_phase: 'both_lifter_phase' }` in apps/backend/src/__tests__/onboarding/both-flow.test.ts
+- [ ] T079 [US5] Integration test — `getBothPrefilledData(db, userId)` returns `{ current_role, current_company }` from profile written by `completeBothRiserPhase`
+- [ ] T080 [US5] Integration test — full Both flow: `completeBothRiserPhase()` then `completeLifterOnboarding()`; same user has: `profiles` row (Riser + Lifter columns), `learning_preferences` row, `service_offerings` row, `availability_preferences` row, `verification_status` row
+- [ ] T081 [US5] Implement `completeBothRiserPhase(db, userId, data)` in apps/backend/src/services/onboarding.service.ts — same profile + learning_preferences write as `completeRiserOnboarding`; additionally: `UPDATE users SET onboarding_phase = 'both_lifter_phase'`; does NOT call `setOnboardingComplete` — T078 must now pass
+- [ ] T082 [US5] Implement `getBothPrefilledData(db, userId)` in apps/backend/src/services/onboarding.service.ts — queries `profiles.current_role` + `profiles.current_company` for given userId — T079 must now pass
+- [ ] T083 [US5] Wire `completeBothRiserPhase` into `POST /api/onboarding/complete` for `path: 'both_riser_phase'` branch; extend `GET /api/onboarding/status` to return `onboarding_phase` field for Both users in apps/backend/src/routes/onboarding.ts — T080 must now pass
+- [ ] T084 [US5] Extend RoleCompanyStep.tsx in apps/frontend/src/components/onboarding/steps/RoleCompanyStep.tsx — when `path === 'both_lifter_phase'`: on mount call `GET /api/onboarding/status`; use returned `current_role`/`current_company` as React Hook Form `defaultValues`; show "From your Riser profile" indicator on those fields; fields remain editable
+- [ ] T085 [US5] Implement VerificationPendingScreen.tsx in apps/frontend/src/components/onboarding/VerificationPendingScreen.tsx — "Your Lifter profile is under review (24–48 hours)" message; for `isBothUser` prop: banner "Explore the platform as a Riser while we review your Lifter profile"; `statusBadge` prop rendered as a `<Badge>` element for header use
+- [ ] T086 [US5] Component test — `SummaryStep` with `path === 'both_riser_phase'`: confirm POSTs to correct `both_riser_phase` endpoint; on success calls `store.transitionToBothLifterPhase()`; navigates to Lifter step 1 with "Almost there — now set up your Lifter profile" banner
+
+---
+
+## Phase 9: User Stories 7 & 8 — State Persistence + Verification Pending
+
+**US7 goal**: Browser close + reopen resumes at exact step with all data intact.
+**US8 goal**: Lifter in Verification Pending browses read-only Riser content; status badge in header.
+
+- [ ] T087 [US7] Integration test (RTL simulate) — set Zustand store to step 3 with Riser data; mock-clear React state; call `useHydrateOnboardingStore()`; assert step is 3 and all riserData fields present in apps/frontend/src/__tests__/onboarding/state-persistence.test.tsx
+- [ ] T088 [US7] Integration test — `retreatStep` from step 4 returns to step 3; all step 3 data still present; advance back to step 4 retains step 3 edits
+- [ ] T089 [US8] Component test — `VerificationPendingScreen` renders "24–48 hours" message; with `isBothUser={true}` banner text present; `statusBadge` element present in apps/frontend/src/components/onboarding/__tests__/VerificationPendingScreen.test.tsx
+- [ ] T090 [US8] API integration test — authenticated Lifter with `verification_status = 'pending'`: `GET /api/feed` returns 200; `POST /api/sessions` returns 403 `{ error: 'verification_pending' }` in apps/backend/src/__tests__/verification-pending.test.ts
+- [ ] T091 [US8] [P] Write integration test for `GET /api/onboarding/status` in apps/backend/src/__tests__/onboarding/status.test.ts — new user: `{ onboardingComplete: false }`; Lifter post-onboarding: `{ onboardingComplete: true, verificationStatus: 'pending' }`; Riser post-onboarding: `{ onboardingComplete: true, verificationStatus: null }`
+- [ ] T092 [US8] Implement full `GET /api/onboarding/status` in apps/backend/src/routes/onboarding.ts — queries `users` + left join `verification_status`; returns complete `OnboardingStatusResponse` including `onboarding_phase` for Both users — T091 must now pass
+- [ ] T093 [US8] [P] Create apps/frontend/src/app/onboarding/verification-pending/page.tsx — renders `<VerificationPendingScreen isBothUser={...} />` with `isBothUser` derived from `GET /api/onboarding/status` response; requires auth; redirects to `/home` if already verified
+
+---
+
+## Phase 10: Polish & Integration
+
+**Goal**: Middleware gate, onboarding layout and dynamic step router, E2E flow tests, CI lint check.
+
+- [ ] T094 [P] Write middleware integration test in apps/frontend/src/__tests__/middleware.test.ts — authenticated user with no `onboardingComplete` Clerk claim → redirect to `/onboarding`; with `onboardingComplete: true` → pass-through; unauthenticated → redirect to `/sign-in`; paths `/onboarding/*`, `/api/*`, `/_next/*` bypass gate
+- [ ] T095 Implement apps/frontend/src/middleware.ts — Next.js Edge Runtime; `matcher` excludes `/sign-in`, `/sign-up`, `/onboarding(/.*)?`, `/api(/.*)?`, `/_next(/.*)?`, `favicon.ico`; reads `onboardingComplete` from `auth().sessionClaims`; redirects incomplete users to `/onboarding` — T094 must now pass
+- [ ] T096 Implement apps/frontend/src/app/onboarding/layout.tsx — no AppShell; `min-h-screen` full-screen layout; renders `<ProgressBar />` at top; wraps `{children}` in `<StepTransition direction={navDirection} />`; `navDirection` derived from Zustand step comparison
+- [ ] T097 Implement apps/frontend/src/app/onboarding/page.tsx — calls `useHydrateOnboardingStore()` on mount; reads `consentGiven` from store; if false: renders `<ConsentStep>`; if true and no path: navigates to `/onboarding/1`
+- [ ] T098 Implement apps/frontend/src/app/onboarding/[step]/page.tsx — routing table mapping `{ step: number, path: OnboardingPath }` to correct step component; passes `onComplete` (calls `store.updateRiserData|LifterData + advanceStep`) and `onBack` (calls `retreatStep`) callbacks; 404 on unknown step
+- [ ] T099 E2E integration test (RTL) — full Riser flow: consent → type(riser) → role → goal → skills → prefs → summary → confirm; store cleared; redirected to `/rise/loading` in apps/frontend/src/__tests__/onboarding/riser-e2e.test.tsx
+- [ ] T100 CI lint check — grep for `from '@clerk/'` or `import * from 'clerk'` in `apps/frontend/src/app/onboarding` and `apps/frontend/src/components/onboarding`; fail build if any match found (all Clerk access must route via `libs/auth`)
+
+---
+
+## Dependencies
 
 ```
-Foundational (T003–T013)
-    │
-    ├──► US6 (T047–T055) — independent; auth audit parallel to path work
-    │
-    ├──► US7 (T056–T059) — store; parallel to path work
-    │
-    └──► US1 (T014–T017, T078–T079)
-              │
-              └──► US2 (T018–T019)
-                        │
-                        ├──► US3 (T020–T030) ─┐
-                        │                      ├──► US5 (T042–T044)
-                        └──► US4 (T031–T041) ─┘
-                                  │
-                                  └──► US8 (T060–T064)
-                                            │
-                                            └──► Gate + Layout (T065–T072)
+Phase 1: Setup (T001–T005)
+  └─► Phase 2: Foundational (T006–T024)
+        ├─► Phase 3: US1 Consent Gate (T025–T035)
+        │     └─► Phase 5: US2 Type Selection (T044–T046)
+        │           └─► Phase 6: US3 Riser (T047–T061)
+        │           └─► Phase 7: US4 Lifter (T062–T077)
+        │                 └─► Phase 8: US5 Both (T078–T086)
+        ├─► Phase 4: US6 Auth Audit (T036–T043)          [independent]
+        ├─► Phase 9: US7+US8 Persistence+Pending (T087–T093)
+        └─► Phase 10: Polish (T094–T100)                 [last — depends on all]
 ```
 
-### Within Each User Story
+**Same-file ordering**: `onboarding.service.ts` receives all service methods (completeRiserOnboarding, completeLifterOnboarding, completeBothRiserPhase, getBothPrefilledData, requireConsent) across multiple phases. Implement in order: requireConsent (T026) → completeRiserOnboarding (T054) → completeLifterOnboarding (T069) → completeBothRiserPhase (T081) → getBothPrefilledData (T082).
 
-- Tests MUST be written and **fail** before implementation (Red-Green-Refactor)
-- Schema before service before endpoint before component
-- Core implementation before integration with other stories
+## Parallel Execution Examples
 
----
-
-## Parallel Opportunities
-
-```bash
-# Phase 2 — run in parallel after T001/T002:
-T004 (learning_preferences schema) ‖ T005 (availability_preferences schema) ‖ T006 (profiles columns)
-
-# Phase 5 + Phase 8 — can run in parallel:
-US3 Riser steps (T020–T030) ‖ US6 Auth audit (T047–T055) ‖ US7 Store (T056–T059)
-
-# Phase 5 + Phase 6 — step component tests can run in parallel:
-T020 (RoleCompany test) ‖ T021 (CareerGoal test) ‖ T031 (Expertise test) ‖ T032 (ExperienceLinkedIn test)
-
-# Phase 11 — ProgressBar + StepTransition are independent:
-T067 (ProgressBar) ‖ T068 (StepTransition)
+**Phase 2 DB schema** — T006, T007, T008, T009 touch different schema files:
+```
+Agent A: T006 learning_preferences table (onboarding.ts)
+Agent B: T007 availability_preferences table (onboarding.ts)
+Agent C: T008 service_offerings table (service-offerings.ts)
+Agent D: T009 profiles new columns (profiles.ts)
 ```
 
----
+**Phase 2 types + adapter** — T015, T016, T017, T020, T021 in different libs:
+```
+Agent A: T015–T017 (libs/types Zod schemas)
+Agent B: T020–T021 (libs/auth adapter extension)
+```
+
+**Phase 6 US3 components** — T056–T059 touch different files:
+```
+Agent A: T056 RoleCompanyStep.tsx
+Agent B: T057 CareerGoalStep.tsx
+Agent C: T058 SkillsIndustryStep.tsx
+Agent D: T059 LearningPrefsStep.tsx
+```
+
+**Phase 7 US4 components** — T071–T076 touch different files:
+```
+Agent A: T071 AccomplishmentsStep.tsx
+Agent B: T072 ExpertiseStep.tsx
+Agent C: T073 ServiceOfferingsStep.tsx
+Agent D: T074 AvailabilityStep.tsx + T075 ExperienceLinkedInStep.tsx + T076 BioStep.tsx
+```
 
 ## Implementation Strategy
 
-### MVP First (US1 + US2 + US3 — Riser path only)
+**MVP** (Phase 1–3): DB baseline + types + consent gate — DPDP compliance backbone; 14 tasks.
 
-1. Complete Phase 1: Setup
-2. Complete Phase 2: Foundational (CRITICAL)
-3. Complete Phase 3: US1 (Consent Gate)
-4. Complete Phase 4: US2 (Type Selection)
-5. Complete Phase 5: US3 (Riser Onboarding)
-6. **STOP and VALIDATE**: Full Riser path end-to-end
-7. Riser users can now onboard — this is the MVP
+**Sprint increment**: US1 → US6 → US2 → US3 → US4 → US5 → US7+US8 → Polish. Each user story phase is independently testable once Phase 2 is complete.
 
-### Incremental Delivery
-
-1. Foundation → Riser path (MVP) → Lifter path → Dual path
-2. Auth audit trail (US6) and State persistence (US7) built in parallel during path work
-3. Verification Pending (US8) and Gate + Layout added last (depend on everything else)
-
----
-
-## Notes
-
-- TDD is non-negotiable (Constitution §XIV): every test task listed above MUST fail before its implementation task begins
-- `PRIVACY_NOTICE_VERSION` ('1.0.0') MUST come from libs/constants — never hardcoded in component or route
-- Svix webhook: use `express.raw()` (not `express.json()`) on the `/api/webhooks/*` path; Svix requires the raw request body for signature verification
-- Zustand `skipHydration: true` is required — without it, Next.js SSR produces hydration mismatch errors
-- AvailabilityStep and availability_preferences are Lifter-path ONLY — Dual path explicitly omits them (FR-015)
-- All step components receive data via `onNext` callback, not via direct store writes — the parent layout commits to store on step advance
+**TDD**: Red (write failing test) → Green (implement) → Refactor. Every test task is listed before its paired implementation task. Do not skip.

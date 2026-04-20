@@ -7,7 +7,19 @@
 
 ## Summary
 
-Deliver the complete post-authentication onboarding experience for all three user types on the LYFTRR platform. This sprint covers: a DPDP Act 2023 consent gate (step 0, blocks all profile writes), three branching multi-step flows (Riser 7 steps, Lifter 8 steps, Dual 9 steps), client-side onboarding state persistence via Zustand + localStorage, a Next.js Edge Runtime onboarding gate that prevents access to protected routes before completion, SOC 2 auth event audit trail via Clerk webhooks, and a Verification Pending state for Lifter and Dual users. All profile and preference data written for the first time in this sprint flows through the Sprint 1 `requireConsent()` write-gate.
+**Updated 2026-04-20** (alignment pass — source of truth: docs/user-stories-phase-1-revised.csv)
+
+Deliver the complete post-authentication onboarding experience for all three user types. This sprint covers: a DPDP Act 2023 consent gate (step 0, blocks all profile writes), three branching flows (Riser 5-step, Lifter 8-step, "Both" = Riser first → Lifter queued sequentially), client-side state persistence via Zustand + localStorage, a Next.js Edge Runtime onboarding gate, SOC 2 auth event audit trail via Clerk webhooks, and a Verification Pending state for Lifter and "Both" users.
+
+**Alignment changes from CSV (2026-04-20)**:
+- Riser Screen A: resume upload zone (PDF/DOCX) added; parser auto-fills role/company/skills
+- Riser Screen B: career ambition free-text field added alongside target role + timeline
+- Riser Screen C: "skills to develop" selector removed — skill gap analysis is AI-generated, not user-input; industry + professional function dropdowns added
+- Lifter flow: Accomplishments step added (key achievements, accomplishment tags, certifications)
+- Lifter flow: Service Offerings step added (multi-offering builder: title, category, duration, price, description, format)
+- "Both" path: sequential (Riser full flow → Lifter full flow with pre-filled role/company), not a merged 9-step path
+- New DB table: `service_offerings` (multiple rows per Lifter)
+- New DB columns on `profiles`: `industry`, `professional_function`, `career_ambition`, `resume_parsed`, `key_achievements`, `certifications`
 
 ---
 
@@ -98,7 +110,7 @@ specs/002-onboarding-flows/
 └── tasks.md             # Phase 2 output (/speckit-tasks — NOT created here)
 ```
 
-### Source Code Changes (Sprint 2 additions)
+### Source Code Changes (Sprint 2 additions — updated 2026-04-20)
 
 ```text
 apps/
@@ -112,24 +124,25 @@ apps/
 │   │   │       └── [step]/
 │   │   │           └── page.tsx                 # Dynamic step router
 │   │   ├── stores/
-│   │   │   └── onboarding.store.ts              # Zustand persist slice (per-user localStorage key)
+│   │   │   └── onboarding.store.ts              # Zustand persist slice; path: riser|lifter|both_riser_phase|both_lifter_phase
 │   │   └── components/
 │   │       └── onboarding/
 │   │           ├── StepTransition.tsx           # CSS transition wrapper (direction prop)
 │   │           ├── ProgressBar.tsx              # Step X of Y indicator (FR-006)
 │   │           ├── steps/
 │   │           │   ├── ConsentStep.tsx          # Step 0 — consent opt-in (FR-001–FR-003)
-│   │           │   ├── TypeSelectionStep.tsx    # Step 1 — Riser/Lifter/Dual (FR-012)
-│   │           │   ├── RoleCompanyStep.tsx      # Step 2 — current role + company
-│   │           │   ├── CareerGoalStep.tsx       # Step 3 (Riser/Dual) — target role + timeline
-│   │           │   ├── SkillsStep.tsx           # Step 4 (Riser/Dual) — Combobox multi-select
-│   │           │   ├── LearningPrefsStep.tsx    # Step 5 (Riser/Dual) — session style + frequency
-│   │           │   ├── ExpertiseStep.tsx        # Step 6 (Lifter/Dual) — Combobox multi-select
-│   │           │   ├── ExperienceLinkedInStep.tsx # Step 7 (Lifter/Dual) — years + LinkedIn URL
-│   │           │   ├── BioStep.tsx              # Step 8 (Lifter/Dual) — bio + quality indicator
-│   │           │   ├── AvailabilityStep.tsx     # Step 6 (Lifter only) — days/timezone/max sessions
+│   │           │   ├── TypeSelectionStep.tsx    # Step 1 — Riser/Lifter/Both (FR-012)
+│   │           │   ├── RoleCompanyStep.tsx      # Screen A — current role + company + resume upload zone
+│   │           │   ├── CareerGoalStep.tsx       # Screen B (Riser) — target role + career ambition + timeline
+│   │           │   ├── SkillsIndustryStep.tsx   # Screen C (Riser) — current skills grid + industry/function dropdowns (NO skills_to_develop)
+│   │           │   ├── LearningPrefsStep.tsx    # Screen D (Riser) — session style + frequency
+│   │           │   ├── AccomplishmentsStep.tsx  # Screen D (Lifter) — key achievements + accomplishment tags + certifications (NEW)
+│   │           │   ├── ExpertiseStep.tsx        # Screen E (Lifter) — expertise areas (max 5) + industries + functions
+│   │           │   ├── ServiceOfferingsStep.tsx # Screen F (Lifter) — multi-offering builder: title/category/duration/price/desc/format (NEW)
+│   │           │   ├── AvailabilityStep.tsx     # Screen G (Lifter) — days/timezone/max sessions
+│   │           │   ├── ExperienceLinkedInStep.tsx # Screen H (Lifter) — years + LinkedIn URL
 │   │           │   └── SummaryStep.tsx          # Final step — confirm + submit
-│   │           └── VerificationPendingScreen.tsx # Post-Lifter/Dual onboarding state (FR-021)
+│   │           └── VerificationPendingScreen.tsx # Post-Lifter/"Both" onboarding state (FR-021)
 │   │
 ├── backend/
 │   ├── src/
@@ -138,16 +151,17 @@ apps/
 │   │   │   └── webhooks/
 │   │   │       └── clerk.ts                     # POST /api/webhooks/clerk (Svix-verified)
 │   │   ├── services/
-│   │   │   └── onboarding.service.ts            # Business logic: save all path data, set claim
+│   │   │   └── onboarding.service.ts            # Saves profile + preferences + service_offerings in transaction; handles both_riser_phase / both_lifter_phase
 │   │   └── db/
 │   │       └── schema/
-│   │           └── onboarding.ts                # learning_preferences + availability_preferences tables
+│   │           ├── onboarding.ts                # learning_preferences + availability_preferences tables
+│   │           └── service-offerings.ts         # service_offerings table (NEW — multiple rows per Lifter)
 │   │
 libs/
 ├── types/
 │   └── src/
-│       └── index.ts                             # Extended: OnboardingState, LearningPreferences,
-│                                                #   AvailabilityPreferences, ClerkWebhookEvent
+│       └── index.ts                             # Extended: OnboardingState (+ both_riser/lifter paths), LearningPreferences,
+│                                                #   AvailabilityPreferences, ServiceOffering, ClerkWebhookEvent
 └── auth/
     └── src/
         └── adapter.ts                           # Extended: setOnboardingComplete(userId), logAuthEvent()
@@ -173,20 +187,22 @@ libs/
 
 1. Add `learning_preferences` table to `apps/backend/src/db/schema/onboarding.ts`
 2. Add `availability_preferences` table to the same schema file
-3. Extend `auditActionEnum` in `apps/backend/src/db/schema/audit.ts` with: `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`
-4. Add `target_role` and `target_timeline` columns to `profiles` table in `apps/backend/src/db/schema/profiles.ts`
-5. Run `drizzle-kit generate` to produce migration SQL
-6. Integration test: run new migration on clean Sprint 1 DB; verify both new tables, extended enum, new profile columns
+3. Create `apps/backend/src/db/schema/service-offerings.ts` — `service_offerings` table: `id UUID PK`, `lifter_id UUID FK → users(id)`, `title VARCHAR(100) NOT NULL`, `category VARCHAR(30) CHECK (category IN ('career_coaching','interview_prep','skill_building','resume_review','mock_interview'))`, `duration_minutes INTEGER`, `price_inr INTEGER`, `description TEXT`, `delivery_format VARCHAR(30)`, `is_active BOOLEAN NOT NULL DEFAULT true`, `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`; index on `(lifter_id, is_active)`
+4. Extend `auditActionEnum` in `apps/backend/src/db/schema/audit.ts` with: `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`
+5. Add to `profiles` in `apps/backend/src/db/schema/profiles.ts`: `target_role VARCHAR(100)`, `target_timeline VARCHAR(50)`, `career_ambition TEXT`, `industry VARCHAR(100)`, `professional_function VARCHAR(100)`, `resume_parsed BOOLEAN NOT NULL DEFAULT false`, `key_achievements TEXT`, `certifications JSONB NOT NULL DEFAULT '[]'`; **do NOT add `skills_to_develop` here** — it is AI-populated by the Sprint 6 trajectory engine
+6. Run `drizzle-kit generate` to produce migration SQL
+7. Integration test: run new migration on clean Sprint 1 DB; verify all new tables, extended enum, all new profile columns, `service_offerings` table supports multiple rows per Lifter
 
 ### Phase B: Shared Types Extension
 
 **Order**: `libs/types` must be updated before any component or service uses the new types.
 
 1. Add `LearningPreferencesSchema` + `AvailabilityPreferencesSchema` Zod schemas to `libs/types/src/index.ts`
-2. Add `OnboardingStateSchema` (step index, path, per-step data) to `libs/types/src/index.ts`
-3. Add `ClerkWebhookEventSchema` for all 5 event types to `libs/types/src/index.ts`
-4. Add `OnboardingCompleteRequestSchema` and `OnboardingStatusResponseSchema` to `libs/types/src/index.ts`
-5. Unit tests: Zod schemas parse valid payloads and reject invalid ones for each new type
+2. Add `ServiceOfferingSchema` — validates title (required), category (enum of 5 values), duration_minutes, price_inr, description, delivery_format; add `ServiceOfferingsPayloadSchema` (array of ServiceOffering, min 1 for Lifter submission)
+3. Add `OnboardingStateSchema` (step index, path: `'riser' | 'lifter' | 'both_riser_phase' | 'both_lifter_phase'`, per-step data including `resume_parsed`, `career_ambition`, `industry`, `professional_function`, `accomplishments`, `certifications`, `service_offerings`) to `libs/types/src/index.ts`
+4. Add `ClerkWebhookEventSchema` for all 5 event types to `libs/types/src/index.ts`
+5. Add `OnboardingCompleteRequestSchema` (extended with Lifter fields: service_offerings array) and `OnboardingStatusResponseSchema` to `libs/types/src/index.ts`
+6. Unit tests: Zod schemas parse valid payloads and reject invalid ones for each new type; ServiceOffering schema rejects empty title
 
 ### Phase C: Auth Adapter Extension
 
@@ -201,13 +217,16 @@ libs/
 **Order**: Routes depend on services; webhook handler depends on Svix and auth adapter.
 
 1. Write `apps/backend/src/services/onboarding.service.ts`:
-   - `completeOnboarding(db, userId, path, data)` — calls `requireConsent()`, writes profile + preferences in a single transaction, creates verification record for Lifter/Dual, calls `adapter.setOnboardingComplete(userId)`
-2. Write `POST /api/onboarding/complete` and `GET /api/onboarding/status` in `apps/backend/src/routes/onboarding.ts`
+   - `completeRiserOnboarding(db, userId, data)` — calls `requireConsent()`, writes profile (including `career_ambition`, `industry`, `professional_function`, `resume_parsed`) + learning_preferences in a single transaction; does NOT populate `skills_to_develop`; calls `adapter.setOnboardingComplete(userId)` only for standalone Riser (not for `both_riser_phase`)
+   - `completeLifterOnboarding(db, userId, data)` — calls `requireConsent()`, writes profile (background, key_achievements, certifications) + availability_preferences + service_offerings rows (multiple INSERT) + expertise areas in a single transaction; creates verification record; calls `adapter.setOnboardingComplete(userId)`
+   - `completeBothRiserPhase(db, userId, data)` — same as `completeRiserOnboarding` but sets `onboarding_phase = 'both_lifter_phase'` instead of marking complete
+   - `getBothPrefilledData(db, userId)` — returns role + company from completed Riser profile for pre-fill in Lifter phase
+2. Write `POST /api/onboarding/complete` and `GET /api/onboarding/status` in `apps/backend/src/routes/onboarding.ts`; `status` response includes `onboarding_phase` for "Both" users
 3. Write `POST /api/webhooks/clerk` in `apps/backend/src/routes/webhooks/clerk.ts`:
    - Verifies Svix signature via `svix.Webhook.verify()`
    - Maps each Clerk event type to `auditActionEnum` value
    - Calls `adapter.logAuthEvent()` for sign-in, sign-out, sign-up, token-refresh
-4. Integration tests: complete-onboarding endpoint (happy path, missing consent, invalid payload); webhook handler (each of 4 deliverable event types, invalid signature rejects)
+4. Integration tests: Riser complete-onboarding (happy path, missing consent, `skills_to_develop` NOT in saved profile); Lifter complete-onboarding (service_offerings rows created); "Both" Phase 1 → status shows `both_lifter_phase`; webhook handler (each of 4 deliverable event types, invalid signature rejects)
 
 ### Phase E: Onboarding Gate (Next.js Middleware)
 
@@ -225,9 +244,9 @@ libs/
 
 1. Write `apps/frontend/src/stores/onboarding.store.ts`:
    - `persist` middleware with `localStorage` storage, key `onboarding_${userId}`, `skipHydration: true`
-   - State: `step`, `path`, `data` (partial per-step payloads), `clearStorage()` action
-   - `partialize`: exclude no fields (entire onboarding state is safe for localStorage)
-2. Unit tests: `advanceStep` increments `step`; `setPath` sets path; `updateStepData` merges data; `clearStorage` removes the localStorage key; store rehydrates from stored value on `useHydrate()` call
+   - State: `step`, `path` (`'riser' | 'lifter' | 'both_riser_phase' | 'both_lifter_phase'`), `data` (partial per-step payloads including `resumeParsed`, `careerAmbition`, `industry`, `professionalFunction`, `accomplishments`, `certifications`, `serviceOfferings`), `clearStorage()` action
+   - `partialize`: exclude no fields
+2. Unit tests: `advanceStep` increments `step`; `setPath` sets path; `updateStepData` merges data; `clearStorage` removes the localStorage key; store rehydrates from stored value on `useHydrate()` call; `setPath('both_riser_phase')` transitions correctly to `'both_lifter_phase'` after Riser completion
 
 ### Phase G: Step Components (Riser Path)
 
@@ -235,26 +254,28 @@ libs/
 
 1. Write `StepTransition.tsx` — wraps children in `div` with Tailwind CSS `opacity + translateX` classes; `direction` prop (`1` = forward, `-1` = backward) determines initial class
 2. Write `ProgressBar.tsx` — renders "Step X of Y" using store step + path total
-3. Write `ConsentStep.tsx` — RHF form, Zod schema, unchecked checkbox (FR-002); "Continue" disabled until checked; calls backend `POST /api/onboarding/consent` (or writes via `POST /api/onboarding/complete` on step 0 advance)
-4. Write `TypeSelectionStep.tsx` — 3 radio-style buttons; sets `path` in Zustand store
-5. Write `RoleCompanyStep.tsx` — 2 text fields; RHF + Zod validation on blur
-6. Write `CareerGoalStep.tsx` — `target_role` text + `target_timeline` select; RHF + Zod
-7. Write `SkillsStep.tsx` — Headless UI `Combobox multiple={true}` for current skills + skills to develop; values from `SKILLS_TAXONOMY` constant
+3. Write `ConsentStep.tsx` — RHF form, Zod schema, unchecked checkbox (FR-002); "Continue" disabled until checked
+4. Write `TypeSelectionStep.tsx` — 3 radio-style buttons; sets `path` to `'riser'`, `'lifter'`, or `'both_riser_phase'` in Zustand store
+5. Write `RoleCompanyStep.tsx` — current role + company text fields; resume upload zone (drag-and-drop + file picker, PDF/DOCX); on upload: calls `POST /api/onboarding/parse-resume` (new endpoint); on success: auto-fills role/company/skills with "From Resume" indicator; on failure: toast notification, manual entry continues; RHF + Zod; for "Both" Lifter phase: pre-fills from Riser profile data
+6. Write `CareerGoalStep.tsx` — target role tag chips (from `SKILLS_TAXONOMY` roles constant) + free-text fallback; optional `career_ambition` free-text field with placeholder example; `target_timeline` select; RHF + Zod
+7. Write `SkillsIndustryStep.tsx` — tag grid for current skills (multi-select from `SKILLS_TAXONOMY`); `industry` dropdown from curated list; `professional_function` dropdown from curated list; **no `skills_to_develop` field**
 8. Write `LearningPrefsStep.tsx` — radio group (structured/conversational/hands-on) + frequency select
-9. Write `SummaryStep.tsx` (Riser variant) — read-only summary; on confirm: calls `POST /api/onboarding/complete`, clears localStorage store, redirects to `/home`
-10. Component tests: each step renders correct fields; "Next" disabled until valid; back button restores store state; `StepTransition` applies correct CSS class for direction
+9. Write `SummaryStep.tsx` (Riser variant) — read-only summary; on confirm: calls `POST /api/onboarding/complete`, clears localStorage store, routes to trajectory generation loading screen (or initiates `both_lifter_phase` for "Both" users)
+10. Component tests: each step renders correct fields; `SkillsIndustryStep` does NOT render `skills_to_develop` selector; resume upload shows auto-fill indicators on success; "Next" disabled until valid; back button restores store state
 
-### Phase H: Step Components (Lifter and Dual)
+### Phase H: Step Components (Lifter Path — includes "Both" Lifter Phase)
 
-**Order**: Reuses all Riser steps above; adds Lifter-specific steps.
+**Order**: Reuses `RoleCompanyStep` above (with pre-fill for "Both" users); adds Lifter-specific steps.
 
-1. Write `ExpertiseStep.tsx` — Headless UI `Combobox multiple={true}` for industries, functions, mentoring skills
-2. Write `ExperienceLinkedInStep.tsx` — `years_experience` number input + `linkedin_url` text field; LinkedIn URL pattern validation (`https://linkedin.com/in/*`)
-3. Write `BioStep.tsx` — `textarea`; min 100 / max 500 char validation; client-side quality indicator (character count tier + word diversity heuristic)
-4. Write `AvailabilityStep.tsx` (Lifter path only) — multi-select days of week + IANA timezone combobox + max sessions/week number
-5. Write `SummaryStep.tsx` (Lifter/Dual variant) — read-only summary; on submit: calls `POST /api/onboarding/complete`, clears store, redirects to verification-pending screen
-6. Write `VerificationPendingScreen.tsx` — displays 24-48 hour review message; status badge visible; read-only Riser browse available
-7. Component tests: bio step shows char count; LinkedIn URL field rejects non-LinkedIn URLs; availability step persists day selections
+1. Write `AccomplishmentsStep.tsx` — `key_achievements` textarea (max 1000 chars); `accomplishments` pre-prompted tag chips (multi-select) + free-text "Add custom" input; `certifications` pre-filled tag chips + free-text input; RHF + Zod
+2. Write `ExpertiseStep.tsx` — Headless UI `Combobox multiple={true}` for expertise areas (hard cap: 5 selections; counter shown); industries (multi-select, same taxonomy as Riser); advisory functions
+3. Write `ServiceOfferingsStep.tsx` — multi-offering builder: renders list of added offerings; "Add Offering" opens inline form (title required, category chip, duration, price, description, delivery format); add/remove/reorder; at least 1 offering required for Lifter submission; stores as `serviceOfferings` array in Zustand store
+4. Write `AvailabilityStep.tsx` — multi-select days of week + IANA timezone combobox + max sessions/week number
+5. Write `ExperienceLinkedInStep.tsx` — `years_experience` number input + `linkedin_url` text field; LinkedIn URL pattern validation (`https://linkedin.com/in/*`)
+6. Write `BioStep.tsx` — `textarea`; min 100 / max 500 char validation; client-side quality indicator (character count tier + word diversity heuristic)
+7. Write `SummaryStep.tsx` (Lifter variant) — read-only summary including offerings list; on submit: calls `POST /api/onboarding/complete`, clears store, redirects to verification-pending screen
+8. Write `VerificationPendingScreen.tsx` — displays 24-48 hour review message; for "Both" users: banner prompts them to explore as a Riser while waiting; status badge visible in header
+9. Component tests: `AccomplishmentsStep` renders all 3 sub-fields; `ServiceOfferingsStep` blocks "Next" if no offerings added; `ExpertiseStep` blocks more than 5 selections; bio step shows char count; LinkedIn URL field rejects non-LinkedIn URLs
 
 ### Phase I: Onboarding Layout + Dynamic Step Router
 
@@ -298,17 +319,38 @@ All tests follow TDD (Red-Green-Refactor per Constitution Principle XIV).
 
 ## Definition of Done
 
-- [ ] `learning_preferences` and `availability_preferences` tables exist with correct FK constraints on fresh migration
+**DB + Schema**
+- [ ] `learning_preferences`, `availability_preferences`, and `service_offerings` tables exist with correct FK constraints on fresh migration
+- [ ] `profiles` table has `industry`, `professional_function`, `career_ambition`, `resume_parsed`, `key_achievements`, `certifications` columns; `skills_to_develop` is NOT populated by onboarding service
 - [ ] `audit_logs` `action` enum includes all 5 auth event types
+- [ ] `service_offerings` table supports multiple rows per Lifter (integration test inserts 2 rows for same lifter_id)
+
+**Auth + Compliance**
 - [ ] `POST /api/onboarding/complete` rejects if no consent record exists for the user
 - [ ] `POST /api/webhooks/clerk` rejects with 400 on invalid Svix signature
 - [ ] All 5 auth event types produce audit records containing only permitted fields
-- [ ] Riser flow (consent → summary → confirm) redirects to `/home` with profile data saved
-- [ ] Lifter flow (consent → summary → submit) creates pending verification record + shows Verification Pending screen
-- [ ] Dual path collects role/company exactly once and follows 9-step sequence
+- [ ] No PII in audit log records beyond `user_id` (schema-level assertion test passes)
+
+**Riser Flow**
+- [ ] Riser Screen A: resume upload auto-fills role/company/skills on success; fallback toast on failure; LinkedIn pre-fill works
+- [ ] Riser Screen B: career_ambition optional field saved to profile; target_role and timeline saved
+- [ ] Riser Screen C: `skills_to_develop` selector NOT present; industry and professional_function saved to profile
+- [ ] Riser flow (consent → summary → confirm) routes to trajectory generation loading screen; profile data saved
+
+**Lifter Flow**
+- [ ] Lifter Accomplishments step saves key_achievements, accomplishment tags, certifications
+- [ ] Service Offerings step: at least 1 offering required; multiple offerings saved as separate `service_offerings` rows
+- [ ] Expertise areas hard cap at 5 enforced client-side and backend-side
+- [ ] Lifter flow creates pending verification record + shows Verification Pending screen
+
+**"Both" Flow**
+- [ ] "Both" user completes full Riser flow → automatically routes to Lifter flow with role/company pre-filled
+- [ ] `onboarding_phase` transitions correctly: `both_riser_phase` → `both_lifter_phase` → complete
+- [ ] "Both" user closes app between phases; on return resumes at correct Lifter phase step
+
+**Cross-Cutting**
 - [ ] Browser close and reopen mid-flow returns user to exact step with all data intact
 - [ ] Back button on every step restores previous step data
 - [ ] Onboarding gate (`middleware.ts`) redirects incomplete users; passes completed users
 - [ ] All tests pass with ≥80% backend / ≥70% frontend coverage
 - [ ] No direct Clerk SDK imports outside `libs/auth` (CI lint check passes)
-- [ ] No PII in audit log records beyond `user_id` (schema-level assertion test passes)
