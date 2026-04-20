@@ -7,7 +7,15 @@
 
 ## Summary
 
+**Updated 2026-04-20** (alignment pass — source of truth: docs/user-stories-phase-1-revised.csv)
+
 Deliver the Home Dashboard (`/home`) and Rise/Trajectory page (`/rise`) for all three user types on the LYFTRR platform. This sprint introduces 5 new DB tables (`career_trajectories`, `trajectory_milestones`, `legacy_trajectories`, `legacy_milestones`, `activity_feed`), extends the `profiles` table with XP, streak, and Lifter stats columns, and adds 3 new constants files (`skills.ts`, `xp-levels.ts`, `session-value.ts`). The backend exposes two new aggregated API endpoints (`GET /api/home`, `GET /api/rise`) rendered server-side via React Server Components. Client-side Zustand state manages the Dual user view toggle without a page reload. All trajectory and seed data is static in Sprint 3; Gemini AI trajectory generation is deferred to Sprint 6.
+
+**Alignment changes from CSV (2026-04-20)**:
+- Riser Home (Screen I): adds Trajectory Summary Widget, Skill Progress Snapshot, Recommended Mentors section, Community Feed (platform-wide); renames "Priority Actions" → "Weekly Actions"; "Value unlocked today" → "Value Unlocked" (cumulative milestone-based)
+- Lifter Home (Screen J): complete redesign — Skills in Demand, Value Created Overview, Pending Requests (seeded/stubbed), Profile Strength; removes Lives Impacted / Legacy Score / return rate % from Home (those remain on Rise page)
+- New components: `TrajectorySummaryWidget`, `SkillProgressSnapshot`, `RecommendedMentors`, `CommunityFeed`, `SkillsInDemand`, `ValueCreatedOverview`, `PendingRequests`, `ProfileStrength`
+- Seed data extended: recommended mentors rows, skill progress rows, community feed rows (platform-wide), weekly actions rows, pending requests rows
 
 ---
 
@@ -144,17 +152,23 @@ apps/
         │   └── view-toggle.store.ts       # Zustand: Dual toggle state (growth/impact) [NEW]
         └── components/
             ├── home/
-            │   ├── ProgressCard.tsx       # XP bar, level, streak (Riser/Dual) [NEW]
-            │   ├── RoiWidget.tsx          # "Value unlocked today" (Riser/Dual growth) [NEW]
-            │   ├── ImpactWidget.tsx       # Lives Impacted, Value Created (Lifter/Dual impact) [NEW]
-            │   ├── StreakWidget.tsx        # Current streak, longest streak (Riser/Dual) [NEW]
-            │   ├── PriorityActions.tsx    # 3 static action cards (all users) [NEW]
-            │   ├── DualViewToggle.tsx     # "My Growth / My Impact" toggle (Dual only) [NEW]
+            │   ├── ProgressCard.tsx           # XP bar, level, streak (Riser/Dual) [NEW]
+            │   ├── ValueUnlockedCard.tsx       # Cumulative milestone-based career value (Riser/Dual) [NEW — replaces RoiWidget]
+            │   ├── StreakWidget.tsx            # Current streak, longest streak (Riser/Dual) [NEW]
+            │   ├── TrajectorySummaryWidget.tsx # Current stage, next milestone, overall % (Riser/Dual) [NEW]
+            │   ├── SkillProgressSnapshot.tsx  # 2-3 skills in progress with level indicators (Riser/Dual) [NEW]
+            │   ├── RecommendedMentors.tsx     # 3-5 seeded Lifter match cards (Riser/Dual) [NEW]
+            │   ├── WeeklyActions.tsx          # 3 seeded action suggestion cards (all users) [NEW — replaces PriorityActions]
+            │   ├── CommunityFeed.tsx          # Platform-wide activity feed (all users) [NEW — replaces ActivityFeed in content area]
+            │   ├── SkillsInDemand.tsx         # Trending skill tags for Lifter (Lifter/Dual impact) [NEW]
+            │   ├── ValueCreatedOverview.tsx   # Total + monthly value created (Lifter/Dual impact) [NEW — replaces ImpactWidget]
+            │   ├── PendingRequests.tsx        # Pending session requests with Accept/Decline stubs (Lifter/Dual impact) [NEW]
+            │   ├── ProfileStrength.tsx        # Completeness score + 2-3 tips (Lifter/Dual impact) [NEW]
+            │   ├── DualViewToggle.tsx         # "My Growth / My Impact" toggle (Dual only) [NEW]
             │   └── sidebar/
-            │       ├── QuickStats.tsx     # Stats panel (desktop) [NEW]
-            │       ├── UpcomingSession.tsx # Session card + Join button [NEW]
-            │       ├── ActivityFeed.tsx   # Last 5 events [NEW]
-            │       └── MobileStatsStrip.tsx # Stats above content on mobile [NEW]
+            │       ├── QuickStats.tsx         # Stats panel (desktop) [NEW]
+            │       ├── UpcomingSession.tsx    # Session card + Join button [NEW]
+            │       └── MobileStatsStrip.tsx   # Stats above content on mobile [NEW]
             └── rise/
                 ├── TrajectoryTimeline.tsx # CSS Flexbox milestone timeline [NEW]
                 ├── MilestoneCard.tsx      # Individual milestone (locked/unlocked) [NEW]
@@ -194,8 +208,13 @@ No constitution violations. No complexity entries required.
 
 1. Add Zod schemas and TypeScript types for all contracts in `home-api.ts` to `libs/types/src/index.ts`:
    - `HomeResponseSchema`, `RiserHomeDataSchema`, `LifterHomeDataSchema`, `DualHomeDataSchema`
-   - `UpcomingSessionDataSchema`, `ActivityFeedItemDataSchema`, `QuickStatsDataSchema`
-   - `XpProgressDataSchema`, `RoiTodayDataSchema`, `StreakDataSchema`, `LifterImpactDataSchema`
+   - `UpcomingSessionDataSchema`, `CommunityFeedItemDataSchema`, `QuickStatsDataSchema`
+   - `XpProgressDataSchema`, `ValueUnlockedCardDataSchema`, `StreakDataSchema`
+   - `TrajectorySummaryDataSchema`, `SkillProgressItemSchema` (skill key + level enum)
+   - `RecommendedMentorSchema` (lifter_id, name, avatar_url, expertise_areas, match_score)
+   - `WeeklyActionCardSchema` (title, description, cta_label, cta_route)
+   - `SkillInDemandSchema`, `ValueCreatedOverviewSchema`, `PendingSessionRequestSchema`
+   - `ProfileStrengthDataSchema` (score 0–100, tips string[])
 2. Add Zod schemas for all contracts in `rise-api.ts`:
    - `RiseResponseSchema`, `RiserRiseDataSchema`, `LifterRiseDataSchema`, `DualRiseDataSchema`
    - `TrajectoryMilestoneDataSchema`, `SkillsGapDataSchema`, `CareerTrajectoryDataSchema`
@@ -207,15 +226,17 @@ No constitution violations. No complexity entries required.
 **Order**: Services depend on DB schema (Phase A) and shared types (Phase B).
 
 1. Write `apps/backend/src/services/home.service.ts`:
-   - `buildRiserHomeData(db, userId)` — loads profile, computes daily ROI from sessions, fetches activity feed, upcoming session
-   - `buildLifterHomeData(db, userId)` — loads Lifter stats from profile, upcoming sessions, activity feed
+   - `buildRiserHomeData(db, userId)` — loads profile (XP, streak, current_skills, plan), trajectory summary, skill progress snapshot (seeded), recommended mentors (seeded), weekly actions (seeded), community feed (last 5 platform-wide events), upcoming session, quick stats; does NOT compute daily ROI from sessions × ₹1,500
+   - `computeValueUnlocked(db, userId)` — sums `trajectory_milestones.career_value_inr` for completed milestones for this user
+   - `buildLifterHomeData(db, userId)` — loads skills in demand (seeded), value created overview (aggregate sessions), pending requests (sessions with status='pending'), profile strength (computed from profile fields), upcoming session, quick stats
+   - `computeProfileStrength(profile, serviceOfferingsCount)` — pure function: score = completeness %; tips = templated strings for missing fields; covered by unit tests
    - `buildDualHomeData(db, userId)` — loads both Riser and Lifter panel data
    - `buildHomeData(db, userId, userType)` — dispatcher calling the correct builder
 2. Write `apps/backend/src/services/rise.service.ts`:
    - `buildCareerTrajectoryData(db, userId)` — loads `career_trajectories` + milestones + skills gap
-   - `buildLegacyTrajectoryData(db, userId)` — loads `legacy_trajectories` + legacy milestones
+   - `buildLegacyTrajectoryData(db, userId)` — loads `legacy_trajectories` + legacy milestones + value created
    - `buildRiseData(db, userId, userType)` — dispatcher
-3. Unit tests: each service function returns correctly shaped data for seeded fixtures; `TRAJECTORY_NOT_FOUND` error thrown correctly when no trajectory row exists
+3. Unit tests: each service function returns correctly shaped data for seeded fixtures; `TRAJECTORY_NOT_FOUND` error thrown correctly; `computeProfileStrength` returns 100 for complete profile, correct score + tips for partial profile; `computeValueUnlocked` returns 0 for no completed milestones
 
 ### Phase D: Backend Routes
 
@@ -237,10 +258,15 @@ No constitution violations. No complexity entries required.
 
 1. Write `apps/backend/src/db/seed/sprint3.ts`:
    - Seeds 3 test users (Priya/Riser, Arjun/Lifter, Ritu/Dual) via existing Sprint 2 seed or extending it
-   - Seeds `profiles` extended columns (XP, streak, Lifter stats, current_skills)
-   - Seeds `career_trajectories` + 5 `trajectory_milestones` for Priya and Ritu
+   - Seeds `profiles` extended columns (XP, streak, Lifter stats, current_skills, expertise_areas)
+   - Seeds `career_trajectories` + 5 `trajectory_milestones` (each with `career_value_inr` field) for Priya and Ritu
    - Seeds `legacy_trajectories` + 4 `legacy_milestones` for Arjun and Ritu
-   - Seeds 5 `activity_feed` rows per user
+   - Seeds 5 `activity_feed` rows as platform-wide community events (not user-scoped personal events)
+   - Seeds 3 `weekly_action_cards` rows per Riser user (Priya, Ritu)
+   - Seeds 3 `recommended_mentor_rows` linking Priya → Arjun + 2 other seeded Lifters with match scores
+   - Seeds 3 `skill_progress_items` per Riser user (e.g., Python/Intermediate, SQL/Beginner, Communication/Advanced)
+   - Seeds 3 `skills_in_demand` rows for Arjun (Lifter) linked to his expertise areas
+   - Seeds 2 `sessions` rows with `status = 'pending'` for Arjun as the Lifter (pending requests from Risers)
    - Seeds upcoming session record in `sessions` for Priya (2 hours from seed time)
 2. Integration test: seed runs idempotently (running twice produces the same state, no duplicate rows)
 
@@ -260,20 +286,35 @@ No constitution violations. No complexity entries required.
 
 1. Write `MobileStatsStrip.tsx` — renders `QuickStatsData` as a horizontal strip; visible only at `< 1024px`
 2. Write `ProgressCard.tsx` — receives `XpProgressData`; renders level name, XP bar (`currentXp / nextLevelThreshold` ratio), streak flame icon
-3. Write `RoiWidget.tsx` — receives `RoiTodayData`; renders "Value unlocked today: ₹X,XXX"; uses `SESSION_VALUE_INR` constant for display note
-4. Write `ImpactWidget.tsx` — receives `LifterImpactData`; renders Lives Impacted, Value Created (total + month), return rate %, Legacy Score
-5. Write `StreakWidget.tsx` — receives `StreakData`; renders current streak, longest streak, last active date
-6. Write `PriorityActions.tsx` — renders 3 static action cards (hardcoded stub content in this component only — no constant needed as they are one-off static stubs)
-7. Write `DualViewToggle.tsx` — "My Growth / My Impact" tab buttons; reads/sets store `activeView`
-8. Write sidebar: `QuickStats.tsx`, `UpcomingSession.tsx` (with empty state), `ActivityFeed.tsx`
-9. Write `apps/frontend/src/app/(protected)/home/page.tsx` — async RSC; calls `GET /api/home` server-side; conditionally renders Riser/Lifter/Dual layout
-10. Component tests (React Testing Library):
+3. Write `ValueUnlockedCard.tsx` — receives `ValueUnlockedCardData`; renders "Career value unlocked: ₹X,XX,XXX" (cumulative milestone-based, NOT daily sessions × ₹1,500)
+4. Write `StreakWidget.tsx` — receives `StreakData`; renders current streak, longest streak, last active date
+5. Write `TrajectorySummaryWidget.tsx` — receives `TrajectorySummaryData`; renders stage name, next milestone title, progress %; wraps in `<Link href="/rise">` for navigation
+6. Write `SkillProgressSnapshot.tsx` — receives `SkillProgressItem[]`; resolves display names via `SKILLS[key].label`; renders 2–3 skill rows with level indicator badges; no hardcoded skill strings
+7. Write `RecommendedMentors.tsx` — receives `RecommendedMentor[]`; renders 3–5 Lifter cards (name, avatar, expertise tags, match score %); each card is `<Link href="/connect/{lifterId}">` for navigation; empty state if array is empty
+8. Write `WeeklyActions.tsx` — receives `WeeklyActionCard[]`; renders 3 action suggestion cards with CTA buttons; content from seeded data (NOT hardcoded in component)
+9. Write `CommunityFeed.tsx` — receives `CommunityFeedItem[]`; renders last 5 platform-wide activity events with actor name/avatar, event type icon, description, and timestamp; empty state if array is empty
+10. Write `SkillsInDemand.tsx` — receives `SkillInDemand[]`; resolves skill display names via `SKILLS[key].label`; renders 3–5 trending skill chips with demand level indicator
+11. Write `ValueCreatedOverview.tsx` — receives `ValueCreatedOverviewData`; renders total value created (all time) and this month; uses "value created" language per constitution guide
+12. Write `PendingRequests.tsx` — receives `PendingSessionRequest[]`; renders each request with Riser name/avatar, topic, time, and Accept/Decline buttons (UI stubs — onClick shows "Coming in Sprint 5" toast); empty state if array is empty
+13. Write `ProfileStrength.tsx` — receives `ProfileStrengthData`; renders circular score (0–100) and 2–3 tip strings; empty tips array renders nothing
+14. Write `DualViewToggle.tsx` — "My Growth / My Impact" tab buttons; reads/sets store `activeView`
+15. Write sidebar: `QuickStats.tsx`, `UpcomingSession.tsx` (with empty state)
+16. Write `apps/frontend/src/app/(protected)/home/page.tsx` — async RSC; calls `GET /api/home` server-side; conditionally renders Riser / Lifter / Dual layout
+17. Component tests (React Testing Library):
     - `ProgressCard` renders correct level + XP ratio for seed data
-    - `RoiWidget` renders ₹3,000 for 2 sessions
-    - `ImpactWidget` renders Lives Impacted and Value Created
+    - `ValueUnlockedCard` renders cumulative milestone value (NOT sessions × ₹1,500); does NOT accept `sessions_today` prop
+    - `TrajectorySummaryWidget` renders stage name + progress % and has `<Link href="/rise">`
+    - `SkillProgressSnapshot` resolves skill labels via SKILLS constant; no hardcoded skill strings (grep test)
+    - `RecommendedMentors` renders 3 cards for seed data; renders empty state for empty array
+    - `WeeklyActions` renders 3 card titles from prop data (not hardcoded)
+    - `CommunityFeed` renders 5 platform-wide events; renders empty state
+    - `SkillsInDemand` resolves skill labels via SKILLS constant; renders for Lifter view only
+    - `ValueCreatedOverview` renders total + monthly; does NOT use "earnings" word (snapshot test)
+    - `PendingRequests` renders Accept/Decline buttons; empty state renders; button onClick shows sprint-5 toast
+    - `ProfileStrength` renders score + tips; hides tips section when tips array is empty
     - `DualViewToggle` switches panel on click
     - `UpcomingSession` renders empty state when `null`
-    - `MobileStatsStrip` visible at 375px, `QuickStats` visible at 1024px
+    - `MobileStatsStrip` visible at 375px, `QuickStats` sidebar visible at 1024px
 
 ### Phase H: Frontend — Rise Page
 
@@ -335,17 +376,33 @@ All tests follow TDD (Red-Green-Refactor per Constitution Principle XIV).
 
 ## Definition of Done
 
+**DB + Schema**
 - [ ] `career_trajectories`, `trajectory_milestones`, `legacy_trajectories`, `legacy_milestones`, `activity_feed` tables exist with correct FK constraints after migration
 - [ ] `profiles` table has all new columns (XP, streak, Lifter stats, current_skills)
 - [ ] `libs/constants/skills.ts` exports `SKILLS` keyed map; `SkillKey` type enforces valid keys
+
+**API**
 - [ ] `GET /api/home` returns correct discriminated shape for all three user types; 401 if unauthenticated
+- [ ] Riser `GET /api/home` response includes: `trajectorySummary`, `skillProgressItems`, `recommendedMentors`, `weeklyActions`, `communityFeed`, `valueUnlocked` (cumulative milestone-based); does NOT include `roi_today` or sessions × ₹1,500 calculation
+- [ ] Lifter `GET /api/home` response includes: `skillsInDemand`, `valueCreatedOverview`, `pendingRequests`, `profileStrength`; does NOT include Lives Impacted or Legacy Score
 - [ ] `GET /api/rise` returns career trajectory for Riser, legacy for Lifter, both for Dual; 404 if no trajectory
+
+**Frontend**
 - [ ] Home Dashboard renders correctly at 1280px and 375px for all three user types (no blank screens)
+- [ ] Riser Home shows: Trajectory Summary Widget, Skill Progress Snapshot, Recommended Mentors, Weekly Actions, Community Feed, Value Unlocked card (cumulative)
+- [ ] Lifter Home shows: Skills in Demand, Value Created Overview (not "Earnings"), Pending Requests with Accept/Decline stubs, Profile Strength
 - [ ] Rise page renders correctly for all three user types; Dual toggle works without page reload
 - [ ] Mobile: `MobileStatsStrip` visible at < 1024px; `QuickStats` sidebar visible at ≥ 1024px
-- [ ] `SkillsGap` component uses only `SKILLS[key].label` for display — no hardcoded strings (grep confirms)
+- [ ] `SkillsGap`, `SkillProgressSnapshot`, `SkillsInDemand` use only `SKILLS[key].label` — no hardcoded strings (grep confirms)
+- [ ] `ValueCreatedOverview` does NOT render the word "earnings" anywhere (snapshot assertion)
+- [ ] `WeeklyActions` reads card content from API prop — content is NOT hardcoded in component
 - [ ] All visual tokens use Tailwind design tokens — no hardcoded hex or pixel values in component files
-- [ ] Seed script runs idempotently; 3 test users have correct seeded data
+
+**Seed + Data**
+- [ ] Seed script runs idempotently; 3 test users (Priya/Riser, Arjun/Lifter, Ritu/Dual) have all required seeded data
+- [ ] Seed includes: recommended mentor rows, skill progress items, community feed rows (platform-wide), weekly action cards, pending session request rows (for Arjun), skills in demand rows
+
+**Quality**
 - [ ] Lighthouse ≥ 95 on `/home` and `/rise`
 - [ ] Test coverage ≥ 80% backend / ≥ 70% frontend
 - [ ] No `process.env` access outside `config.ts` files

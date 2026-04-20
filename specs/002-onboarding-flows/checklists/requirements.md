@@ -31,15 +31,20 @@
 - [x] Feature meets measurable outcomes defined in Success Criteria (SC-001 to SC-006)
 - [x] No implementation details leak into specification
 
+## Alignment with Source of Truth (2026-04-20)
+
+- [x] Resume upload on Screen A (Riser current role step) — FR-013 updated
+- [x] Career ambition free-text field (Riser aspiration step) — FR-013 updated
+- [x] `skills_to_develop` removed from user onboarding input — AI-generated, not user-entered; FR-013 updated, Assumptions updated
+- [x] Lifter Accomplishments step added (Screen D: key achievements, accomplishment tags, certifications) — FR-014 updated, US4 updated
+- [x] Lifter Service Offerings multi-offering builder added — FR-014 updated, US4 updated, ServiceOffering entity added
+- [x] "Both" role flow changed to sequential (Riser first → Lifter queued) — FR-015 rewritten, US5 rewritten
+
 ## Notes
 
-- 2 NEEDS CLARIFICATION markers remain — spec is NOT ready for `/speckit-plan` until resolved:
-  1. **Edge case**: consent withdrawal behavior during the consent step (options A/B/C presented)
-  2. **FR-015**: Dual path exact step sequence and total count (required for accurate progress bar)
-- SC-007 was removed during drafting; LinkedIn URL is assumed required (documented in Assumptions)
-- Auth event audit logging (US6/FR-017) is a cross-cutting compliance requirement rooted in SOC 2 — it is treated as P1 alongside the onboarding paths
-- LearningPreferences and AvailabilityPreferences are new entities requiring schema planning — the Sprint 1 profiles schema does not cover these fields
-- All 2 clarifications applied on 2026-04-17:
-  1. Consent withdrawal → Option A: immediate redirect to sign-in, no data retained
-  2. Dual path step count → 9 steps (1–9); consent is step 0 (not counted); availability omitted
+- All original 2 clarifications (2026-04-17) resolved; 6 alignment fixes applied (2026-04-20)
+- Auth event audit logging (US6/FR-017) is a cross-cutting compliance requirement rooted in SOC 2 — treated as P1
+- ServiceOffering entity is NEW — requires new DB table; must support multiple rows per Lifter from day one
+- `skills_to_develop` column on `profiles` must NOT be populated during onboarding; it is populated by the Sprint 6 AI trajectory engine
+- "Both" sequential flow requires `onboarding_phase` tracking on User/OnboardingState to resume correctly
 - All checklist items pass. Spec is ready for `/speckit-plan`.

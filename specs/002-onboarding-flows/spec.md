@@ -74,88 +74,126 @@ selection.
 
 ### User Story 3 — Riser Onboarding (Priority: P1)
 
-A growth-focused professional completes a 7-screen onboarding flow capturing their
-career context, goals, skills, and learning preferences. After confirming their
-summary, they are taken directly to the main application home screen and can use the
-platform immediately.
+A growth-focused professional completes a 5-screen onboarding flow (after consent and
+role selection) capturing their career context, goals, skills, industry, and learning
+preferences. After confirming their summary, they are taken directly to the AI trajectory
+generation loading screen and can use the platform immediately.
 
 **Why this priority**: The Riser path is the simplest complete path — no verification
 required, immediate access granted. It unblocks the broadest user segment first.
 
-**Independent Test**: A Riser completes all 7 screens (consent → type → role/company →
-goal → skills → learning style → summary). After confirming, they land on the Home screen.
-Their profile has all submitted data. The back button works at every step without data loss.
+**Independent Test**: A Riser completes all screens (consent → type → role/company with
+optional resume upload → career aspiration with career ambition field → current skills +
+industry/function → learning style → summary → trajectory generation). After confirming,
+the trajectory generation loading screen appears. Profile has all submitted data. "Skills
+to develop" does NOT appear in the onboarding flow.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Riser enters their current role and company and advances, **When** the
-   next step renders, **Then** the career goal step is shown and previously entered data
-   is preserved
-2. **Given** a Riser is on the skills step, **When** they select from the platform
-   taxonomy, **Then** both "current skills" and "skills to develop" are selectable from
-   the same taxonomy list
-3. **Given** a Riser reaches the summary step and confirms, **When** submission completes,
-   **Then** their profile is saved and they are redirected to the Home screen
-4. **Given** a Riser presses the back button on step 4, **When** they return to step 3,
+1. **Given** a Riser is on Screen A (current role), **When** they upload a PDF/DOCX
+   resume, **Then** the parser auto-fills current role, company, and current skills with
+   a "From Resume" indicator on each field; if parsing fails, a toast notifies the user
+   and fields remain manually editable
+2. **Given** a Riser is on Screen A and has signed in with LinkedIn, **When** the step
+   renders, **Then** the current role and company fields are pre-filled from the LinkedIn
+   profile and the resume upload zone is de-emphasised
+3. **Given** a Riser enters their career aspiration (Screen B), **When** they open the
+   screen, **Then** an optional career ambition free-text field is displayed alongside
+   the target role tag chips and timeline selector
+4. **Given** a Riser is on the skills step (Screen C), **When** they interact with the
+   step, **Then** they select from a grid of current skill tags, then select their
+   industry and professional function from curated dropdowns; no "skills to develop"
+   selector is present
+5. **Given** a Riser reaches the summary step and confirms, **When** submission
+   completes, **Then** their profile is saved and they are redirected to the trajectory
+   generation loading screen (not the Home screen directly)
+6. **Given** a Riser presses the back button on step 4, **When** they return to step 3,
    **Then** all data entered on step 3 is still present in the form
 
 ---
 
 ### User Story 4 — Lifter Onboarding (Priority: P1)
 
-An experienced professional completes an 8-screen onboarding flow capturing their
-expertise, experience, bio, and availability. After submitting, they enter a Verification
-Pending state and can immediately browse the platform in read-only mode while awaiting
-human review.
+An experienced professional completes a multi-screen onboarding flow capturing their
+professional background, accomplishments, expertise areas, service offerings, and bio.
+After submitting, they enter a Verification Pending state and can immediately browse
+the platform in read-only mode while awaiting human review.
 
 **Why this priority**: Lifter onboarding is required before any Lifter can offer
-mentoring. The verification step is critical to platform trust and is a pre-requisite
-for the matching system in future sprints.
+mentoring. The accomplishments and service offerings steps are critical to Riser
+discovery and booking intent.
 
-**Independent Test**: A Lifter completes all 8 screens (consent → type → role/company →
-expertise → experience/LinkedIn → bio → availability → summary). After submitting, the
-Verification Pending screen is shown. A verification record with "pending" status exists
-in the system.
+**Independent Test**: A Lifter completes all screens (consent → type → background →
+accomplishments → expertise areas → service offerings → availability → bio → summary).
+After submitting, the Verification Pending screen is shown. A verification record with
+"pending" status exists. At least one `service_offerings` row exists in the DB for the
+Lifter.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Lifter is on the bio step and types fewer than 100 characters, **When**
+1. **Given** a Lifter is on the Accomplishments step (Screen D), **When** the step
+   renders, **Then** they can enter free-text key achievements, select from pre-prompted
+   accomplishment tags (with a custom text input for unlisted ones), and add certifications
+   from pre-filled tag chips or a custom text input
+2. **Given** a Lifter is on the Service Offerings step, **When** they create an offering,
+   **Then** they must provide a title (required), category (chip from: Career Coaching,
+   Interview Prep, Skill Building, Resume Review, Mock Interview), duration, price, and
+   description; delivery format is also selectable; they can add multiple offerings
+3. **Given** a Lifter adds a second service offering, **When** they save it, **Then**
+   both offerings appear in the offerings list and both are persisted; the data model
+   supports multiple offerings per Lifter
+4. **Given** a Lifter is on the bio step and types fewer than 100 characters, **When**
    the field loses focus, **Then** an inline validation message indicates the bio is
    too short
-2. **Given** a Lifter types between 100 and 500 characters in the bio field, **When**
+5. **Given** a Lifter types between 100 and 500 characters in the bio field, **When**
    typing, **Then** the bio quality indicator updates in real time (non-blocking guidance)
-3. **Given** a Lifter reaches the summary step and submits, **When** submission
-   completes, **Then** a verification record with "pending" status is created and the
-   Verification Pending screen is displayed
-4. **Given** a Lifter is in Verification Pending state, **When** they navigate the
+6. **Given** a Lifter reaches the summary step and submits, **When** submission
+   completes, **Then** a verification record with "pending" status is created, service
+   offerings rows are written to the DB, and the Verification Pending screen is displayed
+7. **Given** a Lifter is in Verification Pending state, **When** they navigate the
    application, **Then** they see Riser content in read-only mode and a status badge
    is visible in the header
 
 ---
 
-### User Story 5 — Dual User Onboarding (Priority: P1)
+### User Story 5 — Dual User ("Both") Onboarding (Priority: P1)
 
-A professional who both wants to grow and give back completes a combined onboarding
-path covering both Riser career goals and Lifter expertise. Shared information (role
-and company) is collected once. The path ends at Verification Pending state.
+A professional who both wants to grow and give back selects "Both" at role selection
+and is routed through the full Riser onboarding first. On Riser onboarding completion,
+the Lifter onboarding flow is automatically triggered. Shared data (role, company) is
+pre-filled in the Lifter flow from the already-completed Riser profile. The Lifter flow
+ends at Verification Pending.
 
-**Why this priority**: Dual users are a high-value segment who contribute and consume
-simultaneously. The deduplication of shared steps is essential to avoid friction.
+**Why this priority**: Dual users are a high-value segment. The sequential approach
+avoids a custom merged flow that would diverge from the individually-maintained Riser
+and Lifter flows — reducing maintenance surface and ensuring both flows stay current as
+they evolve.
 
-**Independent Test**: A Dual user completes the combined path with role/company
-captured only once, all Riser growth fields and all Lifter expertise fields filled.
-Submitting creates a verification record and shows Verification Pending.
+**Independent Test**: A "Both" user completes the full Riser onboarding flow. After the
+Riser summary confirmation, the system automatically routes them to Lifter onboarding
+with role/company pre-filled. On Lifter submission, a verification record exists with
+"pending" status. The Riser profile AND all Lifter data (background, accomplishments,
+expertise, service offerings) are both written to the DB for the same user.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Dual user selects "Both" and advances, **When** the subsequent steps
-   render, **Then** the path collects Riser growth information followed by Lifter
-   expertise information — with role and company collected exactly once
-2. **Given** a Dual user completes the full path and submits, **When** submission
-   completes, **Then** a verification record with "pending" status is created
-3. **Given** a Dual user is on any step, **When** the progress bar renders, **Then**
-   it shows "Step X of 9" where X is the current numbered step (consent at step 0 is
-   not counted in the progress display total)
+1. **Given** a user selects "Both" at role selection, **When** they advance, **Then**
+   the full Riser onboarding flow begins (same screens and steps as a standalone Riser)
+2. **Given** a "Both" user completes the Riser summary and confirms, **When** submission
+   completes, **Then** the system automatically navigates to the Lifter onboarding flow
+   start with role and company pre-filled from the completed Riser profile; a banner
+   communicates "Almost there — now set up your Lifter profile"
+3. **Given** a "Both" user is in the Lifter onboarding flow, **When** they reach the
+   Background step, **Then** current role and company are pre-filled (editable); the
+   Lifter flow includes all Lifter steps: background, accomplishments, expertise areas,
+   service offerings, availability, bio, summary
+4. **Given** a "Both" user completes the Lifter flow and submits, **When** submission
+   completes, **Then** a verification record with "pending" status is created and the
+   Verification Pending screen is shown; a note prompts them to explore the platform
+   as a Riser while waiting for Lifter verification
+5. **Given** a "Both" user closes the app after completing Riser onboarding but before
+   completing Lifter onboarding, **When** they return, **Then** the Lifter onboarding
+   flow resumes at the step where they left off; Riser onboarding is already complete
 
 ---
 
@@ -261,9 +299,9 @@ Attempting to offer a session is blocked.
 - **FR-010**: Navigation between steps MUST use a directional slide animation: forward on advance, backward on retreat
 - **FR-011**: All onboarding steps MUST render in a full-screen mobile layout with interactive elements meeting touch accessibility minimum size requirements
 - **FR-012**: The user type selection step MUST offer exactly three choices: "I want to grow" (Riser path), "I want to give back" (Lifter path), and "Both" (Dual path); this selection is the sole routing decision
-- **FR-013**: The Riser path MUST collect in this order: current role and company; career goal with target role and target timeline; current skills and skills to develop (multi-select from the platform skills taxonomy); learning style preference (structured / conversational / hands-on) and session frequency preference
-- **FR-014**: The Lifter path MUST collect in this order: current or most recent role and company; expertise areas — industries, functions, and mentoring skills (multi-select); years of professional experience; LinkedIn profile URL (required); bio (100–500 characters with real-time quality indicator); availability preferences (days of week, IANA timezone, maximum sessions per week)
-- **FR-015**: The Dual path MUST collect exactly 9 steps (steps 1–9; the consent screen is step 0 and is not counted in the progress total): (1) type selection, (2) current role & company, (3) career goal + target timeline, (4) current and target skills, (5) learning style + session frequency preference, (6) expertise areas, (7) years of experience + LinkedIn URL, (8) bio, (9) summary + submit for verification. Availability preferences are not collected for Dual users — learning preferences at step 5 cover session frequency. Role and company are collected exactly once.
+- **FR-013**: The Riser path MUST collect in this order: (Screen A) current role, company, and years of experience — with a resume upload zone (PDF/DOCX) prominently displayed; on successful parse, role/company/skills are auto-filled with a "From Resume" indicator; on failure, a toast is shown and manual entry continues; LinkedIn sign-in pre-fills role and company; (Screen B) career aspiration — target role (tag chips + free text), optional career ambition free-text field, and preferred timeline; (Screen C) current skills (tag grid, multi-select) and industry + professional function (curated dropdowns); **no "skills to develop" selector** — skill gap analysis is performed by the AI trajectory engine automatically; (Screen D) learning style preference (structured / conversational / hands-on) and session frequency preference; (Screen E) summary for review and submission
+- **FR-014**: The Lifter path MUST collect in this order: (Screen A) current or most recent role, company, and years of experience; (Screen D) accomplishments — key achievements (free-text), accomplishments (pre-prompted tags + custom text input), and certifications (pre-filled tag chips + custom text input); (Screen E) expertise areas — up to 5 primary expertise areas (hard cap), industries (multi-select, same taxonomy as Riser), and advisory functions; (Screen F) service offerings — Lifter creates one or more named packages each with: title (required), category (chip: Career Coaching, Interview Prep, Skill Building, Resume Review, Mock Interview), duration, price, description, and delivery format; the data model MUST support multiple offerings per Lifter; (Screen G) availability preferences (days of week, IANA timezone, maximum sessions per week); (Screen H) bio (100–500 characters with real-time quality indicator); LinkedIn profile URL (required); (Screen I) summary for review and submission for verification
+- **FR-015**: The "Both" path MUST be sequential, NOT a merged path: (Phase 1) the user completes the full Riser onboarding flow (FR-013 steps in order) exactly as a standalone Riser would; on Riser summary confirmation, the system automatically navigates to (Phase 2) the full Lifter onboarding flow (FR-014 steps in order) with current role and company pre-filled from the completed Riser profile (fields remain editable); the Lifter flow ends at Verification Pending (FR-020). If the user closes the app between Phase 1 and Phase 2, Phase 1 completion state is preserved and Phase 2 resumes from the last saved Lifter step on return.
 - **FR-016**: The bio field MUST enforce a 100-character minimum and 500-character maximum; a non-blocking quality indicator MUST provide real-time feedback during input
 - **FR-017**: All authentication events (sign-in, sign-out, sign-up, token refresh, auth failure) MUST generate an immutable audit record containing: event type, timestamp, user identifier (when the user's identity is established), and authentication method or failure reason; no personally identifiable information beyond the user identifier may appear in audit records
 - **FR-018**: All authentication operations within the onboarding flow MUST be performed through the platform's centralised authentication layer; direct integration with external authentication providers is prohibited in onboarding feature code
@@ -274,13 +312,14 @@ Attempting to offer a session is blocked.
 ### Key Entities
 
 - **ConsentRecord** (exists from Sprint 1): Legal evidence of informed consent. This sprint creates the first real records with `purpose = onboarding`.
-- **User** (exists from Sprint 1): `user_type` field is updated after the type selection step.
-- **Profile** (exists from Sprint 1): Populated during onboarding. Requires schema extension to store learning preferences (Riser) and availability preferences (Lifter/Dual) — either as new columns or separate 1:1 records.
+- **User** (exists from Sprint 1): `user_type` field is updated after the type selection step. For "Both" users, `onboarding_phase` tracks whether Riser phase (phase 1) or Lifter phase (phase 2) is in progress.
+- **Profile** (exists from Sprint 1): Populated during onboarding. Extended with: `industry` (Riser), `professional_function` (Riser), `career_ambition` (Riser, optional free-text), `resume_parsed` (boolean, Riser), `key_achievements` (Lifter, text), `certifications` (Lifter, JSONB array). `skills_to_develop` is NOT populated during onboarding — it is AI-generated by the trajectory engine post-onboarding.
 - **VerificationStatus** (exists from Sprint 1): Created with `status = pending` at Lifter/Dual path completion.
-- **OnboardingState**: Ephemeral client-side record of the current step index, the selected path (riser/lifter/dual), and all step data entered so far. Persisted locally until onboarding completion, then discarded.
+- **OnboardingState**: Ephemeral client-side record of the current step index, the active path (`riser` | `lifter` | `both_riser_phase` | `both_lifter_phase`), and all step data entered so far. Persisted locally until onboarding completion, then discarded.
 - **AuditLog** (exists from Sprint 1): This sprint extends the `action` enum with auth event types: `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`.
 - **LearningPreferences** (new): Riser-specific session style and frequency preferences. Belongs to a single User/Profile.
-- **AvailabilityPreferences** (new): Lifter/Dual days of week, timezone, and session capacity preferences. Belongs to a single User/Profile.
+- **AvailabilityPreferences** (new): Lifter-specific days of week, timezone, and session capacity preferences. Belongs to a single User/Profile.
+- **ServiceOffering** (new): One or more named service packages created by a Lifter during onboarding. Fields: `id`, `lifter_id` (FK → users), `title` (required), `category` (enum), `duration_minutes`, `price_inr`, `description`, `delivery_format`, `is_active`. Multiple rows per Lifter from day one — single-record model is not acceptable.
 
 ---
 
@@ -307,6 +346,11 @@ Attempting to offer a session is blocked.
 - Timezone selection uses the IANA timezone database (e.g., `Asia/Kolkata`); no custom format
 - The bio quality indicator in this sprint is a client-side heuristic (character count tiers, simple word diversity check); AI-powered bio scoring is deferred to a later sprint
 - The skills taxonomy source is the 50-skill MVP list in the shared constants library established in Sprint 1; no additions to the taxonomy are in scope for this sprint
+- `skills_to_develop` is NOT a user-entered field at any point in onboarding; it is derived by the Sprint 6 AI trajectory engine from the user's current skills and target role; any existing DB column for `skills_to_develop` is populated by the AI, never by onboarding form submission
+- The resume parser (Sprint 2) handles common PDF/DOCX CV formats; edge cases gracefully fall back to manual entry; parser accuracy is not a success criterion for this sprint — graceful fallback is
+- The key achievements character limit for Lifters is not defined by the CSV and is treated as a product decision; the default for this sprint is 1000 characters
+- The service offering category list is fixed for Sprint 2: Career Coaching, Interview Prep, Skill Building, Resume Review, Mock Interview; additional categories are a product decision deferred to a later sprint
+- Platform fee display and net earnings calculation for service offerings are handled post-onboarding in the payout setup flow (PI 4); they are NOT shown during onboarding
 - Onboarding state is persisted in browser localStorage, keyed by the authenticated user's identifier; it is cleared on successful onboarding completion
 - The "Back" button on the consent screen (step 0) navigates to the sign-in/sign-up page (exits the onboarding flow pre-consent)
 - Learning preferences and availability preferences require new fields or tables beyond the Sprint 1 schema; the exact schema extension is a planning decision
@@ -318,7 +362,16 @@ Attempting to offer a session is blocked.
 
 ## Clarifications
 
+### Session 2026-04-20 (Alignment fixes — source of truth: docs/user-stories-phase-1-revised.csv)
+
+- Q: Does Screen A (Riser current role step) include a resume upload? → A: Yes. A resume upload zone (PDF/DOCX) is prominently displayed at the top of Screen A for non-LinkedIn users. On successful parse, the parser extracts role, company, and skills and auto-fills matching fields with a "From Resume" indicator. On failure, a fallback toast notifies the user and all fields remain manually editable.
+- Q: Is there a free-text career ambition field in Riser onboarding? → A: Yes. Screen B (Career Aspiration) includes an optional free-text "Career Ambition" field with a placeholder example. The career aspiration step now collects: target role (tag chips + free text), career ambition free-text (optional), and preferred timeline.
+- Q: Should "skills to develop" be collected from the user during Riser onboarding? → A: No. The AI trajectory engine performs skill gap analysis automatically from the user's current skills and target role. "Skills to develop" is NOT a user-entered field — it is AI-generated. Riser onboarding collects current skills, industry, and professional function. The former "skills to develop" multi-select is removed from all onboarding flows.
+- Q: Does the Lifter onboarding flow include an Accomplishments step? → A: Yes. A dedicated Accomplishments step (Screen D) exists between Background and Expertise. It captures: key achievements (free-text), accomplishments (pre-prompted tags + custom text input), and certifications (tappable pre-filled tags + custom text input).
+- Q: Does Lifter onboarding include a Service Offerings step? → A: Yes. Lifters create one or more named service offerings (Topmate-style builder) with: title (required free-text), category (chip selection from predefined list: Career Coaching, Interview Prep, Skill Building, Resume Review, Mock Interview), duration, price, description, and delivery format. Platform fee display is deferred to post-onboarding payout setup (PI 4). The data model MUST support multiple offerings per Lifter from day one.
+- Q: How does the "Both" role flow work — merged path or sequential? → A: Sequential. Selecting "Both" routes the user through the full Riser onboarding first. On Riser onboarding completion, Lifter onboarding is automatically queued and triggered. The two flows are independent; shared data (role, company) is pre-filled in the Lifter flow from the already-completed Riser profile. The combined 9-step merged Dual path is replaced by this sequential approach. Lifter onboarding still ends at Verification Pending regardless of the "Both" entry path.
+
 ### Session 2026-04-17
 
 - Q: What happens when a user unchecks the consent opt-in or attempts to leave the consent screen without consenting? → A: Immediately block progression, display an explanation that consent is required to use the platform, then redirect to the sign-in page. No in-progress data is retained. (Option A)
-- Q: What is the correct ordered step sequence and total step count for the Dual path? → A: 9 numbered steps (steps 1–9); the consent screen is step 0 and is excluded from the progress total. Ordered: (1) type selection, (2) role & company, (3) career goal + timeline, (4) skills, (5) learning preferences, (6) expertise areas, (7) years + LinkedIn, (8) bio, (9) summary. Availability preferences are omitted from the Dual path — learning preferences at step 5 cover session frequency. (Option A)
+- Q: What is the correct ordered step sequence and total step count for the Dual path? → A: SUPERSEDED by 2026-04-20 clarification. The Dual ("Both") path is now sequential: full Riser flow first, then full Lifter flow triggered automatically on Riser completion. The merged 9-step path is replaced. See 2026-04-20 clarifications above.

@@ -36,9 +36,9 @@ coverage
 *.swo
 
 # Claude
-.claude/
-CLAUDE.md
-AGENTS.md
+# .claude/
+# CLAUDE.md
+# AGENTS.md
 
 # Docs (managed separately)
 docs/

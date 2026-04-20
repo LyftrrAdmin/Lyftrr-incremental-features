@@ -1,65 +1,72 @@
 # Tasks: Pulse AI Engine, Matching Algorithm, Career Trajectory AI, Gamification, and Razorpay Payments
 
 **Input**: `specs/006-ai-payments-gamification/` (plan.md, spec.md, data-model.md, contracts/, research.md, quickstart.md)
-**Sprint**: 6 | **Date**: 2026-04-17 | **Total Tasks**: 87 (T001–T087)
+**Sprint**: 6 | **Updated**: 2026-04-20 (alignment pass — discover/rise/accelerate plans, multi-path trajectory, DPDPA, promo code, 7-day guarantee, server-side gating, 7-day refinement cooldown)
 
 ## Format: `[ID] [P?] [Story] Description`
 
-- **[P]**: Can run in parallel (different files, no dependencies on incomplete tasks)
-- **[US#]**: Which user story this task belongs to (US1=Gamification, US2=Payments, US3=Subscriptions, US4=Trajectory AI, US5=Matching, US6=Pulse AI)
-- **TDD**: Constitution XIV — all test tasks MUST be written FIRST and confirmed FAILING before implementation begins
+- **[P]**: Can run in parallel (different files, no shared in-flight state)
+- **[US#]**: User story label — US1=Gamification, US2=Payments, US3=Subscriptions, US4=Trajectory AI, US5=Matching, US6=Pulse AI
+- **TDD**: Constitution XIV — test tasks MUST be written and confirmed FAILING before implementation begins
 
 ---
 
 ## Phase 1: Setup (npm Packages)
 
-**Purpose**: Install the 3 new backend-only npm packages required by Sprint 6. Zero frontend bundle impact.
+**Purpose**: Install the 3 new backend-only npm packages. Zero frontend bundle impact (Constitution IV).
 
 - [ ] T001 Add `razorpay`, `@google-cloud/vertexai`, `@google-cloud/pubsub` to `apps/backend/package.json` and run `npm install` from `apps/backend/`
+- [ ] T002 [P] Add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `VERTEX_AI_PROJECT`, `PUBSUB_TOPIC_PULSE` to `apps/backend/src/config/env.ts` (GCP Secret Manager in prod, `.env` in dev)
 
 **Checkpoint**: `node_modules/razorpay`, `node_modules/@google-cloud/vertexai`, `node_modules/@google-cloud/pubsub` present in backend
 
 ---
 
-## Phase 2: Foundational (DB Schema + Constants + Zod Types + Seed)
+## Phase 2: Foundation (DB Schema + Constants + Zod Types + Seed)
 
 **Purpose**: DB migration applied, constants updated, Zod types available, seed data ready. All user story phases depend on this.
 
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete.
+**⚠️ CRITICAL**: No user story work can begin until T026 (migration applied) is complete.
 
-### 2a — Drizzle Schema Files (parallel)
+### 2a — Drizzle Schema Files (parallel group)
 
-- [ ] T002 [P] Create `xp_grants` Drizzle schema with UNIQUE(user_id, action_type, source_entity_id) and index on (user_id, created_at DESC) in `apps/backend/src/db/schema/xp-grants.ts`
-- [ ] T003 [P] Create `badges` Drizzle schema with UNIQUE(user_id, badge_type) and index on (user_id) in `apps/backend/src/db/schema/badges.ts`
-- [ ] T004 [P] Create `match_scores` Drizzle schema with UNIQUE(riser_id, lifter_id), JSONB breakdown column, and index on (riser_id, score DESC) in `apps/backend/src/db/schema/match-scores.ts`
-- [ ] T005 [P] Create `pulse_insights` Drizzle schema with UNIQUE(user_id, insight_type, triggering_event_id), JSONB content column, and index on (user_id, delivered_at DESC) in `apps/backend/src/db/schema/pulse-insights.ts`
-- [ ] T006 [P] Create `razorpay_orders` Drizzle schema with UNIQUE(razorpay_order_id), UNIQUE(razorpay_payment_id) for webhook idempotency, and index on (user_id, created_at DESC) in `apps/backend/src/db/schema/razorpay-orders.ts`
-- [ ] T007 [P] Create `subscription_records` Drizzle schema with UNIQUE(razorpay_subscription_id) and index on (user_id, status) in `apps/backend/src/db/schema/subscription-records.ts`
-- [ ] T008 [P] Update `users` schema to add `plan VARCHAR(10) DEFAULT 'free'` and update `profiles` schema to add `monthly_sessions_used`, `monthly_sessions_reset`, `lifter_level`, `legacy_score`, `return_rate`, `value_created` columns in `apps/backend/src/db/schema/users.ts` and `apps/backend/src/db/schema/profiles.ts`
+- [ ] T003 [P] Create `apps/backend/src/db/schema/plans.ts` — Drizzle schema for `plans` table: `slug VARCHAR(20) PK`, `display_name`, `price_inr`, `session_limit INTEGER NULL` (null = unlimited), `features JSONB`, `is_active BOOLEAN`; this is the FK target for `users.plan` and `subscription_records.plan`
+- [ ] T004 [P] Create `apps/backend/src/db/schema/xp-grants.ts` — UNIQUE(user_id, action_type, source_entity_id); index on (user_id, created_at DESC)
+- [ ] T005 [P] Create `apps/backend/src/db/schema/badges.ts` — UNIQUE(user_id, badge_type); index on (user_id)
+- [ ] T006 [P] Create `apps/backend/src/db/schema/match-scores.ts` — UNIQUE(riser_id, lifter_id); JSONB `breakdown`; index on (riser_id, score DESC)
+- [ ] T007 [P] Create `apps/backend/src/db/schema/pulse-insights.ts` — UNIQUE(user_id, insight_type, triggering_event_id); JSONB `content`; index on (user_id, delivered_at DESC)
+- [ ] T008 [P] Create `apps/backend/src/db/schema/razorpay-orders.ts` — includes `terms_accepted BOOLEAN NOT NULL DEFAULT false` (DPDPA), `promo_code VARCHAR(50)`, `discount_paise INTEGER NOT NULL DEFAULT 0`; UNIQUE(razorpay_order_id); UNIQUE(razorpay_payment_id) for webhook idempotency
+- [ ] T009 [P] Create `apps/backend/src/db/schema/subscription-records.ts` — `plan VARCHAR(20) FK → plans.slug`; `guarantee_start_at TIMESTAMPTZ` (set on first successful payment); UNIQUE(razorpay_subscription_id); index on (user_id, status)
+- [ ] T010 [P] Create `apps/backend/src/db/schema/trajectory-path-options.ts` — `generation_id UUID` (groups 3–4 options); `effort_level VARCHAR(10)` CHECK IN ('low','medium','high'); `is_selected BOOLEAN NOT NULL DEFAULT false`; index on (riser_id, generation_id)
+- [ ] T011 [P] Create `apps/backend/src/db/schema/promo-codes.ts` — `code VARCHAR(50) PK`, `discount_pct INTEGER`, `max_uses INTEGER`, `uses_count INTEGER`, `expires_at TIMESTAMPTZ`, `is_active BOOLEAN`
+- [ ] T012 [P] Update `apps/backend/src/db/schema/users.ts` — add `plan VARCHAR(20) NOT NULL DEFAULT 'discover' REFERENCES plans(slug)` (FK, not enum)
+- [ ] T013 [P] Update `apps/backend/src/db/schema/profiles.ts` — add `monthly_sessions_used INTEGER DEFAULT 0`, `monthly_sessions_reset TIMESTAMPTZ`, `lifter_level VARCHAR(15)`, `legacy_score NUMERIC(5,2)`, `return_rate NUMERIC(5,2)`, `value_created NUMERIC(12,2) DEFAULT 0.00`
+- [ ] T014 [P] Update `apps/backend/src/db/schema/career-trajectories.ts` — add `last_refined_at TIMESTAMPTZ` (cooldown anchor) and `selected_path_id UUID FK → trajectory_path_options.id`
 
 ### 2b — Migration
 
-- [ ] T009 Write Drizzle migration `0006_ai_payments_gamification.ts` that applies all 6 new tables plus 2 ALTER TABLE changes from T002–T008 in `apps/backend/src/db/migrations/0006_ai_payments_gamification.ts`
+- [ ] T015 Write `apps/backend/src/db/migrations/0006_ai_payments_gamification.ts` — applies all 9 new tables (plans, xp_grants, badges, match_scores, pulse_insights, razorpay_orders, subscription_records, trajectory_path_options, promo_codes) + 3 ALTERs (users + profiles + career_trajectories); includes `INSERT INTO plans` seed rows for discover (₹0, limit=1), rise (₹499, limit=5), accelerate (₹999, limit=NULL)
+- [ ] T016 Create `apps/backend/src/db/seeds/sprint-6-ai-payments.ts` — dev/staging seed data: 5 users with discover/rise/accelerate plans, pre-seeded XP grants, match scores, one paid Razorpay order, one subscription with `guarantee_start_at` set
 
-### 2c — Constants Files (parallel)
+### 2c — Constants Files (parallel group)
 
-- [ ] T010 [P] Create `libs/constants/src/badges.ts` exporting `BADGE_DEFINITIONS` (display metadata), `BADGE_TRIGGERS` (criteria), and `BadgeType` enum for all 10 Riser badges
-- [ ] T011 [P] Update `libs/constants/src/xp-levels.ts` to add `STREAK_MULTIPLIERS` ({ 7: 1.2, 21: 1.5 }), `DAILY_XP_CAP = 5`, and `SESSION_COMPLETE_XP = 100` alongside existing `XP_LEVELS` threshold map
-- [ ] T012 [P] Create `libs/constants/src/plans.ts` exporting `PLAN_SESSION_LIMITS` ({ free: 1, pro: 5, pro_plus: Infinity }), `PLAN_FEATURES`, and `PlanType` type
-- [ ] T013 [P] Create `libs/constants/src/match-weights.ts` exporting `MATCH_SIGNAL_WEIGHTS` with 8 signals: skillMatch=30, experienceRelevance=20, roleProximity=15, industryMatch=10, learningStyle=10, availabilityAlignment=8, engagementLevel=5, trajectorySimilarity=2
-- [ ] T014 [P] Create `libs/constants/src/pulse-types.ts` exporting `PULSE_INSIGHT_TYPES` (8 types), `QUIET_HOURS_START = 22`, `QUIET_HOURS_END = 8`, `MAX_DAILY_PUSH = 2`, `MAX_INSIGHTS_PER_REQUEST = 3`
+- [ ] T017 [P] Create `libs/constants/src/badges.ts` — export `BADGE_DEFINITIONS` (display metadata), `BADGE_TRIGGERS` (criteria), `BadgeType` for all 10 Riser badges
+- [ ] T018 [P] Update `libs/constants/src/xp-levels.ts` — add `STREAK_MULTIPLIERS` ({ 7: 1.2, 21: 1.5 }), `DAILY_XP_CAP = 5`, `SESSION_COMPLETE_XP = 100`
+- [ ] T019 [P] Create `libs/constants/src/plans.ts` — export `PLAN_REFINEMENT_COOLDOWN_DAYS = 7`, `TRAJECTORY_EFFORT_LEVELS`, `PlanSlug` type; **no hardcoded session limits or prices** (those are in the `plans` DB table)
+- [ ] T020 [P] Create `libs/constants/src/match-weights.ts` — export `MATCH_SIGNAL_WEIGHTS` (8-signal map: skillMatch=30, experienceRelevance=20, roleProximity=15, industryMatch=10, learningStyle=10, availabilityAlignment=8, engagementLevel=5, trajectorySimilarity=2)
+- [ ] T021 [P] Create `libs/constants/src/pulse-types.ts` — export `PULSE_INSIGHT_TYPES` (8 types), `QUIET_HOURS_START = 22`, `QUIET_HOURS_END = 8`, `MAX_DAILY_PUSH = 2`, `MAX_INSIGHTS_PER_REQUEST = 3`
 
-### 2d — Zod Type Files (parallel)
+### 2d — Zod Type Files (parallel group)
 
-- [ ] T015 [P] Create `libs/types/src/gamification.ts` with Zod schemas for `XpGrant`, `XpStatusResponse`, `BadgeRecord`, `BadgesResponse`, `LifterMetricsResponse` derived from `contracts/gamification-api.ts`
-- [ ] T016 [P] Create `libs/types/src/payments.ts` with Zod schemas for `CreateOrderRequest`, `CreateOrderResponse`, `PaymentWebhookPayload`, `PlanCheckResponse`, `CreateSubscriptionRequest`, `BillingHistoryResponse` derived from `contracts/payments-api.ts`
-- [ ] T017 [P] Create `libs/types/src/matching.ts` with Zod schemas for `MatchScore`, `MatchScoreBreakdown`, `RecomputeMatchRequest`, `RecomputeMatchResponse`, `ExpertCardMatchExtension` derived from `contracts/matching-api.ts`
-- [ ] T018 [P] Create `libs/types/src/pulse.ts` with Zod schemas for `PulseInsight`, `PulseInsightContent`, `PulseInsightsResponse`, `DismissInsightResponse`, `PulseEventPayload` derived from `contracts/pulse-api.ts`
-- [ ] T019 [P] Create `libs/types/src/trajectory.ts` with Zod schemas for `TrajectoryMilestone`, `CareerTrajectory`, `TrajectoryResponse`, `RefreshTrajectoryResponse`, `LegacyTrajectory`, `LegacyTrajectoryResponse` derived from `contracts/trajectory-api.ts`
+- [ ] T022 [P] Create `libs/types/src/gamification.ts` — Zod schemas from `contracts/gamification-api.ts` (XpStateResponse, BadgeListResponse, LifterMetricsResponse)
+- [ ] T023 [P] Create `libs/types/src/payments.ts` — Zod schemas from `contracts/payments-api.ts` (PlanDefinition, PlansResponse, PromoValidateResponse, CreateOrderRequest with `termsAccepted: boolean` and `promoCode?: string`, CreateOrderResponse with `originalAmountPaise + discountPaise`, CreateSubscriptionRequest, SubscriptionStatusResponse with `guaranteeStartAt + guaranteeExpiresAt`, PlanCheckResponse)
+- [ ] T024 [P] Create `libs/types/src/trajectory.ts` — Zod schemas from `contracts/trajectory-api.ts` (TrajectoryPathOption, TrajectoryMilestoneFull, TrajectoryMilestoneGated discriminated union, CareerTrajectoryFull, CareerTrajectoryGated discriminated union, RefinementCooldownStatus, RefineTrajectoryRequest, RefineTrajectoryResponse, TrajectoryResponse)
+- [ ] T025 [P] Create `libs/types/src/matching.ts` — Zod schemas from `contracts/matching-api.ts`
+- [ ] T026 [P] Create `libs/types/src/pulse.ts` — Zod schemas from `contracts/pulse-api.ts`
 
-### 2e — Seed Data
+### 2e — Apply Migration
 
-- [ ] T020 Create Sprint 6 seed file with 5 users (riser-alex at 490 XP/Starter, riser-priya Pro/21-day streak, lifter-carol 25 sessions/Guide, lifter-james 3 sessions/Mentor, admin-user), pre-seeded XP grants, match scores (riser-alex/carol=87, riser-alex/james=34), one Razorpay order (paid), and two pulse insights (streak_celebration + session_prep) in `apps/backend/src/db/seeds/sprint-6-ai-payments.ts`
+- [ ] T027 Apply migration `0006_ai_payments_gamification.ts`; verify all 9 tables exist and `plans` table has 3 rows (discover/rise/accelerate with correct price_inr and session_limit)
 
 **Checkpoint**: Migration applied, constants importable, Zod types pass `tsc --noEmit`, seed data loads without error
 
@@ -67,172 +74,225 @@
 
 ## Phase 3: User Story 1 — Gamification XP + Badges + Lifter Metrics (Priority: P1) 🎯 MVP
 
-**Goal**: XP grants, level transitions, streak multipliers, badge awards, and Lifter metrics all work correctly and idempotently.
+**Goal**: XP grants, level transitions, streak multipliers, badge awards, and Lifter metrics work idempotently.
 
-**Independent Test**: Seed riser-alex at 490 XP. Fire session completion event. Verify XP = 590, level = Explorer, `level_up` activity event created, `first_session` badge awarded once. Fire same event again → XP still 590 (idempotent). Verify lifter-carol's `lives_impacted` increments on session completion.
+**Independent Test**: Seed Riser at 490 XP. Fire session_complete event. Verify XP = 590, level = Explorer, `level_up` activity event created, `first_session` badge awarded once. Replay same event → XP still 590 (idempotent).
 
 ### Tests for US1 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T021 [P] [US1] Write FAILING unit tests for `computeXpWithMultiplier(baseXp, streakDays)` (7-day→1.2x, 21-day→1.5x, <7→1.0x) and `checkDailyCap(userId, date, db)` (5 sessions completed → cap true) in `libs/utils/src/__tests__/xp-engine.test.ts`
-- [ ] T022 [P] [US1] Write FAILING unit tests for `checkBadgeEligibility(userId, badgeType, stats)` covering all 10 badge types with edge cases (already awarded → false, threshold not met → false, threshold met → true) in `libs/utils/src/__tests__/badge-engine.test.ts`
-- [ ] T023 [P] [US1] Write FAILING unit tests for `computeLifterMetrics(sessions, feedback)` covering `lives_impacted` (unique Risers only), `value_created` (sum × 0.85), `return_rate` (Risers with ≥2 sessions / total), `legacy_score` composite formula in `libs/utils/src/__tests__/lifter-metrics.test.ts`
-- [ ] T024 [P] [US1] Write FAILING integration tests for `GET /api/gamification/xp` (returns xpTotal, currentLevel, recentGrants), `GET /api/gamification/badges` (returns earned badge array), `GET /api/gamification/lifter-metrics` (returns Lifter-only metrics; 403 for Riser caller) in `apps/backend/src/routes/__tests__/gamification.test.ts`
+- [ ] T028 [P] [US1] Write FAILING unit tests for `computeXpWithMultiplier(baseXp, streakDays)` (7-day→1.2x, 21-day→1.5x, <7→1.0x) and `checkDailyCap(userId, date, db)` (5 completions → cap true, 4 → false) in `libs/utils/src/__tests__/xp-engine.test.ts`
+- [ ] T029 [P] [US1] Write FAILING unit tests for `checkBadgeEligibility(userId, badgeType, stats)` — all 10 badge types; already awarded → false; threshold not met → false; threshold met → true; in `libs/utils/src/__tests__/badge-engine.test.ts`
+- [ ] T030 [P] [US1] Write FAILING unit tests for `computeLifterMetrics(sessions, feedback)` — `lives_impacted` (unique Risers only), `value_created` (sum × 0.85), `return_rate` (Risers with ≥2 sessions / total), `legacy_score` composite formula — in `libs/utils/src/__tests__/lifter-metrics.test.ts`
+- [ ] T031 [P] [US1] Write FAILING integration tests for `GET /api/gamification/xp`, `GET /api/gamification/badges`, `GET /api/gamification/lifter-metrics` (403 for wrong user type) in `apps/backend/src/routes/__tests__/gamification.test.ts`
 
 ### Implementation for US1
 
-- [ ] T025 [P] [US1] Implement `computeXpWithMultiplier(baseXp, streakDays): number` (pure — no I/O) and `checkDailyCap(userId, date, db): Promise<boolean>` (async DB helper — not pure; queries xp_grants table) in `libs/utils/src/xp-engine.ts`
-- [ ] T026 [P] [US1] Implement `checkBadgeEligibility(userId, badgeType, stats): boolean` pure function using `BADGE_TRIGGERS` from constants in `libs/utils/src/badge-engine.ts`
-- [ ] T027 [P] [US1] Implement `computeLifterMetrics(sessions, feedback): LifterMetrics` pure function using `SESSION_VALUE_INR` constant from `libs/constants/session-value.ts` in `libs/utils/src/lifter-metrics.ts`
-- [ ] T028 [US1] Implement `xp-grant` BullMQ job handler: check daily cap, compute multiplier, `INSERT INTO xp_grants ON CONFLICT DO NOTHING`, check level threshold, enqueue `badge-check` job, write `level_up` to `activity_feed` on level up in `apps/backend/src/jobs/xp-grant.ts`
-- [ ] T029 [US1] Implement `badge-check` BullMQ job handler: fetch user stats, call `checkBadgeEligibility` for each of 10 badge types, `INSERT INTO badges ON CONFLICT DO NOTHING`, write `badge_earned` to `activity_feed` in `apps/backend/src/jobs/badge-check.ts`
-- [ ] T030 [US1] Implement `xp.service.ts` — `grantXp(userId, actionType, sourceEntityId)` (enqueues xp-grant job) and `getCurrentXpState(userId)` (queries xp_grants, computes totals, returns XpStatusResponse) in `apps/backend/src/services/xp.service.ts`
-- [ ] T031 [US1] Implement `badge.service.ts` — `checkAndAwardBadges(userId)` and `getUserBadges(userId)` querying `badges` table in `apps/backend/src/services/badge.service.ts`
-- [ ] T032 [US1] Implement `lifter-metrics.service.ts` — `recomputeLifterMetrics(lifterId)` (queries sessions + feedback, calls `computeLifterMetrics`, updates `profiles` row, recomputes `lifter_level` from session count) in `apps/backend/src/services/lifter-metrics.service.ts`
-- [ ] T033 [US1] Implement `GET /api/gamification/xp` (Riser and Dual users; 403 for Lifter-only), `GET /api/gamification/badges` (Riser and Dual users; 403 for Lifter-only), `GET /api/gamification/lifter-metrics` (Lifter and Dual users; 403 for Riser-only) with rate limiting (100 req/min general) and Zod response validation in `apps/backend/src/routes/gamification.ts`
-- [ ] T034 [P] [US1] Create `XpProgressBar.tsx` — renders XP bar with current/next threshold values, level name, `accent-cyan` token, animates on XP change in `apps/frontend/src/components/gamification/XpProgressBar.tsx`
-- [ ] T035 [P] [US1] Create `LevelBadge.tsx` — renders level name chip using `accent-cyan` design token, accepts `level: string` prop in `apps/frontend/src/components/gamification/LevelBadge.tsx`
-- [ ] T036 [US1] Update `BadgeShelf.tsx` to load earned badges from `GET /api/gamification/badges` via React Query instead of static props; show loading skeleton during fetch in `apps/frontend/src/components/gamification/BadgeShelf.tsx`
-- [ ] T037 [US1] Update Home page Progress Card to render `<XpProgressBar>` and `<LevelBadge>` using data from `GET /api/gamification/xp` in `apps/frontend/src/app/(app)/home/page.tsx`
+- [ ] T032 [P] [US1] Implement `libs/utils/src/xp-engine.ts` — `computeXpWithMultiplier(baseXp, streakDays): number` (pure) and `checkDailyCap(userId, date, db): Promise<boolean>` (queries xp_grants)
+- [ ] T033 [P] [US1] Implement `libs/utils/src/badge-engine.ts` — `checkBadgeEligibility(userId, badgeType, stats): boolean` pure function using `BADGE_TRIGGERS` from constants
+- [ ] T034 [P] [US1] Implement `libs/utils/src/lifter-metrics.ts` — `computeLifterMetrics(sessions, feedback): LifterMetrics` pure function using `SESSION_VALUE_INR`
+- [ ] T035 [US1] Implement `apps/backend/src/jobs/xp-grant.ts` — BullMQ job; check daily cap; compute multiplier; `INSERT INTO xp_grants ON CONFLICT DO NOTHING`; check level threshold; publish `level_up` to activity_feed; enqueue badge-check job
+- [ ] T036 [US1] Implement `apps/backend/src/jobs/badge-check.ts` — BullMQ job; fetch user stats; call `checkBadgeEligibility` for each badge type; `INSERT INTO badges ON CONFLICT DO NOTHING`; write `badge_earned` to activity_feed; idempotency key `user_id:badge_type:trigger_date`
+- [ ] T037 [US1] Implement `apps/backend/src/services/xp.service.ts` — `grantXp(userId, actionType, sourceEntityId)` (enqueues xp-grant job), `getCurrentXpState(userId)` (queries xp_grants, returns XpStateResponse)
+- [ ] T038 [US1] Implement `apps/backend/src/services/badge.service.ts` — `checkAndAwardBadges(userId)`, `getUserBadges(userId)` querying badges table
+- [ ] T039 [US1] Implement `apps/backend/src/services/lifter-metrics.service.ts` — `recomputeLifterMetrics(lifterId)` (queries sessions + feedback, calls `computeLifterMetrics`, updates profiles row, recomputes `lifter_level` from session count thresholds)
+- [ ] T040 [US1] Implement `apps/backend/src/routes/gamification.ts` — `GET /api/gamification/xp` (Riser + Dual only), `GET /api/gamification/badges`, `GET /api/gamification/lifter-metrics` (Lifter + Dual only, 403 for Riser-only); rate-limited 100/min; Zod response validation
+- [ ] T041 [P] [US1] Implement `apps/frontend/src/components/gamification/XpProgressBar.tsx` — current XP, level name, progress % to next threshold; `accent-cyan` token
+- [ ] T042 [P] [US1] Implement `apps/frontend/src/components/gamification/LevelBadge.tsx` — level name chip; `accent-gold` token
+- [ ] T043 [US1] Update `apps/frontend/src/components/gamification/BadgeShelf.tsx` — load from `GET /api/gamification/badges`; show loading skeleton; render earned + locked badge placeholders
+- [ ] T044 [US1] Update Home page Progress Card in `apps/frontend/src/app/(app)/home/page.tsx` to render `<XpProgressBar>` and `<LevelBadge>` from `GET /api/gamification/xp`
 
-**Checkpoint**: US1 fully functional — XP grants idempotent, level-ups fire, badges dedup, Lifter metrics recompute, Home XP bar renders live data
+**Checkpoint**: US1 complete — XP idempotent, level-ups fire, badges dedup, Lifter metrics recompute
 
 ---
 
 ## Phase 4: User Story 2 — Riser Pays for a Session via Razorpay (Priority: P2)
 
-**Goal**: Full payment flow operational — order create → checkout opens → HMAC webhook → session PENDING → audit log.
+**Goal**: DPDPA consent + optional promo code → server-side order → Razorpay checkout → HMAC webhook → session PENDING.
 
-**Independent Test**: Click "Submit Request" on booking confirmation. Verify Razorpay order created (ID stored in DB). Complete payment in Razorpay test mode. Verify session status = PENDING, `payment_success` in audit_logs. Send same webhook again → session not duplicated.
+**Independent Test**: Click "Submit Request". Verify CheckoutForm shows DPDPA checkbox (submit disabled) and promo field. Enter valid promo → discount shown. Check checkbox → submit enabled. Complete test payment → session PENDING, audit log written. Replay webhook → no duplicate session.
 
 ### Tests for US2 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T038 [P] [US2] Write FAILING unit tests for `createOrder()` (returns razorpay_order_id), `handlePaymentWebhook()` HMAC validation (valid sig → processes, invalid sig → throws 400), `sendReceiptEmail()` (calls Postmark with correct template data) in `apps/backend/src/services/__tests__/payment.service.test.ts`
-- [ ] T039 [P] [US2] Write FAILING integration tests for `POST /api/payments/create-order` (201 + order ID), `POST /api/payments/webhook` (200 on valid HMAC within < 5000ms assertion for SC-003, 400 on invalid HMAC, idempotent on duplicate webhook), `GET /api/payments/status/:orderId` (200 + order status on valid orderId, 404 on unknown orderId), `GET /api/payments/plan-check` (allowed=true when under quota, allowed=false when over quota) in `apps/backend/src/routes/__tests__/payments.test.ts`
+- [ ] T045 [P] [US2] Write FAILING integration tests for `POST /api/payments/create-order` — `termsAccepted: false` → 400; valid promo → `discount_paise` written to DB; invalid promo → 422; `terms_accepted = true` stored in `razorpay_orders` — in `apps/backend/src/__tests__/payment-order.test.ts`
+- [ ] T046 [P] [US2] Write FAILING integration tests for `POST /api/payments/webhook` — valid HMAC → session PENDING + audit log; invalid HMAC → 400; duplicate webhook → idempotent (no second session row) — in `apps/backend/src/__tests__/payment-webhook.test.ts`
+- [ ] T047 [P] [US2] Write FAILING integration test for `GET /api/payments/promo/validate?code=X` — valid code → `{ valid: true, discountPct: 20 }`; expired code → `{ valid: false, message: 'Code expired' }` — in `apps/backend/src/__tests__/promo.test.ts`
 
 ### Implementation for US2
 
-- [ ] T040 [US2] Implement `checkPlanQuota` middleware: read `users.plan` and `profiles.monthly_sessions_used`, compare against `PLAN_SESSION_LIMITS`, return 402 + upgrade message if exceeded in `apps/backend/src/middleware/check-plan-quota.ts`
-- [ ] T041 [US2] Implement `payment.service.ts` — `createOrder(userId, bookingRef)` (Razorpay SDK createOrder, stores in `razorpay_orders`, writes `payment_initiated` audit log), `handlePaymentWebhook(rawBody, signature)` (HMAC validation via crypto.createHmac, updates order status, creates session row with PENDING status, writes `payment_success`/`payment_failure` audit log, enqueues receipt email), `sendReceiptEmail(userId, orderId)` (Postmark HTML template) in `apps/backend/src/services/payment.service.ts`
-- [ ] T042 [US2] Implement `POST /api/payments/create-order` (rate-limited 10/min, Zod validate body, calls payment.service.createOrder), `POST /api/payments/webhook` (uses `express.raw({ type: 'application/json' })` for HMAC — raw body required, NOT express.json), `GET /api/payments/status/:orderId`, `GET /api/payments/plan-check` in `apps/backend/src/routes/payments.ts`
-- [ ] T043 [US2] Apply `checkPlanQuota` middleware to `POST /api/sessions` route so session creation is gated behind quota check in `apps/backend/src/routes/sessions.ts`
-- [ ] T044 [US2] Create `RazorpayCheckout.tsx` — loads Razorpay CDN script (`script.src = 'https://checkout.razorpay.com/v1/checkout.js'`), opens checkout modal with `key`, `order_id`, `amount`, `currency`, `handler` callback that calls `GET /api/payments/status` on success in `apps/frontend/src/components/payments/RazorpayCheckout.tsx`
-- [ ] T045 [US2] Update `BookingStep4Confirm.tsx` — on "Submit Request" click: call `POST /api/payments/create-order`, then render `<RazorpayCheckout>` with returned order ID; on payment failure show "Payment failed — try again" with preserved booking data; on checkout open failure reuse existing order ID in `apps/frontend/src/components/sessions/BookingStep4Confirm.tsx`
+- [ ] T048 [US2] Implement `apps/backend/src/middleware/check-plan-quota.ts` — reads `session_limit` from `plans` table via FK (not hardcoded `PLAN_SESSION_LIMITS`); compares against `profiles.monthly_sessions_used`; returns 402 + `upgradeMessage` on excess
+- [ ] T049 [US2] Implement `apps/backend/src/services/payment.service.ts`:
+  - `validatePromoCode(code)` — checks `promo_codes` (is_active, uses_count < max_uses, expires_at > NOW()); returns discountPct or null
+  - `createOrder(req)` — validates `termsAccepted === true` (throws 400 if false); applies promo discount atomically (increments `uses_count`); writes `razorpay_orders` row with `terms_accepted=true`, `promo_code`, `discount_paise`; creates Razorpay order via SDK
+  - `handlePaymentWebhook(rawBody, hmacHeader)` — HMAC validation via `crypto.createHmac`; transitions order `created → paid`; creates session PENDING; writes `payment_success`/`payment_failure` audit log
+  - `sendReceiptEmail(orderId)` — Postmark HTML receipt; no PII in job payload (orderId only)
+- [ ] T050 [US2] Implement payment routes in `apps/backend/src/routes/payments.ts`:
+  - `GET /api/payments/promo/validate?code=:code` — returns PromoValidateResponse
+  - `POST /api/payments/create-order` — requires `termsAccepted: true`; returns `originalAmountPaise`, `discountPaise`, `amountPaise`
+  - `POST /api/payments/webhook` — uses `express.raw({ type: 'application/json' })` (raw body required for HMAC); no auth middleware
+  - `GET /api/payments/status?orderId=:id`
+  - `GET /api/payments/plan-check` — reads plan + session_limit from `plans` table FK
+- [ ] T051 [US2] Implement `apps/frontend/src/components/payments/PromoCodeInput.tsx` — debounced (300ms) `GET /api/payments/promo/validate`; shows "Discount applied: X%" on success or inline error; disabled during form submission
+- [ ] T052 [US2] Implement `apps/frontend/src/components/payments/CheckoutForm.tsx` — order summary (original + discounted total), DPDPA Terms & Conditions checkbox (`termsAccepted`), `<PromoCodeInput>`, submit button disabled until `termsAccepted === true`; calls `POST /api/payments/create-order` on submit
+- [ ] T053 [US2] Implement `apps/frontend/src/components/payments/RazorpayCheckout.tsx` — lazy-loads Razorpay CDN script; opens checkout with `amountPaise` + `razorpayOrderId`; on success calls `GET /api/payments/status`; on failure shows "Payment failed — try again" with preserved order ID
+- [ ] T054 [US2] Update `apps/frontend/src/components/sessions/BookingStep4Confirm.tsx` — render `<CheckoutForm>` then `<RazorpayCheckout>`; replace direct session creation with payment flow
+- [ ] T055 [US2] Apply `checkPlanQuota` middleware to `POST /api/sessions` in `apps/backend/src/routes/sessions.ts`
 
-**Checkpoint**: US2 fully functional — Razorpay checkout opens, webhook validated with HMAC, session created PENDING only on success, audit log entries written
+**Checkpoint**: US2 complete — DPDPA consent + promo code → payment → session PENDING, all idempotent
 
 ---
 
-## Phase 5: User Story 3 — Subscription Plans + Billing (Priority: P3)
+## Phase 5: User Story 3 — Subscription Plans & Billing (Priority: P3)
 
-**Goal**: Plan upgrades via Razorpay Subscriptions; quota enforcement per plan; billing history page.
+**Goal**: Data-driven plan cards; Razorpay Subscriptions; 7-day guarantee tracking; quota reset; billing history.
 
-**Independent Test**: Sign in as Free Riser. Attempt 2nd session booking this month → blocked with upgrade prompt. Upgrade to Pro via Razorpay test subscription. Verify `users.plan = 'pro'`, `subscription_created` in audit_logs, 5-session limit now applies.
+**Independent Test**: As Discover Riser, attempt 2nd session → 402 + upgrade prompt. Open PlanUpgradeModal → price from DB, DPDPA checkbox, 7-day guarantee notice, promo field. Complete subscription in test mode. Verify: `users.plan = 'rise'`, `guarantee_start_at` set, `subscription_created` audit log. Cancel → reverts to discover at period end.
 
 ### Tests for US3 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T046 [P] [US3] Write FAILING unit tests for `createSubscription()`, `cancelSubscription()`, `handleSubscriptionWebhook()` (updates users.plan, writes audit log), `resetMonthlyQuota()` (resets monthly_sessions_used to 0) in `apps/backend/src/services/__tests__/subscription.service.test.ts`
-- [ ] T047 [P] [US3] Write FAILING integration tests for `POST /api/payments/subscription/create` (201 + subscription ID), `GET /api/payments/subscription` (returns plan + limits), `GET /api/payments/billing-history` (returns events array) in `apps/backend/src/routes/__tests__/subscription.test.ts`
+- [ ] T056 [P] [US3] Write FAILING integration tests for subscription lifecycle — create → first `subscription.charged` webhook sets `guarantee_start_at`; cancel → `effectiveFrom = current_period_end`; plan reverts to `discover` — in `apps/backend/src/__tests__/subscription.test.ts`
+- [ ] T057 [P] [US3] Write FAILING integration test — `GET /api/payments/plans` returns data from DB; changing `price_inr` in `plans` table reflects without code change — in `apps/backend/src/__tests__/plans-table.test.ts`
 
 ### Implementation for US3
 
-- [ ] T048 [US3] Implement `subscription.service.ts` — `createSubscription(userId, plan)` (Razorpay Subscriptions API, stores in `subscription_records`, writes `subscription_created` audit log), `cancelSubscription(userId)` (writes `subscription_cancelled` audit log, plan reverts at period end), `handleSubscriptionWebhook(payload)` (updates `users.plan` and `subscription_records.status`), `getSubscriptionStatus(userId)`, `getBillingHistory(userId)` in `apps/backend/src/services/subscription.service.ts`
-- [ ] T049 [US3] Implement `monthly-quota-reset` BullMQ job: idempotency key `quota-reset:${year}-${month}`, uses Drizzle ORM `db.update(profiles).set({ monthly_sessions_used: 0, monthly_sessions_reset: new Date() })` to reset all users, max 3 retries, dead-letter on exhaustion; register cron expression `0 0 1 * *` (1st of month 00:00 IST) in `apps/backend/src/workers/billing.worker.ts` in `apps/backend/src/jobs/monthly-quota-reset.ts`
-- [ ] T050 [US3] Add subscription endpoints to payments routes: `POST /api/payments/subscription/create`, `POST /api/payments/subscription/cancel`, `GET /api/payments/subscription`, `GET /api/payments/billing-history` with Zod request validation in `apps/backend/src/routes/payments.ts`
-- [ ] T051 [P] [US3] Create `PlanUpgradeModal.tsx` — shown when `plan-check` returns `allowed=false`; displays current plan, limit, upgrade CTA buttons for Pro and Pro+; opens Razorpay subscription checkout on click in `apps/frontend/src/components/payments/PlanUpgradeModal.tsx`
-- [ ] T052 [P] [US3] Create `BillingHistoryList.tsx` — renders list of billing events from `GET /api/payments/billing-history` with date, description, amount, status badge; empty state for no history in `apps/frontend/src/components/payments/BillingHistoryList.tsx`
-- [ ] T053 [US3] Create `apps/frontend/src/app/(app)/settings/billing/page.tsx` — Plan & Billing settings page showing: current plan badge, session usage (`sessionsUsed / sessionLimit`), upgrade/downgrade CTAs, `<BillingHistoryList>`, accessible at `/settings/billing`
+- [ ] T058 [US3] Implement `apps/backend/src/services/subscription.service.ts`:
+  - `createSubscription(userId, plan, termsAccepted, promoCode?)` — validates terms; resolves price from `plans` table (not hardcoded); creates Razorpay subscription; writes `subscription_records` row
+  - `handleSubscriptionWebhook(event)` — `subscription.charged` (first): sets `guarantee_start_at = NOW()`, updates `users.plan`; `subscription.cancelled`: schedules downgrade to `discover` at `current_period_end`; `subscription.charged.failed`: sets `past_due`
+  - `cancelSubscription(userId)` — sets status=cancelled; returns `effectiveFrom = current_period_end`
+  - `resetMonthlyQuota(userId)` — resets `profiles.monthly_sessions_used = 0`, updates `monthly_sessions_reset`
+  - `getSubscriptionStatus(userId)` — returns `guaranteeStartAt`, `guaranteeExpiresAt (= +7 days)`, plan data
+  - `getBillingHistory(userId)`
+- [ ] T059 [US3] Extend `apps/backend/src/routes/payments.ts`:
+  - `GET /api/payments/plans` — returns all `is_active` rows from `plans` table (no hardcoded plan data on frontend)
+  - `POST /api/payments/subscription/create` — requires `termsAccepted: true`; returns `guaranteeStartAt` (null until first payment)
+  - `POST /api/payments/subscription/cancel` — returns `effectiveFrom`
+  - `GET /api/payments/subscription` — returns `guaranteeStartAt`, `guaranteeExpiresAt`
+  - `GET /api/payments/billing-history`
+- [ ] T060 [US3] Implement `apps/backend/src/jobs/monthly-quota-reset.ts` — BullMQ cron job; resets `profiles.monthly_sessions_used = 0` for all users; idempotency key `quota-reset:${year}-${month}`; cron `0 0 1 * *` (1st of month 00:00 IST)
+- [ ] T061 [US3] Implement `apps/frontend/src/components/payments/PlanCard.tsx` — data from `GET /api/payments/plans`; shows plan name, price, session limit, features list, "7-day guarantee" badge; "Current Plan" chip for active plan
+- [ ] T062 [US3] Implement `apps/frontend/src/components/payments/PlanUpgradeModal.tsx` — shown on quota exceeded (402); displays 3 PlanCards from `GET /api/payments/plans`; includes DPDPA checkbox + promo code via `<CheckoutForm>` in subscription context
+- [ ] T063 [US3] Implement `apps/frontend/src/components/payments/BillingHistoryList.tsx` — renders events from `GET /api/payments/billing-history`; date, description, amount, status badge; empty state
+- [ ] T064 [US3] Implement `apps/frontend/src/app/(app)/settings/billing/page.tsx` — active plan via `<PlanCard>`, guarantee expiry banner (if `guaranteeExpiresAt` in future), `<BillingHistoryList>`
 
-**Checkpoint**: US3 fully functional — plan upgrade visible immediately, quota enforced, billing history shows all events
+**Checkpoint**: US3 complete — data-driven plan cards, 7-day guarantee recorded, quota enforced, billing history visible
 
 ---
 
-## Phase 6: User Story 4 — Career Trajectory AI Generation (Priority: P4)
+## Phase 6: User Story 4 — Career Trajectory AI (Priority: P4)
 
-**Goal**: Gemini 2.5 Pro generates 4–6 career milestones; stored in DB; Rise page shows AI data instead of static stubs. Lifter Legacy Trajectory also generated.
+**Goal**: Gemini generates 3–4 path options (Screen G); Riser selects one → milestones reveal (Screen G2); server-side plan gating; animated loading screen; 7-day refinement cooldown.
 
-**Independent Test**: Seed a Riser with current role "Product Manager", goal "VP Product", 5yr, fintech. Trigger `GET /api/trajectory`. Verify `status = 'generating'` returned immediately. Poll until `status = 'ready'` (within 60s). Verify 4–6 `trajectory_milestones` rows in DB each with name, description, estimated_months, skills_to_develop, rationale.
+**Independent Test**: Seed Riser (Product Manager → VP Product, fintech). Trigger generation. Verify: 3–4 path option cards each with match %, salary range, ROI, timeline, skill gap count, effort level. Select path 1 → 4–6 milestones within 60s. Discover plan → response body has no `skillGaps`, `yearBySalary`, no milestone `description`/`skillsToDevelop`; `isGated: true` present. Refine immediately → OK (first refinement, no cooldown). Refine again within 7 days → 429 with `retry_after`. Accelerate plan → no cooldown.
 
 ### Tests for US4 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T054 [P] [US4] Write FAILING unit tests for `buildTrajectoryPrompt(profile)` (returns string containing currentRole, goalRole, skills) and `buildLegacyPrompt(lifterProfile)` (returns string containing expertise areas, impact goal) in `libs/utils/src/__tests__/trajectory-prompt.test.ts`
-- [ ] T055 [P] [US4] Write FAILING integration tests for `GET /api/trajectory` (triggers generation if none exists → status=generating; returns existing if status=ready), `POST /api/trajectory/refresh` (returns jobId, previousTrajectoryArchived=true), `GET /api/trajectory/legacy` (404 for Riser; returns legacy milestones for Lifter) in `apps/backend/src/routes/__tests__/trajectory.test.ts`
+- [ ] T065 [P] [US4] Write FAILING unit tests for `buildPathOptionsPrompt(profile)` and `buildMilestonesPrompt(profile, selectedPath)` and `buildLegacyPrompt(lifterProfile)` (output contains required fields; no PII hardcoded) in `libs/utils/src/__tests__/trajectory-prompt.test.ts`
+- [ ] T066 [P] [US4] Write FAILING integration test: `discover` plan response from `GET /api/trajectory` must NOT contain `skillGaps`, `yearBySalary`, milestone `description`, milestone `skillsToDevelop`; milestones must have `isGated: true`; `isGated` field must be present on trajectory — in `apps/backend/src/__tests__/trajectory-gating.test.ts`
+- [ ] T067 [P] [US4] Write FAILING integration test: first `POST /api/trajectory/refine` → 200; second within 7 days → 429 with `retry_after`; Accelerate plan second refine → 200 — in `apps/backend/src/__tests__/trajectory-refinement.test.ts`
+- [ ] T068 [P] [US4] Write FAILING integration tests for `GET /api/trajectory/paths`, `POST /api/trajectory/paths/:id/select`, `GET /api/trajectory/refinement-status`, `GET /api/trajectory/legacy` in `apps/backend/src/routes/__tests__/trajectory.test.ts`
 
 ### Implementation for US4
 
-- [ ] T056 [P] [US4] Implement `buildTrajectoryPrompt(profile: RiserProfile): string` and `buildLegacyPrompt(lifterProfile: LifterProfile): string` pure prompt builders with `responseMimeType: 'application/json'` instruction included in `libs/utils/src/trajectory-prompt.ts`
-- [ ] T057 [US4] Implement `trajectory.service.ts` — `generateTrajectory(userId)` (calls Vertex AI `generateContent()`, validates JSON response against `TrajectoryMilestone[]` Zod schema, stores in `trajectory_milestones`, handles Gemini failures silently per Constitution VIII), `getActiveTrajectory(userId)` (returns active or null), `refreshTrajectory(userId)` (archives old, creates new) in `apps/backend/src/services/trajectory.service.ts`
-- [ ] T058 [US4] Implement `GET /api/trajectory` (triggers async generation if no trajectory exists, returns `{ status: 'generating' }` immediately; returns existing trajectory if status=ready; rate-limited 10/min), `POST /api/trajectory/refresh` (rate-limited: Free/Pro = 1 per 30 days, Pro+ = unlimited), `GET /api/trajectory/legacy` (Lifter only; triggers generation if none) in `apps/backend/src/routes/trajectory.ts`
-- [ ] T059 [P] [US4] Create `TrajectoryGenerating.tsx` — animated skeleton component with progress indicator shown during AI generation (500ms render target); uses `bg-card` and `rounded-card` design tokens; no blank screen in `apps/frontend/src/components/trajectory/TrajectoryGenerating.tsx`
-- [ ] T060 [P] [US4] Create `useTrajectoryPolling.ts` — polls `GET /api/trajectory` every 5 seconds while `trajectory.status === 'generating'`; stops polling when `status === 'ready'` or `status === 'failed'`; returns `{ trajectory, isGenerating, error }` in `apps/frontend/src/hooks/useTrajectoryPolling.ts`
-- [ ] T061 [US4] Update `apps/frontend/src/app/(app)/rise/page.tsx` to: use `useTrajectoryPolling` hook, show `<TrajectoryGenerating>` skeleton during generation, render `TrajectoryMilestoneCard` for each AI-generated milestone including `rationale` sentence, handle Lifter view with `LegacyTrajectory` data
+- [ ] T069 [US4] Implement `libs/utils/src/trajectory-prompt.ts` — `buildPathOptionsPrompt(profile)`, `buildMilestonesPrompt(profile, selectedPath)`, `buildLegacyPrompt(lifterProfile)` — all pure functions, no I/O; output schema includes `responseMimeType: 'application/json'` instruction
+- [ ] T070 [US4] Implement `apps/backend/src/services/trajectory.service.ts`:
+  - `generatePathOptions(userId)` — calls Gemini; validates 3–4 TrajectoryPathOption[] via Zod; stores in `trajectory_path_options`; returns `generationId`
+  - `selectPath(userId, pathId)` — sets `is_selected=true`; triggers `generateMilestones()` async; sets `career_trajectories.status = 'generating'`
+  - `generateMilestones(userId, pathId)` — calls Gemini; validates TrajectoryMilestone[] Zod; stores in `trajectory_milestones`; sets `career_trajectories.status = 'ready'`
+  - `getTrajectory(userId)` — applies server-side gating: if `user.plan === 'discover'` returns `CareerTrajectoryGated` (omits `skillGaps`, `yearBySalary`; milestones get `isGated: true`, no `description`/`skillsToDevelop`); otherwise `CareerTrajectoryFull`
+  - `refineTrajectory(userId, req)` — checks `isFirstRefinement` flag; if not first, enforces `PLAN_REFINEMENT_COOLDOWN_DAYS` cooldown (skip if Accelerate plan); archives current; triggers `generatePathOptions()`; updates `last_refined_at`
+  - `getRefinementStatus(userId)` — returns `RefinementCooldownStatus` (canRefine, cooldownDays, nextRefineAt, isFirstRefinement)
+  - `getLegacyTrajectory(lifterId)` — returns legacy trajectory; placeholder if zero sessions
+- [ ] T071 [US4] Implement `apps/backend/src/routes/trajectory.ts`:
+  - `GET /api/trajectory` — returns TrajectoryResponse (trajectory|null, pathOptions, refinementStatus, userPlan)
+  - `GET /api/trajectory/paths` — current generation's path options
+  - `POST /api/trajectory/paths/:pathId/select` — returns `{ selectedPathId, trajectoryStatus }`
+  - `POST /api/trajectory/refine` — validates cooldown; 429 + `retry_after` header if blocked; returns RefineTrajectoryResponse with new `generationId`
+  - `GET /api/trajectory/refinement-status`
+  - `GET /api/trajectory/legacy`
+- [ ] T072 [US4] Implement `apps/frontend/src/components/trajectory/TrajectoryGenerating.tsx` — animated loading screen with 4 cycling messages; retry button on failed state; renders within 500ms of trigger
+- [ ] T073 [P] [US4] Implement `apps/frontend/src/components/trajectory/TrajectoryPathCard.tsx` — one Screen G card: path name, match % badge (`accent-cyan`), salary range INR, ROI indicator, timeline, skill gap count, effort level pill; selectable on click
+- [ ] T074 [US4] Implement `apps/frontend/src/components/trajectory/TrajectoryPathGrid.tsx` — Screen G: renders 3–4 `<TrajectoryPathCard>`; handles selection state; calls `POST /api/trajectory/paths/:id/select` on selection
+- [ ] T075 [US4] Implement `apps/frontend/src/components/trajectory/TrajectoryGatedOverlay.tsx` — overlay with `upgradeCtaText` and upgrade button linking to `/settings/billing`; rendered over gated content when `isGated === true`
+- [ ] T076 [US4] Update `apps/frontend/src/components/trajectory/TrajectoryMilestoneCard.tsx` — renders `TrajectoryMilestoneFull` (all fields) or `TrajectoryMilestoneGated` (name + timeline visible; description/skills replaced by `<TrajectoryGatedOverlay>`)
+- [ ] T077 [US4] Implement `apps/frontend/src/hooks/useTrajectoryPolling.ts` — polls `GET /api/trajectory` every 5s while `status === 'generating'`; stops on `'ready'` or `'failed'`; exposes `{ pathOptions, trajectory, refinementStatus, isGenerating, error }`
+- [ ] T078 [US4] Update `apps/frontend/src/app/(app)/rise/page.tsx` — Screen G (TrajectoryPathGrid) when `pathOptions.length > 0 && !trajectory`; `<TrajectoryGenerating>` when generating; Screen G2 (milestone cards) when trajectory ready; refinement button shows cooldown message or active based on `refinementStatus`
 
-**Checkpoint**: US4 fully functional — Rise page shows AI milestones, skeleton shown during generation, Gemini failures do not blank screen, Legacy Trajectory generates for Lifters
+**Checkpoint**: US4 complete — multi-path Screen G, gating verified by field absence, 7-day cooldown enforced, Accelerate exempt
 
 ---
 
 ## Phase 7: User Story 5 — Real 8-Signal Matching Algorithm (Priority: P5)
 
-**Goal**: `computeMatchScore()` upgraded to 8 signals; Redis-cached (TTL 25h); nightly BullMQ batch; Connect page serves real scores in <200ms.
+**Goal**: Match scores use real 8-signal formula; Redis-cached (TTL 25h); nightly batch; Connect page <200ms.
 
-**Independent Test**: Seed a Riser (goal=Engineering Manager, skills=leadership+system design) and a Lifter (expertise=engineering management+system design). Verify match score ≥ 80. Seed another Lifter with no skill overlap → score ≤ 20. Second `GET /api/connect/experts` call served from Redis in <200ms.
+**Independent Test**: Seed Riser (goal=Engineering Manager, skills=leadership+system design) + matched Lifter. Verify score ≥ 80. Non-matching Lifter → score ≤ 20. Second request served from Redis in <200ms. Update profile → recompute within 5min.
 
 ### Tests for US5 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T062 [P] [US5] Write FAILING unit tests for updated 8-signal `computeMatchScore()`: verify each signal contributes correct weight, `jaccardSimilarity()` returns 0 for disjoint sets and 1 for identical sets, incomplete profile returns score=50 in `libs/utils/src/__tests__/match-score.test.ts`
-- [ ] T063 [P] [US5] Write FAILING integration tests for `POST /api/matching/recompute` (enqueues jobs, returns jobsEnqueued count), `GET /api/connect/experts?sort=best_match` (returns matchScore+matchBreakdown on each card, sorted by score desc, <200ms on cache hit) in `apps/backend/src/routes/__tests__/matching.test.ts`
+- [ ] T079 [P] [US5] Write FAILING unit tests for `computeMatchScore()` — all 8 signals, weight sum = 100, `jaccardSimilarity()` returns 0 for disjoint/1 for identical, incomplete profile → 50 — in `libs/utils/src/__tests__/match-score.test.ts`
+- [ ] T080 [P] [US5] Write FAILING integration tests — Redis cache hit <200ms; nightly batch idempotency (re-run produces no duplicate entries) — in `apps/backend/src/__tests__/matching.test.ts`
 
 ### Implementation for US5
 
-- [ ] T064 [US5] Update `libs/utils/src/match-score.ts` — extend `computeMatchScore()` from 5 to 8 signals using `MATCH_SIGNAL_WEIGHTS` from `libs/constants/match-weights.ts`; add `jaccardSimilarity(setA: string[], setB: string[]): number` helper for trajectory signal; return `MatchScore` with full breakdown; incomplete profile guard returns `{ score: 50, profileIncomplete: true }`
-- [ ] T065 [US5] Implement `matching.service.ts` — `computeAndCacheScore(riserId, lifterId)` (computes score, writes to `match_scores` table, sets Redis key `match:${riserId}:${lifterId}` TTL 25h), `getCachedScore(riserId, lifterId)` (Redis-first, DB fallback, synchronous compute on miss), `triggerRecompute(riserId, triggeredBy)` (enqueues match-score-pair jobs) in `apps/backend/src/services/matching.service.ts`
-- [ ] T066 [US5] Implement `match-score-nightly` BullMQ job: idempotency key `nightly:${date}`, queries all (riser_id, lifter_id) pairs via Drizzle ORM, fans out one `match-score-pair` job per pair, max 3 retries, dead-letter on exhaustion; register cron expression `30 20 * * *` (2:00AM IST = 20:30 UTC) in `apps/backend/src/workers/matching.worker.ts` in `apps/backend/src/jobs/match-score-nightly.ts`
-- [ ] T067 [US5] Implement `match-score-pair` BullMQ job: idempotency key `pair:${riserId}:${lifterId}:${date}`, calls `matching.service.computeAndCacheScore()`, logs job ID + pair IDs (no PII) in `apps/backend/src/jobs/match-score-pair.ts`
-- [ ] T068 [US5] Implement `POST /api/matching/recompute` — rate-limited 5 req/min, Zod validate `RecomputeMatchRequest`, calls `matching.service.triggerRecompute()`, returns `{ jobsEnqueued, estimatedCompletionMs }` in `apps/backend/src/routes/matching.ts`
-- [ ] T069 [US5] Update `GET /api/connect/experts` in `apps/backend/src/routes/connect.ts` to call `matching.service.getCachedScore()` for each Lifter in the result set and include `matchScore`, `matchBreakdown`, `profileIncomplete`, `incompleteMessage` on each expert card; sort by score when `?sort=best_match`
+- [ ] T081 [US5] Update `libs/utils/src/match-score.ts` — extend 5 → 8 signals using `MATCH_SIGNAL_WEIGHTS`; add `jaccardSimilarity(setA, setB)` for trajectory signal; return `breakdown` object; incomplete profile guard → `{ score: 50, profileIncomplete: true }`
+- [ ] T082 [US5] Implement `apps/backend/src/services/matching.service.ts` — `computeAndCacheScore(riserId, lifterId)` (writes DB + Redis; key `match:${riserId}:${lifterId}`; TTL 25h); `getCachedScore(riserId, lifterId)` (Redis-first, DB fallback, synchronous compute on miss); `triggerRecompute(riserId, triggeredBy)` (enqueues pair jobs)
+- [ ] T083 [P] [US5] Implement `apps/backend/src/jobs/match-score-nightly.ts` — BullMQ cron; fans out `match-score-pair` jobs for all Riser-Lifter combos; idempotency key `nightly:${date}`; cron `30 20 * * *` (2AM IST)
+- [ ] T084 [P] [US5] Implement `apps/backend/src/jobs/match-score-pair.ts` — one pair; writes DB + Redis; idempotency key `pair:${riserId}:${lifterId}:${date}`
+- [ ] T085 [US5] Implement `apps/backend/src/routes/matching.ts` — `POST /api/matching/recompute`; rate-limited 5/min; returns `{ jobsEnqueued }`
+- [ ] T086 [US5] Update `GET /api/connect/experts` in `apps/backend/src/routes/connect.ts` — include `matchScore` + `matchBreakdown` from `matching.service.getCachedScore()`; synchronous fallback on cache miss; sort by score when `?sort=best_match`
+- [ ] T087 [US5] Update `apps/frontend/src/app/(app)/connect/page.tsx` — render real `matchScore` + signal breakdown from API (remove Sprint 4 placeholder)
 
-**Checkpoint**: US5 fully functional — Connect page shows real scores, cache hit <200ms, nightly job fans out correctly, incomplete profile shows score=50 with prompt
+**Checkpoint**: US5 complete — real scores on Connect page, Redis cache hit <200ms, nightly batch idempotent
 
 ---
 
-## Phase 8: User Story 6 — Pulse AI Engine (Priority: P6)
+## Phase 8: User Story 6 — Pulse AI Insights (Priority: P6)
 
-**Goal**: Gemini generates ≤3 contextual insights per Home page load; replaces Priority Actions static section; Pub/Sub events trigger delivery; quiet hours and daily cap enforced.
+**Goal**: Home page "Pulse Insights" (replaces Priority Actions) with ≤3 Gemini-generated insight cards; Pub/Sub delivery; quiet hours; daily push cap.
 
-**Independent Test**: Seed riser-alex with a session tomorrow (streak_celebration + session_prep insights pre-seeded). Visit `GET /api/pulse/insights`. Verify ≤3 insight cards, each with `rationale` sentence. Dismiss one insight. Verify it no longer appears. Mock time to 10:30PM IST → push notification held, in-page insight still shown.
+**Independent Test**: Seed Riser with session tomorrow + 7-day streak. Load Home page. Verify: ≤3 cards; `session_prep` and `streak_celebration` present; each has rationale. Dismiss → card removed. Time = 22:01 IST → push held; in-page insights still shown.
 
 ### Tests for US6 — Write FIRST, Confirm FAILING ⚠️
 
-- [ ] T070 [P] [US6] Write FAILING unit tests for `pulse.service.ts` quiet hours logic (`isQuietHours(timezone, time)` returns true inside 10PM–8AM), daily push cap enforcement (`getDailyPushCount(userId, date, db)` returns correct count), and insight idempotency (same `user_id+insight_type+triggering_event_id` not re-inserted) in `apps/backend/src/services/__tests__/pulse.service.test.ts`
-- [ ] T071 [P] [US6] Write FAILING integration tests for `GET /api/pulse/insights` (returns ≤3 active insights; 10 req/min limit), `POST /api/pulse/insights/:id/dismiss` (sets dismissedAt, returns DismissInsightResponse), `POST /api/pulse/events` (200 on valid OIDC token, 401 on missing/invalid token, enqueues pulse-deliver job) in `apps/backend/src/routes/__tests__/pulse.test.ts`
+- [ ] T088 [P] [US6] Write FAILING unit tests for quiet hours enforcement and `MAX_DAILY_PUSH` cap; insight idempotency (same triggering_event_id not re-inserted) — in `apps/backend/src/__tests__/pulse.test.ts`
+- [ ] T089 [P] [US6] Write FAILING integration tests — `GET /api/pulse/insights` ≤3 cards, 10/min limit; `POST /api/pulse/insights/:id/dismiss` sets `dismissed_at`; `POST /api/pulse/events` valid OIDC → 200, missing → 401, enqueues job — in `apps/backend/src/__tests__/pulse-integration.test.ts`
 
 ### Implementation for US6
 
-- [ ] T072 [US6] Implement `pulse.service.ts` — `generateInsights(userId, triggerEvent)` (calls Vertex AI Gemini 2.5 Pro, validates response against PulseInsight Zod schema, checks quiet hours, enforces 3-card cap, `INSERT INTO pulse_insights ON CONFLICT DO NOTHING`), `getActiveInsights(userId)` (returns ≤3 non-dismissed insights ordered by delivered_at DESC), `dismissInsight(userId, insightId)` (sets dismissed_at) in `apps/backend/src/services/pulse.service.ts`
-- [ ] T073 [US6] Implement `pulse-deliver` BullMQ job: idempotency key `${userId}:${insightType}:${triggeringEventId}`, calls `pulse.service.generateInsights()`, logs job ID + entity IDs (no PII), max 3 retries with exponential backoff, dead-letter queue on exhaustion in `apps/backend/src/jobs/pulse-deliver.ts`
-- [ ] T074 [US6] Implement `GET /api/pulse/insights` (rate-limited 10/min, returns PulseInsightsResponse with ≤3 insights and `fromCache` flag), `POST /api/pulse/insights/:id/dismiss` (Zod validate, returns DismissInsightResponse), `POST /api/pulse/events` (validates OIDC Authorization header, Zod validate PulseEventPayload, enqueues pulse-deliver job) in `apps/backend/src/routes/pulse.ts`
-- [ ] T075 [US6] Add Pub/Sub `topic.publish()` calls to existing services: publish `session.completed` event in `apps/backend/src/services/session.service.ts` when session transitions to COMPLETED; publish `streak.milestone` in `apps/backend/src/services/xp.service.ts` when streak hits 7 or 21 days; publish `profile.updated` in `apps/backend/src/services/profile.service.ts` on profile save
-- [ ] T076 [P] [US6] Create `PulseInsightsPanel.tsx` — renders ≤3 insight cards each with icon (by `insightType`), title, description, rationale sentence (italic), CTA button linking to `ctaUrl`, dismiss (×) button; empty state when no insights; uses `bg-card` and `accent-cyan` tokens in `apps/frontend/src/components/pulse/PulseInsightsPanel.tsx`
-- [ ] T077 [P] [US6] Create `usePulseInsights.ts` hook — fetches `GET /api/pulse/insights` with React Query on Home page mount; calls dismiss endpoint on user action; invalidates cache to re-fetch; returns `{ insights, isLoading, dismiss }` in `apps/frontend/src/hooks/usePulseInsights.ts`
-- [ ] T078 [US6] Update `apps/frontend/src/app/(app)/home/page.tsx` — replace static "Priority Actions" section with `<PulseInsightsPanel>` using `usePulseInsights` hook; rename section heading to "Pulse Insights"; show skeleton loader while `isLoading`; Gemini failures result in empty panel (no error shown to user)
+- [ ] T090 [US6] Implement `apps/backend/src/services/pulse.service.ts`:
+  - `generateInsights(userId, triggerEvent)` — calls Gemini; validates via Zod; `INSERT INTO pulse_insights ON CONFLICT DO NOTHING`; enforces 3-card cap; respects quiet hours for push; no PII in generation input
+  - `getActiveInsights(userId)` — returns ≤3 undismissed insights ordered by delivered_at DESC; fresh per request
+  - `dismissInsight(userId, insightId)` — sets `dismissed_at = NOW()`
+- [ ] T091 [US6] Implement `apps/backend/src/jobs/pulse-deliver.ts` — BullMQ job; idempotency key `${userId}:${insightType}:${triggeringEventId}`; calls `pulse.service.generateInsights()`; sends push via `in_app_notifications` respecting daily cap; no PII in payload
+- [ ] T092 [US6] Implement `apps/backend/src/routes/pulse.ts` — `GET /api/pulse/insights` (rate-limited 10/min), `POST /api/pulse/insights/:id/dismiss`, `POST /api/pulse/events` (OIDC-validated Pub/Sub push webhook; enqueues pulse-deliver job)
+- [ ] T093 [US6] Add Pub/Sub publish to `apps/backend/src/services/session.service.ts` — on session COMPLETED: publish `{ userId, eventType: 'session_complete', sessionId }` to `PUBSUB_TOPIC_PULSE`
+- [ ] T094 [P] [US6] Add Pub/Sub publish to `apps/backend/src/services/xp.service.ts` — on streak 7/21-day: publish `{ userId, eventType: 'streak_milestone', streakDays }`
+- [ ] T095 [P] [US6] Add Pub/Sub publish to `apps/backend/src/services/profile.service.ts` — on profile save: publish `{ userId, eventType: 'profile_updated' }`
+- [ ] T096 [P] [US6] Implement `apps/frontend/src/hooks/usePulseInsights.ts` — React Query fetch of `GET /api/pulse/insights`; calls dismiss endpoint; returns `{ insights, isLoading, dismiss }`
+- [ ] T097 [US6] Implement `apps/frontend/src/components/pulse/PulseInsightsPanel.tsx` — ≤3 insight cards (icon, title, description, rationale in italic, CTA link, dismiss ×); empty state; uses `bg-card` + `accent-cyan` tokens
+- [ ] T098 [US6] Update `apps/frontend/src/app/(app)/home/page.tsx` — replace static "Priority Actions" section with `<PulseInsightsPanel>` using `usePulseInsights`; rename heading to "Pulse Insights"; skeleton while loading; Gemini failures → empty panel (no error shown)
 
-**Checkpoint**: US6 fully functional — Home page shows ≤3 AI insights, dismiss works, quiet hours hold push notifications, Gemini failures are silent
+**Checkpoint**: US6 complete — Pulse Insights live on Home page, Pub/Sub delivery, quiet hours enforced, Gemini failures silent
 
 ---
 
 ## Phase 9: Polish & Cross-Cutting Concerns
 
-**Purpose**: Lighthouse ≥95 on all new/updated pages, bundle verification, rate limit checks, PII audit, coverage gate, smoke tests.
+**Purpose**: Rate limits, PII audit, bundle verification, Lighthouse, coverage gates, smoke tests.
 
-- [ ] T079 Run Lighthouse audit on `/settings/billing` (new), `/home` (updated PulseInsightsPanel + XP bar), `/rise` (updated AI trajectory), `/connect` (updated match scores); fix all issues until Performance ≥ 95, Accessibility ≥ 95, Best Practices ≥ 95 on all four pages
-- [ ] T080 [P] Run `@next/bundle-analyzer` on `apps/frontend/next.config.ts` to verify `razorpay`, `@google-cloud/vertexai`, `@google-cloud/pubsub` are NOT included in any frontend bundle (zero client-side bundle impact for Constitution IV)
-- [ ] T081 [P] Write rate limit verification tests for all 5 new route groups: Pulse insights (10/min → 429 + Retry-After), matching recompute (5/min), payment create-order (10/min), trajectory refresh (1/30 days for Free/Pro), general gamification (100/min); verify all return HTTP 429 with `Retry-After` header in `apps/backend/src/routes/__tests__/rate-limits.test.ts`
-- [ ] T082 [P] PII audit: grep all 6 BullMQ job files (`xp-grant.ts`, `badge-check.ts`, `match-score-nightly.ts`, `match-score-pair.ts`, `pulse-deliver.ts`, `monthly-quota-reset.ts`) and all service log statements for PII strings (name, email, phone); verify no PII in job payloads (only entity IDs); document audit result
-- [ ] T083 Run Vitest coverage report; verify ≥80% line coverage on `xp-engine.ts`, `badge-engine.ts`, `lifter-metrics.ts`, `match-score.ts`, `payment.service.ts` (webhook handler), `pulse.service.ts`; verify ≥70% on `useTrajectoryPolling.ts` and `usePulseInsights.ts`; fix gaps until thresholds met
-- [ ] T084 Run all 6 smoke test scenarios from `specs/006-ai-payments-gamification/quickstart.md` against fresh seeded environment (US1–US6 scenarios including idempotency re-runs and Gemini failure fallback); all must pass green; assert Razorpay checkout opens < 3s (SC-002)
-- [ ] T085 Wire XP grant triggers into existing Sprint 5 services: call `xp.service.grantXp({ userId, actionType: 'session_complete', sourceEntityId: sessionId })` in `apps/backend/src/services/session.service.ts` on COMPLETED status transition; call with `actionType: 'feedback_received'` in feedback submission handler; call with `actionType: 'profile_update'` in `apps/backend/src/services/profile.service.ts` on save — satisfies FR-028 event wiring
-- [ ] T086 Wire automatic match recompute triggers: call `matching.service.triggerRecompute({ triggeredBy: 'profile_update', riserId })` in `apps/backend/src/services/profile.service.ts` on profile save; call with `triggeredBy: 'session_complete'` in `session.service.ts` on COMPLETED transition — satisfies FR-035 "within 5 minutes" automatic recompute requirement
-- [ ] T087 Add refund webhook handler and `refund_issued` audit log: handle `payment.refunded` event in `apps/backend/src/routes/payments/webhook.handler.ts`; validate HMAC before processing; write `audit_log` entry `{ event: 'refund_issued', userId, orderId, amount, timestamp }`; add integration test asserting `refund_issued` row created in `audit_logs` on valid webhook — satisfies Constitution VIII mandatory audit event
-
+- [ ] T099 [P] Run `@next/bundle-analyzer` on `apps/frontend` — verify `razorpay`, `@google-cloud/vertexai`, `@google-cloud/pubsub` do NOT appear in frontend bundle (Constitution IV)
+- [ ] T100 Verify all 5 new route groups return 429 + `Retry-After` header at their defined rate limits (Pulse 10/min, matching 5/min, payments 10/min, trajectory 10/min, gamification 100/min)
+- [ ] T101 [P] PII audit — grep all 6 BullMQ job files and service log statements for user name/email/phone strings; verify only entity IDs in job payloads; document result
+- [ ] T102 [P] Run Lighthouse audit on `/settings/billing` — verify ≥95 Performance, Accessibility, Best Practices
+- [ ] T103 [P] Run Lighthouse audit on updated `/home` (PulseInsightsPanel + XP bar) — verify ≥95
+- [ ] T104 [P] Run Lighthouse audit on updated `/rise` (multi-path trajectory) — verify ≥95
+- [ ] T105 [P] Run Lighthouse audit on updated `/connect` (real match scores) — verify ≥95
+- [ ] T106 Run Vitest coverage — verify ≥80% on xp-engine, badge-engine, lifter-metrics, match-score, payment.service webhook handler, pulse.service; ≥70% on useTrajectoryPolling, usePulseInsights; fix gaps until thresholds met
+- [ ] T107 Run all 6 smoke test scenarios from `quickstart.md` against fresh seeded environment (US1–US6 including idempotency re-runs and Gemini failure fallback); assert checkout opens < 3s (SC-002)
+- [ ] T108 Verify plans table contract (SC-011): change `price_inr` for `rise` plan directly in DB; confirm `GET /api/payments/plans` reflects change without code redeploy
+- [ ] T109 Verify Discover-plan API integration test (SC-004a): assert `GET /api/trajectory` response body does NOT contain `skillGaps`, `yearBySalary`, milestone `description`, milestone `skillsToDevelop` for Discover user
+- [ ] T110 Verify refinement cooldown integration test (SC-004b): `POST /api/trajectory/refine` returns 429 within 7 days for Rise plan; Accelerate plan returns 200
+- [ ] T111 Wire XP grant triggers into existing Sprint 5 services: call `xp.service.grantXp('session_complete', sessionId)` in `apps/backend/src/services/session.service.ts` on COMPLETED; `grantXp('feedback_received', feedbackId)` in feedback handler; `grantXp('profile_update', date)` in `apps/backend/src/services/profile.service.ts`
+- [ ] T112 Wire automatic match recompute: call `matching.service.triggerRecompute({ triggeredBy: 'profile_update', riserId })` in profile.service on save; `triggeredBy: 'session_complete'` in session.service on COMPLETED
 
 **Checkpoint**: All Definition of Done items verified ✅
 
@@ -243,68 +303,63 @@
 ### Phase Dependencies
 
 - **Phase 1 (Setup)**: No dependencies — start immediately
-- **Phase 2 (Foundational)**: Depends on Phase 1 — **BLOCKS all user story phases**
-- **Phases 3–8 (User Stories)**: All depend on Phase 2 completion
-  - US1 (Phase 3) is foundational for US2 (payments hook into XP events) but can be tested independently
-  - US2 (Phase 4) and US3 (Phase 5): Phase 5 depends on Phase 4's `payment.service.ts`
-  - US4, US5, US6 (Phases 6–8): independent of each other; all can start after Phase 2
-- **Phase 9 (Polish)**: Depends on all 6 user story phases complete
+- **Phase 2 (Foundation)**: Depends on Phase 1 — **BLOCKS all user story phases** (T027 gate)
+- **Phase 3 (US1)**: Depends on Phase 2 (T027) — independent of other stories
+- **Phase 4 (US2)**: Depends on Phase 2 — independent of US1
+- **Phase 5 (US3)**: Depends on Phase 2 + Phase 4 (`payment.service` reused by subscription flow)
+- **Phase 6 (US4)**: Depends on Phase 2 — independent of US1–US3
+- **Phase 7 (US5)**: Depends on Phase 2 — independent of US1–US4
+- **Phase 8 (US6)**: Depends on Phase 2 + Phase 3 (XP service Pub/Sub publish hooks)
+- **Phase 9 (Polish)**: Depends on all user story phases complete
 
 ### User Story Dependencies
 
-- **US1 (P1)**: Can start after Phase 2 — no dependencies on other stories
-- **US2 (P2)**: Can start after Phase 2 — uses XP event hook; `checkPlanQuota` is new middleware
-- **US3 (P3)**: Depends on US2's `payment.service.ts` existing (subscription is an extension of payments)
-- **US4 (P4)**: Can start after Phase 2 — independent of US1–US3
-- **US5 (P5)**: Can start after Phase 2 — independent of US1–US4
-- **US6 (P6)**: Can start after Phase 2 — depends on existing Sprint 5 `session.service.ts` and `profile.service.ts` for Pub/Sub publish hooks (T075)
+- **US1 (P1)**: Foundation only — no other story deps
+- **US2 (P2)**: Foundation only — independent
+- **US3 (P3)**: Foundation + US2 (payment.service reused in subscription flow)
+- **US4 (P4)**: Foundation only — independent
+- **US5 (P5)**: Foundation only — independent
+- **US6 (P6)**: Foundation + US1 (XP service Pub/Sub publish call in T094)
 
-### Within Each User Story
+### TDD Order Within Each Story
 
-- All test tasks (`[P]` marked) MUST be written first and confirmed FAILING before any implementation
-- Utils/pure functions (libs/utils) before services
-- Services before routes
-- Backend routes before frontend components
-- Core implementation before Pub/Sub integration hooks
+1. Write test tasks (marked ⚠️) → verify RED
+2. Pure functions (libs/utils) before services
+3. Services before routes
+4. Backend routes before frontend components
+5. Core implementation before integration hooks (Pub/Sub, XP triggers)
 
 ---
 
 ## Parallel Execution Examples
 
-### Phase 2 (Foundational) — Maximum Parallelism
+### Phase 2 — Maximum Parallelism
 
 ```bash
-# All schema files in parallel (T002–T008):
-Task: "Create xp-grants Drizzle schema in apps/backend/src/db/schema/xp-grants.ts"
-Task: "Create badges Drizzle schema in apps/backend/src/db/schema/badges.ts"
-Task: "Create match-scores Drizzle schema in apps/backend/src/db/schema/match-scores.ts"
-Task: "Create pulse-insights Drizzle schema in apps/backend/src/db/schema/pulse-insights.ts"
-Task: "Create razorpay-orders Drizzle schema in apps/backend/src/db/schema/razorpay-orders.ts"
-Task: "Create subscription-records Drizzle schema in apps/backend/src/db/schema/subscription-records.ts"
-Task: "Update users+profiles schema files"
+# All schema files in parallel (T003–T014):
+Task: "Create plans.ts Drizzle schema"
+Task: "Create xp-grants.ts Drizzle schema"
+Task: "Create badges.ts Drizzle schema"
+...
+# Then T015 (migration) after all schema files complete
 
-# Then: T009 (migration) after all schema files complete
-
-# All constants + Zod types in parallel (T010–T019):
+# All constants + Zod types in parallel (T017–T026):
 Task: "Create badges.ts constants"
 Task: "Update xp-levels.ts"
 Task: "Create plans.ts constants"
 ...
 ```
 
-### Phase 3 (US1) — TDD Parallel
+### Phase 6 (US4) — TDD Parallel
 
 ```bash
-# All US1 tests in parallel (must FAIL first):
-Task: "Write FAILING unit tests for xp-engine in libs/utils/src/__tests__/xp-engine.test.ts"
-Task: "Write FAILING unit tests for badge-engine in libs/utils/src/__tests__/badge-engine.test.ts"
-Task: "Write FAILING unit tests for lifter-metrics in libs/utils/src/__tests__/lifter-metrics.test.ts"
-Task: "Write FAILING integration tests for gamification routes"
+# All US4 tests in parallel (must FAIL first):
+Task: "Write FAILING unit tests for trajectory-prompt.ts"
+Task: "Write FAILING integration test for server-side gating"
+Task: "Write FAILING integration test for 7-day cooldown"
+Task: "Write FAILING integration tests for trajectory routes"
 
-# Then all utils implementations in parallel (T025–T027):
-Task: "Implement xp-engine.ts pure functions"
-Task: "Implement badge-engine.ts pure function"
-Task: "Implement lifter-metrics.ts pure function"
+# Then pure function + service + routes sequentially
 ```
 
 ---
@@ -313,38 +368,41 @@ Task: "Implement lifter-metrics.ts pure function"
 
 ### MVP First (US1 + US2 Only)
 
-1. Complete Phase 1: Setup
-2. Complete Phase 2: Foundational (CRITICAL)
-3. Complete Phase 3: US1 — Gamification XP + Badges + Lifter Metrics
-4. Complete Phase 4: US2 — Razorpay Session Payments
-5. **STOP and VALIDATE**: XP, badges, and payments working end-to-end
-6. Deploy/demo MVP
+1. Phase 1: Setup
+2. Phase 2: Foundation (T027 gate — CRITICAL)
+3. Phase 3: US1 Gamification
+4. Phase 4: US2 Session Payments
+5. **STOP and VALIDATE**: XP idempotency, badges, payment end-to-end
 
 ### Full Sprint 6 Delivery
 
-1. Setup → Foundational → US1 → US2 (MVP)
-2. US3 (subscriptions, depends on US2)
-3. US4, US5, US6 in parallel (independent)
-4. Polish
+1. Setup → Foundation → US1 → US2 (MVP, sequential)
+2. US3 (depends on US2)
+3. US4, US5, US6 in parallel (all independent of each other after Foundation)
+4. Phase 9 Polish
 
 ### Parallel Team Strategy (4 developers)
 
-1. All complete Phase 1 + Phase 2 together
-2. Once Foundational is done:
-   - Dev A: US1 (Gamification — most complex)
-   - Dev B: US2 + US3 (Payments + Subscriptions — sequential)
-   - Dev C: US4 + US5 (Trajectory AI + Matching — sequential)
-   - Dev D: US6 (Pulse AI — independent)
-3. All converge on Phase 9 (Polish)
+After Foundation (T027) completes:
+- **Dev A**: US1 Gamification (Phase 3)
+- **Dev B**: US2 Session Payments (Phase 4) → US3 Subscriptions (Phase 5)
+- **Dev C**: US4 Trajectory AI (Phase 6) — largest phase
+- **Dev D**: US5 Matching (Phase 7) → US6 Pulse AI (Phase 8)
+
+All converge on Phase 9 Polish.
 
 ---
 
 ## Notes
 
-- All `[P]` tasks touch different files — no write conflicts
-- Constitution XIV (TDD): test task IDs within each phase are strictly lower than their implementation counterparts — write tests, confirm FAILING, then implement
-- `POST /api/payments/webhook` MUST use `express.raw({ type: 'application/json' })` — NOT `express.json()` — raw body required for HMAC validation
-- Match score Redis key `match:${riserId}:${lifterId}` TTL is 25 hours (not 24) to survive nightly batch timing drift
-- `INSERT ... ON CONFLICT DO NOTHING` is the idempotency mechanism for `xp_grants`, `badges`, `pulse_insights` — no application-level check needed (race-condition safe)
-- Gemini failures in T057 (trajectory) and T072 (pulse) MUST be silent to users per Constitution VIII — log for retry, never surface error UI
-- Commit after each phase checkpoint
+- `[P]` tasks operate on different files — no write conflicts
+- TDD: test task IDs are strictly lower than implementation counterparts within each phase
+- `POST /api/payments/webhook` MUST use `express.raw({ type: 'application/json' })` — NOT `express.json()`; raw body required for HMAC validation
+- `plans` table is the **only** source of session limits and prices; `PLAN_SESSION_LIMITS` constant removed — reads are always via FK join to `plans` table
+- `terms_accepted: true` in `razorpay_orders` is a server-side gate — the API must reject orders without prior consent (SC-012)
+- Server-side trajectory gating is verified by field-absence integration test (SC-004a), NOT by UI blur check
+- Trajectory refinement cooldown is `PLAN_REFINEMENT_COOLDOWN_DAYS = 7` days; `isFirstRefinement = true` → no cooldown on first use; Accelerate plan always exempt
+- `INSERT ON CONFLICT DO NOTHING` is the idempotency mechanism for `xp_grants`, `badges`, `pulse_insights` — race-condition safe at DB level
+- Gemini failures in trajectory (T070) and pulse (T090) MUST be silent to users per Constitution VIII
+- Match score Redis key TTL is 25 hours (not 24) to survive nightly batch timing drift
+- All BullMQ job payloads MUST contain only entity IDs — no PII; insight/notification text rendered at delivery time
