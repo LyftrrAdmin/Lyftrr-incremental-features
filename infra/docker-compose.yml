@@ -30,6 +30,21 @@ services:
       backend:
         condition: service_healthy
 
+  # FastAPI: career trajectories search / future RAG. Enable: --profile ai
+  #   docker compose -f infra/docker-compose.yml --profile ai up -d --build
+  # Copy apps/AI/.env.example → apps/AI/.env (needs DATABASE_URL).
+  ai:
+    profiles: ["ai"]
+    build:
+      context: ../apps/AI
+      dockerfile: Dockerfile
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    env_file:
+      - ../apps/AI/.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+
   # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
   # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
   #   docker compose -f infra/docker-compose.yml --profile proxy up -d --build
