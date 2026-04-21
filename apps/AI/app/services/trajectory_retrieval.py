@@ -1,11 +1,31 @@
 """Postgres FTS retrieval for trajectory search / RAG context."""
 
+import json
+from collections.abc import Mapping
 from typing import Any, List, Optional, Tuple
 
 import asyncpg
 
 from ..schemas import AlternateTitles, TrajectorySearchItem
 from .query_normalize import augment_query_for_retrieval
+
+
+def _document_payload(raw: Any) -> dict[str, Any]:
+    """Normalize JSONB / asyncpg values to a plain dict (handles str/bytes JSON, Mapping, dict)."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, (bytes, bytearray)):
+        parsed = json.loads(raw.decode())
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    if isinstance(raw, str):
+        # JSON text or mis-typed column — dict(raw) would iterate characters and crash
+        parsed = json.loads(raw)
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    return {}
 
 
 async def fetch_trajectory_search(
@@ -33,6 +53,7 @@ async def fetch_trajectory_search(
                 SELECT trajectory_id, title, subtitle, start_title, target_title,
                        start_aliases, target_aliases,
                        industry, function, transition_type, career_stage, tags,
+                       document,
                        {rank_fts} AS rank{emb_col}
                 FROM career_trajectories
                 WHERE (
@@ -94,6 +115,7 @@ async def fetch_trajectory_search(
                 SELECT trajectory_id, title, subtitle, start_title, target_title,
                        start_aliases, target_aliases,
                        industry, function, transition_type, career_stage, tags,
+                       document,
                        0.0::float AS rank{emb_col}
                 FROM career_trajectories
                 WHERE TRUE
@@ -123,6 +145,7 @@ async def fetch_trajectory_search(
                 career_stage=r["career_stage"],
                 tags=list(r["tags"] or []),
                 rank=float(r["rank"] or 0),
+                document=_document_payload(r["document"]),
             )
         )
         if include_embedding_text:

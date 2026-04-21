@@ -10,6 +10,8 @@ class AlternateTitles(BaseModel):
 
 
 class TrajectorySearchItem(BaseModel):
+    """Summary fields for list views plus the full stored catalog object (see `document`)."""
+
     trajectory_id: str
     title: str
     subtitle: Optional[str] = None
@@ -25,6 +27,10 @@ class TrajectorySearchItem(BaseModel):
     career_stage: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     rank: float = 0.0
+    document: dict[str, Any] = Field(
+        ...,
+        description="Full trajectory JSON as stored in the catalog (same shape as sample_trajectories.json items).",
+    )
 
 
 class TrajectorySearchResponse(BaseModel):

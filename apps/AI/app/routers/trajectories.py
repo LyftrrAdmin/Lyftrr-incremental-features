@@ -13,7 +13,7 @@ from ..schemas import (
     TrajectorySearchResponse,
 )
 from ..services.query_normalize import rag_level_hints
-from ..services.trajectory_retrieval import fetch_trajectory_search
+from ..services.trajectory_retrieval import _document_payload, fetch_trajectory_search
 
 router = APIRouter(prefix="/trajectories", tags=["trajectories"])
 
@@ -143,6 +143,7 @@ async def get_trajectory(trajectory_id: str):
         )
     if not row:
         raise HTTPException(status_code=404, detail="Trajectory not found")
-    doc = row["document"]
-    payload = dict(doc) if hasattr(doc, "keys") else doc
-    return TrajectoryDetailResponse(trajectory_id=row["trajectory_id"], document=payload)
+    return TrajectoryDetailResponse(
+        trajectory_id=row["trajectory_id"],
+        document=_document_payload(row["document"]),
+    )
