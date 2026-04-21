@@ -121,10 +121,17 @@ Go to **Settings → Secrets and variables → Actions** and add:
 
 The VPS uses Caddy as a reverse proxy (started with `--profile proxy`):
 
+Caddy routes by subdomain:
+
+| Subdomain | Target |
+|-----------|--------|
+| `dev-app.lyftrr.ai` | frontend:3000 |
+| `dev-api.lyftrr.ai` | backend:4000 |
+
 | Mode | Caddyfile | When to use |
 |------|-----------|-------------|
-| IP only (HTTP :80) | `Caddyfile.ip` | Default — before DNS is set up |
-| Domain + TLS | `Caddyfile.prod` | `dev-app.lyftrr.ai` / `dev-api.lyftrr.ai` with Cloudflare Origin certs |
+| IP only (HTTP :80) | `Caddyfile.ip` | Temporary — before DNS is pointed at the VPS |
+| Domain + TLS | `Caddyfile.prod` | Once DNS is live, with Cloudflare Origin certs |
 
 To switch to TLS, set `CADDYFILE=Caddyfile.prod` in `infra/.env` on the server and place Cloudflare Origin CA certs in `infra/caddy/certs/`. See `infra/.env.example` for full instructions.
 
