@@ -1,6 +1,14 @@
 import { defineConfig } from 'vitest/config';
+import path from 'path';
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@lyftrr/types': path.resolve(__dirname, '../../libs/types/src/index.ts'),
+      '@lyftrr/constants': path.resolve(__dirname, '../../libs/constants/src/index.ts'),
+      '@lyftrr/auth': path.resolve(__dirname, '../../libs/auth/src/index.ts'),
+    },
+  },
   test: {
     environment: 'node',
     globals: true,

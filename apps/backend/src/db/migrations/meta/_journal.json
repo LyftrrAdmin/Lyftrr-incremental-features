@@ -8,6 +8,13 @@
       "when": 1776742891794,
       "tag": "0000_volatile_frog_thor",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1776745317514,
+      "tag": "0001_natural_justice",
+      "breakpoints": true
     }
   ]
 }

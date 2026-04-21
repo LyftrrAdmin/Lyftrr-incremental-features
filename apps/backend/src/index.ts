@@ -4,6 +4,8 @@ import { config } from './config';
 import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter } from './routes/health';
+import { onboardingRouter } from './routes/onboarding';
+import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { closeDb } from './db';
 
 const app = express();
@@ -11,6 +13,9 @@ const app = express();
 const ALLOWED_ORIGINS = (process.env['FRONTEND_URL'] || 'http://localhost:3000')
   .split(',')
   .map((o) => o.trim());
+
+// Webhook route must use raw body BEFORE global express.json() — required for Svix signature verification
+app.use('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookRouter);
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -28,6 +33,7 @@ app.use(express.json());
 app.use(loggingMiddleware);
 app.use('/health', healthRouter);
 app.use(createRateLimitMiddleware('general-auth'));
+app.use('/api/onboarding', onboardingRouter);
 
 const server = app.listen(config.PORT, () => {
   console.log(`[lyftrr-api] running on port ${config.PORT}`);

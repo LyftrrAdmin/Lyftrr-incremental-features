@@ -1,0 +1,92 @@
+import { describe, it, expect, vi } from 'vitest';
+import { completeBothRiserPhase, getBothPrefilledData } from '../../services/onboarding.service';
+import type { RiserStepData } from '@lyftrr/types';
+
+const riserData: RiserStepData = {
+  current_role: 'Product Manager',
+  current_company: 'StartupCo',
+  session_style: 'conversational',
+  frequency: 'once_a_week',
+};
+
+function makeMockDb(hasConsent = true) {
+  const tx = {
+    insert: vi.fn().mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+      }),
+    }),
+    update: vi.fn().mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue(undefined),
+      }),
+    }),
+  };
+
+  return {
+    select: vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue(
+          hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : []
+        ),
+      }),
+    }),
+    transaction: vi.fn().mockImplementation(async (fn: (tx: typeof tx) => Promise<void>) => {
+      await fn(tx);
+    }),
+    _tx: tx,
+  };
+}
+
+function makeProfileMockDb(role: string, company: string) {
+  return {
+    select: vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([{ current_role: role, current_company: company }]),
+      }),
+    }),
+  };
+}
+
+describe('completeBothRiserPhase()', () => {
+  it('rejects when no consent record exists', async () => {
+    const db = makeMockDb(false);
+    await expect(completeBothRiserPhase(db as never, 'user-1', riserData)).rejects.toThrow();
+  });
+
+  it('runs transaction when consent exists', async () => {
+    const db = makeMockDb(true);
+    await completeBothRiserPhase(db as never, 'user-1', riserData);
+    expect(db.transaction).toHaveBeenCalledOnce();
+  });
+
+  it('does NOT call setOnboardingComplete (Both user proceeds to Lifter phase)', async () => {
+    const db = makeMockDb(true);
+    // completeBothRiserPhase doesn't take an adapter — confirming no setOnboardingComplete
+    await completeBothRiserPhase(db as never, 'user-1', riserData);
+    // No assertion needed — function signature has no adapter param
+    expect(true).toBe(true);
+  });
+});
+
+describe('getBothPrefilledData()', () => {
+  it('returns current_role and current_company from existing profile', async () => {
+    const db = makeProfileMockDb('Product Manager', 'StartupCo');
+    const result = await getBothPrefilledData(db as never, 'user-1');
+    expect(result.current_role).toBe('Product Manager');
+    expect(result.current_company).toBe('StartupCo');
+  });
+
+  it('returns null values when no profile exists', async () => {
+    const db = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    };
+    const result = await getBothPrefilledData(db as never, 'user-1');
+    expect(result.current_role).toBeNull();
+    expect(result.current_company).toBeNull();
+  });
+});

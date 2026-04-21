@@ -5,3 +5,5 @@ export * from './verification-status';
 export * from './sessions';
 export * from './consent-records';
 export * from './audit-logs';
+export * from './onboarding';
+export * from './service-offerings';

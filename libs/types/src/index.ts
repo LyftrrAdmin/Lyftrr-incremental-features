@@ -105,3 +105,125 @@ export const ApiErrorSchema = z.object({
 export type ApiSuccess<T> = { success: true; data: T };
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 export type ApiResponse<T> = ApiSuccess<T> | ApiError;
+
+// ─── Onboarding: Path Enum ────────────────────────────────────────────────────
+
+export const onboardingPathEnum = z.enum([
+  'riser',
+  'lifter',
+  'both_riser_phase',
+  'both_lifter_phase',
+]);
+export type OnboardingPath = z.infer<typeof onboardingPathEnum>;
+
+// ─── Onboarding: Service Offering ────────────────────────────────────────────
+
+export const ServiceOfferingInputSchema = z.object({
+  title:            z.string().min(1).max(120),
+  category:         z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
+  duration_minutes: z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
+  price_inr:        z.number().int().min(0).max(10000),
+  description:      z.string().min(1).max(500),
+  delivery_format:  z.enum(['video_call', 'async_feedback', 'chat']),
+});
+export type ServiceOfferingInput = z.infer<typeof ServiceOfferingInputSchema>;
+
+export const ServiceOfferingsPayloadSchema = z.array(ServiceOfferingInputSchema).min(1);
+export type ServiceOfferingsPayload = z.infer<typeof ServiceOfferingsPayloadSchema>;
+
+// ─── Onboarding: Riser Step Data ─────────────────────────────────────────────
+
+export const RiserStepDataSchema = z.object({
+  current_role:          z.string().optional(),
+  current_company:       z.string().optional(),
+  resume_url:            z.string().url().optional(),
+  target_role:           z.string().optional(),
+  target_timeline:       z.string().optional(),
+  career_ambition:       z.string().max(500).optional(),
+  current_skills:        z.array(z.string()).optional(),
+  industry:              z.string().max(100).optional(),
+  professional_function: z.string().max(100).optional(),
+  // skills_to_develop: intentionally absent — AI-generated (Sprint 6)
+  session_style:         z.enum(['structured', 'conversational', 'hands_on']).optional(),
+  frequency:             z.enum(['once_a_week', 'twice_a_week', 'once_a_fortnight', 'once_a_month']).optional(),
+});
+export type RiserStepData = z.infer<typeof RiserStepDataSchema>;
+
+// ─── Onboarding: Lifter Step Data ────────────────────────────────────────────
+
+export const CertificationEntrySchema = z.object({
+  name:   z.string(),
+  issuer: z.string().optional(),
+  year:   z.number().int().optional(),
+});
+export type CertificationEntry = z.infer<typeof CertificationEntrySchema>;
+
+export const LifterStepDataSchema = z.object({
+  current_role:          z.string().optional(),
+  current_company:       z.string().optional(),
+  years_experience:      z.number().int().min(0).optional(),
+  key_achievements:      z.string().max(1000).optional(),
+  accomplishment_tags:   z.array(z.string()).optional(),
+  certifications:        z.array(CertificationEntrySchema).optional(),
+  expertise_areas:       z.array(z.string()).optional(),
+  service_offerings:     z.array(ServiceOfferingInputSchema).optional(),
+  days_of_week:          z.array(z.string()).optional(),
+  timezone:              z.string().optional(),
+  max_sessions_per_week: z.number().int().min(1).max(20).optional(),
+  bio:                   z.string().optional(),
+  linkedin_url:          z.string().url().optional(),
+});
+export type LifterStepData = z.infer<typeof LifterStepDataSchema>;
+
+// ─── Onboarding: State ────────────────────────────────────────────────────────
+
+export const OnboardingStateSchema = z.object({
+  userId:       z.string(),
+  step:         z.number().int().min(0),
+  path:         onboardingPathEnum.optional(),
+  consentGiven: z.boolean().default(false),
+  riserData:    RiserStepDataSchema.optional(),
+  lifterData:   LifterStepDataSchema.optional(),
+});
+export type OnboardingState = z.infer<typeof OnboardingStateSchema>;
+
+// ─── Onboarding: API Types ────────────────────────────────────────────────────
+
+export const ClerkWebhookEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('session.created'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+  z.object({
+    type: z.literal('session.ended'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+  z.object({
+    type: z.literal('user.created'),
+    data: z.object({
+      id: z.string(),
+      created_at: z.number(),
+      external_accounts: z.array(z.object({ provider: z.string() })),
+    }),
+  }),
+  z.object({
+    type: z.literal('session.token_refreshed'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+]);
+export type ClerkWebhookEvent = z.infer<typeof ClerkWebhookEventSchema>;
+
+export const OnboardingCompleteRequestSchema = z.object({
+  path:     onboardingPathEnum,
+  riserData: RiserStepDataSchema.optional(),
+  lifterData: LifterStepDataSchema.optional(),
+});
+export type OnboardingCompleteRequest = z.infer<typeof OnboardingCompleteRequestSchema>;
+
+export const OnboardingStatusResponseSchema = z.object({
+  onboardingComplete:  z.boolean(),
+  userType:            UserTypeSchema.optional(),
+  verificationStatus:  VerificationStatusSchema.optional(),
+  onboarding_phase:    onboardingPathEnum.optional(),
+});
+export type OnboardingStatusResponse = z.infer<typeof OnboardingStatusResponseSchema>;

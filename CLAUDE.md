@@ -21,6 +21,15 @@ NX monorepo with npm workspaces.
 
 @apps/frontend/AGENTS.md
 
+## Database Changes
+
+**Never execute SQL directly.** All schema changes must go through Drizzle migration files so local and deployment environments stay in sync.
+
+- Schema changes → edit `apps/backend/src/db/schema/*.ts`, then run `npx drizzle-kit generate` to produce a migration file
+- Apply migrations → `npx drizzle-kit migrate` (never `drizzle-kit push`)
+- One-off data fixes → write a script in `apps/backend/src/db/scripts/` and run it explicitly, never raw `psql`
+- The following are **banned**: `psql -c`, `docker exec ... psql`, `drizzle-kit push`, any inline SQL string passed to a shell
+
 ## Source of Truth
 
 - **`docs/user-stories-phase-1-revised.csv`** is the single and final source of truth for all PI 1 requirements — for every feature, screen, API, or data model decision, this file takes precedence over all other documents, wireframes, or verbal agreements.

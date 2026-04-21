@@ -27,7 +27,8 @@ export async function requireConsent(
       )
     );
 
-  if (records.length === 0) {
+  const active = records.filter((r) => r.withdrawn_at === null || r.withdrawn_at === undefined);
+  if (active.length === 0) {
     throw new ConsentRequiredError(userId, purpose);
   }
 }

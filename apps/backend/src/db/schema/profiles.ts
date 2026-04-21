@@ -1,14 +1,30 @@
-import { pgTable, uuid, text, integer, json } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, json, varchar } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
+export type CertificationEntry = {
+  name: string;
+  issuer?: string;
+  year?: number;
+};
+
 export const profiles = pgTable('profiles', {
-  user_id:          uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
-  bio:              text('bio'),
-  linkedin_url:     text('linkedin_url'),
-  current_role:     text('current_role'),
-  current_company:  text('current_company'),
-  years_experience: integer('years_experience'),
-  industry:         text('industry'),
-  skills:           json('skills').$type<string[]>().default([]),
-  goals:            json('goals').$type<string[]>().default([]),
+  user_id:               uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  bio:                   text('bio'),
+  linkedin_url:          text('linkedin_url'),
+  current_role:          text('current_role'),
+  current_company:       text('current_company'),
+  years_experience:      integer('years_experience'),
+  skills:                json('skills').$type<string[]>().default([]),
+  goals:                 json('goals').$type<string[]>().default([]),
+  // Sprint 2 additions
+  target_role:           text('target_role'),
+  target_timeline:       text('target_timeline'),
+  career_ambition:       text('career_ambition'),
+  industry:              varchar('industry', { length: 100 }),
+  professional_function: varchar('professional_function', { length: 100 }),
+  resume_parsed:         boolean('resume_parsed').default(false),
+  expertise_areas:       json('expertise_areas').$type<string[]>().default([]),
+  key_achievements:      text('key_achievements'),
+  certifications:        json('certifications').$type<CertificationEntry[]>().default([]),
+  // skills_to_develop: NOT here — AI-populated by Sprint 6 trajectory engine only
 });

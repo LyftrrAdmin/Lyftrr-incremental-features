@@ -21,4 +21,6 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SESSION_CREATED', 'SESSION_ACCEPTED', 'SESSION_CANCELLED', 'SESSION_COMPLETED',
   'CONSENT_GIVEN', 'CONSENT_WITHDRAWN',
   'ADMIN_ACTION',
+  // Sprint 2: auth event audit trail (SOC 2)
+  'SIGN_IN', 'SIGN_OUT', 'SIGN_UP', 'TOKEN_REFRESH', 'AUTH_FAILURE',
 ]);

@@ -15,10 +15,21 @@ export interface Session {
   expiresAt: Date;
 }
 
+export interface AuthEventPayload {
+  action: 'SIGN_IN' | 'SIGN_OUT' | 'SIGN_UP' | 'TOKEN_REFRESH' | 'AUTH_FAILURE';
+  userId: string | null;
+  method: 'google' | 'linkedin' | 'email' | null;
+  ipAddress: string | null;
+  reason: string | null;
+  timestamp: Date;
+}
+
 export interface AuthAdapter {
   getCurrentUser(request: Request): Promise<AuthUser | null>;
   verifyToken(token: string): Promise<AuthUser | null>;
   getSession(request: Request): Promise<Session | null>;
+  setOnboardingComplete(userId: string): Promise<void>;
+  logAuthEvent(event: AuthEventPayload): Promise<void>;
 }
 
 export class StubAuthAdapter implements AuthAdapter {
@@ -43,5 +54,13 @@ export class StubAuthAdapter implements AuthAdapter {
       clerkSessionId: 'stub-session',
       expiresAt: new Date(Date.now() + 3600 * 1000),
     };
+  }
+
+  async setOnboardingComplete(_userId: string): Promise<void> {
+    // no-op in stub
+  }
+
+  async logAuthEvent(_event: AuthEventPayload): Promise<void> {
+    // no-op in stub
   }
 }
