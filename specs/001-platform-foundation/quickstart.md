@@ -102,8 +102,8 @@ npx drizzle-kit status
 
 Expected:
 ```
-✓ 0001_initial_schema.sql    — applied
-✓ 0002_audit_logs_trigger.sql — applied
+✓ 0000_volatile_frog_thor.sql           — applied
+✓ 0001_audit_logs_append_only_trigger.sql — applied
 ```
 
 If migrations fail: check `DATABASE_URL` is correct and PostgreSQL container is running (`docker compose ps`).

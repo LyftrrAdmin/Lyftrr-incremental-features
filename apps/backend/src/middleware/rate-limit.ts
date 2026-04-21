@@ -1,0 +1,41 @@
+import { RateLimiterMemory } from 'rate-limiter-flexible';
+import type { Request, Response, NextFunction } from 'express';
+
+// In-memory limiters for Sprint 1 (Redis-backed in production via RateLimiterRedis)
+// Redis upgrade path: replace RateLimiterMemory with RateLimiterRedis using the same API
+
+const limiters = {
+  auth:           new RateLimiterMemory({ points: 5,   duration: 60 }),
+  ai:             new RateLimiterMemory({ points: 10,  duration: 60 }),
+  booking:        new RateLimiterMemory({ points: 20,  duration: 60 }),
+  'general-auth': new RateLimiterMemory({ points: 100, duration: 60 }),
+  'general-unauth': new RateLimiterMemory({ points: 20, duration: 60 }),
+} as const;
+
+export type RateLimitCategory = keyof typeof limiters;
+
+export function createRateLimitMiddleware(category: RateLimitCategory) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const key =
+      (req.headers['x-user-id'] as string) ||
+      (req.headers['x-forwarded-for'] as string) ||
+      req.ip ||
+      'anonymous';
+
+    try {
+      await limiters[category].consume(key);
+      next();
+    } catch (rejRes) {
+      const msBeforeNext = (rejRes as { msBeforeNext?: number }).msBeforeNext ?? 60000;
+      const retryAfterSeconds = Math.ceil(msBeforeNext / 1000);
+      res.set('Retry-After', String(retryAfterSeconds));
+      res.status(429).json({
+        success: false,
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: `Too many requests. Retry after ${retryAfterSeconds} seconds.`,
+        },
+      });
+    }
+  };
+}

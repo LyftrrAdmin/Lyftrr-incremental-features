@@ -8,6 +8,10 @@ import {
   UserButton,
 } from "@clerk/nextjs";
 import "./globals.css";
+import { navConfig, validateNavConfig } from "../nav.config";
+
+// Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
+validateNavConfig(navConfig);
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
