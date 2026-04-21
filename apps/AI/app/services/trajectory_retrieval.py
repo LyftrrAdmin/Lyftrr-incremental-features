@@ -1,0 +1,136 @@
+"""Postgres FTS retrieval for trajectory search / RAG context."""
+
+from typing import Any, List, Optional, Tuple
+
+import asyncpg
+
+from ..schemas import AlternateTitles, TrajectorySearchItem
+from .query_normalize import augment_query_for_retrieval
+
+
+async def fetch_trajectory_search(
+    conn: asyncpg.Connection,
+    *,
+    q: Optional[str],
+    industry: Optional[str],
+    transition_type: Optional[str],
+    career_stage: Optional[str],
+    tags: Optional[List[str]],
+    limit: int,
+    include_embedding_text: bool,
+) -> Tuple[str, List[TrajectorySearchItem], List[str]]:
+    """
+    Returns (trimmed_query, items, context_chunks).
+    context_chunks align with items when include_embedding_text is True (else empty strings).
+    """
+    q_trim = (q or "").strip()
+    emb_col = ", embedding_text" if include_embedding_text else ""
+
+    if q_trim:
+        fts_query, like_patterns = augment_query_for_retrieval(q_trim)
+        rank_fts = "ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1))"
+        sql = f"""
+                SELECT trajectory_id, title, subtitle, start_title, target_title,
+                       start_aliases, target_aliases,
+                       industry, function, transition_type, career_stage, tags,
+                       {rank_fts} AS rank{emb_col}
+                FROM career_trajectories
+                WHERE (
+                  search_tsv @@ websearch_to_tsquery('english', $1)
+                  OR start_title ILIKE ANY($2::text[])
+                  OR target_title ILIKE ANY($2::text[])
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(start_aliases) a WHERE a ILIKE ANY($2::text[])
+                  )
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(target_aliases) b WHERE b ILIKE ANY($2::text[])
+                  )
+                )
+            """
+        base_params: List[Any] = [fts_query, like_patterns]
+        extra_idx = 3
+        extras: List[str] = []
+        if industry:
+            extras.append(f"AND industry = ${extra_idx}")
+            base_params.append(industry)
+            extra_idx += 1
+        if transition_type:
+            extras.append(f"AND transition_type = ${extra_idx}")
+            base_params.append(transition_type)
+            extra_idx += 1
+        if career_stage:
+            extras.append(f"AND career_stage = ${extra_idx}")
+            base_params.append(career_stage)
+            extra_idx += 1
+        if tags:
+            extras.append(f"AND tags && ${extra_idx}::text[]")
+            base_params.append(tags)
+            extra_idx += 1
+        sql += " ".join(extras)
+        sql += f" ORDER BY rank DESC, title ASC LIMIT ${extra_idx}"
+        base_params.append(limit)
+        rows = await conn.fetch(sql, *base_params)
+    else:
+        extras = []
+        bp: List[Any] = []
+        n = 1
+        if industry:
+            extras.append(f"AND industry = ${n}")
+            bp.append(industry)
+            n += 1
+        if transition_type:
+            extras.append(f"AND transition_type = ${n}")
+            bp.append(transition_type)
+            n += 1
+        if career_stage:
+            extras.append(f"AND career_stage = ${n}")
+            bp.append(career_stage)
+            n += 1
+        if tags:
+            extras.append(f"AND tags && ${n}::text[]")
+            bp.append(tags)
+            n += 1
+        sql = f"""
+                SELECT trajectory_id, title, subtitle, start_title, target_title,
+                       start_aliases, target_aliases,
+                       industry, function, transition_type, career_stage, tags,
+                       0.0::float AS rank{emb_col}
+                FROM career_trajectories
+                WHERE TRUE
+            """ + " ".join(
+            extras
+        ) + f" ORDER BY title ASC LIMIT ${n}"
+        bp.append(limit)
+        rows = await conn.fetch(sql, *bp)
+
+    items: List[TrajectorySearchItem] = []
+    chunks: List[str] = []
+    for r in rows:
+        items.append(
+            TrajectorySearchItem(
+                trajectory_id=r["trajectory_id"],
+                title=r["title"],
+                subtitle=r["subtitle"],
+                start_title=r["start_title"],
+                target_title=r["target_title"],
+                alternate_titles=AlternateTitles(
+                    start=list(r["start_aliases"] or []),
+                    target=list(r["target_aliases"] or []),
+                ),
+                industry=r["industry"],
+                function=r["function"],
+                transition_type=r["transition_type"],
+                career_stage=r["career_stage"],
+                tags=list(r["tags"] or []),
+                rank=float(r["rank"] or 0),
+            )
+        )
+        if include_embedding_text:
+            raw = r.get("embedding_text")
+            et = (str(raw).strip() if raw is not None else "") or ""
+            title = r["title"] or ""
+            subt = r["subtitle"] or ""
+            chunk = et if et else f"{title}. {subt}".strip()
+            chunks.append(f"[{r['trajectory_id']}] {chunk}")
+
+    return q_trim, items, chunks

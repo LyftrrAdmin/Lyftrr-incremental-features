@@ -1,11 +1,39 @@
-from typing import Any, List, Optional
+from typing import List, Optional
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
 
+from ..config import get_settings
 from ..db import get_pool
-from ..schemas import TrajectoryDetailResponse, TrajectorySearchItem, TrajectorySearchResponse
+from ..llm.factory import get_chat_provider
+from ..schemas import (
+    TrajectoryDetailResponse,
+    TrajectoryRAGRequest,
+    TrajectoryRAGResponse,
+    TrajectorySearchResponse,
+)
+from ..services.query_normalize import rag_level_hints
+from ..services.trajectory_retrieval import fetch_trajectory_search
 
 router = APIRouter(prefix="/trajectories", tags=["trajectories"])
+
+_RAG_SYSTEM = (
+    "You are Lyftrr's career trajectory assistant. Answer using ONLY the CONTEXT excerpts "
+    "(retrieved career paths). If the context does not contain enough information, say so "
+    "and suggest how to refine the question or search. Be concise and actionable.\n\n"
+    "Level alignment: Users may say shorthand IC levels (e.g. SDE1 = junior / Software Engineer I / "
+    "entry-level developer). When the CONTEXT describes a different documented entry role "
+    "(e.g. Senior Software Engineer), do not pretend the user is already at that level—explain "
+    "the realistic ladder (promotions, scope, informal leadership) before the CONTEXT path fully applies."
+)
+
+_JUNIOR_TO_MGMT_NOTE = (
+    "\n\nLEVEL NOTE (for the assistant): The user described an early-career IC start "
+    "(e.g. SDE-1 / junior developer). Retrieved paths may target Engineering Manager but assume a "
+    "later IC starting point in the JSON (e.g. Senior SDE). Summarize the CONTEXT but clearly "
+    "state that moving from SDE-1 toward EM typically takes intermediate IC levels and leadership "
+    "experience first—use only facts supported by CONTEXT."
+)
 
 
 @router.get("/search", response_model=TrajectorySearchResponse)
@@ -18,102 +46,91 @@ async def search_trajectories(
     limit: int = Query(20, ge=1, le=50),
 ):
     pool = await get_pool()
-    q_trim = (q or "").strip()
-    rank_sql = (
-        "ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1))"
-        if q_trim
-        else "0.0::float"
-    )
-
     async with pool.acquire() as conn:
-        if q_trim:
-            needle = f"%{q_trim}%"
-            sql = f"""
-                SELECT trajectory_id, title, subtitle, start_title, target_title,
-                       industry, function, transition_type, career_stage, tags,
-                       {rank_sql} AS rank
-                FROM career_trajectories
-                WHERE (
-                  search_tsv @@ websearch_to_tsquery('english', $1)
-                  OR start_title ILIKE $2 OR target_title ILIKE $3
-                  OR EXISTS (
-                    SELECT 1 FROM unnest(start_aliases) a WHERE a ILIKE $2
-                  )
-                  OR EXISTS (
-                    SELECT 1 FROM unnest(target_aliases) b WHERE b ILIKE $3
-                  )
-                )
-            """
-            base_params: List[Any] = [q_trim, needle, needle]
-            extra_idx = 4
-            extras: List[str] = []
-            if industry:
-                extras.append(f"AND industry = ${extra_idx}")
-                base_params.append(industry)
-                extra_idx += 1
-            if transition_type:
-                extras.append(f"AND transition_type = ${extra_idx}")
-                base_params.append(transition_type)
-                extra_idx += 1
-            if career_stage:
-                extras.append(f"AND career_stage = ${extra_idx}")
-                base_params.append(career_stage)
-                extra_idx += 1
-            if tags:
-                extras.append(f"AND tags && ${extra_idx}::text[]")
-                base_params.append(tags)
-                extra_idx += 1
-            sql += " ".join(extras)
-            sql += f" ORDER BY rank DESC, title ASC LIMIT ${extra_idx}"
-            base_params.append(limit)
-            rows = await conn.fetch(sql, *base_params)
-        else:
-            extras = []
-            bp: List[Any] = []
-            n = 1
-            if industry:
-                extras.append(f"AND industry = ${n}")
-                bp.append(industry)
-                n += 1
-            if transition_type:
-                extras.append(f"AND transition_type = ${n}")
-                bp.append(transition_type)
-                n += 1
-            if career_stage:
-                extras.append(f"AND career_stage = ${n}")
-                bp.append(career_stage)
-                n += 1
-            if tags:
-                extras.append(f"AND tags && ${n}::text[]")
-                bp.append(tags)
-                n += 1
-            sql = """
-                SELECT trajectory_id, title, subtitle, start_title, target_title,
-                       industry, function, transition_type, career_stage, tags,
-                       0.0::float AS rank
-                FROM career_trajectories
-                WHERE TRUE
-            """ + " ".join(extras) + f" ORDER BY title ASC LIMIT ${n}"
-            bp.append(limit)
-            rows = await conn.fetch(sql, *bp)
-
-    results = [
-        TrajectorySearchItem(
-            trajectory_id=r["trajectory_id"],
-            title=r["title"],
-            subtitle=r["subtitle"],
-            start_title=r["start_title"],
-            target_title=r["target_title"],
-            industry=r["industry"],
-            function=r["function"],
-            transition_type=r["transition_type"],
-            career_stage=r["career_stage"],
-            tags=list(r["tags"] or []),
-            rank=float(r["rank"] or 0),
+        q_trim, results, _ = await fetch_trajectory_search(
+            conn,
+            q=q,
+            industry=industry,
+            transition_type=transition_type,
+            career_stage=career_stage,
+            tags=tags,
+            limit=limit,
+            include_embedding_text=False,
         )
-        for r in rows
-    ]
     return TrajectorySearchResponse(query=q_trim, count=len(results), results=results)
+
+
+@router.post("/rag", response_model=TrajectoryRAGResponse)
+async def rag_trajectories(body: TrajectoryRAGRequest):
+    settings = get_settings()
+    prov = (settings.llm_chat_provider or "mock").lower()
+    if prov == "mock":
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "RAG requires a chat backend. Set LLM_CHAT_PROVIDER to ollama (local) or "
+                "openai_compatible / vllm (remote OpenAI-compatible API), configure the matching "
+                "OLLAMA_* or OPENAI_COMPATIBLE_* vars in apps/AI/.env, and restart the AI service."
+            ),
+        )
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        q_trim, sources, chunks = await fetch_trajectory_search(
+            conn,
+            q=body.q,
+            industry=body.industry,
+            transition_type=body.transition_type,
+            career_stage=body.career_stage,
+            tags=body.tags,
+            limit=body.limit,
+            include_embedding_text=True,
+        )
+
+    context = "\n\n---\n\n".join(chunks) if chunks else "(No matching trajectories in the catalog.)"
+    junior_ic, wants_mgmt = rag_level_hints(body.q)
+    level_note = _JUNIOR_TO_MGMT_NOTE if (junior_ic and wants_mgmt) else ""
+    user_content = (
+        f"CONTEXT:\n{context}\n\nUSER QUESTION:\n{body.q.strip()}{level_note}"
+    )
+    messages = [
+        {"role": "system", "content": _RAG_SYSTEM},
+        {"role": "user", "content": user_content},
+    ]
+
+    try:
+        chat = get_chat_provider()
+        answer = await chat.complete(messages)
+    except httpx.HTTPError as e:
+        endpoint = (
+            settings.ollama_base_url
+            if prov == "ollama"
+            else (settings.openai_compatible_base_url or "")
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach LLM ({prov}) at {endpoint}: {e!s}",
+        ) from e
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LLM error: {e!s}") from e
+
+    if prov == "ollama":
+        model_name = settings.ollama_chat_model
+    elif prov in ("openai_compatible", "vllm", "openai"):
+        model_name = settings.openai_compatible_model or None
+    elif prov == "gemini":
+        model_name = settings.gemini_chat_model or None
+    else:
+        model_name = None
+    return TrajectoryRAGResponse(
+        query=q_trim or body.q.strip(),
+        answer=answer,
+        model=model_name,
+        retrieval_count=len(sources),
+        sources=sources,
+    )
 
 
 @router.get("/{trajectory_id}", response_model=TrajectoryDetailResponse)
