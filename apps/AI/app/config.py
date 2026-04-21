@@ -26,8 +26,10 @@ class Settings(BaseSettings):
     openai_compatible_base_url: str = ""
     openai_compatible_model: str = ""
     openai_compatible_api_key: Optional[str] = None
-    # Reserved for Gemini chat (future — LLM_CHAT_PROVIDER=gemini).
-    gemini_chat_model: str = "gemini-2.0-flash"
+    # Vertex AI Gemini — LLM_CHAT_PROVIDER=vertex + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION
+    google_cloud_project: str = ""
+    google_cloud_location: str = "us-central1"
+    gemini_chat_model: str = "gemini-2.5-flash"
 
 @lru_cache
 def get_settings() -> Settings:

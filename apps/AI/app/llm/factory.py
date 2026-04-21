@@ -3,6 +3,7 @@ from .base import ChatProvider, EmbeddingProvider
 from .providers.mock import MockChatProvider, MockEmbeddingProvider
 from .providers.ollama import OllamaChatProvider
 from .providers.openai_compatible import OpenAICompatibleChatProvider
+from .providers.vertex_gemini import VertexGeminiChatProvider
 from ..config import get_settings
 
 
@@ -37,10 +38,22 @@ def get_chat_provider() -> ChatProvider:
             model=model,
             api_key=s.openai_compatible_api_key,
         )
-    if p == "gemini":
-        raise ValueError(
-            "Gemini chat is planned but not implemented yet. "
-            "Use LLM_CHAT_PROVIDER=vllm with OPENAI_COMPATIBLE_BASE_URL and OPENAI_COMPATIBLE_MODEL "
-            "(see apps/AI/.env.example). Reserve GOOGLE_API_KEY for when the gemini provider lands."
+    if p in ("vertex", "vertex_gemini", "gemini"):
+        project = (s.google_cloud_project or "").strip()
+        location = (s.google_cloud_location or "").strip()
+        if not project:
+            raise ValueError(
+                "Vertex AI requires GOOGLE_CLOUD_PROJECT (GCP project ID). "
+                "Set LLM_CHAT_PROVIDER=vertex and configure project/location."
+            )
+        if not location:
+            raise ValueError(
+                "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
+            )
+        model = (s.gemini_chat_model or "gemini-2.5-flash").strip()
+        return VertexGeminiChatProvider(
+            project=project,
+            location=location,
+            model=model,
         )
     raise NotImplementedError(f"Chat provider not implemented: {p}")

@@ -68,9 +68,10 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         raise HTTPException(
             status_code=503,
             detail=(
-                "RAG requires a chat backend. Set LLM_CHAT_PROVIDER to ollama (local) or "
-                "openai_compatible / vllm (remote OpenAI-compatible API), configure the matching "
-                "OLLAMA_* or OPENAI_COMPATIBLE_* vars in apps/AI/.env, and restart the AI service."
+                "RAG requires a chat backend. Set LLM_CHAT_PROVIDER to ollama (local), "
+                "openai_compatible / vllm (remote OpenAI-compatible API), or vertex "
+                "(Vertex AI Gemini), configure the matching env vars in apps/AI/.env, "
+                "and restart the AI service."
             ),
         )
 
@@ -102,14 +103,16 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         chat = get_chat_provider()
         answer = await chat.complete(messages)
     except httpx.HTTPError as e:
-        endpoint = (
-            settings.ollama_base_url
-            if prov == "ollama"
-            else (settings.openai_compatible_base_url or "")
-        )
+        if prov == "ollama":
+            endpoint = settings.ollama_base_url or ""
+        elif prov in ("openai_compatible", "vllm", "openai"):
+            endpoint = settings.openai_compatible_base_url or ""
+        else:
+            endpoint = ""
+        suffix = f" at {endpoint}" if endpoint else ""
         raise HTTPException(
             status_code=502,
-            detail=f"Could not reach LLM ({prov}) at {endpoint}: {e!s}",
+            detail=f"Could not reach LLM ({prov}){suffix}: {e!s}",
         ) from e
     except ValueError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
@@ -120,7 +123,7 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         model_name = settings.ollama_chat_model
     elif prov in ("openai_compatible", "vllm", "openai"):
         model_name = settings.openai_compatible_model or None
-    elif prov == "gemini":
+    elif prov in ("vertex", "vertex_gemini", "gemini"):
         model_name = settings.gemini_chat_model or None
     else:
         model_name = None
