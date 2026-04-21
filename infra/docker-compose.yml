@@ -31,8 +31,26 @@ services:
         condition: service_healthy
 
   # FastAPI: career trajectories search / future RAG. Enable: --profile ai
-  #   docker compose -f infra/docker-compose.yml --profile ai up -d --build
-  # Copy apps/AI/.env.example → apps/AI/.env (needs DATABASE_URL).
+  #   docker compose -f infra/docker-compose.yml --profile ai up -d --build postgres ai
+  # Copy apps/AI/.env.example → apps/AI/.env (DATABASE_URL uses hostname postgres on this network).
+  postgres:
+    profiles: ["ai"]
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-lyftrr}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+
   ai:
     profiles: ["ai"]
     build:
@@ -42,8 +60,9 @@ services:
       - "${AI_PORT:-8000}:8000"
     env_file:
       - ../apps/AI/.env
-    environment:
-      DATABASE_URL: ${DATABASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
   # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
@@ -63,3 +82,6 @@ services:
         condition: service_healthy
       frontend:
         condition: service_started
+
+volumes:
+  postgres_data:
