@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Easy local boot for the FastAPI AI service (docker compose --profile ai).
+# Easy local boot for the FastAPI AI service (docker compose --profile ai-db --profile ai).
 # Run from anywhere: ./infra/local-deploy.sh   or   bash infra/local-deploy.sh
 
 set -euo pipefail
@@ -24,7 +24,7 @@ usage() {
 Usage: $(basename "$0") [options]
 
   Starts Postgres (compose service postgres) + FastAPI ai:
-    docker compose -f infra/docker-compose.yml --profile ai up -d --build postgres ai
+    docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres ai
 
   AI containers use DATABASE_URL with hostname postgres (same Docker network), not host.docker.internal.
 
@@ -128,7 +128,7 @@ wait_for_compose_postgres() {
   echo "Waiting for compose service postgres..."
   local i
   for i in $(seq 1 90); do
-    if docker compose -f "$COMPOSE" --profile ai exec -T postgres pg_isready -U postgres -d "$POSTGRES_DB" >/dev/null 2>&1; then
+    if docker compose -f "$COMPOSE" --profile ai-db exec -T postgres pg_isready -U postgres -d "$POSTGRES_DB" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -151,15 +151,15 @@ if [[ "$INIT_SQL" == true ]]; then
     exit 1
   fi
   echo "Starting compose postgres (if needed)..."
-  docker compose -f "$COMPOSE" --profile ai up -d postgres
+  docker compose -f "$COMPOSE" --profile ai-db up -d postgres
   wait_for_compose_postgres
   echo "Applying infra/sql/*.sql via compose exec postgres..."
-  docker compose -f "$COMPOSE" --profile ai exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/bootstrap-pgvector.sql"
-  docker compose -f "$COMPOSE" --profile ai exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/002_career_trajectories.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/bootstrap-pgvector.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/002_career_trajectories.sql"
 fi
 
 echo "Building and starting postgres + ai (backend/frontend are not started unless you omit service names globally)..."
-docker compose -f "$COMPOSE" --profile ai up -d --build postgres ai
+docker compose -f "$COMPOSE" --profile ai-db --profile ai up -d --build postgres ai
 
 AI_URL_PORT="${AI_PORT:-8000}"
 echo "AI API: http://localhost:${AI_URL_PORT}"

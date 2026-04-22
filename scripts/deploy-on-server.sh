@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Run on the VPS from the repository root after cloning `develop`.
+# Starts backend, frontend, Caddy (proxy), and FastAPI AI — not the compose Postgres service.
+# Configure apps/AI/.env DATABASE_URL to your hosted Postgres (compose Postgres uses profile ai-db).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,4 +11,4 @@ git fetch origin develop
 git checkout develop
 git pull --ff-only origin develop
 
-docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build

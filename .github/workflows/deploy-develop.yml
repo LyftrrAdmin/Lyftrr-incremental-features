@@ -5,6 +5,8 @@
 #
 # DEPLOY_USER: use `root` if that is your only SSH user (common on small VPS).
 #   Then put the public key in /root/.ssh/authorized_keys and set e.g. DEPLOY_PATH=/root/lyftrr
+# AI service: scripts/deploy-on-server.sh starts the FastAPI container with --profile ai (not compose Postgres).
+#   Ensure apps/AI/.env on the server has DATABASE_URL → your hosted Postgres.
 # Local test: ssh -p PORT -i private_key root@DEPLOY_HOST "echo ok"
 name: CI and deploy (develop)
 

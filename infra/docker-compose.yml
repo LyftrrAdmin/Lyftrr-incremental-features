@@ -40,11 +40,11 @@ services:
         condition: service_healthy
     logging: *default-logging
 
-  # FastAPI: career trajectories search / future RAG. Enable: --profile ai
-  #   docker compose -f infra/docker-compose.yml --profile ai up -d --build postgres ai
-  # Copy apps/AI/.env.example → apps/AI/.env (DATABASE_URL uses hostname postgres on this network).
+  # Postgres for AI/RAG — optional local DB. Deploy/prod usually uses managed Postgres instead.
+  #   docker compose … --profile ai-db --profile ai up -d postgres ai
+  # Copy apps/AI/.env.example → apps/AI/.env (local: DATABASE_URL host postgres; hosted: external URL).
   postgres:
-    profiles: ["ai"]
+    profiles: ["ai-db"]
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
@@ -81,9 +81,7 @@ services:
       - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on:
-      postgres:
-        condition: service_healthy
+    # No depends_on postgres — production uses DATABASE_URL to a hosted DB; use profile ai-db for compose Postgres.
     logging: *default-logging
 
   # Reverse proxy — Caddyfile.prod: dev-app / dev-api (AI) / dev-backend — needs profile `ai` for dev-api upstream.
