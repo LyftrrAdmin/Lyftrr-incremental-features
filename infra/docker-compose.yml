@@ -76,8 +76,9 @@ services:
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
     volumes:
-      # Host path → /run/secrets/google-credentials.json (chmod 600 on server). Override with
-      # GOOGLE_CREDENTIALS_HOST_FILE in `.env` next to compose (defaults to gcloud ADC file).
+      # Host FILE → /run/secrets/google-credentials.json (chmod 600). Set GOOGLE_CREDENTIALS_HOST_FILE in repo-root `.env`.
+      # If the host path does not exist, Docker creates a DIRECTORY there — Vertex then errors "Is a directory".
+      # Default gcloud ADC path must exist OR override e.g. GOOGLE_CREDENTIALS_HOST_FILE=/opt/lyftrr/secrets/google-credentials.json
       - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
     extra_hosts:
       - "host.docker.internal:host-gateway"
