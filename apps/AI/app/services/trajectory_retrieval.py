@@ -1,4 +1,13 @@
-"""Postgres FTS retrieval for trajectory search / RAG context."""
+"""Lexical / sparse-style trajectory search in Postgres (not dense embedding ANN).
+
+**Retrieval** uses full-text search on ``search_tsv`` (``tsvector`` — sparse bag-of-terms +
+ranking via ``ts_rank_cd``), plus ILIKE / title and alias matching. There is **no**
+query-time dense vector similarity (no ``<=>`` / kNN on ``embedding``).
+
+The ``embedding`` column on the table is optional storage for offline/index use; ranking
+here stays keyword + FTS. ``embedding_text`` is a human-readable excerpt for RAG context,
+not a retrieval embedding.
+"""
 
 import json
 from collections.abc import Mapping

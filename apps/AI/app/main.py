@@ -3,6 +3,12 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import get_settings
+from .db import close_pool, get_pool
+from .middleware.request_logging import RequestLoggingMiddleware
+from .routers import health, trajectories
 
 
 def _configure_app_logging() -> None:
@@ -23,11 +29,6 @@ def _configure_app_logging() -> None:
 
 
 _configure_app_logging()
-from fastapi.middleware.cors import CORSMiddleware
-
-from .config import get_settings
-from .db import close_pool, get_pool
-from .routers import health, trajectories
 
 
 @asynccontextmanager
@@ -48,6 +49,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(health.router)
 app.include_router(trajectories.router)

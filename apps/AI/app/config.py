@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     gemini_embedding_output_dimensionality: Optional[int] = None
     # tiktoken encoding name for JSON vs TOON metrics on /trajectories/rag (o200k_base ≈ GPT-4o family)
     rag_token_metric_encoding: str = "o200k_base"
+    # HTTP request logging — comma-separated path prefixes/paths for lighter logs (still logs line, skips body dump)
+    request_log_skip_paths: str = ""
+    request_log_max_body_chars: int = 65536
 
 @lru_cache
 def get_settings() -> Settings:
