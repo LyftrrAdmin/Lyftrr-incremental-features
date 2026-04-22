@@ -60,12 +60,10 @@ services:
       - "${AI_PORT:-8000}:8000"
     env_file:
       - ../apps/AI/.env
-    environment:
-      # Vertex / google-genai: ADC from host (`gcloud auth application-default login`).
-      # Requires ${HOME}/.config/gcloud/application_default_credentials.json to exist before `compose up`.
-      - GOOGLE_APPLICATION_CREDENTIALS=/run/gcloud/application_default_credentials.json
     volumes:
-      - "${HOME}/.config/gcloud/application_default_credentials.json:/run/gcloud/application_default_credentials.json:ro"
+      # Host path → /run/secrets/google-credentials.json (chmod 600 on server). Override with
+      # GOOGLE_CREDENTIALS_HOST_FILE in `.env` next to compose (defaults to gcloud ADC file).
+      - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

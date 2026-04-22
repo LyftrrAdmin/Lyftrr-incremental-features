@@ -1,3 +1,9 @@
 __pycache__/
 *.py[cod]
 tmp/
+
+# GCP service account keys — never commit
+*-sa.json
+*service-account*.json
+google-credentials.json
+secrets/
