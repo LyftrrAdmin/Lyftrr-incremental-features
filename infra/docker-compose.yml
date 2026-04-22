@@ -71,6 +71,10 @@ services:
       - "${AI_PORT:-8000}:8000"
     env_file:
       - ../apps/AI/.env
+    # Overrides GOOGLE_APPLICATION_CREDENTIALS from env_file: image WORKDIR is /app so ./secrets/…
+    # would wrongly resolve to /app/secrets/…; compose mounts the key at /run/secrets/ instead.
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
     volumes:
       # Host path → /run/secrets/google-credentials.json (chmod 600 on server). Override with
       # GOOGLE_CREDENTIALS_HOST_FILE in `.env` next to compose (defaults to gcloud ADC file).

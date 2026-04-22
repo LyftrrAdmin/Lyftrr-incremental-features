@@ -1,7 +1,27 @@
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Directory containing this package's parent — i.e. apps/AI/ (not cwd-dependent).
+_AI_APP_ROOT = Path(__file__).resolve().parent.parent
+
+
+_DOCKER_ADC_MOUNT = Path("/run/secrets/google-credentials.json")
+
+
+def _apply_google_application_credentials_path(creds: str) -> None:
+    """Resolve relative paths against apps/AI so cwd does not affect ADC lookup."""
+    p = Path(creds.strip())
+    if not p.is_absolute():
+        p = (_AI_APP_ROOT / p).resolve()
+    # Docker Compose mounts GCP JSON here (see infra/docker-compose.yml); ./secrets/… maps to /app/secrets/.
+    if not p.is_file() and _DOCKER_ADC_MOUNT.is_file():
+        p = _DOCKER_ADC_MOUNT
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(p)
 
 
 class Settings(BaseSettings):
@@ -26,6 +46,11 @@ class Settings(BaseSettings):
     openai_compatible_base_url: str = ""
     openai_compatible_model: str = ""
     openai_compatible_api_key: Optional[str] = None
+    # Service-account JSON for Vertex / ADC — optional if using gcloud application-default login
+    google_application_credentials: Optional[str] = Field(
+        default=None,
+        validation_alias="GOOGLE_APPLICATION_CREDENTIALS",
+    )
     # Vertex AI Gemini — LLM_CHAT_PROVIDER=vertex + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION
     google_cloud_project: str = ""
     google_cloud_location: str = "us-central1"
@@ -46,4 +71,8 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    creds = (s.google_application_credentials or "").strip()
+    if creds:
+        _apply_google_application_credentials_path(creds)
+    return s
