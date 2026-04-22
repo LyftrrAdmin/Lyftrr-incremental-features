@@ -120,6 +120,8 @@ async def _run_seed(json_path: Path, dsn: str) -> int:
             start_aliases = [str(x) for x in (sr.get("alternate_titles") or [])]
             target_aliases = [str(x) for x in (tr.get("alternate_titles") or [])]
             search_blob = _build_search_text(row)
+            # asyncpg jsonb bind: pass JSON text (dict alone can fail depending on codec build)
+            document_json = json.dumps(row, ensure_ascii=False, default=str)
             await conn.execute(
                 UPSERT_SQL,
                 row["trajectory_id"],
@@ -146,7 +148,7 @@ async def _run_seed(json_path: Path, dsn: str) -> int:
                 target_aliases,
                 row.get("search_keywords"),
                 row.get("embedding_text"),
-                row,
+                document_json,
                 search_blob,
             )
             count += 1
