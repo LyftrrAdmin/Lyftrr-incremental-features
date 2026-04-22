@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # HTTP request logging — comma-separated path prefixes/paths for lighter logs (still logs line, skips body dump)
     request_log_skip_paths: str = ""
     request_log_max_body_chars: int = 65536
+    # Search: max rows pulled from SQL before rapidfuzz rerank (lower = faster, tighter recall).
+    search_candidate_cap: int = 120
+    # RAG: skip tiktoken JSON vs TOON stats (saves ~2× tokenization per /rag request).
+    rag_toon_token_stats: bool = True
 
 @lru_cache
 def get_settings() -> Settings:

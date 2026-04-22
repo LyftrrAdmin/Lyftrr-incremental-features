@@ -99,6 +99,7 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         chunks,
         context_format=body.context_format,
         token_encoding=settings.rag_token_metric_encoding,
+        include_token_stats=settings.rag_toon_token_stats,
     )
     junior_ic, wants_mgmt = rag_level_hints(body.q)
     level_note = _JUNIOR_TO_MGMT_NOTE if (junior_ic and wants_mgmt) else ""

@@ -27,12 +27,14 @@ def build_rag_context_block(
     *,
     context_format: Literal["toon", "plain"],
     token_encoding: str = "o200k_base",
+    include_token_stats: bool = True,
 ) -> Tuple[str, Optional[RAGContextTokenStats]]:
     """
     Build the inner CONTEXT body (without the outer ``CONTEXT:`` wrapper from the router).
 
     * **plain** — legacy excerpt blocks joined by ``---`` (no token stats).
-    * **toon** — full trajectory rows as TOON plus JSON vs TOON tiktoken counts.
+    * **toon** — full trajectory rows as TOON; optional JSON vs TOON tiktoken stats
+      (``include_token_stats=False`` skips a second tokenization pass for lower latency).
     """
     if not sources:
         return "(No matching trajectories in the catalog.)", None
@@ -51,7 +53,11 @@ def build_rag_context_block(
 
     try:
         toon_body = encode(payload)
-        metrics = estimate_savings(payload, encoding=token_encoding)
+        metrics = (
+            estimate_savings(payload, encoding=token_encoding)
+            if include_token_stats
+            else None
+        )
     except Exception as e:
         logger.warning("TOON encode/metrics failed, falling back to compact JSON: %s", e)
         return (
@@ -59,25 +65,27 @@ def build_rag_context_block(
             None,
         )
 
-    stats = RAGContextTokenStats(
-        token_encoding=token_encoding,
-        json_tokens=int(metrics["json_tokens"]),
-        toon_tokens=int(metrics["toon_tokens"]),
-        tokens_saved=int(metrics["savings"]),
-        savings_percent=round(float(metrics["savings_percent"]), 4),
-        compact_json_characters=len(compact_json),
-        toon_characters=len(toon_body),
-    )
-    logger.info(
-        "RAG context TOON token savings (%s encoding): saved %s tokens "
-        "(JSON=%s vs TOON=%s, %.2f%% reduction, paths=%s)",
-        token_encoding,
-        stats.tokens_saved,
-        stats.json_tokens,
-        stats.toon_tokens,
-        stats.savings_percent,
-        len(rows),
-    )
+    stats: Optional[RAGContextTokenStats] = None
+    if metrics is not None:
+        stats = RAGContextTokenStats(
+            token_encoding=token_encoding,
+            json_tokens=int(metrics["json_tokens"]),
+            toon_tokens=int(metrics["toon_tokens"]),
+            tokens_saved=int(metrics["savings"]),
+            savings_percent=round(float(metrics["savings_percent"]), 4),
+            compact_json_characters=len(compact_json),
+            toon_characters=len(toon_body),
+        )
+        logger.info(
+            "RAG context TOON token savings (%s encoding): saved %s tokens "
+            "(JSON=%s vs TOON=%s, %.2f%% reduction, paths=%s)",
+            token_encoding,
+            stats.tokens_saved,
+            stats.json_tokens,
+            stats.toon_tokens,
+            stats.savings_percent,
+            len(rows),
+        )
     header = (
         "Format: TOON (Token-Oriented Object Notation). "
         "Tabular blocks look like `retrieved_paths[N]{fields}:` with one row per path; "

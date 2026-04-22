@@ -1,12 +1,10 @@
 """Lexical / sparse-style trajectory search in Postgres (not dense embedding ANN).
 
-**Retrieval** uses full-text search on ``search_tsv`` (``tsvector`` — sparse bag-of-terms +
-ranking via ``ts_rank_cd``), plus ILIKE / title and alias matching. There is **no**
-query-time dense vector similarity (no ``<=>`` / kNN on ``embedding``).
+**Retrieval** uses FTS (``search_tsv`` + ``ts_rank_cd``), ILIKE, **pg_trgm** ``%`` word
+similarity, then **rapidfuzz** (WRatio) on ``title``, start/target titles, alias arrays, and
+``key_skills`` in ``document`` (``start_role`` / ``target_role``). No dense ANN on ``embedding``.
 
-The ``embedding`` column on the table is optional storage for offline/index use; ranking
-here stays keyword + FTS. ``embedding_text`` is a human-readable excerpt for RAG context,
-not a retrieval embedding.
+``embedding_text`` is a RAG excerpt; it is not a query embedding.
 """
 
 import json
@@ -15,7 +13,9 @@ from typing import Any, List, Optional, Tuple
 
 import asyncpg
 
+from ..config import get_settings
 from ..schemas import AlternateTitles, TrajectorySearchItem
+from .fuzzy_rank import trajectory_fuzzy_best_score
 from .query_normalize import augment_query_for_retrieval
 
 
@@ -54,6 +54,8 @@ async def fetch_trajectory_search(
     """
     q_trim = (q or "").strip()
     emb_col = ", embedding_text" if include_embedding_text else ""
+    fuzzy_rank_by_id: dict[str, int] = {}
+    doc_by_id: dict[str, dict[str, Any]] = {}
 
     if q_trim:
         fts_query, like_patterns = augment_query_for_retrieval(q_trim)
@@ -70,15 +72,29 @@ async def fetch_trajectory_search(
                   OR start_title ILIKE ANY($2::text[])
                   OR target_title ILIKE ANY($2::text[])
                   OR EXISTS (
-                    SELECT 1 FROM unnest(start_aliases) a WHERE a ILIKE ANY($2::text[])
+                    SELECT 1 FROM unnest(COALESCE(start_aliases, ARRAY[]::text[])) a
+                    WHERE a ILIKE ANY($2::text[])
                   )
                   OR EXISTS (
-                    SELECT 1 FROM unnest(target_aliases) b WHERE b ILIKE ANY($2::text[])
+                    SELECT 1 FROM unnest(COALESCE(target_aliases, ARRAY[]::text[])) b
+                    WHERE b ILIKE ANY($2::text[])
+                  )
+                  OR title % $3
+                  OR COALESCE(start_title, '') % $3
+                  OR COALESCE(target_title, '') % $3
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(
+                      COALESCE(start_aliases, ARRAY[]::text[])
+                      || COALESCE(target_aliases, ARRAY[]::text[])
+                    ) u WHERE u % $3
                   )
                 )
             """
-        base_params: List[Any] = [fts_query, like_patterns]
-        extra_idx = 3
+        cap = get_settings().search_candidate_cap
+        # SQL fan-out is the main cost; cap keeps fuzzy rerank CPU bounded.
+        candidate_limit = min(cap, max(limit + 16, limit * 5))
+        base_params: List[Any] = [fts_query, like_patterns, q_trim]
+        extra_idx = 4
         extras: List[str] = []
         if industry:
             extras.append(f"AND industry = ${extra_idx}")
@@ -98,8 +114,30 @@ async def fetch_trajectory_search(
             extra_idx += 1
         sql += " ".join(extras)
         sql += f" ORDER BY rank DESC, title ASC LIMIT ${extra_idx}"
-        base_params.append(limit)
+        base_params.append(candidate_limit)
         rows = await conn.fetch(sql, *base_params)
+
+        doc_rows: List[tuple[float, int, Any, dict[str, Any]]] = []
+        for r in rows:
+            doc = _document_payload(r["document"])
+            fz = trajectory_fuzzy_best_score(
+                q_trim,
+                title=r["title"],
+                start_title=r["start_title"],
+                target_title=r["target_title"],
+                start_aliases=list(r["start_aliases"] or []),
+                target_aliases=list(r["target_aliases"] or []),
+                document=doc,
+            )
+            rk = float(r["rank"] or 0.0)
+            doc_rows.append((rk, fz, r, doc))
+        doc_rows.sort(
+            key=lambda t: (-t[1], -t[0], (t[2]["title"] or ""))
+        )
+        ranked = doc_rows[:limit]
+        rows = [t[2] for t in ranked]
+        fuzzy_rank_by_id = {t[2]["trajectory_id"]: t[1] for t in ranked}
+        doc_by_id = {t[2]["trajectory_id"]: t[3] for t in ranked}
     else:
         extras = []
         bp: List[Any] = []
@@ -137,6 +175,13 @@ async def fetch_trajectory_search(
     items: List[TrajectorySearchItem] = []
     chunks: List[str] = []
     for r in rows:
+        rk_sql = float(r["rank"] or 0.0)
+        fz = fuzzy_rank_by_id.get(r["trajectory_id"])
+        if fz is not None:
+            # Fuzzy score 0–100 dominates; preserve tiny FTS ordering from SQL as a tie-break.
+            combined_rank = float(fz) + rk_sql * 1e-9
+        else:
+            combined_rank = rk_sql
         items.append(
             TrajectorySearchItem(
                 trajectory_id=r["trajectory_id"],
@@ -153,8 +198,9 @@ async def fetch_trajectory_search(
                 transition_type=r["transition_type"],
                 career_stage=r["career_stage"],
                 tags=list(r["tags"] or []),
-                rank=float(r["rank"] or 0),
-                document=_document_payload(r["document"]),
+                rank=combined_rank,
+                document=doc_by_id.get(r["trajectory_id"])
+                or _document_payload(r["document"]),
             )
         )
         if include_embedding_text:

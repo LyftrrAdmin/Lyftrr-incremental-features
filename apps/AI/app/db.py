@@ -11,7 +11,13 @@ async def get_pool() -> asyncpg.Pool:
         dsn = get_settings().database_url
         if not dsn:
             raise RuntimeError("DATABASE_URL is not set")
-        _pool = await asyncpg.create_pool(dsn, min_size=1, max_size=10)
+        _pool = await asyncpg.create_pool(
+            dsn,
+            min_size=2,
+            max_size=20,
+            command_timeout=120,
+            max_inactive_connection_lifetime=300.0,
+        )
     return _pool
 
 
