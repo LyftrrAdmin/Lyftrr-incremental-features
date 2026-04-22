@@ -1,0 +1,214 @@
+"""Lexical / sparse-style trajectory search in Postgres (not dense embedding ANN).
+
+**Retrieval** uses FTS (``search_tsv`` + ``ts_rank_cd``), ILIKE, **pg_trgm** ``%`` word
+similarity, then **rapidfuzz** (WRatio) on ``title``, start/target titles, alias arrays, and
+``key_skills`` in ``document`` (``start_role`` / ``target_role``). No dense ANN on ``embedding``.
+
+``embedding_text`` is a RAG excerpt; it is not a query embedding.
+"""
+
+import json
+from collections.abc import Mapping
+from typing import Any, List, Optional, Tuple
+
+import asyncpg
+
+from ..config import get_settings
+from ..schemas import AlternateTitles, TrajectorySearchItem
+from .fuzzy_rank import trajectory_fuzzy_best_score
+from .query_normalize import augment_query_for_retrieval
+
+
+def _document_payload(raw: Any) -> dict[str, Any]:
+    """Normalize JSONB / asyncpg values to a plain dict (handles str/bytes JSON, Mapping, dict)."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, (bytes, bytearray)):
+        parsed = json.loads(raw.decode())
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    if isinstance(raw, str):
+        # JSON text or mis-typed column — dict(raw) would iterate characters and crash
+        parsed = json.loads(raw)
+        return dict(parsed) if isinstance(parsed, dict) else {}
+    return {}
+
+
+async def fetch_trajectory_search(
+    conn: asyncpg.Connection,
+    *,
+    q: Optional[str],
+    industry: Optional[str],
+    transition_type: Optional[str],
+    career_stage: Optional[str],
+    tags: Optional[List[str]],
+    limit: int,
+    include_embedding_text: bool,
+) -> Tuple[str, List[TrajectorySearchItem], List[str]]:
+    """
+    Returns (trimmed_query, items, context_chunks).
+    context_chunks align with items when include_embedding_text is True (else empty strings).
+    """
+    q_trim = (q or "").strip()
+    emb_col = ", embedding_text" if include_embedding_text else ""
+    fuzzy_rank_by_id: dict[str, int] = {}
+    doc_by_id: dict[str, dict[str, Any]] = {}
+
+    if q_trim:
+        fts_query, like_patterns = augment_query_for_retrieval(q_trim)
+        rank_fts = "ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1))"
+        sql = f"""
+                SELECT trajectory_id, title, subtitle, start_title, target_title,
+                       start_aliases, target_aliases,
+                       industry, function, transition_type, career_stage, tags,
+                       document,
+                       {rank_fts} AS rank{emb_col}
+                FROM career_trajectories
+                WHERE (
+                  search_tsv @@ websearch_to_tsquery('english', $1)
+                  OR start_title ILIKE ANY($2::text[])
+                  OR target_title ILIKE ANY($2::text[])
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(COALESCE(start_aliases, ARRAY[]::text[])) a
+                    WHERE a ILIKE ANY($2::text[])
+                  )
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(COALESCE(target_aliases, ARRAY[]::text[])) b
+                    WHERE b ILIKE ANY($2::text[])
+                  )
+                  OR title % $3
+                  OR COALESCE(start_title, '') % $3
+                  OR COALESCE(target_title, '') % $3
+                  OR EXISTS (
+                    SELECT 1 FROM unnest(
+                      COALESCE(start_aliases, ARRAY[]::text[])
+                      || COALESCE(target_aliases, ARRAY[]::text[])
+                    ) u WHERE u % $3
+                  )
+                )
+            """
+        cap = get_settings().search_candidate_cap
+        # SQL fan-out is the main cost; cap keeps fuzzy rerank CPU bounded.
+        candidate_limit = min(cap, max(limit + 16, limit * 5))
+        base_params: List[Any] = [fts_query, like_patterns, q_trim]
+        extra_idx = 4
+        extras: List[str] = []
+        if industry:
+            extras.append(f"AND industry = ${extra_idx}")
+            base_params.append(industry)
+            extra_idx += 1
+        if transition_type:
+            extras.append(f"AND transition_type = ${extra_idx}")
+            base_params.append(transition_type)
+            extra_idx += 1
+        if career_stage:
+            extras.append(f"AND career_stage = ${extra_idx}")
+            base_params.append(career_stage)
+            extra_idx += 1
+        if tags:
+            extras.append(f"AND tags && ${extra_idx}::text[]")
+            base_params.append(tags)
+            extra_idx += 1
+        sql += " ".join(extras)
+        sql += f" ORDER BY rank DESC, title ASC LIMIT ${extra_idx}"
+        base_params.append(candidate_limit)
+        rows = await conn.fetch(sql, *base_params)
+
+        doc_rows: List[tuple[float, int, Any, dict[str, Any]]] = []
+        for r in rows:
+            doc = _document_payload(r["document"])
+            fz = trajectory_fuzzy_best_score(
+                q_trim,
+                title=r["title"],
+                start_title=r["start_title"],
+                target_title=r["target_title"],
+                start_aliases=list(r["start_aliases"] or []),
+                target_aliases=list(r["target_aliases"] or []),
+                document=doc,
+            )
+            rk = float(r["rank"] or 0.0)
+            doc_rows.append((rk, fz, r, doc))
+        doc_rows.sort(
+            key=lambda t: (-t[1], -t[0], (t[2]["title"] or ""))
+        )
+        ranked = doc_rows[:limit]
+        rows = [t[2] for t in ranked]
+        fuzzy_rank_by_id = {t[2]["trajectory_id"]: t[1] for t in ranked}
+        doc_by_id = {t[2]["trajectory_id"]: t[3] for t in ranked}
+    else:
+        extras = []
+        bp: List[Any] = []
+        n = 1
+        if industry:
+            extras.append(f"AND industry = ${n}")
+            bp.append(industry)
+            n += 1
+        if transition_type:
+            extras.append(f"AND transition_type = ${n}")
+            bp.append(transition_type)
+            n += 1
+        if career_stage:
+            extras.append(f"AND career_stage = ${n}")
+            bp.append(career_stage)
+            n += 1
+        if tags:
+            extras.append(f"AND tags && ${n}::text[]")
+            bp.append(tags)
+            n += 1
+        sql = f"""
+                SELECT trajectory_id, title, subtitle, start_title, target_title,
+                       start_aliases, target_aliases,
+                       industry, function, transition_type, career_stage, tags,
+                       document,
+                       0.0::float AS rank{emb_col}
+                FROM career_trajectories
+                WHERE TRUE
+            """ + " ".join(
+            extras
+        ) + f" ORDER BY title ASC LIMIT ${n}"
+        bp.append(limit)
+        rows = await conn.fetch(sql, *bp)
+
+    items: List[TrajectorySearchItem] = []
+    chunks: List[str] = []
+    for r in rows:
+        rk_sql = float(r["rank"] or 0.0)
+        fz = fuzzy_rank_by_id.get(r["trajectory_id"])
+        if fz is not None:
+            # Fuzzy score 0–100 dominates; preserve tiny FTS ordering from SQL as a tie-break.
+            combined_rank = float(fz) + rk_sql * 1e-9
+        else:
+            combined_rank = rk_sql
+        items.append(
+            TrajectorySearchItem(
+                trajectory_id=r["trajectory_id"],
+                title=r["title"],
+                subtitle=r["subtitle"],
+                start_title=r["start_title"],
+                target_title=r["target_title"],
+                alternate_titles=AlternateTitles(
+                    start=list(r["start_aliases"] or []),
+                    target=list(r["target_aliases"] or []),
+                ),
+                industry=r["industry"],
+                function=r["function"],
+                transition_type=r["transition_type"],
+                career_stage=r["career_stage"],
+                tags=list(r["tags"] or []),
+                rank=combined_rank,
+                document=doc_by_id.get(r["trajectory_id"])
+                or _document_payload(r["document"]),
+            )
+        )
+        if include_embedding_text:
+            raw = r.get("embedding_text")
+            et = (str(raw).strip() if raw is not None else "") or ""
+            title = r["title"] or ""
+            subt = r["subtitle"] or ""
+            chunk = et if et else f"{title}. {subt}".strip()
+            chunks.append(f"[{r['trajectory_id']}] {chunk}")
+
+    return q_trim, items, chunks

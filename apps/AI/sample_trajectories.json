@@ -1,0 +1,1440 @@
+[
+  {
+    "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+    "version": "2.0",
+    "title": "Senior Software Engineer to Staff Engineer",
+    "subtitle": "A 3-5 year deep technical leadership journey in technology",
+    "created_date": "2026-04-14",
+    "last_updated": "2026-04-14",
+    "data_confidence_score": 0.8,
+    "source_attribution": ["Glassdoor India 2026 salary data", "Naukri JobSpeak Q1 2026", "Michael Page India Salary Guide 2026", "AI-generated with expert review"],
+    "tags": ["ic-track", "deep-tech", "high-growth", "remote-friendly", "system-design", "technical-leadership"],
+
+    "industry": "Information Technology",
+    "industry_sub_sector": "SaaS Products",
+    "function": "Engineering",
+    "function_specialization": "Backend / Full Stack",
+    "transition_type": "vertical_growth",
+    "career_stage": "mid_career",
+    "difficulty": "challenging",
+
+    "start_role": {
+      "title": "Senior Software Engineer",
+      "alternate_titles": ["SDE-2", "Software Developer II", "Senior Developer", "SDE II", "Software Engineer III"],
+      "experience_years_range": { "min": 4, "max": 7 },
+      "salary_range_inr": {
+        "tier_1": { "min": 1800000, "max": 3500000, "median": 2400000 },
+        "tier_2": { "min": 1200000, "max": 2200000, "median": 1600000 }
+      },
+      "typical_company_types": ["Product Startups (Series A-C)", "MNC GCCs (Google, Microsoft India)", "Mid-size SaaS (Freshworks, Zoho)"],
+      "key_skills": [
+        { "skill": "System Design (module-level)", "proficiency_level": "intermediate" },
+        { "skill": "Backend Development (Java/Python/Go)", "proficiency_level": "advanced" },
+        { "skill": "Code Review and Mentoring", "proficiency_level": "intermediate" },
+        { "skill": "CI/CD and DevOps Practices", "proficiency_level": "intermediate" },
+        { "skill": "Database Design and Optimization", "proficiency_level": "advanced" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "M.Tech (CS)", "MCA", "Self-taught with relevant experience"],
+      "education_tier_relevance": "moderate",
+      "typical_level_band": "L4-L5 (MNC) / SDE-2 (Product)"
+    },
+
+    "target_role": {
+      "title": "Staff Engineer",
+      "alternate_titles": ["Staff Software Engineer", "Principal Engineer", "SDE-4", "Distinguished Engineer (early)", "Technical Architect"],
+      "experience_years_range": { "min": 8, "max": 14 },
+      "salary_range_inr": {
+        "tier_1": { "min": 4000000, "max": 8000000, "median": 5500000 },
+        "tier_2": { "min": 2800000, "max": 5000000, "median": 3800000 }
+      },
+      "typical_company_types": ["MNC GCCs (Google, Microsoft, Amazon India)", "Late-stage Startups (Razorpay, Zerodha)", "Product Companies (Atlassian, Adobe India)"],
+      "key_skills": [
+        { "skill": "System Design (org-wide, distributed systems)", "proficiency_level": "advanced" },
+        { "skill": "Technical Strategy and Roadmap Influence", "proficiency_level": "advanced" },
+        { "skill": "Cross-team Technical Leadership", "proficiency_level": "advanced" },
+        { "skill": "Architecture Decision Records and RFCs", "proficiency_level": "advanced" },
+        { "skill": "Performance Engineering at Scale", "proficiency_level": "advanced" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "M.Tech (CS)"],
+      "education_tier_relevance": "low",
+      "growth_outlook": {
+        "demand_trend": "growing",
+        "ai_automation_risk": "low",
+        "market_demand_level": "high"
+      }
+    },
+
+    "total_duration_months_min": 36,
+    "total_duration_months_max": 60,
+
+    "stages": [
+      {
+        "stage_number": 1,
+        "title": "Own a Domain and Build Technical Depth",
+        "role_during_stage": "Senior Software Engineer",
+        "duration_months": { "min": 12, "max": 18 },
+        "objective": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Distributed Systems Design",
+            "skill_category": "technical",
+            "how_to_acquire": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free).",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 120,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          },
+          {
+            "skill_name": "Technical Writing (RFCs and Design Docs)",
+            "skill_category": "soft",
+            "how_to_acquire": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 40,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Author and drive adoption of at least 2 technical design documents (RFCs) that are approved and implemented by the team",
+            "evidence": "Published RFCs with review comments and implementation links",
+            "typical_timeline_months": 6
+          },
+          {
+            "milestone": "Reduce p99 latency or improve system reliability by a measurable amount (e.g., 30% latency reduction, 99.9% to 99.95% uptime) in your owned domain",
+            "evidence": "Before/after metrics dashboard, post-mortem or incident reduction data",
+            "typical_timeline_months": 12
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Assigned to maintenance work with no greenfield or architecture opportunities",
+            "why_it_happens": "In many Indian product companies, senior engineers get pulled into production firefighting rather than being given design ownership. Managers may not distinguish between 'senior who codes fast' and 'senior who architects.'",
+            "severity": "critical",
+            "how_to_overcome": "Proactively propose a technical improvement project with an RFC. Frame it as reducing operational burden. If the current team offers no path, consider an internal transfer."
+          },
+          {
+            "blocker": "Lack of visibility for IC work compared to management contributions",
+            "why_it_happens": "Indian engineering orgs, especially in services-influenced cultures, often reward visible people management over quiet technical depth.",
+            "severity": "moderate",
+            "how_to_overcome": "Present at internal tech talks, write engineering blog posts, and ensure your manager explicitly tracks your technical contributions in review cycles."
+          }
+        ],
+        "risk_indicators": [
+          "No RFC or design document authored after 9 months",
+          "All assigned work is feature tickets with no architecture component",
+          "Performance review feedback focuses on delivery speed but not technical leadership"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Staff Engineer or Principal Engineer",
+          "ideal_experience_years": 10,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Distributed systems", "Technical leadership without authority", "Navigating IC career ladder"],
+          "engagement_model": "monthly_check_in",
+          "estimated_sessions_needed": 12,
+          "what_to_discuss": "How to identify high-leverage technical problems, how to write RFCs that get buy-in, and how to build reputation as a technical authority"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 2400000, "max": 4000000 },
+          "tier_2": { "min": 1600000, "max": 2800000 }
+        }
+      },
+      {
+        "stage_number": 2,
+        "title": "Expand Influence Across Teams",
+        "role_during_stage": "Senior Software Engineer / Tech Lead",
+        "duration_months": { "min": 12, "max": 24 },
+        "objective": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Cross-team Technical Coordination",
+            "skill_category": "soft",
+            "how_to_acquire": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 80,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          },
+          {
+            "skill_name": "Cloud Architecture (production-grade)",
+            "skill_category": "technical",
+            "how_to_acquire": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 100,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Lead a cross-team technical initiative involving 2+ teams with a documented outcome (migration completed, shared service launched, platform upgraded)",
+            "evidence": "Project documentation, stakeholder sign-offs, post-implementation review",
+            "typical_timeline_months": 9
+          },
+          {
+            "milestone": "Establish a technical standard or practice adopted by at least 2 teams (testing framework, API design guidelines, monitoring standards)",
+            "evidence": "Published standard document, adoption metrics across teams",
+            "typical_timeline_months": 15
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Manager wants you to take the Engineering Manager path instead",
+            "why_it_happens": "Many Indian engineering orgs have a clearer management ladder than IC ladder. Managers may push high-performing seniors toward people management because there are more open management slots.",
+            "severity": "moderate",
+            "how_to_overcome": "Have a direct conversation about IC track ambitions. If your company does not have a well-defined Staff+ IC ladder, this may be a signal to explore companies that do."
+          }
+        ],
+        "risk_indicators": [
+          "All projects remain within a single team's scope after 6 months",
+          "No invitations to architecture reviews or technical planning meetings outside your team",
+          "Being positioned as a 'go-to fixer' rather than a 'go-to architect'"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Principal Engineer or VP Engineering",
+          "ideal_experience_years": 14,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Organizational influence", "Technical strategy", "Navigating Staff+ promotion processes"],
+          "engagement_model": "monthly_check_in",
+          "estimated_sessions_needed": 12,
+          "what_to_discuss": "How to build cross-team influence, how Staff promotions work in different companies, and whether to stay or move for the Staff title"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 3500000, "max": 6000000 },
+          "tier_2": { "min": 2400000, "max": 4200000 }
+        }
+      },
+      {
+        "stage_number": 3,
+        "title": "Secure the Staff Engineer Role",
+        "role_during_stage": "Staff Engineer",
+        "duration_months": { "min": 6, "max": 12 },
+        "objective": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Technical Vision and Roadmap Setting",
+            "skill_category": "domain",
+            "how_to_acquire": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 40,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Receive Staff Engineer title (either through internal promotion or external move)",
+            "evidence": "Updated title in HR system, revised compensation reflecting Staff band",
+            "typical_timeline_months": 6
+          },
+          {
+            "milestone": "Own the technical roadmap for a product area or platform component",
+            "evidence": "Published roadmap document endorsed by engineering leadership",
+            "typical_timeline_months": 9
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Company does not have a Staff Engineer level or the bar is unclear",
+            "why_it_happens": "Many Indian companies, especially mid-size ones, have not formalized Staff+ levels. The title may exist in name but without clear scope, compensation band, or promotion criteria.",
+            "severity": "critical",
+            "how_to_overcome": "If the company's IC ladder is informal or capped, this is often the point where an external move is necessary. Target companies with established Staff+ tracks: Google, Microsoft, Atlassian, Flipkart, Razorpay."
+          }
+        ],
+        "risk_indicators": [
+          "Promotion committee feedback is vague ('not yet ready' without specific criteria)",
+          "Peers with similar scope have been promoted at other companies but internal promotion is stalled",
+          "Scope is expanding but title and compensation are not keeping pace"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Distinguished Engineer or CTO (startup)",
+          "ideal_experience_years": 15,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Staff+ career navigation", "Compensation negotiation at senior IC levels", "Evaluating company IC ladders"],
+          "engagement_model": "on_demand",
+          "estimated_sessions_needed": 4,
+          "what_to_discuss": "Whether to push for internal promotion or move externally, how to evaluate Staff-level offers, and compensation negotiation strategies"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 4000000, "max": 8000000 },
+          "tier_2": { "min": 2800000, "max": 5000000 }
+        }
+      }
+    ],
+
+    "roi_summary": {
+      "salary_growth_multiplier": 2.3,
+      "salary_dip_risk": {
+        "has_dip": false,
+        "estimated_dip_percentage": null,
+        "dip_duration_months": null,
+        "reason": null
+      },
+      "career_capital_gained": [
+        "Deep technical authority that transfers across companies and industries",
+        "Ability to command Staff+ compensation at any major tech company",
+        "Technical leadership skills that open CTO/co-founder paths later"
+      ],
+      "market_demand_2026": "high",
+      "automation_risk": "low"
+    },
+
+    "branching": {
+      "decision_points": [
+        {
+          "after_stage": 1,
+          "options": [
+            { "path": "Continue IC track toward Staff Engineer", "trajectory_id": "traj_eng_senior_swe_to_staff_engineer" },
+            { "path": "Switch to Engineering Manager track", "trajectory_id": "traj_eng_senior_swe_to_engineering_manager" }
+          ],
+          "decision_factors": "Choose the IC track if you get energy from solving deep technical problems and prefer influence through code and architecture. Choose management if you find more satisfaction in growing people and coordinating team outcomes."
+        }
+      ]
+    },
+
+    "not_right_for": [
+      "Professionals who prefer people management and find pure technical work isolating",
+      "Those in companies with no IC ladder beyond Senior (consider company switch first)",
+      "Engineers who want rapid title progression - Staff promotion timelines are typically 3-5 years from Senior"
+    ],
+
+    "related_trajectories": [
+      { "trajectory_id": "traj_eng_senior_swe_to_engineering_manager", "relationship_type": "alternative", "description": "Management track alternative for seniors who prefer people leadership" },
+      { "trajectory_id": "traj_eng_staff_to_principal", "relationship_type": "follow_on", "description": "Next step for Staff Engineers aiming for Principal/Distinguished" }
+    ],
+
+    "matching_profile": {
+      "company_type_origins": ["Product Startups (Series A-C)", "MNC GCCs", "Mid-size SaaS"],
+      "city_tier_relevance": {
+        "tier_1_cities": ["Bangalore", "Hyderabad", "Pune", "Mumbai", "Delhi NCR", "Chennai"],
+        "tier_2_cities": ["Ahmedabad", "Kochi", "Jaipur"],
+        "remote_friendly": true
+      },
+      "minimum_skills_required": ["Backend development in at least one language (Java/Python/Go)", "Basic system design knowledge", "3+ years of professional software engineering experience"]
+    },
+
+    "india_context": {
+      "notice_period_impact": {
+        "typical_notice_period_days_start": 60,
+        "typical_notice_period_days_target": 30,
+        "impact_on_timeline": "Most product companies have 30-60 day notice periods. If moving from an MNC GCC (often 90 days), factor in 3 months for the transition. Some companies offer notice period buyout for Staff-level hires.",
+        "negotiation_tips": "At the Staff level, companies are more willing to negotiate notice buyouts or allow extended joining dates. Use this as leverage."
+      },
+      "regulatory_certifications": []
+    },
+
+    "future_proofing": {
+      "ai_impact_on_trajectory": {
+        "impact_level": "medium",
+        "description": "AI coding assistants are automating routine implementation tasks, which actually benefits Staff Engineer aspirants. The shift makes system design, architecture, and cross-team coordination skills more valuable relative to raw coding speed. Engineers who lean into AI-augmented workflows will have an advantage.",
+        "affected_stages": [1],
+        "adaptation_needed": "Develop proficiency with AI coding tools (Copilot, Cursor) and focus on the skills AI cannot replace: system-level thinking, trade-off analysis, and organizational influence."
+      },
+      "shelf_life_years": 3
+    },
+
+    "success_factors": {
+      "typical_timeline_deviation": "Most engineers take 20-40% longer than the estimated 3-5 years. Common delays include companies not having a clear Staff promotion process, getting pulled into firefighting that delays architecture work, and the job search adding 3-6 months if an external move is needed."
+    },
+
+    "embedding_text": "Career trajectory for a mid-career Senior Software Engineer with 4-7 years of experience in SaaS product companies, progressing to Staff Engineer through deep technical leadership. This is a vertical growth IC-track path suitable for backend and full-stack engineers in Bangalore, Hyderabad, Pune, or remote roles who prefer solving deep technical problems over people management. Involves building domain ownership, expanding cross-team influence, and securing Staff-level scope and title.",
+    "search_keywords": ["senior engineer to staff engineer", "SDE-2 to SDE-4 career path", "IC track India", "staff engineer India salary", "how to become staff engineer", "principal engineer career path", "technical leadership without management", "senior engineer stuck what next"]
+  },
+
+  {
+    "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+    "version": "2.0",
+    "title": "Senior Software Engineer to Engineering Manager",
+    "subtitle": "A 2-4 year transition from individual contributor to people leader in technology",
+    "created_date": "2026-04-14",
+    "last_updated": "2026-04-14",
+    "data_confidence_score": 0.85,
+    "source_attribution": ["Glassdoor India 2026", "Naukri JobSpeak Q1 2026", "Michael Page India 2026", "AI-generated with expert review"],
+    "tags": ["management-track", "people-leadership", "tech-management", "high-demand", "ic-to-manager"],
+
+    "industry": "Information Technology",
+    "industry_sub_sector": "Product Companies (General)",
+    "function": "Engineering",
+    "function_specialization": "Backend / Full Stack",
+    "transition_type": "ic_to_management",
+    "career_stage": "mid_career",
+    "difficulty": "moderate",
+
+    "start_role": {
+      "title": "Senior Software Engineer",
+      "alternate_titles": ["SDE-2", "Software Developer II", "Senior Developer", "Tech Lead (IC)"],
+      "experience_years_range": { "min": 5, "max": 8 },
+      "salary_range_inr": {
+        "tier_1": { "min": 2000000, "max": 3800000, "median": 2800000 },
+        "tier_2": { "min": 1400000, "max": 2600000, "median": 1800000 }
+      },
+      "typical_company_types": ["Product Startups", "MNC GCCs", "Mid-size Product Companies"],
+      "key_skills": [
+        { "skill": "Software Development", "proficiency_level": "advanced" },
+        { "skill": "System Design", "proficiency_level": "intermediate" },
+        { "skill": "Code Review", "proficiency_level": "advanced" },
+        { "skill": "Mentoring Junior Engineers", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "M.Tech", "MCA"],
+      "education_tier_relevance": "low",
+      "typical_level_band": "L4-L5 (MNC)"
+    },
+
+    "target_role": {
+      "title": "Engineering Manager",
+      "alternate_titles": ["EM", "Software Development Manager", "Dev Manager", "Team Lead (with reports)"],
+      "experience_years_range": { "min": 7, "max": 12 },
+      "salary_range_inr": {
+        "tier_1": { "min": 3000000, "max": 6500000, "median": 4500000 },
+        "tier_2": { "min": 2000000, "max": 4500000, "median": 3200000 }
+      },
+      "typical_company_types": ["Product Companies", "MNC GCCs", "Growth-stage Startups (Series B+)"],
+      "key_skills": [
+        { "skill": "People Management and 1:1s", "proficiency_level": "advanced" },
+        { "skill": "Hiring and Interview Calibration", "proficiency_level": "advanced" },
+        { "skill": "Project Planning and Delivery", "proficiency_level": "advanced" },
+        { "skill": "Performance Management and Growth Conversations", "proficiency_level": "advanced" },
+        { "skill": "Technical Architecture (enough to guide, not necessarily implement)", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "MBA (optional, helps at senior levels)"],
+      "education_tier_relevance": "low",
+      "growth_outlook": {
+        "demand_trend": "stable",
+        "ai_automation_risk": "low",
+        "market_demand_level": "high"
+      }
+    },
+
+    "total_duration_months_min": 24,
+    "total_duration_months_max": 48,
+
+    "stages": [
+      {
+        "stage_number": 1,
+        "title": "Build Leadership Foundations While Still Coding",
+        "role_during_stage": "Senior Software Engineer / Tech Lead",
+        "duration_months": { "min": 6, "max": 12 },
+        "objective": "Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Effective 1:1 Conversations",
+            "skill_category": "soft",
+            "how_to_acquire": "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 20,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          },
+          {
+            "skill_name": "Project Estimation and Planning",
+            "skill_category": "soft",
+            "how_to_acquire": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 30,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Mentor 2-3 junior engineers with documented growth outcomes (e.g., one mentee promoted or handling independent projects)",
+            "evidence": "Mentee feedback, manager acknowledgment in performance review",
+            "typical_timeline_months": 6
+          },
+          {
+            "milestone": "Successfully lead a 3-5 person project team to deliver a feature on time",
+            "evidence": "Project completion record, stakeholder feedback",
+            "typical_timeline_months": 9
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "No opportunity to lead because the team is small or already has a manager",
+            "why_it_happens": "In smaller Indian startups, engineering teams of 4-6 people may have a founder or CTO directly managing, leaving no room for an intermediate manager.",
+            "severity": "moderate",
+            "how_to_overcome": "Seek cross-functional project leads (e.g., leading a cross-team feature involving design and backend). If the org is too flat, this may require a company move to a growing team."
+          }
+        ],
+        "risk_indicators": [
+          "No mentoring or leadership responsibilities after 6 months of expressing interest",
+          "Manager does not support transition and only values coding output",
+          "Company culture does not distinguish between Tech Lead (IC) and Engineering Manager roles"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Engineering Manager or Senior EM",
+          "ideal_experience_years": 10,
+          "industry_match_required": false,
+          "key_expertise_areas": ["IC to management transition", "Building engineering teams", "Managing in Indian tech culture"],
+          "engagement_model": "monthly_check_in",
+          "estimated_sessions_needed": 8,
+          "what_to_discuss": "Whether management is truly the right move, how to test-drive leadership without fully committing, and what to expect in the first 90 days as a manager"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 2400000, "max": 4200000 },
+          "tier_2": { "min": 1600000, "max": 3000000 }
+        }
+      },
+      {
+        "stage_number": 2,
+        "title": "Secure and Settle Into the EM Role",
+        "role_during_stage": "Engineering Manager",
+        "duration_months": { "min": 12, "max": 24 },
+        "objective": "Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Hiring and Interviewing",
+            "skill_category": "soft",
+            "how_to_acquire": "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 40,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          },
+          {
+            "skill_name": "Performance Management",
+            "skill_category": "soft",
+            "how_to_acquire": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 20,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Build or inherit a team of 5-8 engineers and complete one full performance review cycle with documented feedback and growth plans",
+            "evidence": "Team composition, review documentation, retention metrics",
+            "typical_timeline_months": 12
+          },
+          {
+            "milestone": "Successfully hire 2-3 engineers through a structured process you designed or improved",
+            "evidence": "Hiring pipeline metrics, new hire ramp-up success",
+            "typical_timeline_months": 18
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Identity crisis - missing coding and questioning the management decision",
+            "why_it_happens": "Very common in the first 6-12 months. The dopamine hit of shipping code is replaced by ambiguous, slow-feedback work like 1:1s and planning. In Indian tech culture, 'not coding' can feel like 'not contributing.'",
+            "severity": "moderate",
+            "how_to_overcome": "Accept that impact is now measured through your team's output, not yours. Keep a 'brag document' tracking team wins. Maintain a small personal coding hobby project to stay connected to the craft."
+          }
+        ],
+        "risk_indicators": [
+          "Spending more than 50% of time coding instead of managing after 6 months in role",
+          "Team attrition is higher than department average",
+          "Direct reports are not growing or being promoted"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Director of Engineering or VP Engineering",
+          "ideal_experience_years": 14,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Scaling engineering teams", "Navigating organizational politics", "EM to Director growth"],
+          "engagement_model": "monthly_check_in",
+          "estimated_sessions_needed": 10,
+          "what_to_discuss": "How to handle underperformers in Indian work culture, how to advocate for your team in budget cycles, and planning the path from EM to Senior EM/Director"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 3000000, "max": 6500000 },
+          "tier_2": { "min": 2000000, "max": 4500000 }
+        }
+      }
+    ],
+
+    "roi_summary": {
+      "salary_growth_multiplier": 1.6,
+      "salary_dip_risk": {
+        "has_dip": false,
+        "estimated_dip_percentage": null,
+        "dip_duration_months": null,
+        "reason": null
+      },
+      "career_capital_gained": [
+        "People management skills transferable across any tech company",
+        "Access to Director and VP Engineering career paths",
+        "Broader organizational influence and visibility"
+      ],
+      "market_demand_2026": "high",
+      "automation_risk": "low"
+    },
+
+    "branching": {
+      "decision_points": [
+        {
+          "after_stage": 2,
+          "options": [
+            { "path": "Continue to Senior EM / Director of Engineering", "trajectory_id": "traj_eng_em_to_director" },
+            { "path": "Return to IC track as Staff Engineer (management detour)", "trajectory_id": "traj_eng_senior_swe_to_staff_engineer" }
+          ],
+          "decision_factors": "If you find management rewarding and want broader organizational impact, continue toward Director. If you miss technical depth and feel drained by management, the management experience makes you a stronger Staff Engineer candidate."
+        }
+      ]
+    },
+
+    "not_right_for": [
+      "Engineers who strongly prefer deep technical work and dislike meetings and coordination",
+      "Professionals looking for an immediate large salary jump (EM salaries overlap significantly with Senior Engineer bands at many companies)",
+      "Those who view management as a 'promotion' rather than a different career track - it is a lateral move into a different skill set"
+    ],
+
+    "related_trajectories": [
+      { "trajectory_id": "traj_eng_senior_swe_to_staff_engineer", "relationship_type": "alternative", "description": "IC track alternative for those who prefer technical depth over people management" },
+      { "trajectory_id": "traj_eng_em_to_director", "relationship_type": "follow_on", "description": "Next step for Engineering Managers aiming for Director level" }
+    ],
+
+    "matching_profile": {
+      "company_type_origins": ["Product Startups", "MNC GCCs", "Mid-size Product Companies"],
+      "city_tier_relevance": {
+        "tier_1_cities": ["Bangalore", "Mumbai", "Delhi NCR", "Hyderabad", "Pune", "Chennai"],
+        "tier_2_cities": ["Ahmedabad", "Kochi"],
+        "remote_friendly": false
+      },
+      "minimum_skills_required": ["4+ years of software engineering experience", "Some mentoring or informal leadership experience", "Ability to communicate clearly with non-technical stakeholders"]
+    },
+
+    "india_context": {
+      "notice_period_impact": {
+        "typical_notice_period_days_start": 60,
+        "typical_notice_period_days_target": 60,
+        "impact_on_timeline": "EM roles at product companies typically have 60-day notice periods. Companies hiring managers are generally patient with 60-90 day joining timelines since it takes time to set up the team anyway.",
+        "negotiation_tips": "EM hires often negotiate a slightly delayed start to align with team planning cycles."
+      },
+      "regulatory_certifications": []
+    },
+
+    "future_proofing": {
+      "ai_impact_on_trajectory": {
+        "impact_level": "low",
+        "description": "Engineering management is one of the most AI-resilient paths in technology. While AI changes what engineers build and how, the need for someone to hire, grow, coordinate, and retain talented humans remains. EMs who understand AI capabilities can better guide their teams.",
+        "affected_stages": [],
+        "adaptation_needed": "Learn enough about AI tools to set team expectations and evaluate AI-augmented engineering productivity."
+      },
+      "shelf_life_years": 5
+    },
+
+    "success_factors": {
+      "typical_timeline_deviation": "Timelines are highly dependent on organizational openings. Many engineers wait 12-18 months for an EM slot to open internally. External moves are often faster but carry higher adjustment risk. Budget for 30% longer than estimated."
+    },
+
+    "embedding_text": "Career trajectory for a mid-career Senior Software Engineer with 5-8 years of experience transitioning to Engineering Manager in product companies. If you are earlier in your IC career (e.g. SDE-1 / junior developer / Software Engineer I), expect to progress through mid-level and Senior IC roles first—this path describes the EM transition once you operate at Senior scope. IC-to-management transition for engineers in Bangalore, Mumbai, Delhi NCR, or Hyderabad who enjoy mentoring, team coordination, and people development. Involves building informal leadership, then securing a formal EM role managing 5-8 engineers.",
+    "search_keywords": ["engineer to engineering manager", "SDE to EM India", "how to become engineering manager", "IC to management switch", "tech lead to manager", "should I become engineering manager", "engineering manager salary India", "SDE-1 to manager", "SDE1 to engineering manager", "junior developer to manager", "junior software engineer to EM"]
+  },
+
+  {
+    "trajectory_id": "traj_eng_swe_to_product_manager",
+    "version": "2.0",
+    "title": "Software Engineer to Product Manager",
+    "subtitle": "A 2-3 year horizontal pivot from building products to defining them",
+    "created_date": "2026-04-14",
+    "last_updated": "2026-04-14",
+    "data_confidence_score": 0.8,
+    "source_attribution": ["Glassdoor India 2026", "Product Leadership salary survey 2026", "AI-generated with expert review"],
+    "tags": ["career-switch", "engineer-to-pm", "horizontal-pivot", "product-companies", "high-demand"],
+
+    "industry": "Information Technology",
+    "industry_sub_sector": "Product Companies (General)",
+    "function": "Product Management",
+    "function_specialization": "Technical Product Management",
+    "transition_type": "horizontal_pivot",
+    "career_stage": "mid_career",
+    "difficulty": "challenging",
+
+    "start_role": {
+      "title": "Software Engineer",
+      "alternate_titles": ["SDE-1", "SDE-2", "Software Developer", "Full Stack Developer"],
+      "experience_years_range": { "min": 3, "max": 6 },
+      "salary_range_inr": {
+        "tier_1": { "min": 1200000, "max": 2800000, "median": 1800000 },
+        "tier_2": { "min": 800000, "max": 1800000, "median": 1200000 }
+      },
+      "typical_company_types": ["Product Startups", "MNC GCCs", "IT Services (transitioning out)"],
+      "key_skills": [
+        { "skill": "Software Development", "proficiency_level": "advanced" },
+        { "skill": "Technical Problem Solving", "proficiency_level": "advanced" },
+        { "skill": "Understanding of Software Architecture", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "MCA"],
+      "education_tier_relevance": "moderate",
+      "typical_level_band": "L3-L5 (MNC) / SDE-1 to SDE-2"
+    },
+
+    "target_role": {
+      "title": "Product Manager",
+      "alternate_titles": ["PM", "Product Owner", "Technical Product Manager", "APM (for entry-level PM)"],
+      "experience_years_range": { "min": 5, "max": 9 },
+      "salary_range_inr": {
+        "tier_1": { "min": 1800000, "max": 3500000, "median": 2500000 },
+        "tier_2": { "min": 1200000, "max": 2400000, "median": 1700000 }
+      },
+      "typical_company_types": ["Product Startups (Series A-C)", "MNC Product Teams", "D2C / E-commerce"],
+      "key_skills": [
+        { "skill": "Product Discovery and User Research", "proficiency_level": "advanced" },
+        { "skill": "PRD and Feature Spec Writing", "proficiency_level": "advanced" },
+        { "skill": "Data Analysis and Metrics (SQL, analytics tools)", "proficiency_level": "intermediate" },
+        { "skill": "Stakeholder Management", "proficiency_level": "advanced" },
+        { "skill": "Prioritization Frameworks (RICE, ICE, MoSCoW)", "proficiency_level": "advanced" }
+      ],
+      "typical_education": ["B.Tech/B.E.", "MBA (increasingly optional for Technical PMs)"],
+      "education_tier_relevance": "moderate",
+      "growth_outlook": {
+        "demand_trend": "growing",
+        "ai_automation_risk": "low",
+        "market_demand_level": "high"
+      }
+    },
+
+    "total_duration_months_min": 18,
+    "total_duration_months_max": 36,
+
+    "stages": [
+      {
+        "stage_number": 1,
+        "title": "Build Product Thinking While Still an Engineer",
+        "role_during_stage": "Software Engineer",
+        "duration_months": { "min": 6, "max": 12 },
+        "objective": "Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "User Research and Customer Empathy",
+            "skill_category": "domain",
+            "how_to_acquire": "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 40,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          },
+          {
+            "skill_name": "Product Analytics and SQL",
+            "skill_category": "technical",
+            "how_to_acquire": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 30,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Write a product spec or feature proposal for a real improvement you identified, even if it is not your formal job",
+            "evidence": "Written spec shared with PM or product lead, feedback received",
+            "typical_timeline_months": 4
+          },
+          {
+            "milestone": "Participate in or lead a product discovery exercise (user interviews, competitive analysis, or data-driven opportunity identification)",
+            "evidence": "Research document or analysis shared with the product team",
+            "typical_timeline_months": 8
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Current company has no formal PM team or the PM role is unclear",
+            "why_it_happens": "Many Indian startups, especially early-stage ones, have founders acting as PMs. IT services companies often have Business Analysts instead of Product Managers. Without exposure to PM work, building credibility is harder.",
+            "severity": "critical",
+            "how_to_overcome": "Volunteer for product-adjacent work: write feature specs, present user feedback to leadership, or propose improvements. If the company truly has no PM culture, consider moving to a product company first as an engineer."
+          }
+        ],
+        "risk_indicators": [
+          "No opportunity to interact with customers or product decisions after 6 months of trying",
+          "Manager views product interest as a distraction from engineering deliverables",
+          "No PM team to learn from or shadow within the organization"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Product Manager or Senior PM (who transitioned from engineering)",
+          "ideal_experience_years": 8,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Engineer-to-PM transition", "Building PM portfolio", "PM interview preparation"],
+          "engagement_model": "weekly_1on1",
+          "estimated_sessions_needed": 12,
+          "what_to_discuss": "How to build credible product artifacts as a non-PM, whether an MBA is needed for this transition in India, and which companies are open to hiring engineers into PM roles"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 1400000, "max": 3000000 },
+          "tier_2": { "min": 900000, "max": 2000000 }
+        }
+      },
+      {
+        "stage_number": 2,
+        "title": "Make the Switch to a PM Role",
+        "role_during_stage": "Associate Product Manager / Product Manager",
+        "duration_months": { "min": 12, "max": 24 },
+        "objective": "Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Stakeholder Management and Communication",
+            "skill_category": "soft",
+            "how_to_acquire": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 50,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          },
+          {
+            "skill_name": "Prioritization and Roadmap Planning",
+            "skill_category": "domain",
+            "how_to_acquire": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 60,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Own and ship a feature end-to-end as PM: from discovery through spec through launch with measurable outcomes",
+            "evidence": "Feature launch documentation, metrics showing user impact",
+            "typical_timeline_months": 8
+          },
+          {
+            "milestone": "Build a quarterly product roadmap accepted by engineering and business stakeholders",
+            "evidence": "Published roadmap, stakeholder sign-off",
+            "typical_timeline_months": 15
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Salary drop when moving from Senior Engineer to entry/mid PM",
+            "why_it_happens": "PM roles in India often pay less than equivalent-experience engineering roles at the entry and mid levels. A Senior Engineer at 25 LPA may need to accept a PM role at 18-22 LPA. This gap narrows significantly at senior PM levels.",
+            "severity": "moderate",
+            "how_to_overcome": "Target companies that value technical PMs and offer competitive compensation (Razorpay, Flipkart, Google India). Negotiate based on engineering experience, not PM experience. Accept a modest dip as an investment."
+          }
+        ],
+        "risk_indicators": [
+          "Still being treated as 'the technical person' in PM meetings rather than a product decision-maker after 6 months",
+          "No ownership of product metrics or outcomes - only writing specs handed to you",
+          "Engineering team does not take your product direction seriously due to being 'ex-engineer'"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Senior PM or Group PM",
+          "ideal_experience_years": 10,
+          "industry_match_required": true,
+          "key_expertise_areas": ["Product strategy", "Navigating the first year as PM", "Building credibility with design and business teams"],
+          "engagement_model": "weekly_1on1",
+          "estimated_sessions_needed": 16,
+          "what_to_discuss": "How to shift identity from engineer to PM, how to handle imposter syndrome, and how to leverage technical depth as a PM advantage"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 1800000, "max": 3500000 },
+          "tier_2": { "min": 1200000, "max": 2400000 }
+        }
+      }
+    ],
+
+    "roi_summary": {
+      "salary_growth_multiplier": 1.4,
+      "salary_dip_risk": {
+        "has_dip": true,
+        "estimated_dip_percentage": "10-20%",
+        "dip_duration_months": "6-12",
+        "reason": "PM entry-level salaries are often lower than equivalent-experience engineering salaries. The gap closes within 2-3 years as PM compensation catches up at senior levels."
+      },
+      "career_capital_gained": [
+        "Business and strategic thinking skills that open paths to Director of Product, CPO, or Founder roles",
+        "Unique 'technical PM' positioning that is highly valued and undersupplied in India",
+        "Cross-functional leadership experience spanning engineering, design, and business"
+      ],
+      "market_demand_2026": "high",
+      "automation_risk": "low"
+    },
+
+    "branching": {
+      "decision_points": []
+    },
+
+    "not_right_for": [
+      "Engineers who dislike ambiguity and prefer clear technical problems with defined solutions",
+      "Those who are not comfortable with frequent cross-functional communication and 'selling' ideas to stakeholders",
+      "Professionals who cannot absorb a 10-20% salary dip in the short term"
+    ],
+
+    "related_trajectories": [
+      { "trajectory_id": "traj_eng_senior_swe_to_engineering_manager", "relationship_type": "alternative", "description": "Management track for engineers who want to lead people rather than define product" },
+      { "trajectory_id": "traj_pm_pm_to_senior_pm", "relationship_type": "follow_on", "description": "Growth trajectory after establishing as a PM" }
+    ],
+
+    "matching_profile": {
+      "company_type_origins": ["Product Startups", "MNC GCCs", "IT Services (engineers wanting to switch out)"],
+      "city_tier_relevance": {
+        "tier_1_cities": ["Bangalore", "Mumbai", "Delhi NCR"],
+        "tier_2_cities": [],
+        "remote_friendly": false
+      },
+      "minimum_skills_required": ["3+ years of software engineering", "Strong written communication", "Basic understanding of business metrics"]
+    },
+
+    "india_context": {
+      "notice_period_impact": {
+        "typical_notice_period_days_start": 60,
+        "typical_notice_period_days_target": 30,
+        "impact_on_timeline": "Startups hiring PMs often want quick joiners (30 days). If coming from an MNC with 90-day notice, negotiate upfront or explore internal transfer options which bypass notice requirements.",
+        "negotiation_tips": "Internal transfers avoid notice periods entirely and are often the best entry point into PM roles."
+      },
+      "regulatory_certifications": []
+    },
+
+    "future_proofing": {
+      "ai_impact_on_trajectory": {
+        "impact_level": "medium",
+        "description": "AI is changing PM work: automated data analysis, AI-generated PRDs, and AI-assisted user research are emerging. However, the core PM skill of understanding user needs, making trade-off decisions, and aligning stakeholders remains deeply human. PMs who can effectively use AI tools will be significantly more productive.",
+        "affected_stages": [2],
+        "adaptation_needed": "Build comfort with AI analytics tools and AI-assisted spec writing. Focus on judgment-intensive PM skills (strategy, prioritization, stakeholder alignment) that AI augments but does not replace."
+      },
+      "shelf_life_years": 4
+    },
+
+    "success_factors": {
+      "typical_timeline_deviation": "The biggest variable is securing the first PM role. Many engineers spend 6-12 months longer than expected in Stage 1 because PM openings for career switchers are limited. Internal transfers have higher success rates than external applications for first PM roles."
+    },
+
+    "embedding_text": "Career trajectory for a mid-career Software Engineer with 3-6 years of experience pivoting to Product Manager in product companies. This is a horizontal career switch for engineers in Bangalore, Mumbai, or Delhi NCR who enjoy defining what to build more than building it. Involves developing product thinking as an engineer, then securing a formal PM role. May involve a temporary 10-20% salary dip that recovers within 2-3 years. Strong fit for engineers with good communication skills and business curiosity.",
+    "search_keywords": ["engineer to product manager", "software developer to PM India", "how to become product manager from engineering", "SDE to PM switch", "technical PM career path", "engineer PM transition salary", "do I need MBA for PM in India"]
+  },
+
+  {
+    "trajectory_id": "traj_eng_it_services_to_product_startup",
+    "version": "2.0",
+    "title": "IT Services Engineer to Product Startup Engineer",
+    "subtitle": "A 1-2 year company type switch from services to product-first engineering",
+    "created_date": "2026-04-14",
+    "last_updated": "2026-04-14",
+    "data_confidence_score": 0.85,
+    "source_attribution": ["Glassdoor India 2026", "Naukri JobSpeak Q1 2026", "Zinnov GCC Report 2026", "AI-generated with expert review"],
+    "tags": ["services-to-product", "company-switch", "startup", "salary-jump", "most-common-transition-india", "skill-upgrade"],
+
+    "industry": "Information Technology",
+    "industry_sub_sector": "IT Services to SaaS/Product",
+    "function": "Engineering",
+    "function_specialization": "Backend / Full Stack",
+    "transition_type": "company_type_switch",
+    "career_stage": "early_career",
+    "difficulty": "moderate",
+
+    "start_role": {
+      "title": "Software Engineer (IT Services)",
+      "alternate_titles": ["Systems Engineer", "IT Analyst", "Associate Software Engineer", "Programmer Analyst", "Technology Analyst"],
+      "experience_years_range": { "min": 2, "max": 5 },
+      "salary_range_inr": {
+        "tier_1": { "min": 500000, "max": 1200000, "median": 800000 },
+        "tier_2": { "min": 400000, "max": 900000, "median": 600000 }
+      },
+      "typical_company_types": ["IT Services (TCS, Infosys, Wipro, HCL, Tech Mahindra)", "Mid-tier services (Mphasis, Mindtree, LTIMindtree)"],
+      "key_skills": [
+        { "skill": "Java/Python (often framework-specific, e.g., Spring Boot)", "proficiency_level": "intermediate" },
+        { "skill": "SQL and Basic Database Queries", "proficiency_level": "intermediate" },
+        { "skill": "Working in Client-Facing Delivery Model", "proficiency_level": "advanced" },
+        { "skill": "SDLC and Agile Ceremonies", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (any branch, not necessarily CS)", "MCA", "BCA with experience"],
+      "education_tier_relevance": "high",
+      "typical_level_band": "L1-L3 (IT Services bands)"
+    },
+
+    "target_role": {
+      "title": "Software Engineer (Product Startup)",
+      "alternate_titles": ["SDE-1", "Backend Engineer", "Full Stack Developer", "Software Developer"],
+      "experience_years_range": { "min": 2, "max": 5 },
+      "salary_range_inr": {
+        "tier_1": { "min": 1200000, "max": 2500000, "median": 1600000 },
+        "tier_2": { "min": 800000, "max": 1600000, "median": 1100000 }
+      },
+      "typical_company_types": ["Funded Startups (Series A-B)", "Growth-stage SaaS (Freshworks, Zoho, Chargebee)", "D2C Tech (Meesho, Nykaa tech)"],
+      "key_skills": [
+        { "skill": "Data Structures and Algorithms", "proficiency_level": "advanced" },
+        { "skill": "System Design Fundamentals", "proficiency_level": "intermediate" },
+        { "skill": "Full-stack or Deep Backend Development", "proficiency_level": "advanced" },
+        { "skill": "Git, CI/CD, and Modern DevOps Practices", "proficiency_level": "intermediate" },
+        { "skill": "Product Thinking and Ownership", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT preferred but not required if skills are strong)"],
+      "education_tier_relevance": "moderate",
+      "growth_outlook": {
+        "demand_trend": "growing",
+        "ai_automation_risk": "medium",
+        "market_demand_level": "high"
+      }
+    },
+
+    "total_duration_months_min": 9,
+    "total_duration_months_max": 18,
+
+    "stages": [
+      {
+        "stage_number": 1,
+        "title": "Bridge the Skills Gap",
+        "role_during_stage": "Software Engineer (IT Services)",
+        "duration_months": { "min": 3, "max": 9 },
+        "objective": "Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Data Structures and Algorithms",
+            "skill_category": "technical",
+            "how_to_acquire": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 200,
+            "free_or_paid": "free",
+            "indian_platform_available": true
+          },
+          {
+            "skill_name": "System Design Fundamentals",
+            "skill_category": "technical",
+            "how_to_acquire": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 80,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          },
+          {
+            "skill_name": "Personal Portfolio Project",
+            "skill_category": "technical",
+            "how_to_acquire": "Build one production-quality project on GitHub: clean code, tests, CI/CD pipeline, deployed on a cloud platform. This is the single most important differentiator from other services candidates.",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 60,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Solve 150+ DSA problems with focus on medium-difficulty patterns and be able to solve 2 medium LeetCode problems in 45 minutes consistently",
+            "evidence": "LeetCode/HackerRank profile with solve history",
+            "typical_timeline_months": 4
+          },
+          {
+            "milestone": "Deploy one personal project on GitHub with clean README, tests, and CI pipeline",
+            "evidence": "Public GitHub repository with commit history showing genuine work",
+            "typical_timeline_months": 6
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Client project demands leave no time for upskilling",
+            "why_it_happens": "IT services companies frequently assign 10-12 hour days during delivery sprints, and the 'bench' periods that could be used for learning are unpredictable. The 90-day notice period also means you cannot quickly leave an unfavorable project.",
+            "severity": "critical",
+            "how_to_overcome": "Negotiate with your project manager for a less demanding project or role. Use early mornings (6-8 AM) for DSA practice as a non-negotiable daily habit. If the project is truly consuming all time, request a bench period or internal transfer."
+          },
+          {
+            "blocker": "Imposter syndrome about competing with IIT/NIT graduates for startup roles",
+            "why_it_happens": "The perception that product companies only hire from Tier 1 colleges is widespread but increasingly inaccurate. However, the initial resume filter can be biased, especially at larger product companies.",
+            "severity": "moderate",
+            "how_to_overcome": "Focus on startups (Series A-B) where skills matter more than pedigree. Build referral networks through tech meetups and Twitter/LinkedIn tech community. A strong GitHub profile and DSA performance in interviews overcome education bias."
+          }
+        ],
+        "risk_indicators": [
+          "Less than 1 hour per day spent on DSA/upskilling after 2 months",
+          "No personal project started after 3 months",
+          "Avoiding system design study because it feels theoretical"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Software Engineer at a product company (who transitioned from services)",
+          "ideal_experience_years": 5,
+          "industry_match_required": true,
+          "key_expertise_areas": ["Services-to-product transition", "DSA interview preparation", "Navigating product company interviews"],
+          "engagement_model": "weekly_1on1",
+          "estimated_sessions_needed": 12,
+          "what_to_discuss": "What product company interviews actually test, how to position services experience positively, which companies are friendly to services-background candidates"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 500000, "max": 1200000 },
+          "tier_2": { "min": 400000, "max": 900000 }
+        }
+      },
+      {
+        "stage_number": 2,
+        "title": "Interview and Land the Product Role",
+        "role_during_stage": "Software Engineer (Product Startup)",
+        "duration_months": { "min": 3, "max": 6 },
+        "objective": "Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Technical Interview Performance",
+            "skill_category": "technical",
+            "how_to_acquire": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 40,
+            "free_or_paid": "free",
+            "indian_platform_available": true
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Receive at least 2 offers from product companies or funded startups with 50%+ salary increase",
+            "evidence": "Offer letters with CTC details",
+            "typical_timeline_months": 3
+          },
+          {
+            "milestone": "Complete first 90 days at new company with a shipped feature or meaningful code contribution",
+            "evidence": "Pull requests merged, feature deployed, manager feedback",
+            "typical_timeline_months": 6
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "90-day notice period at current IT services company",
+            "why_it_happens": "Most large IT services companies enforce 90-day notice periods strictly. Startups often want candidates to join within 30 days. This mismatch causes offer rescissions.",
+            "severity": "critical",
+            "how_to_overcome": "Negotiate notice buyout (some companies will pay your current employer). Start interviewing 4 months before planned exit date. Target companies that accept 60-90 day joining. Some services companies allow notice period buyout for Rs 1-2L."
+          }
+        ],
+        "risk_indicators": [
+          "More than 10 applications sent with zero interview calls (resume may need rework)",
+          "Consistently failing at the system design round in interviews",
+          "Accepting a role that is still services-like (staff augmentation at a startup)"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Engineering Manager at a startup",
+          "ideal_experience_years": 8,
+          "industry_match_required": true,
+          "key_expertise_areas": ["Hiring at startups", "What startups look for in services candidates", "Compensation negotiation"],
+          "engagement_model": "on_demand",
+          "estimated_sessions_needed": 4,
+          "what_to_discuss": "How to evaluate startup offers (equity vs cash), red flags in startup job descriptions, and how to ramp up quickly in a product engineering culture"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 1200000, "max": 2500000 },
+          "tier_2": { "min": 800000, "max": 1600000 }
+        }
+      }
+    ],
+
+    "roi_summary": {
+      "salary_growth_multiplier": 2.0,
+      "salary_dip_risk": {
+        "has_dip": false,
+        "estimated_dip_percentage": null,
+        "dip_duration_months": null,
+        "reason": "This trajectory typically involves a salary increase, not a dip. The 50-100% jump from services to product is one of the largest single-move salary increases in Indian tech."
+      },
+      "career_capital_gained": [
+        "Access to product engineering culture and practices",
+        "Dramatically better salary trajectory going forward",
+        "Exposure to modern tech stacks and engineering practices",
+        "Stronger resume signal for future roles"
+      ],
+      "market_demand_2026": "high",
+      "automation_risk": "medium"
+    },
+
+    "branching": {
+      "decision_points": []
+    },
+
+    "not_right_for": [
+      "Engineers who value the stability and predictability of services companies",
+      "Those who are not willing to invest 3-6 months of dedicated preparation time alongside their current job",
+      "Professionals with more than 7-8 years in services (the switch becomes significantly harder and the perceived experience may not transfer 1:1)"
+    ],
+
+    "related_trajectories": [
+      { "trajectory_id": "traj_eng_services_to_mnc_gcc", "relationship_type": "alternative", "description": "MNC GCC path for those who want product-quality work but prefer large company stability over startup risk" },
+      { "trajectory_id": "traj_eng_junior_to_senior_swe", "relationship_type": "follow_on", "description": "Growth path within product companies after making the initial switch" }
+    ],
+
+    "matching_profile": {
+      "company_type_origins": ["IT Services (TCS, Infosys, Wipro, HCL, Tech Mahindra)", "Mid-tier IT Services (Mphasis, LTIMindtree)"],
+      "city_tier_relevance": {
+        "tier_1_cities": ["Bangalore", "Hyderabad", "Pune", "Mumbai", "Delhi NCR", "Chennai"],
+        "tier_2_cities": ["Ahmedabad", "Kochi", "Jaipur", "Indore"],
+        "remote_friendly": true
+      },
+      "minimum_skills_required": ["2+ years of professional programming experience", "Familiarity with at least one programming language (Java/Python/JavaScript)", "Basic SQL knowledge"]
+    },
+
+    "india_context": {
+      "notice_period_impact": {
+        "typical_notice_period_days_start": 90,
+        "typical_notice_period_days_target": 15,
+        "impact_on_timeline": "This is the single biggest logistical challenge. IT services companies enforce 90-day notice while startups want 15-30 day joiners. Plan to start interviewing 4+ months before your desired exit date. Some services companies allow buyout (Rs 1-2L) for early release.",
+        "negotiation_tips": "Negotiate with both sides: ask your current employer about early release options and ask the new employer for an extended joining date. Many startups will wait 60 days for a strong candidate."
+      },
+      "regulatory_certifications": []
+    },
+
+    "future_proofing": {
+      "ai_impact_on_trajectory": {
+        "impact_level": "medium",
+        "description": "AI is automating routine coding tasks that make up a large portion of IT services work, accelerating the urgency of this transition. Engineers who move to product roles where they design systems and solve novel problems are better positioned than those staying in services doing implementation-heavy work.",
+        "affected_stages": [1],
+        "adaptation_needed": "Learn to use AI coding assistants (Copilot, Cursor) as part of the preparation. Product companies increasingly expect engineers to leverage these tools."
+      },
+      "shelf_life_years": 3
+    },
+
+    "success_factors": {
+      "typical_timeline_deviation": "The preparation phase is where most deviation occurs. Engineers who can dedicate 2-3 hours daily complete preparation in 3-4 months. Those with heavy project loads may take 6-9 months. The interview and offer phase is relatively predictable at 2-3 months."
+    },
+
+    "embedding_text": "Career trajectory for an early-career Software Engineer at an IT services company (TCS, Infosys, Wipro, HCL) with 2-5 years of experience transitioning to a product startup engineering role. This is a company-type switch that typically involves a 50-100% salary increase. Relevant for engineers in any Indian city including Tier 2, with remote options available. Requires dedicated DSA and system design preparation. One of the most common and impactful career transitions in Indian tech.",
+    "search_keywords": ["IT services to product company", "TCS to startup switch", "Infosys to product company", "services to product India", "how to crack product company interviews from services", "Wipro to startup salary jump", "90 day notice period product company", "DSA preparation services engineer"]
+  },
+
+  {
+    "trajectory_id": "traj_data_analyst_to_data_scientist",
+    "version": "2.0",
+    "title": "Data Analyst to Data Scientist",
+    "subtitle": "A 1-2 year upskilling transition from descriptive to predictive analytics",
+    "created_date": "2026-04-14",
+    "last_updated": "2026-04-14",
+    "data_confidence_score": 0.8,
+    "source_attribution": ["Glassdoor India 2026", "Indeed India 2026", "GrowAI salary survey 2026", "AI-generated with expert review"],
+    "tags": ["data-career", "upskilling", "ml-transition", "high-growth", "analytics", "ai-adjacent"],
+
+    "industry": "Cross-Industry",
+    "industry_sub_sector": "Technology / Analytics",
+    "function": "Data & Analytics",
+    "function_specialization": "Data Science / ML",
+    "transition_type": "vertical_growth",
+    "career_stage": "early_career",
+    "difficulty": "moderate",
+
+    "start_role": {
+      "title": "Data Analyst",
+      "alternate_titles": ["Business Analyst (Analytics)", "BI Analyst", "Analytics Associate", "MIS Analyst", "Reporting Analyst"],
+      "experience_years_range": { "min": 2, "max": 5 },
+      "salary_range_inr": {
+        "tier_1": { "min": 600000, "max": 1400000, "median": 900000 },
+        "tier_2": { "min": 400000, "max": 1000000, "median": 650000 }
+      },
+      "typical_company_types": ["E-commerce (Flipkart, Amazon India)", "BFSI (HDFC, ICICI analytics teams)", "Analytics Consulting (Mu Sigma, Fractal)", "Startups with analytics teams"],
+      "key_skills": [
+        { "skill": "SQL (advanced queries, window functions)", "proficiency_level": "advanced" },
+        { "skill": "Excel / Google Sheets (pivot tables, VLOOKUP)", "proficiency_level": "advanced" },
+        { "skill": "BI Tools (Tableau, Power BI, Metabase)", "proficiency_level": "intermediate" },
+        { "skill": "Basic Python or R for analysis", "proficiency_level": "beginner" },
+        { "skill": "Statistical Fundamentals (mean, median, distributions)", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E.", "B.Sc. (Statistics/Mathematics)", "BBA/B.Com with analytics exposure", "MBA with analytics specialization"],
+      "education_tier_relevance": "moderate",
+      "typical_level_band": "L1-L2 (Analytics firms)"
+    },
+
+    "target_role": {
+      "title": "Data Scientist",
+      "alternate_titles": ["ML Engineer (entry)", "Applied Scientist", "Research Analyst (ML)", "Data Scientist - NLP/CV (if specialized)"],
+      "experience_years_range": { "min": 3, "max": 7 },
+      "salary_range_inr": {
+        "tier_1": { "min": 1200000, "max": 2500000, "median": 1700000 },
+        "tier_2": { "min": 800000, "max": 1600000, "median": 1100000 }
+      },
+      "typical_company_types": ["Product Companies (Flipkart, Swiggy, Zomato DS teams)", "MNC GCCs (Google, Microsoft, Amazon DS)", "AI-first Startups", "Analytics Consulting (senior roles)"],
+      "key_skills": [
+        { "skill": "Python (NumPy, Pandas, Scikit-learn)", "proficiency_level": "advanced" },
+        { "skill": "Machine Learning (supervised, unsupervised, evaluation)", "proficiency_level": "advanced" },
+        { "skill": "Statistics and Probability (hypothesis testing, regression, Bayesian)", "proficiency_level": "advanced" },
+        { "skill": "Deep Learning Fundamentals (PyTorch or TensorFlow)", "proficiency_level": "intermediate" },
+        { "skill": "ML Ops Basics (model deployment, monitoring)", "proficiency_level": "intermediate" }
+      ],
+      "typical_education": ["B.Tech/B.E. (CS/IT)", "M.Tech/MS (CS, Data Science)", "B.Sc./M.Sc. (Statistics, Mathematics)"],
+      "education_tier_relevance": "moderate",
+      "growth_outlook": {
+        "demand_trend": "growing",
+        "ai_automation_risk": "low",
+        "market_demand_level": "high"
+      }
+    },
+
+    "total_duration_months_min": 9,
+    "total_duration_months_max": 24,
+
+    "stages": [
+      {
+        "stage_number": 1,
+        "title": "Build the Statistical and ML Foundation",
+        "role_during_stage": "Data Analyst",
+        "duration_months": { "min": 4, "max": 10 },
+        "objective": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn)",
+            "skill_category": "technical",
+            "how_to_acquire": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 150,
+            "free_or_paid": "paid",
+            "indian_platform_available": true
+          },
+          {
+            "skill_name": "Applied Statistics (Hypothesis Testing, Regression, A/B Testing)",
+            "skill_category": "technical",
+            "how_to_acquire": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job.",
+            "proficiency_target": "advanced",
+            "time_investment_hours": 60,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Complete an end-to-end ML project: data collection, feature engineering, model training, evaluation, and documentation. Publish on GitHub with a clear README.",
+            "evidence": "GitHub repository with project, Kaggle profile with competition submissions",
+            "typical_timeline_months": 5
+          },
+          {
+            "milestone": "Apply ML or statistical modeling to a real problem at your current job (e.g., churn prediction, demand forecasting, customer segmentation) and present results to stakeholders",
+            "evidence": "Presentation deck, stakeholder feedback, measurable business impact",
+            "typical_timeline_months": 8
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "Current role is pure reporting with no opportunity to apply ML",
+            "why_it_happens": "Many analyst roles in India, especially in BFSI and traditional industries, focus entirely on dashboarding and MIS reporting. The work environment does not expose analysts to ML use cases or provide computational resources for model training.",
+            "severity": "moderate",
+            "how_to_overcome": "Propose a small ML pilot to your manager (e.g., automating a manual classification task). If the organization has no appetite for ML, use Kaggle competitions and personal projects to build the portfolio, and plan to switch companies."
+          }
+        ],
+        "risk_indicators": [
+          "Studying theory without building any hands-on projects after 3 months",
+          "Skipping statistics and jumping straight to deep learning (common mistake)",
+          "No Kaggle profile or GitHub portfolio being built alongside the coursework"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Data Scientist (who transitioned from analyst background)",
+          "ideal_experience_years": 5,
+          "industry_match_required": false,
+          "key_expertise_areas": ["Analyst-to-DS transition", "Building ML portfolio", "DS interview preparation in India"],
+          "engagement_model": "monthly_check_in",
+          "estimated_sessions_needed": 8,
+          "what_to_discuss": "Which ML skills to prioritize (not all are equally valued in Indian hiring), how to position analyst experience as a DS strength, and which companies hire analysts into DS roles"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 600000, "max": 1400000 },
+          "tier_2": { "min": 400000, "max": 1000000 }
+        }
+      },
+      {
+        "stage_number": 2,
+        "title": "Transition to a Data Scientist Role",
+        "role_during_stage": "Data Scientist",
+        "duration_months": { "min": 6, "max": 12 },
+        "objective": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+        "skills_to_acquire": [
+          {
+            "skill_name": "ML Model Deployment Basics",
+            "skill_category": "technical",
+            "how_to_acquire": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free).",
+            "proficiency_target": "intermediate",
+            "time_investment_hours": 40,
+            "free_or_paid": "free",
+            "indian_platform_available": false
+          }
+        ],
+        "milestones": [
+          {
+            "milestone": "Receive Data Scientist title at a product company, analytics firm, or startup with a 40-70% salary increase",
+            "evidence": "Offer letter with DS title and revised CTC",
+            "typical_timeline_months": 3
+          },
+          {
+            "milestone": "Deploy a production ML model or deliver a data science project with measurable business impact (revenue, cost savings, efficiency improvement)",
+            "evidence": "Model in production or stakeholder-validated impact metrics",
+            "typical_timeline_months": 9
+          }
+        ],
+        "blockers": [
+          {
+            "blocker": "DS interview expectations are higher than expected (strong coding + ML theory + case studies)",
+            "why_it_happens": "Data Scientist interviews in India, especially at product companies, now test coding (LeetCode-medium level), ML theory (bias-variance, regularization, evaluation metrics), and business case studies. Analysts who only prepared ML may fail the coding round.",
+            "severity": "moderate",
+            "how_to_overcome": "Allocate 30% of preparation time to coding practice (Python data structures, SQL optimization). Use StrataScratch for DS-specific SQL and Python interview questions."
+          }
+        ],
+        "risk_indicators": [
+          "Failing coding rounds despite strong ML knowledge",
+          "Accepting a role labeled 'Data Scientist' but doing only dashboarding work",
+          "Not receiving any interview calls (portfolio or resume may need rework)"
+        ],
+        "mentor_profile": {
+          "ideal_role_title": "Senior Data Scientist or ML Lead",
+          "ideal_experience_years": 7,
+          "industry_match_required": true,
+          "key_expertise_areas": ["DS hiring", "ML in production", "Career growth in data science"],
+          "engagement_model": "on_demand",
+          "estimated_sessions_needed": 4,
+          "what_to_discuss": "How to evaluate DS roles (avoid 'analyst relabeled as DS' traps), which specializations are most in-demand (NLP, recommendation systems, MLOps), and salary negotiation"
+        },
+        "salary_at_stage_end_inr": {
+          "tier_1": { "min": 1200000, "max": 2500000 },
+          "tier_2": { "min": 800000, "max": 1600000 }
+        }
+      }
+    ],
+
+    "roi_summary": {
+      "salary_growth_multiplier": 1.9,
+      "salary_dip_risk": {
+        "has_dip": false,
+        "estimated_dip_percentage": null,
+        "dip_duration_months": null,
+        "reason": "This transition typically involves a salary increase. Data scientists earn 40-80% more than data analysts at equivalent experience levels in India."
+      },
+      "career_capital_gained": [
+        "Access to high-growth ML/AI career paths with strong long-term demand",
+        "Skills transferable across industries (every sector needs data science)",
+        "Foundation for further specialization into ML Engineering, MLOps, or AI Research"
+      ],
+      "market_demand_2026": "high",
+      "automation_risk": "low"
+    },
+
+    "branching": {
+      "decision_points": [
+        {
+          "after_stage": 2,
+          "options": [
+            { "path": "Deepen into ML Engineering (more engineering-focused)", "trajectory_id": "traj_data_ds_to_ml_engineer" },
+            { "path": "Move into Analytics Management", "trajectory_id": "traj_data_ds_to_analytics_manager" },
+            { "path": "Specialize in a domain (NLP, Computer Vision, RecSys)", "trajectory_id": "traj_data_ds_to_specialist" }
+          ],
+          "decision_factors": "Choose ML Engineering if you prefer building production systems. Choose Analytics Management if you enjoy leading teams and business strategy. Choose specialization if you want to go deep into a specific AI subdomain."
+        }
+      ]
+    },
+
+    "not_right_for": [
+      "Analysts who enjoy business storytelling and stakeholder interaction more than technical modeling (consider Analytics Manager path instead)",
+      "Those who are not comfortable with mathematics (linear algebra, calculus, probability are foundational for DS work)",
+      "Professionals looking for a quick switch without 4-10 months of dedicated preparation"
+    ],
+
+    "related_trajectories": [
+      { "trajectory_id": "traj_data_analyst_to_analytics_manager", "relationship_type": "alternative", "description": "Management-oriented path for analysts who prefer business impact over technical depth" },
+      { "trajectory_id": "traj_data_ds_to_ml_engineer", "relationship_type": "follow_on", "description": "Engineering-focused path after establishing as a Data Scientist" }
+    ],
+
+    "matching_profile": {
+      "company_type_origins": ["Analytics Consulting (Mu Sigma, Fractal, LatentView)", "E-commerce Analytics", "BFSI Analytics", "Startup Analytics Teams"],
+      "city_tier_relevance": {
+        "tier_1_cities": ["Bangalore", "Hyderabad", "Mumbai", "Delhi NCR", "Pune", "Chennai"],
+        "tier_2_cities": ["Ahmedabad", "Kochi"],
+        "remote_friendly": true
+      },
+      "minimum_skills_required": ["SQL proficiency", "Basic Python or R", "Understanding of descriptive statistics", "1+ year of professional analytics experience"]
+    },
+
+    "india_context": {
+      "notice_period_impact": {
+        "typical_notice_period_days_start": 30,
+        "typical_notice_period_days_target": 30,
+        "impact_on_timeline": "Analytics roles generally have 30-day notice periods, making the transition logistically smoother than engineering switches. Some analytics consulting firms have 60-day periods.",
+        "negotiation_tips": "Shorter notice periods are typical in analytics, so timing is less of an issue compared to engineering transitions."
+      },
+      "regulatory_certifications": []
+    },
+
+    "future_proofing": {
+      "ai_impact_on_trajectory": {
+        "impact_level": "medium",
+        "description": "Ironically, AI is both enabling and threatening this path. AutoML tools and AI assistants can perform basic model building, which reduces demand for entry-level DS doing routine classification tasks. However, the ability to frame problems correctly, engineer features, and interpret model results remains valuable. DS professionals who can work with LLMs and generative AI have a strong advantage.",
+        "affected_stages": [1, 2],
+        "adaptation_needed": "Supplement traditional ML skills with LLM/GenAI familiarity. Learn to use tools like LangChain and understand prompt engineering. Focus on problem framing and business interpretation rather than just model building."
+      },
+      "shelf_life_years": 3
+    },
+
+    "success_factors": {
+      "typical_timeline_deviation": "Analysts with strong Python skills complete the transition 30-40% faster than those starting from Excel-only backgrounds. The biggest variable is the quality and consistency of self-study. Many candidates start preparation but abandon it after 2-3 months due to workload or motivation loss. Having an accountability partner or paid course with deadlines helps."
+    },
+
+    "embedding_text": "Career trajectory for an early-career Data Analyst with 2-5 years of experience in analytics consulting, e-commerce, or BFSI transitioning to a Data Scientist role. This is a vertical growth and upskilling path suitable for analysts in Bangalore, Hyderabad, Mumbai, or remote positions who want to move from descriptive analytics to predictive modeling and machine learning. Involves building Python and ML skills, creating a portfolio, and securing a DS role with a 40-80% salary increase. Relevant for both engineering and non-engineering graduates with quantitative aptitude.",
+    "search_keywords": ["data analyst to data scientist India", "how to become data scientist from analyst", "analyst to DS career path", "data science salary India 2026", "data analyst upskilling ML", "Kaggle for career switch", "best data science courses India", "analytics to machine learning transition"]
+  }
+]

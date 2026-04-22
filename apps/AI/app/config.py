@@ -1,0 +1,78 @@
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Directory containing this package's parent — i.e. apps/AI/ (not cwd-dependent).
+_AI_APP_ROOT = Path(__file__).resolve().parent.parent
+
+
+_DOCKER_ADC_MOUNT = Path("/run/secrets/google-credentials.json")
+
+
+def _apply_google_application_credentials_path(creds: str) -> None:
+    """Resolve relative paths against apps/AI so cwd does not affect ADC lookup."""
+    p = Path(creds.strip())
+    if not p.is_absolute():
+        p = (_AI_APP_ROOT / p).resolve()
+    # Docker Compose mounts GCP JSON here (see infra/docker-compose.yml); ./secrets/… maps to /app/secrets/.
+    if not p.is_file() and _DOCKER_ADC_MOUNT.is_file():
+        p = _DOCKER_ADC_MOUNT
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(p)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env",),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = ""
+    # CORS: comma-separated origins, or * in dev
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    # Swappable LLM (not used for Phase 1 search)
+    llm_chat_provider: str = "mock"
+    llm_embedding_provider: str = "vertex"
+    openai_api_key: Optional[str] = None
+    google_api_key: Optional[str] = None
+    # Local Ollama — from Docker AI container use http://host.docker.internal:11434 (see infra compose).
+    ollama_base_url: Optional[str] = "http://127.0.0.1:11434"
+    ollama_chat_model: str = "llama3.2"
+    # Remote vLLM / OpenAI-compatible — env: OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_MODEL
+    openai_compatible_base_url: str = ""
+    openai_compatible_model: str = ""
+    openai_compatible_api_key: Optional[str] = None
+    # Service-account JSON for Vertex / ADC — optional if using gcloud application-default login
+    google_application_credentials: Optional[str] = Field(
+        default=None,
+        validation_alias="GOOGLE_APPLICATION_CREDENTIALS",
+    )
+    # Vertex AI Gemini — LLM_CHAT_PROVIDER=vertex + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION
+    google_cloud_project: str = ""
+    google_cloud_location: str = "us-central1"
+    gemini_chat_model: str = "gemini-2.5-flash"
+    # Vertex text embeddings — must match DB / index dimension (text-embedding-004 default 768).
+    gemini_embedding_model: str = "text-embedding-004"
+    gemini_embedding_dimension: int = 768
+    gemini_embedding_output_dimensionality: Optional[int] = None
+    # tiktoken encoding name for JSON vs TOON metrics on /trajectories/rag (o200k_base ≈ GPT-4o family)
+    rag_token_metric_encoding: str = "o200k_base"
+    # HTTP request logging — comma-separated path prefixes/paths for lighter logs (still logs line, skips body dump)
+    request_log_skip_paths: str = ""
+    request_log_max_body_chars: int = 65536
+    # Search: max rows pulled from SQL before rapidfuzz rerank (lower = faster, tighter recall).
+    search_candidate_cap: int = 120
+    # RAG: skip tiktoken JSON vs TOON stats (saves ~2× tokenization per /rag request).
+    rag_toon_token_stats: bool = True
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    creds = (s.google_application_credentials or "").strip()
+    if creds:
+        _apply_google_application_credentials_path(creds)
+    return s

@@ -1,0 +1,145 @@
+"""Vertex AI Gemini chat via Google Gen AI SDK (google-genai)."""
+
+from typing import List, Optional
+
+from google import genai
+from google.genai import types
+
+from ..base import ChatProvider, EmbeddingProvider
+
+
+def _openai_messages_to_gemini(
+    messages: List[dict],
+) -> tuple[Optional[str], List[types.Content]]:
+    system_chunks: List[str] = []
+    contents: List[types.Content] = []
+    for msg in messages:
+        role = str(msg.get("role") or "user").strip().lower()
+        text = str(msg.get("content") or "")
+        if role == "system":
+            system_chunks.append(text)
+            continue
+        gemini_role = "model" if role in ("assistant", "model") else "user"
+        contents.append(
+            types.Content(role=gemini_role, parts=[types.Part(text=text)])
+        )
+    system_instruction = "\n\n".join(system_chunks) if system_chunks else None
+    return system_instruction, contents
+
+
+class VertexGeminiChatProvider(ChatProvider):
+    """Gemini on Vertex AI (Application Default Credentials)."""
+
+    def __init__(
+        self,
+        *,
+        project: str,
+        location: str,
+        model: str,
+        timeout_s: float = 120.0,
+    ) -> None:
+        self._model = model
+        self._client = genai.Client(
+            vertexai=True,
+            project=project.strip(),
+            location=location.strip(),
+            http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
+        )
+
+    async def complete(self, messages: List[dict], **kwargs: object) -> str:
+        system_instruction, contents = _openai_messages_to_gemini(messages)
+        if not contents:
+            raise ValueError(
+                "No user or assistant messages to send to Gemini after extracting system prompts."
+            )
+
+        config_kwargs: dict = {}
+        if system_instruction:
+            config_kwargs["system_instruction"] = system_instruction
+        temperature = kwargs.get("temperature")
+        if isinstance(temperature, (int, float)):
+            config_kwargs["temperature"] = float(temperature)
+
+        config = (
+            types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
+        )
+
+        response = await self._client.aio.models.generate_content(
+            model=self._model,
+            contents=contents,
+            config=config,
+        )
+        text = getattr(response, "text", None)
+        if text is None:
+            return ""
+        return str(text).strip()
+
+
+class VertexGeminiEmbeddingProvider(EmbeddingProvider):
+    """Text embeddings on Vertex AI (same ADC / project as Gemini chat)."""
+
+    def __init__(
+        self,
+        *,
+        project: str,
+        location: str,
+        model: str,
+        dimension: int,
+        output_dimensionality: Optional[int] = None,
+        timeout_s: float = 120.0,
+    ) -> None:
+        self.model_id = model
+        self.dimension = dimension
+        self._output_dimensionality = output_dimensionality
+        self._client = genai.Client(
+            vertexai=True,
+            project=project.strip(),
+            location=location.strip(),
+            http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
+        )
+
+    async def embed(self, texts: List[str]) -> List[List[float]]:
+        if not texts:
+            return []
+
+        sanitized = [t if str(t).strip() else " " for t in texts]
+        embed_config: Optional[types.EmbedContentConfig] = None
+        if self._output_dimensionality is not None:
+            embed_config = types.EmbedContentConfig(
+                output_dimensionality=self._output_dimensionality
+            )
+
+        batch_size = 100
+        out: List[List[float]] = []
+
+        for start in range(0, len(sanitized), batch_size):
+            chunk = sanitized[start : start + batch_size]
+            response = await self._client.aio.models.embed_content(
+                model=self.model_id,
+                contents=chunk,
+                config=embed_config,
+            )
+            embeddings = getattr(response, "embeddings", None)
+            if not embeddings:
+                raise RuntimeError(
+                    "Vertex embed_content returned no embeddings (check model name and IAM)."
+                )
+            for idx, emb in enumerate(embeddings):
+                values = getattr(emb, "values", None)
+                if values is None and isinstance(emb, dict):
+                    values = emb.get("values")
+                if not values:
+                    raise RuntimeError(
+                        f"Empty embedding values at batch offset {start + idx}"
+                    )
+                vec = [float(x) for x in values]
+                if len(vec) != self.dimension:
+                    raise RuntimeError(
+                        f"Embedding length {len(vec)} does not match "
+                        f"configured gemini_embedding_dimension={self.dimension}"
+                    )
+                out.append(vec)
+
+        if len(out) != len(texts):
+            raise RuntimeError("Embedding count does not match input text count")
+        return out

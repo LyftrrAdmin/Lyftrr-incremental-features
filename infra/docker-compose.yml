@@ -1,3 +1,11 @@
+# Container logs — json-file, no calendar TTL; bounded by max-size × max-file.
+# 10m × 144 ≈ ~1 day of history if each file fills about every 10m. Edit here to tune.
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "144"
+
 services:
   backend:
     build:
@@ -15,6 +23,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+    logging: *default-logging
 
   frontend:
     build:
@@ -29,10 +38,57 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    logging: *default-logging
 
-  # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
-  # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
-  #   docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+  # FastAPI: career trajectories search / future RAG. Enable: --profile ai
+  #   docker compose -f infra/docker-compose.yml --profile ai up -d --build postgres ai
+  # Copy apps/AI/.env.example → apps/AI/.env (DATABASE_URL uses hostname postgres on this network).
+  postgres:
+    profiles: ["ai"]
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-lyftrr}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+    logging: *default-logging
+
+  ai:
+    profiles: ["ai"]
+    build:
+      context: ../apps/AI
+      dockerfile: Dockerfile
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    env_file:
+      - ../apps/AI/.env
+    # Overrides GOOGLE_APPLICATION_CREDENTIALS from env_file: image WORKDIR is /app so ./secrets/…
+    # would wrongly resolve to /app/secrets/…; compose mounts the key at /run/secrets/ instead.
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
+    volumes:
+      # Host path → /run/secrets/google-credentials.json (chmod 600 on server). Override with
+      # GOOGLE_CREDENTIALS_HOST_FILE in `.env` next to compose (defaults to gcloud ADC file).
+      - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+
+  # Reverse proxy — Caddyfile.prod: dev-app / dev-api (AI) / dev-backend — needs profile `ai` for dev-api upstream.
+  # Pick file via infra/.env CADDYFILE (default: Caddyfile.ip). TLS: CADDYFILE=Caddyfile.prod + caddy/certs/
+  #   docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
   caddy:
     profiles: ["proxy"]
     image: caddy:2-alpine
@@ -48,3 +104,7 @@ services:
         condition: service_healthy
       frontend:
         condition: service_started
+    logging: *default-logging
+
+volumes:
+  postgres_data:
