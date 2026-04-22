@@ -30,7 +30,7 @@ services:
       context: ../apps/frontend
       dockerfile: Dockerfile
       args:
-        # Landing page /api/* = Node backend. Prefer BACKEND_URL if API_URL points at FastAPI (dev-api).
+        # Landing page /api/* = Node backend (dev-api). Prefer BACKEND_URL if API_URL points at dev-ai (FastAPI).
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
     ports:
@@ -87,7 +87,7 @@ services:
     # No depends_on postgres — production uses DATABASE_URL to a hosted DB; use profile ai-db for compose Postgres.
     logging: *default-logging
 
-  # Reverse proxy — Caddyfile.prod: dev-app / dev-api (AI) / dev-backend — needs profile `ai` for dev-api upstream.
+  # Reverse proxy — Caddyfile.prod: dev-app, dev-api (Node), dev-ai (FastAPI) — profile `ai` for dev-ai upstream.
   # Pick file via infra/.env CADDYFILE (default: Caddyfile.ip). TLS: CADDYFILE=Caddyfile.prod + caddy/certs/
   #   docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
   caddy:

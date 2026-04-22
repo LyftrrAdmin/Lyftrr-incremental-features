@@ -35,7 +35,7 @@ export default function Home() {
   const [dbError, setDbError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Node backend serves /api/health and /api/db-status. FastAPI (dev-api) does not — use dev-backend.
+    // Node backend serves /api/health and /api/db-status — use dev-api hostname, not dev-ai (FastAPI).
     const raw =
       process.env.NEXT_PUBLIC_BACKEND_URL?.trim() ||
       process.env.NEXT_PUBLIC_API_URL?.trim();

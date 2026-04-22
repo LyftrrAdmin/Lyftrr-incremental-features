@@ -1,25 +1,20 @@
 # HTTPS on :443 (and HTTP :80 → HTTPS) — Cloudflare Origin CA (see infra/caddy/certs/ + infra/.env.example).
 # Cloudflare SSL/TLS: Full (strict). DNS A/AAAA for each hostname → this server.
+#
+# Hostnames: dev-app (Next.js), dev-api (Node /api), dev-ai (FastAPI trajectories & RAG).
 
-# FastAPI AI (trajectories, RAG, /docs)
+# Node backend — Clerk, REST under /api, /api/health, /api/db-status
 dev-api.lyftrr.ai {
 	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
 	encode gzip
-	reverse_proxy ai:8000
+	reverse_proxy backend:4000
 }
 
-# Alias for AI API (same upstream — add dev-ai to Cloudflare Origin cert SANs if needed)
+# FastAPI AI — trajectories, RAG, OpenAPI /docs
 dev-ai.lyftrr.ai {
 	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
 	encode gzip
 	reverse_proxy ai:8000
-}
-
-# Node backend (Clerk, REST under /api)
-dev-backend.lyftrr.ai {
-	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
-	encode gzip
-	reverse_proxy backend:4000
 }
 
 dev-app.lyftrr.ai {

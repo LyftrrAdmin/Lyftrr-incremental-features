@@ -1,14 +1,14 @@
-# Host Caddy (optional): mirrors infra/caddy/Caddyfile.prod service names when not using Docker Caddy.
-# Docker TLS: infra/caddy/Caddyfile.prod — dev-api → FastAPI AI :8000, dev-backend → Node :4000.
+# Host Caddy (optional): mirrors infra/caddy/Caddyfile.prod when not using Docker Caddy.
+# dev-app :3000, dev-api (Node) :4000, dev-ai (FastAPI) :8000
 
 dev-api.lyftrr.ai {
 	encode gzip
-	reverse_proxy localhost:8000
+	reverse_proxy localhost:4000
 }
 
-dev-backend.lyftrr.ai {
+dev-ai.lyftrr.ai {
 	encode gzip
-	reverse_proxy localhost:4000
+	reverse_proxy localhost:8000
 }
 
 dev-app.lyftrr.ai {
