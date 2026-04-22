@@ -1,3 +1,11 @@
+# Container logs — json-file, no calendar TTL; bounded by max-size × max-file.
+# 10m × 144 ≈ ~1 day of history if each file fills about every 10m. Edit here to tune.
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "144"
+
 services:
   backend:
     build:
@@ -15,6 +23,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+    logging: *default-logging
 
   frontend:
     build:
@@ -29,6 +38,7 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    logging: *default-logging
 
   # FastAPI: career trajectories search / future RAG. Enable: --profile ai
   #   docker compose -f infra/docker-compose.yml --profile ai up -d --build postgres ai
@@ -50,6 +60,7 @@ services:
       interval: 3s
       timeout: 5s
       retries: 25
+    logging: *default-logging
 
   ai:
     profiles: ["ai"]
@@ -69,6 +80,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *default-logging
 
   # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
   # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
@@ -88,6 +100,7 @@ services:
         condition: service_healthy
       frontend:
         condition: service_started
+    logging: *default-logging
 
 volumes:
   postgres_data:
