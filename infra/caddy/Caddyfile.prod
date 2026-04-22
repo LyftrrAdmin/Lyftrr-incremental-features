@@ -8,6 +8,13 @@ dev-api.lyftrr.ai {
 	reverse_proxy ai:8000
 }
 
+# Alias for AI API (same upstream — add dev-ai to Cloudflare Origin cert SANs if needed)
+dev-ai.lyftrr.ai {
+	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
+	encode gzip
+	reverse_proxy ai:8000
+}
+
 # Node backend (Clerk, REST under /api)
 dev-backend.lyftrr.ai {
 	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem

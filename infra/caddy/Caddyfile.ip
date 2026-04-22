@@ -1,7 +1,12 @@
 # HTTP :80 — IP or hostname. Use with compose profile `proxy` (+ `ai` for dev-api routing).
 
-# FastAPI AI when Host is dev-api.lyftrr.ai (DNS → this VPS)
+# FastAPI AI when Host matches (DNS A/AAAA → this VPS)
 dev-api.lyftrr.ai {
+	encode gzip
+	reverse_proxy ai:8000
+}
+
+dev-ai.lyftrr.ai {
 	encode gzip
 	reverse_proxy ai:8000
 }
