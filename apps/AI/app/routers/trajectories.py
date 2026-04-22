@@ -13,6 +13,7 @@ from ..schemas import (
     TrajectorySearchResponse,
 )
 from ..services.query_normalize import rag_level_hints
+from ..services.rag_toon_context import build_rag_context_block
 from ..services.trajectory_retrieval import _document_payload, fetch_trajectory_search
 
 router = APIRouter(prefix="/trajectories", tags=["trajectories"])
@@ -33,6 +34,11 @@ _JUNIOR_TO_MGMT_NOTE = (
     "later IC starting point in the JSON (e.g. Senior SDE). Summarize the CONTEXT but clearly "
     "state that moving from SDE-1 toward EM typically takes intermediate IC levels and leadership "
     "experience first—use only facts supported by CONTEXT."
+)
+
+_TOON_CONTEXT_HINT = (
+    "\nWhen CONTEXT is in TOON (Token-Oriented Object Notation), keys are indented; "
+    "arrays of paths use explicit length and table headers — read rows as structured career records."
 )
 
 
@@ -88,14 +94,22 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
             include_embedding_text=True,
         )
 
-    context = "\n\n---\n\n".join(chunks) if chunks else "(No matching trajectories in the catalog.)"
+    context_body, token_stats = build_rag_context_block(
+        sources,
+        chunks,
+        context_format=body.context_format,
+        token_encoding=settings.rag_token_metric_encoding,
+    )
     junior_ic, wants_mgmt = rag_level_hints(body.q)
     level_note = _JUNIOR_TO_MGMT_NOTE if (junior_ic and wants_mgmt) else ""
     user_content = (
-        f"CONTEXT:\n{context}\n\nUSER QUESTION:\n{body.q.strip()}{level_note}"
+        f"CONTEXT:\n{context_body}\n\nUSER QUESTION:\n{body.q.strip()}{level_note}"
+    )
+    system_text = _RAG_SYSTEM + (
+        _TOON_CONTEXT_HINT if body.context_format == "toon" else ""
     )
     messages = [
-        {"role": "system", "content": _RAG_SYSTEM},
+        {"role": "system", "content": system_text},
         {"role": "user", "content": user_content},
     ]
 
@@ -133,6 +147,8 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         model=model_name,
         retrieval_count=len(sources),
         sources=sources,
+        context_format=body.context_format,
+        token_stats=token_stats,
     )
 
 

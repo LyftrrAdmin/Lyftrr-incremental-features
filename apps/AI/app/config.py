@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     # Swappable LLM (not used for Phase 1 search)
     llm_chat_provider: str = "mock"
-    llm_embedding_provider: str = "mock"
+    llm_embedding_provider: str = "vertex"
     openai_api_key: Optional[str] = None
     google_api_key: Optional[str] = None
     # Local Ollama — from Docker AI container use http://host.docker.internal:11434 (see infra compose).
@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     google_cloud_project: str = ""
     google_cloud_location: str = "us-central1"
     gemini_chat_model: str = "gemini-2.5-flash"
+    # Vertex text embeddings — must match DB / index dimension (text-embedding-004 default 768).
+    gemini_embedding_model: str = "text-embedding-004"
+    gemini_embedding_dimension: int = 768
+    gemini_embedding_output_dimensionality: Optional[int] = None
+    # tiktoken encoding name for JSON vs TOON metrics on /trajectories/rag (o200k_base ≈ GPT-4o family)
+    rag_token_metric_encoding: str = "o200k_base"
 
 @lru_cache
 def get_settings() -> Settings:

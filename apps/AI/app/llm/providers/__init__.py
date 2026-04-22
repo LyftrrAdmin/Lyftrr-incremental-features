@@ -1,7 +1,7 @@
 from .mock import MockChatProvider, MockEmbeddingProvider
 from .ollama import OllamaChatProvider
 from .openai_compatible import OpenAICompatibleChatProvider
-from .vertex_gemini import VertexGeminiChatProvider
+from .vertex_gemini import VertexGeminiChatProvider, VertexGeminiEmbeddingProvider
 
 __all__ = [
     "MockChatProvider",
@@ -9,4 +9,5 @@ __all__ = [
     "OllamaChatProvider",
     "OpenAICompatibleChatProvider",
     "VertexGeminiChatProvider",
+    "VertexGeminiEmbeddingProvider",
 ]

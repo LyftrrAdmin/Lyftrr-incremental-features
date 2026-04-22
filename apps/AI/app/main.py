@@ -1,6 +1,28 @@
+import logging
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+
+
+def _configure_app_logging() -> None:
+    """Wire ``app.*`` loggers to stderr.
+
+    Uvicorn attaches handlers only to ``uvicorn.*``; ``app.*`` INFO records would otherwise
+    disappear (root often has no INFO handler). Application logs then show next to uvicorn lines.
+    """
+    log = logging.getLogger("app")
+    if log.handlers:
+        return
+    log.setLevel(logging.INFO)
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(
+        logging.Formatter("%(levelname)s [%(name)s] %(message)s"),
+    )
+    log.addHandler(handler)
+
+
+_configure_app_logging()
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings

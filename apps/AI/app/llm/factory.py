@@ -3,16 +3,39 @@ from .base import ChatProvider, EmbeddingProvider
 from .providers.mock import MockChatProvider, MockEmbeddingProvider
 from .providers.ollama import OllamaChatProvider
 from .providers.openai_compatible import OpenAICompatibleChatProvider
-from .providers.vertex_gemini import VertexGeminiChatProvider
+from .providers.vertex_gemini import (
+    VertexGeminiChatProvider,
+    VertexGeminiEmbeddingProvider,
+)
 from ..config import get_settings
 
 
 @lru_cache
 def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
-    p = (s.llm_embedding_provider or "mock").lower()
+    p = (s.llm_embedding_provider or "vertex").lower()
     if p == "mock":
         return MockEmbeddingProvider()
+    if p in ("vertex", "vertex_gemini", "gemini"):
+        project = (s.google_cloud_project or "").strip()
+        location = (s.google_cloud_location or "").strip()
+        if not project:
+            raise ValueError(
+                "Vertex embeddings require GOOGLE_CLOUD_PROJECT. "
+                "Set LLM_EMBEDDING_PROVIDER=mock for offline dev, or configure GCP."
+            )
+        if not location:
+            raise ValueError(
+                "Vertex embeddings require GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
+            )
+        model = (s.gemini_embedding_model or "text-embedding-004").strip()
+        return VertexGeminiEmbeddingProvider(
+            project=project,
+            location=location,
+            model=model,
+            dimension=s.gemini_embedding_dimension,
+            output_dimensionality=s.gemini_embedding_output_dimensionality,
+        )
     raise NotImplementedError(f"Embedding provider not implemented: {p}")
 
 
