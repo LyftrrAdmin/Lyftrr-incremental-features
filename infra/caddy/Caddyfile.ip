@@ -1,6 +1,12 @@
-# HTTP on port 80 — use with: docker compose -f docker-compose.yml -f docker-compose.proxy.yml
-# Site: http://<VPS_IP>/  → frontend ; http://<VPS_IP>/api/* → backend
+# HTTP :80 — IP or hostname. Use with compose profile `proxy` (+ `ai` for dev-api routing).
 
+# FastAPI AI when Host is dev-api.lyftrr.ai (DNS → this VPS)
+dev-api.lyftrr.ai {
+	encode gzip
+	reverse_proxy ai:8000
+}
+
+# Default: path routing when hitting the raw IP or another Host
 :80 {
 	encode gzip
 	handle /api/* {

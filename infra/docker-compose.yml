@@ -82,9 +82,9 @@ services:
         condition: service_healthy
     logging: *default-logging
 
-  # Reverse proxy — pick Caddyfile via infra/.env CADDYFILE (default: Caddyfile.ip = HTTP :80 only).
-  # TLS: CADDYFILE=Caddyfile.prod + Cloudflare Origin certs in caddy/certs/ → :443 (see infra/.env.example).
-  #   docker compose -f infra/docker-compose.yml --profile proxy up -d --build
+  # Reverse proxy — Caddyfile.prod: dev-app / dev-api (AI) / dev-backend — needs profile `ai` for dev-api upstream.
+  # Pick file via infra/.env CADDYFILE (default: Caddyfile.ip). TLS: CADDYFILE=Caddyfile.prod + caddy/certs/
+  #   docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
   caddy:
     profiles: ["proxy"]
     image: caddy:2-alpine

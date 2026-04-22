@@ -1,7 +1,12 @@
-# Host Caddy (optional): same hostnames, paths match infra/caddy/Caddyfile.prod (Docker uses backend/frontend service names).
-# Docker + TLS on 443: use infra/caddy/Caddyfile.prod + certs — see infra/.env.example.
+# Host Caddy (optional): mirrors infra/caddy/Caddyfile.prod service names when not using Docker Caddy.
+# Docker TLS: infra/caddy/Caddyfile.prod — dev-api → FastAPI AI :8000, dev-backend → Node :4000.
 
 dev-api.lyftrr.ai {
+	encode gzip
+	reverse_proxy localhost:8000
+}
+
+dev-backend.lyftrr.ai {
 	encode gzip
 	reverse_proxy localhost:4000
 }

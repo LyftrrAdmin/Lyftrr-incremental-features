@@ -1,8 +1,15 @@
-# HTTPS on :443 (and HTTP :80 → HTTPS) for dev-app / dev-api.
-# Requires Cloudflare Origin CA files on the host (see infra/caddy/certs/.gitignore + infra/.env.example).
-# Cloudflare SSL/TLS: Full (strict). DNS: A/AAAA for both names → this server.
+# HTTPS on :443 (and HTTP :80 → HTTPS) — Cloudflare Origin CA (see infra/caddy/certs/ + infra/.env.example).
+# Cloudflare SSL/TLS: Full (strict). DNS A/AAAA for each hostname → this server.
 
+# FastAPI AI (trajectories, RAG, /docs)
 dev-api.lyftrr.ai {
+	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
+	encode gzip
+	reverse_proxy ai:8000
+}
+
+# Node backend (Clerk, REST under /api)
+dev-backend.lyftrr.ai {
 	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
 	encode gzip
 	reverse_proxy backend:4000
