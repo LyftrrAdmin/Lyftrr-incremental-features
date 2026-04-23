@@ -1,12 +1,12 @@
 # Tasks: Pulse AI Engine, Matching Algorithm, Career Trajectory AI, Gamification, and Razorpay Payments
 
 **Input**: `specs/006-ai-payments-gamification/` (plan.md, spec.md, data-model.md, contracts/, research.md, quickstart.md)
-**Sprint**: 6 | **Updated**: 2026-04-20 (alignment pass — discover/rise/accelerate plans, multi-path trajectory, DPDPA, promo code, 7-day guarantee, server-side gating, 7-day refinement cooldown)
+**Sprint**: 6 | **Updated**: 2026-04-23 (v2 reconciliation — Track C: added Story 7 Trajectory Notifications, Phase 10 T113–T121, FR-045a/b, FR-046–FR-050; Types 2 & 3 confirmed deferred to PI 3)
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no shared in-flight state)
-- **[US#]**: User story label — US1=Gamification, US2=Payments, US3=Subscriptions, US4=Trajectory AI, US5=Matching, US6=Pulse AI
+- **[US#]**: User story label — US1=Gamification, US2=Payments, US3=Subscriptions, US4=Trajectory AI, US5=Matching, US6=Pulse AI, US7=Trajectory Notifications
 - **TDD**: Constitution XIV — test tasks MUST be written and confirmed FAILING before implementation begins
 
 ---
@@ -295,6 +295,26 @@
 - [ ] T112 Wire automatic match recompute: call `matching.service.triggerRecompute({ triggeredBy: 'profile_update', riserId })` in profile.service on save; `triggeredBy: 'session_complete'` in session.service on COMPLETED
 
 **Checkpoint**: All Definition of Done items verified ✅
+
+---
+
+## Phase 10: User Story 7 — Trajectory Update Notifications & "What Changed" Summary (Priority: P4)
+
+**Story goal**: When a trajectory undergoes a significant change, `trajectory_updated` is flagged, an in-app notification is created, and the Rise page shows a dismissible "What Changed" badge. Minor changes are applied silently. (v2 row 27, FR-046–FR-050)
+
+**Independent test**: Simulate a significant trajectory change (add new skill gap). Assert `career_trajectories.trajectory_updated = true` and an `in_app_notifications` record created. Visit Rise page → badge visible. Open "What Changed" panel → change listed in plain language. Dismiss → `trajectory_updated = false`. Simulate minor change (2-week timeline shift) → no flag set.
+
+- [ ] T113 [US7] Write failing integration test in `apps/backend/src/__tests__/trajectory/trajectory-change.test.ts`: (a) significant change applied → `trajectory_updated = true`, `previous_snapshot` stored, `in_app_notifications` row created; (b) minor change applied → `trajectory_updated` unchanged, no notification; (c) dismiss endpoint called → `trajectory_updated = false` — MUST FAIL before implementation
+- [ ] T114 [US7] Add `trajectory_updated BOOLEAN NOT NULL DEFAULT false`, `previous_snapshot JSONB NULL`, `sessions_count INTEGER NOT NULL DEFAULT 0` columns to `career_trajectories` in `apps/backend/src/db/schema/trajectory.ts`; run `npx drizzle-kit generate` to produce migration `0007_trajectory_notifications.sql`
+- [ ] T115 [US7] Implement `classifyTrajectoryChange(oldSnapshot, newSnapshot, config)` in `apps/backend/src/services/trajectory-change.service.ts` — loads thresholds from `apps/backend/src/config/trajectory-change-config.ts`; returns `{ classification: 'significant' | 'minor', changes: string[] }`; `changes` is the human-readable diff list — T113 must now pass (partial)
+- [ ] T116 [US7] Implement `applyTrajectoryChange(db, trajectoryId, newData)` in `apps/backend/src/services/trajectory.service.ts` — calls `classifyTrajectoryChange`; if significant: stores `previous_snapshot`, sets `trajectory_updated = true`, inserts `in_app_notifications` row (`{ user_id, type: 'trajectory_updated', payload: { changes } }`); if minor: applies silently; T113 must now fully pass
+- [ ] T117 [P] [US7] Implement `PATCH /api/trajectory/:id/dismiss-update` in `apps/backend/src/routes/trajectory.ts` — sets `trajectory_updated = false`; returns 204; requires auth
+- [ ] T118 [P] [US7] Implement `apps/backend/src/config/trajectory-change-config.ts` — exports `TRAJECTORY_CHANGE_CONFIG` object with thresholds: `{ newSkillGap: true, salaryChangePct: 10, timelineShiftWeeks: 4, stageReorder: true }`; loaded at startup; config-driven not hardcoded (FR-049)
+- [ ] T119 [P] [US7] Write component test for `TrajectoryUpdatedBadge` in `apps/frontend/src/components/rise/__tests__/TrajectoryUpdatedBadge.test.tsx` — renders when `trajectoryUpdated=true`; hidden when `false`; clicking opens `WhatChangedPanel`; dismiss button calls PATCH endpoint — MUST FAIL before T120
+- [ ] T120 [US7] Implement `apps/frontend/src/components/rise/TrajectoryUpdatedBadge.tsx` + `WhatChangedPanel.tsx` — badge shows on Rise page when `trajectory_updated=true`; panel lists `changes` strings from notification payload; dismiss calls `PATCH /api/trajectory/:id/dismiss-update` and hides badge; uses design tokens only — T119 must now pass
+- [ ] T121 [US7] Update `apps/frontend/src/app/(app)/rise/page.tsx` — include `<TrajectoryUpdatedBadge>` conditional render; fetch `trajectory_updated` status from `GET /api/rise` response
+
+**Checkpoint**: Trajectory change notification E2E verified (significant change → badge visible → dismiss → cleared) ✅
 
 ---
 

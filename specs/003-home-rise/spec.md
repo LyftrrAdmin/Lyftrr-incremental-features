@@ -262,6 +262,12 @@ A Dual user visits `/rise` and can toggle between "Career Trajectory" (Riser vie
 
 ## Clarifications
 
+### Session 2026-04-23 (v2 reconciliation — Track D)
+
+- Q: Is "Recommended Mentors" still a widget on the Riser Home Dashboard (v2 CSV row 24)? → A: Yes — v2 CSV row 24 (Riser Home Dashboard, Screen I) explicitly lists "Recommended Mentors section: 3–5 matched Lifter cards". Already covered by FR-012. No spec change required.
+- Q: Is "Profile Strength" still a widget on the Lifter Home Dashboard (v2 CSV row 25)? → A: Yes — v2 CSV row 25 (Lifter Home Dashboard, Screen J) explicitly lists "Profile Strength indicator: a visual score with 2–3 actionable tips". Already covered by FR-016. No spec change required.
+- Q: Where is the `BecomeLifterPrompt` component wired into the Riser Home Dashboard? → A: The component is built in spec 002 (T107). Wiring into the Riser Home Dashboard is owned by this spec (spec 003). The BecomeLifterPrompt renders conditionally for Risers who have `onboardingComplete = true` and `user_type = 'riser'`. It is placed below the Recommended Mentors section on Screen I. See spec 002 FR-022 and tasks.md T107 for the component implementation.
+
 ### Session 2026-04-20 (Alignment fixes — source of truth: docs/user-stories-phase-1-revised.csv)
 
 - Q: Does the Riser Home Dashboard match Screen I in the CSV? → A: Yes. Screen I adds Trajectory Summary Widget, Skill Progress Snapshot, Recommended Mentors, and Community Feed (platform-wide). "Priority Actions" is renamed to "Weekly Actions". "Value unlocked today" (daily sessions × ₹1,500) is replaced by "Value Unlocked" (cumulative milestone-based). All 9 acceptance scenarios above reflect Screen I.

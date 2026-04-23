@@ -264,6 +264,13 @@
 - [ ] T093 [P] Add Playwright test asserting no horizontal overflow on `/home` at 375px viewport: `page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)` returns `true` in `apps/frontend/e2e/home-overflow.test.ts`
 - [ ] T094 Verify `nav.config.ts` includes route entries for `/home` and `/rise` (Constitution V: config-driven navigation); add entries if absent — must complete before Phase 3 frontend rendering work begins
 
+### Spec 002 Handoff — BecomeLifterPrompt (FR-022 cross-spec dependency)
+
+- [ ] T094a [P] Write failing component test for `BecomeLifterPrompt` integration in `apps/frontend/src/app/(protected)/home/__tests__/become-lifter-prompt.test.tsx` — renders below Recommended Mentors section when `user.userType === 'riser'` and `onboardingComplete === true`; not rendered for Lifter or Both users — MUST FAIL before T094b
+- [ ] T094b Import and render `<BecomeLifterPrompt>` (implemented in spec 002 T107 at `apps/frontend/src/components/home/BecomeLifterPrompt.tsx`) in `apps/frontend/src/app/(protected)/home/page.tsx`; conditionally visible below Recommended Mentors section for complete Risers only — T094a must now pass
+
+> **Cross-spec note**: BecomeLifterPrompt component implementation lives in spec 002 (T107). This spec (003) owns only the wiring into the Home Dashboard page. Do not re-implement the component here.
+
 ---
 
 ## Dependencies & Execution Order

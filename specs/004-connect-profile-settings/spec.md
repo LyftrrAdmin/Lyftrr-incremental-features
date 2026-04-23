@@ -13,6 +13,12 @@ Three interconnected features that make the LYFTRR platform social and configura
 
 ## Clarifications
 
+### Session 2026-04-23 (v2 reconciliation — Track E)
+
+- Q: Is the Connect page a full working feature in PI 1, or a PI-1 shell/placeholder? → A: Full working feature — confirmed PI 1. v2 CSV (originally missing Connect rows) updated on 2026-04-23 to add all 8 spec 004 stories as rows 30–37. Spec 004 Story 1 (Riser Discovers Lifter Experts) is the full expert discovery flow, not a shell.
+- Q: Are Network tabs (Lifter's Risers Helped + Riser's Peer view, Stories 4 and 5) confirmed PI 1 scope? → A: Yes — confirmed PI 1. Added to v2 CSV as rows 33–34.
+- Q: Should Data Rights (Story 8 — download, delete, withdraw consent) appear in the v2 CSV? → A: Yes — mandatory for DPDP Act 2023 compliance. Added to v2 CSV as row 37. Spec 004 Story 8 is unchanged.
+
 ### Session 2026-04-17
 
 - Q: Should Dual users be discoverable as mentors on the Connect Experts tab alongside Lifters? → A: Yes — Dual users appear in the Experts grid with a "Dual" user type badge; only `user_type = 'riser'` users are excluded from the expert grid.

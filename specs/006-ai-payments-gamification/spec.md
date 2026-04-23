@@ -15,6 +15,13 @@
 - Q: Where do Pulse AI insight cards appear on the Home page — replacing the Priority Actions section or in a new dedicated section? → A: Pulse insights replace the Priority Actions section on the Home page (the Sprint 3 static stubs are swapped out). The section is renamed "Pulse Insights" and renders up to 3 AI-generated cards.
 - Q: Does "max 3 insights per page visit" mean per HTTP request (fresh on each navigation) or per client session (same 3 persist until page reload)? → A: Per HTTP request — a fresh set of up to 3 insights is fetched on each Home page navigation. The server tracks delivered impressions to enforce idempotency, but the 3-insight cap resets on each request.
 
+### Session 2026-04-23 (v2 reconciliation — Track C)
+
+- Q: Are Adaptive Roadmap Types 2 & 3 (scoped recalculation and background drift) confirmed PI 1 scope? → A: No — v2 CSV rows 28–29 are explicitly marked "Deferred to PI 3". Types 2 & 3 remain deferred. No spec promotion needed.
+- Q: Should Trajectory Update Notifications (v2 CSV row 27) be a new story in spec 006 or a separate mini-spec? → A: New story in spec 006 (Story 7). Added as Story 7 with FR-046–FR-050 and SC-014–SC-015.
+- Q: For the checkout story (v2 #15): one combined UX flow or separate session vs subscription screens? → A: Session payment (US2) and subscription payment (US3) remain distinct flows as specified. v2 row 23 "Checkout & Payment Processing (Screen L)" maps to both US2 + US3 combined — Screen L is the shared checkout component used by both. Cross-reference: US2 = session payment order creation; US3 = subscription plan checkout via Razorpay Subscriptions API.
+- Q: Does v2 row 26 (Type 1 — Real-Time Progress Tracking) have any spec gap? → A: Partially covered by FR-033 and FR-045b. Added FR-045a for explicit milestone completion → progress % recompute without page reload.
+
 ### Session 2026-04-20 (Alignment fixes — source of truth: docs/user-stories-phase-1-revised.csv)
 
 - Q: Should plans be stored as a hardcoded enum or a DB table? → A: A `plans` DB table is required. The CSV mandates data-driven pricing (not hardcoded). Plans table schema: `slug` TEXT PK, `display_name` TEXT, `price_inr` INTEGER, `session_limit` INTEGER NULL, `features` JSONB, `is_active` BOOLEAN. `users.plan` and `subscription_records.plan` become FKs to `plans.slug`.
@@ -163,6 +170,26 @@ When a user visits the Home page, the Pulse AI engine delivers up to 3 contextua
 - What if a Riser exceeds their Free plan session limit but their subscription renewal has not yet processed? → Enforce the limit — do not allow over-quota sessions. Show "Your plan renewal is processing — check back shortly."
 - What if the Pulse AI insight would include the user's name or sensitive data in the job payload? → Job payloads MUST NOT contain PII — only entity IDs. The insight text is generated at runtime from the template, not stored in the job.
 - What if a badge trigger fires before the user's XP has been committed to the DB (race condition)? → Badge checks run as part of the XP grant job transaction. Both writes are atomic — badge check uses the XP value after the grant is applied.
+- What if a trajectory change diff is ambiguous (e.g., a milestone renamed but not substantively changed)? → Apply the change silently (treated as minor). Only structural changes (new skill gap, salary revision >10%, timeline shift >4 weeks) trigger the indicator.
+- What if the trajectory_updated flag is set but the Riser never visits the Rise page? → The indicator persists indefinitely until the user dismisses it or views the "What Changed" summary. No auto-expiry in PI 1.
+
+---
+
+### User Story 7 — Riser is Notified When Their Trajectory Meaningfully Changes (Priority: P4)
+
+When a significant trajectory change occurs — new skill gaps identified, salary benchmarks revised by more than 10%, or a stage reordering — the Riser is shown a "Trajectory Updated" indicator on the Rise page. A dismissible "What Changed" summary explains what changed and why. Minor adjustments (timeline shift under 4 weeks, milestone reorder within a stage) are applied silently. Push notifications for trajectory updates are deferred to PI 5; the in-app indicator must work independently.
+
+**Why this priority**: Without awareness of trajectory changes, Risers continue working toward outdated milestones. The "What Changed" summary is the trust mechanism that keeps the AI plan credible. v2 story row 27 (Adaptive Roadmap).
+
+**Independent Test**: Seed a Riser with an existing trajectory. Simulate a significant change (add a new skill gap to Stage 2). Verify: `trajectories.trajectory_updated = true`; Rise page shows the "Trajectory Updated" badge; opening the "What Changed" panel lists "New skill gap added at Stage 2". Dismiss the indicator → `trajectory_updated` reset to false. Simulate a minor change (shift milestone by 2 weeks) → no indicator shown.
+
+**Acceptance Scenarios**:
+
+1. **Given** a trajectory undergoes a significant change, **When** the change is persisted, **Then** `career_trajectories.trajectory_updated` is set to `true` and an in-app notification record is created
+2. **Given** `trajectory_updated = true`, **When** the Riser visits the Rise page, **Then** a "Trajectory Updated" badge is visible on the trajectory widget and does not auto-dismiss
+3. **Given** the Riser opens the "What Changed" panel, **When** the panel renders, **Then** each change is listed in plain language (e.g., "New skill gap added at Stage 2", "Salary benchmark for Stage 3 revised from ₹18L–₹24L to ₹20L–₹28L"); the panel closes on explicit dismiss and `trajectory_updated` is set to `false`
+4. **Given** a trajectory undergoes a minor change (timeline shift under 4 weeks or milestone reorder within a stage), **When** the change is applied, **Then** `trajectory_updated` is NOT set and no indicator or notification is shown
+5. **Given** the significance thresholds are changed in configuration, **When** the next trajectory change is evaluated, **Then** the new thresholds are applied without a code redeploy (thresholds stored as config, not hardcoded)
 
 ---
 
@@ -249,6 +276,19 @@ When a user visits the Home page, the Pulse AI engine delivers up to 3 contextua
 - **FR-044**: If Gemini fails while generating an insight, the failure MUST be logged and the insight silently skipped — no error is surfaced to the user.
 - **FR-045**: No PII MUST appear in Pulse job payloads — only entity IDs (user_id, session_id, etc.). Insight text is rendered at delivery time from a template.
 
+**Type 1 — Real-Time Progress Tracking**
+
+- **FR-045a**: When a Riser marks a trajectory milestone as complete, `trajectory_milestones.completed_at` MUST be set and the trajectory's overall progress percentage MUST be recomputed server-side. The Rise page MUST reflect the updated progress on the next data fetch — no full page reload is required (optimistic client update + server recompute on next GET). This covers v2 row 26 (Type 1 — Real-Time Progress Tracking).
+- **FR-045b**: When a session is marked COMPLETED via the session state machine, `career_trajectories.sessions_count` MUST be incremented atomically within the same DB transaction as the session status update.
+
+**Trajectory Update Notifications & "What Changed" Summary (Story 7)**
+
+- **FR-046**: A `trajectory_updated BOOLEAN NOT NULL DEFAULT false` column MUST be added to `career_trajectories`. When a trajectory undergoes a significant change, this flag MUST be set to `true` and an in-app notification record MUST be created (notification delivery mechanism per spec 005).
+- **FR-047**: The Rise page trajectory widget MUST display a "Trajectory Updated" badge when `career_trajectories.trajectory_updated = true`. The badge MUST be dismissible. Dismissal MUST set `trajectory_updated = false` server-side.
+- **FR-048**: The "What Changed" panel MUST list each significant change in plain language. Changes MUST be derived from a diff of the old and new trajectory structures stored as `career_trajectories.previous_snapshot JSONB NULL`. Minor changes (timeline shift < 4 weeks, milestone reorder within a stage) MUST be applied silently — no flag, no indicator, no notification.
+- **FR-049**: Significance thresholds MUST be stored in a configuration object (not hardcoded). Initial thresholds: new skill gap added = significant; salary benchmark revision > 10% = significant; timeline shift ≥ 4 weeks = significant; stage reordering = significant. Changing thresholds MUST NOT require a code redeploy.
+- **FR-050**: Push notification for trajectory updates is explicitly deferred to PI 5. The in-app indicator (FR-047) MUST function independently of any push notification infrastructure. The in-app notification record created by FR-046 is the sole delivery mechanism for PI 1.
+
 ### Key Entities
 
 - **XpGrant**: `id`, `user_id`, `action_type` (session_complete | feedback_received | profile_update | milestone_reached | referral | streak_bonus), `source_entity_id` (session_id, feedback_id, etc.), `xp_amount`, `multiplier` (1.0 | 1.2 | 1.5), `created_at`. UNIQUE on `(user_id, action_type, source_entity_id)`.
@@ -259,7 +299,8 @@ When a user visits the Home page, the Pulse AI engine delivers up to 3 contextua
 - **RazorpayOrder**: `id`, `user_id`, `session_booking_ref`, `razorpay_order_id`, `amount_paise`, `currency` (INR), `status` (`created` | `paid` | `failed`), `terms_accepted` BOOLEAN NOT NULL, `promo_code` TEXT NULL, `discount_paise` INTEGER NULL DEFAULT 0, `created_at`.
 - **SubscriptionRecord**: `id`, `user_id`, `plan` TEXT FK → `plans.slug`, `razorpay_subscription_id`, `status` (`active` | `cancelled` | `past_due`), `current_period_start`, `current_period_end`, `guarantee_start_at` TIMESTAMPTZ NULL, `created_at`.
 - **TrajectoryPathOption**: `id`, `riser_id`, `generation_id` (groups 3–4 options from one generation run), `path_name`, `match_score_pct` (0–100), `salary_min_inr`, `salary_max_inr`, `roi_indicator`, `timeline_months`, `skill_gap_count`, `effort_level` (`low` | `medium` | `high`), `is_selected` BOOLEAN, `created_at`. When a Riser selects a path, `is_selected` is set to true and `trajectory_milestones` are generated for that path.
-- **CareerTrajectory** / **TrajectoryMilestone**: Already defined in Sprint 3 schema. Sprint 6 adds AI-generated content, `last_refined_at` TIMESTAMPTZ NULL on `career_trajectories`, and plan-gated fields on the API response layer (not in DB — gating is applied at query/serialisation time).
+- **CareerTrajectory** / **TrajectoryMilestone**: Already defined in Sprint 3 schema. Sprint 6 adds AI-generated content, `last_refined_at` TIMESTAMPTZ NULL, `trajectory_updated BOOLEAN NOT NULL DEFAULT false`, `previous_snapshot JSONB NULL`, and `sessions_count INTEGER NOT NULL DEFAULT 0` on `career_trajectories`. Plan-gated fields on the API response layer only (not in DB — gating applied at query/serialisation time).
+- **TrajectoryChangeConfig**: Configuration object (not a DB table) stored in a server-side config file defining significance thresholds for trajectory change classification. Loaded at startup; no code redeploy required to update.
 
 ---
 
@@ -282,6 +323,8 @@ When a user visits the Home page, the Pulse AI engine delivers up to 3 contextua
 - **SC-011**: The `plans` table is seeded correctly on migration with all three plans (discover, rise, accelerate) including correct price_inr, session_limit, and features. Changing a plan's price_inr in the DB is immediately reflected in the checkout without a code redeploy.
 - **SC-012**: DPDPA checkbox acceptance is recorded server-side before the Razorpay order is created — no order can exist without `terms_accepted = true` (verified by attempting to call the order endpoint without prior consent, expecting HTTP 400).
 - **SC-013**: A valid promo code correctly reduces the Razorpay order `amount_paise` before checkout opens. An invalid code returns an inline error and does not proceed to Razorpay.
+- **SC-014**: When a significant trajectory change is applied, `career_trajectories.trajectory_updated` is set to `true` within the same DB transaction as the change. The "Trajectory Updated" badge appears on the Rise page on the Riser's next visit — verified by integration test.
+- **SC-015**: Milestone completion updates the trajectory progress % server-side; the Rise page reflects the new value on the next API fetch without page reload — verified by optimistic update integration test.
 
 ---
 

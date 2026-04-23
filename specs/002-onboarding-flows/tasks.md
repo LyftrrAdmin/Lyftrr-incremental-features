@@ -1,6 +1,6 @@
 # Tasks: Onboarding Flows
 
-**Feature**: 002-onboarding-flows | **Generated**: 2026-04-20 (regenerated — alignment pass)
+**Feature**: 002-onboarding-flows | **Generated**: 2026-04-20 (amended 2026-04-23 — v2 reconciliation pass)
 **Plan**: [plan.md](./plan.md) | **Spec**: [spec.md](./spec.md)
 **Branch**: `spec-kit/v2`
 
@@ -17,10 +17,10 @@
 
 ## Summary
 
-- **Total tasks**: 100 (T001–T100)
-- **User stories**: US1–US8 (all 8)
-- **Phases**: 10 (1 setup, 1 foundational, 7 user-story, 1 polish)
-- **Parallel tasks**: 29 marked [P]
+- **Total tasks**: 113 (T001–T111, plus T031a and T031b)
+- **User stories**: US1–US8 (all 8); US5 extended with Scenario 6 (v2 #32, added 2026-04-23)
+- **Phases**: 12 (1 setup, 1 foundational, 8 user-story/conversion, 1 polish, 1 coverage gaps)
+- **Parallel tasks**: 32 marked [P]
 - **TDD**: Test tasks precede implementation tasks in every phase (Constitution XIV — non-negotiable)
 - **MVP scope**: Phase 1 + Phase 2 + Phase 3 (consent gate with DB + types baseline)
 
@@ -48,12 +48,12 @@
 
 - [ ] T006 [P] Add `sessionStyleEnum`, `frequencyPreferenceEnum`, `learningPreferences` table (user_id PK FK → users, session_style, frequency_preference, created_at, updated_at) to apps/backend/src/db/schema/onboarding.ts
 - [ ] T007 [P] Add `dayOfWeekEnum`, `availabilityPreferences` table (user_id PK FK → users, days_of_week JSONB, timezone TEXT, max_sessions_per_week INTEGER, created_at, updated_at) to apps/backend/src/db/schema/onboarding.ts
-- [ ] T008 [P] Implement apps/backend/src/db/schema/service-offerings.ts — `serviceOfferingCategoryEnum` (resume_review, mock_interview, career_guidance, skill_coaching, networking, portfolio_review, salary_negotiation, other), `deliveryFormatEnum` (video_call, async_feedback, chat), `serviceOfferings` table (id UUID PK, lifter_id FK → users with onDelete cascade, title TEXT NOT NULL, category, duration_minutes INTEGER, price_inr INTEGER, description TEXT, delivery_format, is_active BOOLEAN DEFAULT true, created_at TIMESTAMPTZ); composite index on (lifter_id, is_active)
-- [ ] T009 [P] Add Sprint 2 columns to `profiles` in apps/backend/src/db/schema/profiles.ts: `target_role TEXT`, `target_timeline TEXT`, `career_ambition TEXT`, `industry VARCHAR(100)`, `professional_function VARCHAR(100)`, `resume_parsed BOOLEAN DEFAULT false`, `expertise_areas JSONB DEFAULT '[]'`, `key_achievements TEXT`, `certifications JSONB DEFAULT '[]'`; do NOT add `skills_to_develop` — it is AI-populated by Sprint 6 trajectory engine only
-- [ ] T010 Extend `auditActionEnum` in apps/backend/src/db/schema/audit.ts: append `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`
+- [ ] T008 [P] Implement apps/backend/src/db/schema/service-offerings.ts — `serviceOfferingCategoryEnum` (career_coaching, interview_prep, skill_building, resume_review, mock_interview — exactly 5 values per FR-014), `deliveryFormatEnum` (video_call, async_feedback, chat), `serviceOfferings` table (id UUID PK, lifter_id FK → users with onDelete cascade, title TEXT NOT NULL, category, duration_minutes INTEGER, price_inr INTEGER, description TEXT, delivery_format, is_active BOOLEAN DEFAULT true, created_at TIMESTAMPTZ); composite index on (lifter_id, is_active)
+- [ ] T009 [P] Add Sprint 2 columns to `profiles` in apps/backend/src/db/schema/profiles.ts: `target_role TEXT`, `target_timeline TEXT`, `career_ambition TEXT`, `industry VARCHAR(100)`, `professional_function VARCHAR(100)`, `resume_parsed BOOLEAN DEFAULT false`, `expertise_areas JSONB DEFAULT '[]'`, `key_achievements TEXT`, `certifications JSONB DEFAULT '[]'`; do NOT add `skills_to_develop` — it is AI-populated by Sprint 6 trajectory engine only. Also add `onboarding_phase VARCHAR(30) DEFAULT NULL` to `users` table in apps/backend/src/db/schema/users.ts (nullable; values: `both_riser_phase` | `both_lifter_phase` | NULL — required by FR-015, FR-022, and US5/US6 Both-flow logic)
+- [ ] T010 Extend `auditActionEnum` in apps/backend/src/db/schema/audit.ts: append `sign_in`, `sign_out`, `sign_up`, `token_refresh`, `auth_failure` (lowercase snake_case — matches spec 007 convention; both specs extend the same Postgres enum)
 - [ ] T011 Re-export service-offerings schema from apps/backend/src/db/schema/index.ts
 - [ ] T012 Run `npx drizzle-kit generate` from apps/backend/ to produce migration `0003_onboarding_schema.sql`
-- [ ] T013 Write migration integration test in apps/backend/src/db/__tests__/migration-0003.test.ts — migration runs on clean Sprint 1 DB (testcontainers); `learning_preferences`, `availability_preferences`, `service_offerings` tables exist; `service_offerings` accepts 2 rows with same `lifter_id`; new `profiles` columns are nullable; `audit_action` enum includes all 5 auth types; `skills_to_develop` column does NOT exist on `profiles`
+- [ ] T013 Write migration integration test in apps/backend/src/db/__tests__/migration-0003.test.ts — migration runs on clean Sprint 1 DB (testcontainers); `learning_preferences`, `availability_preferences`, `service_offerings` tables exist; `service_offerings` accepts 2 rows with same `lifter_id`; new `profiles` columns are nullable; `audit_action` enum includes all 5 auth types as lowercase (`sign_in`, `sign_out`, `sign_up`, `token_refresh`, `auth_failure`); `users.onboarding_phase` column exists and is nullable; `skills_to_develop` column does NOT exist on `profiles`
 - [ ] T014 Run T013 — MUST FAIL before migration applied; PASS after `0003_onboarding_schema.sql` runs
 
 ### 2B — Shared Types (T015–T019)
@@ -68,7 +68,7 @@
 
 - [ ] T020 [P] Add `setOnboardingComplete(userId: string): Promise<void>` and `logAuthEvent(event: AuthEventPayload): Promise<void>` to `AuthAdapter` interface in libs/auth/src/adapter.ts
 - [ ] T021 [P] Implement both methods in libs/auth/src/clerk-adapter.ts: `setOnboardingComplete` calls Clerk Backend SDK `updateUserMetadata({ publicMetadata: { onboardingComplete: true } })`; `logAuthEvent` does Drizzle insert to `audit_logs` using new `auditActionEnum` values; no PII fields beyond `user_id`
-- [ ] T022 Write unit tests in libs/auth/src/__tests__/auth-adapter.test.ts — `setOnboardingComplete` sets correct Clerk claim; `logAuthEvent(SIGN_IN)` writes correct record; `logAuthEvent(AUTH_FAILURE)` writes record with null `user_id` and IP address; no email/name/bio in any emitted record
+- [ ] T022 Write unit tests in libs/auth/src/__tests__/auth-adapter.test.ts — `setOnboardingComplete` sets correct Clerk claim; `logAuthEvent('sign_in')` writes correct record; `logAuthEvent('auth_failure')` writes record with null `user_id` and IP address; no email/name/bio in any emitted record
 
 ### 2D — Zustand Store (T023–T024)
 
@@ -90,8 +90,10 @@
 - [ ] T029 [US1] [P] Write component test for `ConsentStep` in apps/frontend/src/components/onboarding/steps/__tests__/ConsentStep.test.tsx — checkbox unchecked by default; "Continue" button disabled until checked; on check + submit calls `onComplete`; renders privacy notice text containing version `PRIVACY_NOTICE_VERSION`
 - [ ] T030 [US1] [P] Implement ConsentStep.tsx in apps/frontend/src/components/onboarding/steps/ConsentStep.tsx — RHF + Zod; opt-in checkbox unchecked by default (FR-002); "Continue" disabled until `checked === true`; on submit: calls `POST /api/onboarding/consent`, stores `consentGiven: true` in Zustand, calls `onComplete` — T029 must now pass
 - [ ] T031 [US1] [P] Add `PRIVACY_NOTICE_VERSION = '1.0.0'` to libs/constants/src/index.ts
-- [ ] T032 [US1] [P] Implement StepTransition.tsx in apps/frontend/src/components/onboarding/StepTransition.tsx — `direction` prop (1=forward, -1=backward); wraps children in `<div>` with CSS `opacity 0→1 + translateX ±8→0` Tailwind transition classes (no Framer Motion)
-- [ ] T033 [US1] [P] Implement ProgressBar.tsx in apps/frontend/src/components/onboarding/ProgressBar.tsx — reads `step` and `path` from Zustand store; total steps per path (Riser: 6, Lifter: 9, both phases: per-phase 6 or 9); renders "Step X of Y" + filled progress bar; hidden on step 0 (consent)
+- [ ] T031a [US1] [P] Write component test for `StepTransition` in apps/frontend/src/components/onboarding/__tests__/StepTransition.test.tsx — with `direction=1`: child renders with forward-transition class; with `direction=-1`: backward-transition class; snapshot for both directions — MUST FAIL until T032 is implemented
+- [ ] T031b [US1] [P] Write component test for `ProgressBar` in apps/frontend/src/components/onboarding/__tests__/ProgressBar.test.tsx — at step 0: component hidden; at step 1 of Riser path: renders "Step 1 of 6"; at step 1 of Lifter path: renders "Step 1 of 9"; snapshot test — MUST FAIL until T033 is implemented
+- [ ] T032 [US1] [P] Implement StepTransition.tsx in apps/frontend/src/components/onboarding/StepTransition.tsx — `direction` prop (1=forward, -1=backward); wraps children in `<div>` with CSS `opacity 0→1 + translateX ±8→0` Tailwind transition classes (no Framer Motion) — T031a must now pass
+- [ ] T033 [US1] [P] Implement ProgressBar.tsx in apps/frontend/src/components/onboarding/ProgressBar.tsx — reads `step` and `path` from Zustand store; total steps per path (Riser: 6, Lifter: 9, both phases: per-phase 6 or 9); renders "Step X of Y" + filled progress bar; hidden on step 0 (consent) — T031b must now pass
 - [ ] T034 [US1] Integration test — `PATCH /api/consent/withdraw` (authenticated, existing record) updates `withdrawn_at` timestamp and writes `CONSENT_WITHDRAWN` audit log; unauthenticated returns 401; no record returns 404 (endpoint satisfies FR-004; Settings UI consuming this is Sprint 4)
 - [ ] T035 [US1] Implement `PATCH /api/consent/withdraw` in apps/backend/src/routes/onboarding.ts — finds consent record by `userId + purpose='onboarding'`; sets `withdrawn_at = now()`; writes `CONSENT_WITHDRAWN` audit entry via `adapter.logAuthEvent()` — T034 must now pass
 
@@ -104,11 +106,11 @@
 **Independent test**: Each event type produces a correct audit record. Invalid Svix signature → 400. `audit_logs` UPDATE rejected by Sprint 1 append-only trigger.
 
 - [X] T036 [US6] Write unit test in apps/backend/src/__tests__/webhooks/clerk-webhook.test.ts — `POST /api/webhooks/clerk` with invalid Svix signature returns 400 `{ error: 'invalid_signature' }`
-- [X] T037 [US6] [P] Write unit tests — `session.created` (SIGN_IN), `session.ended` (SIGN_OUT), `user.created` (SIGN_UP), `session.token_refreshed` (TOKEN_REFRESH) Clerk events each produce correct `audit_logs` record with no PII fields
-- [X] T038 [US6] [P] Write unit test — `AUTH_FAILURE` (adapter-side) produces `audit_logs` record with `ip_address` + `failure_reason`; `user_id` is null/absent
+- [X] T037 [US6] [P] Write unit tests — `session.created` (`sign_in`), `session.ended` (`sign_out`), `user.created` (`sign_up`), `session.token_refreshed` (`token_refresh`) Clerk events each produce correct `audit_logs` record with no PII fields
+- [X] T038 [US6] [P] Write unit test — `auth_failure` (adapter-side) produces `audit_logs` record with `ip_address` + `failure_reason`; `user_id` is null/absent
 - [X] T039 [US6] Implement apps/backend/src/routes/webhooks/clerk.ts — instantiate `svix.Webhook(CLERK_WEBHOOK_SECRET)`; `wh.verify(rawBody, headers)` throws on invalid sig; map `event.type` to `auditActionEnum` via lookup table; call `adapter.logAuthEvent()` for 4 deliverable types; return `{ received: true }` — T036, T037 must now pass
 - [X] T040 [US6] Register `/api/webhooks/clerk` route in apps/backend/src/index.ts using `express.raw({ type: 'application/json' })` middleware (raw body required for Svix verification; must be registered before global `express.json()`)
-- [X] T041 [US6] Extend `ClerkAuthAdapter` in libs/auth/src/clerk-adapter.ts to catch token verification errors and call `this.logAuthEvent({ action: 'AUTH_FAILURE', userId: null, ipAddress, reason, timestamp })` — T038 must now pass
+- [X] T041 [US6] Extend `ClerkAuthAdapter` in libs/auth/src/clerk-adapter.ts to catch token verification errors and call `this.logAuthEvent({ action: 'auth_failure', userId: null, ipAddress, reason, timestamp })` — T038 must now pass
 - [X] T042 [US6] [P] Write schema-level PII assertion test in apps/backend/src/__tests__/audit/pii-check.test.ts — query all `audit_logs` rows after running all 5 event types; assert columns `email`, `name`, `bio`, `linkedin_url`, `avatar_url` do not exist and `metadata` JSONB contains no PII keys
 - [X] T043 [US6] Write append-only assertion test — direct `UPDATE audit_logs SET action='ADMIN_ACTION' WHERE id=...` is rejected by the Sprint 1 DB trigger (new `auditActionEnum` values do not break the trigger)
 
@@ -167,7 +169,7 @@
 - [X] T070 [US4] Wire `completeLifterOnboarding` into `POST /api/onboarding/complete` for `path: 'lifter'` branch in apps/backend/src/routes/onboarding.ts
 - [X] T071 [US4] Implement AccomplishmentsStep.tsx in apps/frontend/src/components/onboarding/steps/AccomplishmentsStep.tsx — RHF + Zod; `key_achievements` textarea (max 1000 chars, char counter); `accomplishment_tags` pre-prompted chip multi-select + "Add custom" text input; `certifications` pre-filled chips + custom text input; on advance: `store.updateLifterData({ key_achievements, accomplishment_tags, certifications })` — T064 must now pass
 - [X] T072 [US4] Implement ExpertiseStep.tsx in apps/frontend/src/components/onboarding/steps/ExpertiseStep.tsx — Headless UI `Combobox multiple={true}`; `expertise_areas` hard cap at 5 (selection disabled when 5 reached, counter shows N/5); `industries` multi-select (same taxonomy constant as Riser); advisory functions select; RHF + Zod — T066 must now pass
-- [X] T073 [US4] Implement ServiceOfferingsStep.tsx in apps/frontend/src/components/onboarding/steps/ServiceOfferingsStep.tsx — inline offering builder: `title` required text (max 120); `category` chip grid (6 categories); `duration_minutes` select (15/30/45/60/90); `price_inr` number (0–10000); `description` textarea (max 500); `delivery_format` chips (video_call/async_feedback/chat); "Add Offering" button adds to list; rendered list with remove buttons; reorder via up/down; "Next" disabled until list has ≥1 item; on advance: `store.updateLifterData({ service_offerings })` — T065 must now pass
+- [X] T073 [US4] Implement ServiceOfferingsStep.tsx in apps/frontend/src/components/onboarding/steps/ServiceOfferingsStep.tsx — inline offering builder: `title` required text (max 120); `category` chip grid (5 categories: career_coaching, interview_prep, skill_building, resume_review, mock_interview — matches FR-014 and T008 enum exactly); `duration_minutes` select (15/30/45/60/90); `price_inr` number (0–10000); `description` textarea (max 500); `delivery_format` chips (video_call/async_feedback/chat); "Add Offering" button adds to list; rendered list with remove buttons; reorder via up/down; "Next" disabled until list has ≥1 item; on advance: `store.updateLifterData({ service_offerings })` — T065 must now pass
 - [X] T074 [US4] Implement AvailabilityStep.tsx in apps/frontend/src/components/onboarding/steps/AvailabilityStep.tsx — days-of-week toggle buttons (Mon–Sun, multi-select); IANA timezone combobox with search (default: `Asia/Kolkata`); `max_sessions_per_week` number input (min 1, max 20); on advance: `store.updateLifterData({ days_of_week, timezone, max_sessions_per_week })`
 - [X] T075 [US4] Implement ExperienceLinkedInStep.tsx in apps/frontend/src/components/onboarding/steps/ExperienceLinkedInStep.tsx — `years_experience` number input (min 0); `linkedin_url` text with Zod pattern `^https://(www\.)?linkedin\.com/in/`; RHF + Zod — T068 must now pass
 - [X] T076 [US4] Implement BioStep.tsx in apps/frontend/src/components/onboarding/steps/BioStep.tsx — controlled `textarea` (min 100 / max 500 chars); real-time char count badge; quality indicator text: "Too short" <100, "Getting there" 100–199, "Good" 200–349, "Great" 350+; RHF Zod validates min 100 on submit — T067 must now pass
@@ -222,6 +224,35 @@
 
 ---
 
+## Phase 11: User Story 5 Scenario 6 — Riser→Lifter Conversion from Dashboard (FR-022)
+
+**Goal**: A fully onboarded Riser can trigger the Lifter onboarding flow from their home dashboard via a "Become a Lifter" prompt. On Lifter completion, `user_type` is updated to `both`. (v2 story #32, added 2026-04-23)
+
+**Independent test**: Complete Riser signs in and calls `POST /api/onboarding/initiate-lifter` → `onboarding_phase` set to `both_lifter_phase`; Riser profile preserved; Lifter onboarding then follows the existing `both_lifter_phase` path; on completion, `user_type = 'both'`.
+
+- [ ] T101 [US5] Write failing integration test in `apps/backend/src/__tests__/onboarding/initiate-lifter.test.ts`: (a) complete Riser (`user_type='riser'`, `onboardingComplete=true`) calls `POST /api/onboarding/initiate-lifter` → `users.onboarding_phase` set to `'both_lifter_phase'`, returns `{ redirectTo: '/onboarding' }`; (b) incomplete Riser → 403; (c) user already `user_type='lifter'` or `'both'` → 409
+- [ ] T102 Implement `initiateLifterOnboarding(db, userId)` in `apps/backend/src/services/onboarding.service.ts` — guard: `user_type` must be `'riser'` AND Clerk session `onboardingComplete=true`; throws 403 if guard fails, 409 if already Lifter/Both; sets `users.onboarding_phase = 'both_lifter_phase'`; does NOT update `user_type` yet (updated on Lifter completion via T105); T101 must now pass
+- [ ] T103 Implement `POST /api/onboarding/initiate-lifter` route in `apps/backend/src/routes/onboarding.ts` — calls `initiateLifterOnboarding(db, userId)`; returns `{ redirectTo: '/onboarding', message: 'Set up your Lifter profile to start giving back' }`; T101 must now pass
+- [ ] T104 [P] Write failing integration test: Riser who has `onboarding_phase = 'both_lifter_phase'` (via T102) calls `POST /api/onboarding/complete` with `path: 'lifter'` → `users.user_type` updated to `'both'`; existing Riser `profiles` row preserved (not overwritten); `verification_status` row created with `status: 'pending'`
+- [ ] T105 Extend `completeLifterOnboarding(db, userId, data)` in `apps/backend/src/services/onboarding.service.ts` — within the Drizzle transaction: if `user.user_type === 'riser'` at call time (converted Riser, not original Both user), additionally execute `UPDATE users SET user_type = 'both'`; original Both users (`user_type` already set to `'both'` at role selection) are unaffected; T104 must now pass
+- [ ] T106 Write component test for `apps/frontend/src/components/home/BecomeLifterPrompt.tsx` — renders "Become a Lifter" CTA card when `userType === 'riser'`; not rendered when `userType === 'lifter'` or `'both'`; clicking CTA calls `POST /api/onboarding/initiate-lifter` and navigates to `/onboarding` on success; shows loading state during request
+- [ ] T107 Implement `apps/frontend/src/components/home/BecomeLifterPrompt.tsx` — conditionally rendered CTA card for complete Risers; copy: "Expand your impact — become a Lifter"; on click: `POST /api/onboarding/initiate-lifter`, on success `router.push('/onboarding')`; uses design tokens only (no raw hex/px); T106 must now pass
+
+> **Note — spec 003 handoff**: Wiring `BecomeLifterPrompt` into the Riser home dashboard is a dependency of spec 003 (Home & Rise). The component is built here; the dashboard integration task belongs to spec 003's Phase D (Recommended Mentors / profile widgets). Cross-reference when executing spec 003.
+
+---
+
+## Phase 12: Coverage Gaps — Performance, Accessibility, and Regression Tests
+
+**Goal**: Close the three coverage gaps identified in the spec analysis: SC-005 performance assertion, Lighthouse accessibility CI, and a regression guard on the ServiceOfferings category count fix.
+
+- [ ] T108 [P] Write regression test in apps/frontend/src/__tests__/onboarding/service-offerings-categories.test.tsx — render `ServiceOfferingsStep`; assert the category chip grid renders exactly 5 options (career_coaching, interview_prep, skill_building, resume_review, mock_interview) and does NOT render any of the removed values (career_guidance, skill_coaching, networking, portfolio_review, salary_negotiation, other); guards against FR-014 count regression
+- [ ] T109 [P] Write integration test in apps/backend/src/__tests__/onboarding/both-phase-persistence.test.ts — simulate browser close between `completeBothRiserPhase` and `completeLifterOnboarding`; on reconnect, `GET /api/onboarding/status` returns `{ onboarding_phase: 'both_lifter_phase' }`; Riser profile data is intact; Lifter step data resumed from Zustand localStorage store (tests `persist` middleware rehydration via `useHydrateOnboardingStore`) — covers SC-003 for the Both path
+- [ ] T110 Write performance test in apps/backend/src/__tests__/onboarding/verification-pending-perf.test.ts — seed a freshly submitted Lifter user; time the round-trip for `GET /api/onboarding/status` (which powers the Verification Pending screen); assert response time < 500 ms under simulated 4G latency (using `node-fetch` with `--network-conditions` or equivalent); covers SC-005 (3s end-to-end budget; 500ms server budget leaves 2.5s for frontend rendering on 4G)
+- [ ] T111 Add Lighthouse CI configuration in apps/frontend/lighthouserc.json — assert `accessibility ≥ 0.95` for all onboarding routes (`/onboarding`, `/onboarding/[step]`); integrate as a separate `npx lhci autorun` step in CI after `npm run build`; covers Constitution IV (Lighthouse ≥ 95 accessibility) and FR-011
+
+---
+
 ## Dependencies
 
 ```
@@ -229,12 +260,14 @@ Phase 1: Setup (T001–T005)
   └─► Phase 2: Foundational (T006–T024)
         ├─► Phase 3: US1 Consent Gate (T025–T035)
         │     └─► Phase 5: US2 Type Selection (T044–T046)
-        │           └─► Phase 6: US3 Riser (T047–T061)
-        │           └─► Phase 7: US4 Lifter (T062–T077)
-        │                 └─► Phase 8: US5 Both (T078–T086)
+        │           └─► Phase 6: US3 Riser (T047–T061) ──────────────────┐
+        │           └─► Phase 7: US4 Lifter (T062–T077) ─────────────────┤
+        │                 └─► Phase 8: US5 Both (T078–T086)               │
+        │                 └─► Phase 11: US5-S6 Riser→Lifter (T101–T107) ◄─┘
         ├─► Phase 4: US6 Auth Audit (T036–T043)          [independent]
         ├─► Phase 9: US7+US8 Persistence+Pending (T087–T093)
-        └─► Phase 10: Polish (T094–T100)                 [last — depends on all]
+        ├─► Phase 10: Polish (T094–T100)                 [last — depends on all]
+        └─► Phase 12: Coverage Gaps (T108–T111)          [parallel with Phase 10; needs Phases 7+10]
 ```
 
 **Same-file ordering**: `onboarding.service.ts` receives all service methods (completeRiserOnboarding, completeLifterOnboarding, completeBothRiserPhase, getBothPrefilledData, requireConsent) across multiple phases. Implement in order: requireConsent (T026) → completeRiserOnboarding (T054) → completeLifterOnboarding (T069) → completeBothRiserPhase (T081) → getBothPrefilledData (T082).

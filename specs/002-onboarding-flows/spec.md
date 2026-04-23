@@ -194,6 +194,12 @@ expertise, service offerings) are both written to the DB for the same user.
 5. **Given** a "Both" user closes the app after completing Riser onboarding but before
    completing Lifter onboarding, **When** they return, **Then** the Lifter onboarding
    flow resumes at the step where they left off; Riser onboarding is already complete
+6. **Given** a Riser who has already completed onboarding is on their home dashboard,
+   **When** they see the "Expand your impact — become a Lifter" prompt and click it,
+   **Then** the full Lifter onboarding flow begins with current role and company pre-filled
+   from their existing Riser profile (fields remain editable); on Lifter onboarding
+   submission, the user's `user_type` is updated to `both`, a verification record is
+   created with pending status, and the Verification Pending screen is shown (v2 story #32)
 
 ---
 
@@ -249,9 +255,11 @@ the app. The user is returned to step 4 with all step 1–3 data still present i
 
 ### User Story 8 — Verification Pending State (Priority: P2)
 
-Lifter and Dual users who have completed onboarding can use the platform immediately
-in limited read-only mode while their profile awaits human review. They are not in a
-dead-end waiting state.
+As a Lifter (or Dual user) who has just completed onboarding, I want to see a clear
+verification status screen and be able to use the platform immediately in read-only
+mode, so that I know my profile is being reviewed, understand what to expect next, and
+can start exploring LYFTRR's community and content without feeling blocked while waiting
+for approval. (Addresses v2 story #11 — Lifter Step 3/3.)
 
 **Why this priority**: The 24–48 hour verification window would be wasted time without
 this fallback. Platform engagement and retention require users to be productive from day one.
@@ -297,17 +305,18 @@ Attempting to offer a session is blocked.
 - **FR-008**: Form field validation MUST run as the user interacts with fields (inline, on field blur) — not only on step submission; each invalid field MUST show a specific, actionable error message
 - **FR-009**: All onboarding step data MUST persist across browser close and reopen events for the full duration of the onboarding flow; no previously entered data is lost on return
 - **FR-010**: Navigation between steps MUST use a directional slide animation: forward on advance, backward on retreat
-- **FR-011**: All onboarding steps MUST render in a full-screen mobile layout with interactive elements meeting touch accessibility minimum size requirements
+- **FR-011**: All onboarding steps MUST render in a full-screen mobile layout with interactive elements meeting a minimum touch target size of 44×44px (WCAG 2.1 AA Success Criterion 2.5.5); all onboarding pages MUST achieve a Lighthouse accessibility score ≥ 95 (Constitution IV)
 - **FR-012**: The user type selection step MUST offer exactly three choices: "I want to grow" (Riser path), "I want to give back" (Lifter path), and "Both" (Dual path); this selection is the sole routing decision
 - **FR-013**: The Riser path MUST collect in this order: (Screen A) current role, company, and years of experience — with a resume upload zone (PDF/DOCX) prominently displayed; on successful parse, role/company/skills are auto-filled with a "From Resume" indicator; on failure, a toast is shown and manual entry continues; LinkedIn sign-in pre-fills role and company; (Screen B) career aspiration — target role (tag chips + free text), optional career ambition free-text field, and preferred timeline; (Screen C) current skills (tag grid, multi-select) and industry + professional function (curated dropdowns); **no "skills to develop" selector** — skill gap analysis is performed by the AI trajectory engine automatically; (Screen D) learning style preference (structured / conversational / hands-on) and session frequency preference; (Screen E) summary for review and submission
 - **FR-014**: The Lifter path MUST collect in this order: (Screen A) current or most recent role, company, and years of experience; (Screen D) accomplishments — key achievements (free-text), accomplishments (pre-prompted tags + custom text input), and certifications (pre-filled tag chips + custom text input); (Screen E) expertise areas — up to 5 primary expertise areas (hard cap), industries (multi-select, same taxonomy as Riser), and advisory functions; (Screen F) service offerings — Lifter creates one or more named packages each with: title (required), category (chip: Career Coaching, Interview Prep, Skill Building, Resume Review, Mock Interview), duration, price, description, and delivery format; the data model MUST support multiple offerings per Lifter; (Screen G) availability preferences (days of week, IANA timezone, maximum sessions per week); (Screen H) bio (100–500 characters with real-time quality indicator); LinkedIn profile URL (required); (Screen I) summary for review and submission for verification
 - **FR-015**: The "Both" path MUST be sequential, NOT a merged path: (Phase 1) the user completes the full Riser onboarding flow (FR-013 steps in order) exactly as a standalone Riser would; on Riser summary confirmation, the system automatically navigates to (Phase 2) the full Lifter onboarding flow (FR-014 steps in order) with current role and company pre-filled from the completed Riser profile (fields remain editable); the Lifter flow ends at Verification Pending (FR-020). If the user closes the app between Phase 1 and Phase 2, Phase 1 completion state is preserved and Phase 2 resumes from the last saved Lifter step on return.
 - **FR-016**: The bio field MUST enforce a 100-character minimum and 500-character maximum; a non-blocking quality indicator MUST provide real-time feedback during input
-- **FR-017**: All authentication events (sign-in, sign-out, sign-up, token refresh, auth failure) MUST generate an immutable audit record containing: event type, timestamp, user identifier (when the user's identity is established), and authentication method or failure reason; no personally identifiable information beyond the user identifier may appear in audit records
+- **FR-017**: All authentication events (`sign_in`, `sign_out`, `sign_up`, `token_refresh`, `auth_failure`) MUST generate an immutable audit record containing: event type, timestamp, user identifier (when the user's identity is established), and authentication method or failure reason; no personally identifiable information beyond the user identifier may appear in audit records
 - **FR-018**: All authentication operations within the onboarding flow MUST be performed through the platform's centralised authentication layer; direct integration with external authentication providers is prohibited in onboarding feature code
-- **FR-019**: Riser path completion MUST redirect the user to the main application Home screen
+- **FR-019**: Riser path completion MUST redirect the user to the trajectory generation loading screen (`/rise/loading`)
 - **FR-020**: Lifter and Dual path completion MUST create a verification record with pending status and display the Verification Pending screen
 - **FR-021**: Users in Verification Pending state MUST be able to browse the application in read-only Riser mode; a persistent status indicator MUST be visible in the application header
+- **FR-022**: A Riser who has fully completed onboarding MUST be able to trigger Lifter onboarding from their home dashboard via a "Become a Lifter" prompt; the Lifter onboarding flow MUST pre-fill current role and company from the existing Riser profile (fields remain editable); on Lifter submission, the user's `user_type` MUST be updated to `both` and a verification record MUST be created with `pending` status (v2 story #32). **Cross-spec dependency**: the `BecomeLifterPrompt` component is implemented in this spec (T107) but its wiring into the home dashboard is owned by spec 003 (Home Dashboard & Rise Page)
 
 ### Key Entities
 
@@ -316,7 +325,7 @@ Attempting to offer a session is blocked.
 - **Profile** (exists from Sprint 1): Populated during onboarding. Extended with: `industry` (Riser), `professional_function` (Riser), `career_ambition` (Riser, optional free-text), `resume_parsed` (boolean, Riser), `key_achievements` (Lifter, text), `certifications` (Lifter, JSONB array). `skills_to_develop` is NOT populated during onboarding — it is AI-generated by the trajectory engine post-onboarding.
 - **VerificationStatus** (exists from Sprint 1): Created with `status = pending` at Lifter/Dual path completion.
 - **OnboardingState**: Ephemeral client-side record of the current step index, the active path (`riser` | `lifter` | `both_riser_phase` | `both_lifter_phase`), and all step data entered so far. Persisted locally until onboarding completion, then discarded.
-- **AuditLog** (exists from Sprint 1): This sprint extends the `action` enum with auth event types: `SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`, `AUTH_FAILURE`.
+- **AuditLog** (exists from Sprint 1): This sprint extends the `action` enum with auth event types: `sign_in`, `sign_out`, `sign_up`, `token_refresh`, `auth_failure` (lowercase snake_case; matches spec 007 audit log convention — both specs extend the same DB enum).
 - **LearningPreferences** (new): Riser-specific session style and frequency preferences. Belongs to a single User/Profile.
 - **AvailabilityPreferences** (new): Lifter-specific days of week, timezone, and session capacity preferences. Belongs to a single User/Profile.
 - **ServiceOffering** (new): One or more named service packages created by a Lifter during onboarding. Fields: `id`, `lifter_id` (FK → users), `title` (required), `category` (enum), `duration_minutes`, `price_inr`, `description`, `delivery_format`, `is_active`. Multiple rows per Lifter from day one — single-record model is not acceptable.
@@ -328,7 +337,7 @@ Attempting to offer a session is blocked.
 ### Measurable Outcomes
 
 - **SC-001**: Zero profile data records (role, goals, skills, bio, availability) exist for any user who has not completed the consent step — verified by automated tests that attempt profile writes without a consent record and confirm rejection via the consent write-gate established in Sprint 1
-- **SC-002**: 100% of authentication events (all five types) generate a corresponding audit record — verified by automated integration tests covering each event type. For adapter-side events (`AUTH_FAILURE`), the record is written within the same DB operation as the auth failure. For webhook-delivered events (`SIGN_IN`, `SIGN_OUT`, `SIGN_UP`, `TOKEN_REFRESH`), the record is written by the Clerk webhook handler and confirmed present in the audit trail within the same test transaction (webhook handler called synchronously in tests via direct invocation, bypassing async delivery).
+- **SC-002**: 100% of authentication events (all five types) generate a corresponding audit record — verified by automated integration tests covering each event type. For adapter-side events (`auth_failure`), the record is written within the same DB operation as the auth failure. For webhook-delivered events (`sign_in`, `sign_out`, `sign_up`, `token_refresh`), the record is written by the Clerk webhook handler and confirmed present in the audit trail within the same test transaction (webhook handler called synchronously in tests via direct invocation, bypassing async delivery).
 - **SC-003**: All onboarding step data for all three paths (Riser, Lifter, Dual) is fully recoverable after a simulated browser close and reopen — verified by automated persistence tests
 - **SC-004**: Inline validation catches 100% of invalid field submissions before a user reaches the summary step — no invalid data is accepted by the backend on onboarding completion
 - **SC-005**: The Verification Pending screen loads within 3 seconds of Lifter/Dual path submission on a simulated 4G India mobile connection
@@ -375,3 +384,9 @@ Attempting to offer a session is blocked.
 
 - Q: What happens when a user unchecks the consent opt-in or attempts to leave the consent screen without consenting? → A: Immediately block progression, display an explanation that consent is required to use the platform, then redirect to the sign-in page. No in-progress data is retained. (Option A)
 - Q: What is the correct ordered step sequence and total step count for the Dual path? → A: SUPERSEDED by 2026-04-20 clarification. The Dual ("Both") path is now sequential: full Riser flow first, then full Lifter flow triggered automatically on Riser completion. The merged 9-step path is replaced. See 2026-04-20 clarifications above.
+
+### Session 2026-04-23 (Track B — v2 reconciliation)
+
+- Q: Should the Consent Gate (User Story 1) appear as a v2 CSV user story? → A: No. The Consent Gate is a legal compliance requirement under DPDP Act 2023, not a product feature expressed in user terms. It is treated as compliance infrastructure and remains in this spec as Story 1. It is intentionally absent from v2 CSV. A note to this effect has been added to `USER_STORIES_V2_RUNBOOK.md`.
+- Q: Should v2 story #32 (Lifter Onboarding Prompt on Riser Dashboard) be a standalone spec story or a scenario in Story 5? → A: Scenario in Story 5 (D2, resolved 2026-04-23). Added as Scenario 6: a Riser on the home dashboard can trigger Lifter onboarding from a "Become a Lifter" prompt; the flow pre-fills role/company from the Riser profile; on completion, `user_type` becomes `both`. FR-022 added.
+- Q: What is the intended "so that" clause for v2 story #11 (Lifter Step 3/3 — Verification Status)? → A: "so that I know my profile is being reviewed, understand what to expect next, and can start exploring LYFTRR's community in read-only mode without being blocked while waiting for approval." Story 8 description updated to reflect this user intent (D3, resolved 2026-04-23).

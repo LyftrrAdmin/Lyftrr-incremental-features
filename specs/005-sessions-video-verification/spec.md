@@ -13,6 +13,10 @@ Sprint 5 brings the core transactional loop of LYFTRR to life: Risers can reques
 
 ## Clarifications
 
+### Session 2026-04-23 (v2 reconciliation — Track F)
+
+- Q: Are sessions (booking, video, feedback, verification, activity feed, admin queue, reminders) PI 1 or PI 2 scope? → A: PI 1 confirmed. All 8 spec 005 stories were absent from the v2 CSV due to an oversight. Added to v2 CSV on 2026-04-23 as rows 38–45. Spec 005 requires no changes — it is already complete.
+
 ### Session 2026-04-17
 
 - Q: Where does a Lifter view and act on incoming PENDING session requests? → A: On the unified `/sessions` page — the same page Risers use, with role-aware content showing Accept/Decline CTAs for Lifters and PENDING status for Risers.
