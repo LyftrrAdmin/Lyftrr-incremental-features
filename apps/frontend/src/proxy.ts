@@ -1,10 +1,36 @@
-import { clerkMiddleware } from '@clerk/nextjs/server'
+import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
 
-export default clerkMiddleware()
+const isPublicRoute = createRouteMatcher([
+  '/sign-in(.*)',
+  '/sign-up(.*)',
+  '/onboarding(.*)',
+  '/api(.*)',
+  '/_next(.*)',
+  '/favicon.ico',
+]);
+
+export default clerkMiddleware(async (auth, request) => {
+  if (isPublicRoute(request)) return NextResponse.next();
+
+  const { userId, sessionClaims } = await auth();
+
+  if (!userId) {
+    const signInUrl = new URL('/sign-in', request.url);
+    signInUrl.searchParams.set('redirect_url', request.url);
+    return NextResponse.redirect(signInUrl);
+  }
+
+  const onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
+  if (!onboardingComplete) {
+    return NextResponse.redirect(new URL('/onboarding', request.url));
+  }
+
+  return NextResponse.next();
+});
 
 export const config = {
   matcher: [
-    '/((?!_next|[^?]*\\.(?:html?|css|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
-    '/(api|trpc)(.*)',
+    '/((?!_next/static|_next/image|favicon.ico|sign-in|sign-up|onboarding|api).*)',
   ],
-}
+};

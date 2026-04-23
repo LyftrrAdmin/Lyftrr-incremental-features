@@ -35,15 +35,7 @@ cp apps/frontend/.env.example apps/frontend/.env.local
 
 Fill in your Clerk keys in both files. Get them from [dashboard.clerk.com](https://dashboard.clerk.com) → your app → API Keys.
 
-### 4. Run database migrations
-
-```bash
-cd apps/backend
-npx drizzle-kit migrate
-cd ../..
-```
-
-### 5. Start apps
+### 4. Start apps
 
 | Command | What it starts | URL |
 |---------|---------------|-----|
@@ -68,15 +60,17 @@ docker compose -f infra/docker-compose.local.yml down
 
 ## Database changes
 
-Never run SQL directly. All schema changes must go through Drizzle migrations:
+Never run SQL directly. All schema changes must go through Drizzle migrations.
+
+Migrations run automatically when the backend starts — no manual step needed.
+
+To create a new migration after editing schema files:
 
 ```bash
-# 1. Edit schema files in apps/backend/src/db/schema/
-# 2. Generate a migration file
+# 1. Edit files in apps/backend/src/db/schema/
+# 2. Generate the migration file
 cd apps/backend && npx drizzle-kit generate
-
-# 3. Apply it
-npx drizzle-kit migrate
+# 3. Restart the backend — migration applies on startup
 ```
 
 ---

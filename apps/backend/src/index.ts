@@ -1,12 +1,14 @@
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
 import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
-import { closeDb } from './db';
+import { getDb, closeDb } from './db';
 
 const app = express();
 
@@ -35,8 +37,22 @@ app.use('/health', healthRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 
-const server = app.listen(config.PORT, () => {
-  console.log(`[lyftrr-api] running on port ${config.PORT}`);
+let server: ReturnType<typeof app.listen>;
+
+async function bootstrap() {
+  await migrate(getDb(), {
+    migrationsFolder: path.join(__dirname, 'db/migrations'),
+  });
+  console.log('[lyftrr-api] migrations up to date');
+
+  server = app.listen(config.PORT, () => {
+    console.log(`[lyftrr-api] running on port ${config.PORT}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('[lyftrr-api] startup failed', err);
+  process.exit(1);
 });
 
 export { createRateLimitMiddleware };
