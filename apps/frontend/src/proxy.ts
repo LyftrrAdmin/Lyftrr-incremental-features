@@ -2,23 +2,28 @@ import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 
 const isPublicRoute = createRouteMatcher([
+  '/',                // landing page — must be publicly accessible (spec 007)
   '/sign-in(.*)',
   '/sign-up(.*)',
+  '/auth(.*)',        // OAuth provider selection, error, link-account screens
   '/onboarding(.*)',
+  '/sso-callback(.*)',
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',
 ]);
 
 export default clerkMiddleware(async (auth, request) => {
+  // Public routes pass through without any auth check
   if (isPublicRoute(request)) return NextResponse.next();
 
   const { userId, sessionClaims } = await auth();
 
   if (!userId) {
-    const signInUrl = new URL('/sign-in', request.url);
-    signInUrl.searchParams.set('redirect_url', request.url);
-    return NextResponse.redirect(signInUrl);
+    // Send unauthenticated users to our custom auth page (not Clerk's hosted UI)
+    const authUrl = new URL('/auth', request.url);
+    authUrl.searchParams.set('redirect_url', request.url);
+    return NextResponse.redirect(authUrl);
   }
 
   const onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;

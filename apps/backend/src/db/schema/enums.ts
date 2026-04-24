@@ -23,4 +23,6 @@ export const auditActionEnum = pgEnum('audit_action', [
   'ADMIN_ACTION',
   // Sprint 2: auth event audit trail (SOC 2)
   'SIGN_IN', 'SIGN_OUT', 'SIGN_UP', 'TOKEN_REFRESH', 'AUTH_FAILURE',
+  // Sprint 3 (spec 007): cross-provider link audit trail
+  'ACCOUNT_LINKED', 'LINK_ATTEMPTED',
 ]);

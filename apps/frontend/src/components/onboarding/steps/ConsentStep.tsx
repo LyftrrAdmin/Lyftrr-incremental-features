@@ -46,33 +46,47 @@ export function ConsentStep({ userId, onComplete }: ConsentStepProps) {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-lg mx-auto">
-      <h1 className="text-2xl font-bold text-text-primary">Before we begin</h1>
-      <p className="text-text-secondary">
-        Lyftrr collects and processes your personal data to provide mentoring services.
-        Please read our Privacy Notice (version {PRIVACY_NOTICE_VERSION}) before continuing.
-      </p>
-      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            {...register('accepted')}
-            className="mt-1 h-4 w-4 accent-accent-cyan"
-          />
-          <span className="text-text-primary text-sm">
-            I have read and agree to the Privacy Notice. I consent to the collection and
-            processing of my personal data as described.
-          </span>
+    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4 w-full">
+      {/* Consent block — sits just above the CTA, like most modern products */}
+      <div className="rounded-xl border border-white/8 bg-[var(--color-elevated)] px-4 py-3.5">
+        <label className="flex items-start gap-3 cursor-pointer select-none">
+          <div className="mt-0.5 shrink-0">
+            <input
+              type="checkbox"
+              {...register('accepted')}
+              className="h-4 w-4 rounded accent-[var(--color-accent-cyan)] cursor-pointer"
+            />
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+            I have read and agree to the{' '}
+            <a
+              href="#"
+              className="text-[var(--color-accent-cyan)] underline underline-offset-2 hover:opacity-80 transition-opacity"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Privacy Notice
+            </a>{' '}
+            (v{PRIVACY_NOTICE_VERSION}) and consent to Lyftrr collecting and processing my
+            personal data to provide mentoring services.
+          </p>
         </label>
-        {error && <p className="text-accent-red text-sm">{error}</p>}
-        <button
-          type="submit"
-          disabled={!accepted || isSubmitting}
-          className="btn-primary mt-2 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {isSubmitting ? 'Recording consent…' : 'Continue'}
-        </button>
-      </form>
-    </div>
+      </div>
+
+      {error && (
+        <p className="text-xs text-[var(--color-accent-red)]">{error}</p>
+      )}
+
+      <button
+        type="submit"
+        disabled={!accepted || isSubmitting}
+        className="w-full rounded-xl bg-[var(--color-accent-cyan)] py-3 text-sm font-bold text-[#121212] transition-opacity hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed"
+      >
+        {isSubmitting ? 'Saving…' : 'Get Started'}
+      </button>
+
+      <p className="text-center text-[10px] text-[var(--color-text-muted)]">
+        Your data is processed under India&apos;s DPDPA 2023 and GDPR where applicable.
+      </p>
+    </form>
   );
 }

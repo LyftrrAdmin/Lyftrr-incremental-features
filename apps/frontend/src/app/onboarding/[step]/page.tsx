@@ -54,12 +54,14 @@ export default function OnboardingStepPage() {
     }
   }
 
-  // Step 1: Type selection — shared for all paths
+  // Step 1: Type selection + inline consent — shared for all paths
   if (stepParam === 1) {
     return (
       <TypeSelectionStep
+        userId={userId}
         onComplete={(data) => {
           store.setPath(data.path);
+          store.setConsentGiven(true);
           advanceTo(2);
         }}
       />

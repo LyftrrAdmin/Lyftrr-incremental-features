@@ -8,7 +8,13 @@ import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
-import { getDb, closeDb } from './db';
+import { callbackRouter } from './routes/auth/callback';
+import { statusRouter } from './routes/auth/status';
+import { linkRouter } from './routes/auth/link';
+import { linkConfirmRouter } from './routes/auth/link-confirm';
+import { signOutRouter } from './routes/auth/sign-out';
+import { schedulePlanSelectionsCleanup } from './workers';
+import { getDb, closeDb, ensureAuditTrigger } from './db';
 
 const app = express();
 
@@ -36,6 +42,11 @@ app.use(loggingMiddleware);
 app.use('/health', healthRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
+app.use('/api/auth/callback', callbackRouter);
+app.use('/api/auth/status', statusRouter);
+app.use('/api/auth/link-account/confirm', linkConfirmRouter);
+app.use('/api/auth/link-account', linkRouter);
+app.use('/api/auth/sign-out', signOutRouter);
 
 let server: ReturnType<typeof app.listen>;
 
@@ -43,7 +54,9 @@ async function bootstrap() {
   await migrate(getDb(), {
     migrationsFolder: path.join(__dirname, 'db/migrations'),
   });
+  await ensureAuditTrigger(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
+  schedulePlanSelectionsCleanup(getDb());
 
   server = app.listen(config.PORT, () => {
     console.log(`[lyftrr-api] running on port ${config.PORT}`);

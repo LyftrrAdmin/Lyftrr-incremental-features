@@ -7,3 +7,5 @@ export * from './consent-records';
 export * from './audit-logs';
 export * from './onboarding';
 export * from './service-offerings';
+export * from './oauth-providers';
+export * from './plan-selections';

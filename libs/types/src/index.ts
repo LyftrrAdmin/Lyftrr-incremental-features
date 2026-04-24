@@ -187,6 +187,10 @@ export const OnboardingStateSchema = z.object({
 });
 export type OnboardingState = z.infer<typeof OnboardingStateSchema>;
 
+// ─── Auth Entry ───────────────────────────────────────────────────────────────
+
+export * from './auth-entry';
+
 // ─── Onboarding: API Types ────────────────────────────────────────────────────
 
 export const ClerkWebhookEventSchema = z.discriminatedUnion('type', [
