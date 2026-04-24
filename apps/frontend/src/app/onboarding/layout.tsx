@@ -6,13 +6,17 @@ import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 
+const EMPTY_SNAPSHOT = { step: 0, path: undefined as undefined };
+const EMPTY_SUBSCRIBE = () => () => {};
+const EMPTY_SNAPSHOT_FN = () => EMPTY_SNAPSHOT;
+
 export default function OnboardingLayout({ children }: { children: ReactNode }) {
   const { store } = useHydrateOnboardingStore();
 
   const snapshot = useSyncExternalStore(
-    store ? store.subscribe : () => () => {},
-    store ? () => store.getState() : () => ({ step: 0, path: undefined }),
-    () => ({ step: 0, path: undefined }),
+    store ? store.subscribe : EMPTY_SUBSCRIBE,
+    store ? () => store.getState() : EMPTY_SNAPSHOT_FN,
+    EMPTY_SNAPSHOT_FN,
   );
 
   const prevStepRef = useRef<number>(snapshot.step);

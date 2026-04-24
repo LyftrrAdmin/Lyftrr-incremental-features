@@ -19,6 +19,10 @@ import { BioStep } from '@/components/onboarding/steps/BioStep';
 import { SummaryStep } from '@/components/onboarding/steps/SummaryStep';
 import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
 
+const EMPTY_STATE = { step: 1, path: undefined as undefined, riserData: {} as Record<string, unknown>, lifterData: {} as Record<string, unknown>, consentGiven: false };
+const EMPTY_SUBSCRIBE = () => () => {};
+const EMPTY_STATE_FN = () => EMPTY_STATE;
+
 export default function OnboardingStepPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
@@ -26,9 +30,9 @@ export default function OnboardingStepPage() {
   const stepParam = Number(params?.step);
 
   const state = useSyncExternalStore(
-    store ? store.subscribe : () => () => {},
-    store ? () => store.getState() : () => ({ step: 1, path: undefined, riserData: {}, lifterData: {}, consentGiven: false }),
-    () => ({ step: 1, path: undefined, riserData: {}, lifterData: {}, consentGiven: false }),
+    store ? store.subscribe : EMPTY_SUBSCRIBE,
+    store ? () => store.getState() : EMPTY_STATE_FN,
+    EMPTY_STATE_FN,
   );
 
   if (!store || !userId) return null;

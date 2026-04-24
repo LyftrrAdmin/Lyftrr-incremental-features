@@ -11,4 +11,11 @@ const FrontendConfigSchema = z.object({
 
 export type FrontendConfig = z.infer<typeof FrontendConfigSchema>;
 
-export const config = FrontendConfigSchema.parse(process.env);
+export const config = FrontendConfigSchema.parse({
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:   process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+  NEXT_PUBLIC_CLERK_SIGN_IN_URL:       process.env.NEXT_PUBLIC_CLERK_SIGN_IN_URL,
+  NEXT_PUBLIC_CLERK_SIGN_UP_URL:       process.env.NEXT_PUBLIC_CLERK_SIGN_UP_URL,
+  NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: process.env.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL,
+  NEXT_PUBLIC_API_URL:                 process.env.NEXT_PUBLIC_API_URL,
+  NODE_ENV:                            process.env.NODE_ENV,
+});

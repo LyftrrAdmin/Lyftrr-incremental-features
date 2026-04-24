@@ -5,14 +5,18 @@ import { useRouter } from 'next/navigation';
 import { ConsentStep } from '@/components/onboarding/steps/ConsentStep';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 
+const EMPTY_STATE = { consentGiven: false, path: undefined as undefined };
+const EMPTY_SUBSCRIBE = () => () => {};
+const EMPTY_STATE_FN = () => EMPTY_STATE;
+
 export default function OnboardingPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
 
   const state = useSyncExternalStore(
-    store ? store.subscribe : () => () => {},
-    store ? () => store.getState() : () => ({ consentGiven: false, path: undefined }),
-    () => ({ consentGiven: false, path: undefined }),
+    store ? store.subscribe : EMPTY_SUBSCRIBE,
+    store ? () => store.getState() : EMPTY_STATE_FN,
+    EMPTY_STATE_FN,
   );
 
   useEffect(() => {

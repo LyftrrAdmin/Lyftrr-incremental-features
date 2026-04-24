@@ -61,3 +61,6 @@ yarn-error.log*
 next-env.d.ts
 
 vitest.config.*.timestamp*
+
+# Playwright MCP debug artifacts
+.playwright-mcp/
