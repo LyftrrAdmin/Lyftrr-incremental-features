@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export function LandingNav() {
   return (
-    <nav className="sticky top-0 z-50 flex items-center justify-between px-6 py-4 backdrop-blur-sm border-b border-white/5 bg-[var(--color-base)]/90">
+    <nav className="animate-slide-down sticky top-0 z-50 flex items-center justify-between px-6 py-4 backdrop-blur-sm border-b border-white/5 bg-[var(--color-base)]/90">
       <Link href="/" className="text-lg font-extrabold tracking-tight text-[var(--color-accent-cyan)]">
         LYFTRR™
       </Link>

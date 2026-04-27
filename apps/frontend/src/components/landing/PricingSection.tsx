@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSignIn } from "@clerk/nextjs";
 import { PRICING_TIERS } from "../../config/pricing";
 import { encodePlanInState } from "../../lib/plan-selection";
+import { AnimateIn } from "../ui/AnimateIn";
 import type { PlanTier } from "@lyftrr/types";
 
 function generateNonce(): string {
@@ -31,7 +32,7 @@ export function PricingSection() {
     <section id="pricing" className="w-full bg-[var(--color-base)] py-20">
       <div className="mx-auto max-w-6xl px-6">
         {/* Section header */}
-        <div className="mb-10 text-center">
+        <AnimateIn className="mb-10 text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-accent-cyan)]">
             Simple Pricing
           </p>
@@ -41,7 +42,7 @@ export function PricingSection() {
           <p className="text-sm text-[var(--color-text-secondary)]">
             Start Free. Upgrade when the roadmap is too deep to explore. Annual billing saves up to 50%.
           </p>
-        </div>
+        </AnimateIn>
 
         {/* Billing toggle */}
         <div className="mb-10 flex items-center justify-center gap-4">
@@ -86,19 +87,19 @@ export function PricingSection() {
 
         {/* Pricing cards */}
         <div className="grid gap-6 sm:grid-cols-3 items-start">
-          {PRICING_TIERS.map((tier) => {
+          {PRICING_TIERS.map((tier, i) => {
             const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
             const monthlyEquiv = isAnnual && tier.priceAnnual ? Math.round(tier.priceAnnual / 12) : price;
             const isFree = price === 0;
 
             return (
+              <AnimateIn key={tier.id} delay={i * 120}>
               <div
-                key={tier.id}
                 className={[
-                  "relative flex flex-col rounded-2xl border p-7",
+                  "relative flex flex-col rounded-2xl border p-7 transition-all duration-300 hover:-translate-y-1",
                   tier.isFeatured
-                    ? "border-[var(--color-accent-cyan)] bg-[var(--color-card)] shadow-[0_0_40px_rgba(78,205,196,0.15)]"
-                    : "border-white/8 bg-[var(--color-card)]",
+                    ? "border-[var(--color-accent-cyan)] bg-[var(--color-card)] shadow-[0_0_40px_rgba(78,205,196,0.15)] hover:shadow-[0_0_56px_rgba(78,205,196,0.25)]"
+                    : "border-white/8 bg-[var(--color-card)] hover:border-white/20",
                 ].join(" ")}
               >
                 {tier.isFeatured && (
@@ -173,6 +174,7 @@ export function PricingSection() {
                   {tier.ctaLabel}
                 </button>
               </div>
+              </AnimateIn>
             );
           })}
         </div>
