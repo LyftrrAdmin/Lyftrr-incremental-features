@@ -45,6 +45,10 @@ export function getDb() {
   return db;
 }
 
+export function getPool(): Pool | null {
+  return pool;
+}
+
 export async function closeDb(): Promise<void> {
   if (pool) {
     await pool.end();

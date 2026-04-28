@@ -8,6 +8,7 @@ const isPublicRoute = createRouteMatcher([
   '/auth(.*)',        // OAuth provider selection, error, link-account screens
   '/onboarding(.*)',
   '/sso-callback(.*)',
+  '/status',          // system health / db-status page — no auth required
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',

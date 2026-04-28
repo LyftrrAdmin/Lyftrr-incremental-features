@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
 import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
-import { healthRouter } from './routes/health';
+import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
@@ -45,6 +45,7 @@ app.use(express.json());
 // 3. Rate limit — applied to all API routes
 app.use(loggingMiddleware);
 app.use('/health', healthRouter);
+app.use('/api/db-status', dbStatusRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
