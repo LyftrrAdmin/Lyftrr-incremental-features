@@ -180,3 +180,29 @@ class TrajectoryRAGResponse(BaseModel):
             "shows tiktoken counts for compact JSON vs TOON for the retrieved_paths payload."
         ),
     )
+
+
+RAGJobState = Literal["queued", "processing", "completed", "failed"]
+
+
+class RAGJobEnqueueResponse(BaseModel):
+    """Return value for ``POST /trajectories/rag/jobs``."""
+
+    job_id: str
+    status: Literal["queued"] = "queued"
+
+
+class RAGJobStatusResponse(BaseModel):
+    """Poll ``GET /trajectories/rag/jobs/{job_id}`` until status is completed or failed."""
+
+    job_id: str
+    status: RAGJobState
+    progress_percent: int = Field(0, ge=0, le=100, description="Approximate progress while running")
+    message: str = Field(
+        "",
+        description="Human-readable step (e.g. searching catalog, calling LLM).",
+    )
+    result: Optional[TrajectoryRAGResponse] = None
+    error: Optional[str] = None
+    created_at: str
+    updated_at: str
