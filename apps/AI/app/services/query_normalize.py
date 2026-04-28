@@ -160,3 +160,11 @@ def rag_level_hints(raw_q: str) -> tuple[bool, bool]:
     )
 
     return junior_ic, targets_management
+
+
+def normalize_rag_query_fingerprint(q: str) -> str:
+    """
+    Stable key for deduplicating on-demand RAG catalog rows: same normalized text → one DB record.
+    Lowercase, collapse internal whitespace; no semantic paraphrase matching.
+    """
+    return " ".join((q or "").lower().split()).strip()

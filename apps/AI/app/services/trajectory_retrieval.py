@@ -16,13 +16,22 @@ import asyncpg
 from ..config import get_settings
 from ..schemas import AlternateTitles, TrajectorySearchItem
 from .fuzzy_rank import trajectory_fuzzy_best_score
+from .pg_schema import career_trajectories_has_is_generated
 from .query_normalize import augment_query_for_retrieval
 
 
-def trajectory_item_from_row(r: Any, *, rank: float) -> TrajectorySearchItem:
+def trajectory_item_from_row(
+    r: Any,
+    *,
+    rank: float,
+    has_is_generated_column: bool = True,
+) -> TrajectorySearchItem:
     """Map a ``career_trajectories`` row to ``TrajectorySearchItem``."""
     merged = dict(_document_payload(r["document"]))
-    merged["is_generated"] = bool(r.get("is_generated", False))
+    if has_is_generated_column:
+        merged["is_generated"] = bool(r.get("is_generated", False))
+    else:
+        merged["is_generated"] = bool(merged.get("is_generated", False))
     return TrajectorySearchItem(
         trajectory_id=r["trajectory_id"],
         title=r["title"],
@@ -98,13 +107,15 @@ async def fetch_trajectories_by_ids(
     cleaned = [tid.strip() for tid in trajectory_ids if tid and tid.strip()]
     if not cleaned:
         return {}
+    has_ig = await career_trajectories_has_is_generated(conn)
+    gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
     rows = await conn.fetch(
-        """
+        f"""
         SELECT trajectory_id, title, subtitle, start_title, target_title,
                start_aliases, target_aliases,
                industry, function, transition_type, career_stage, tags,
-               document,
-               COALESCE(is_generated, false) AS is_generated
+               document
+               {gen_sel}
         FROM career_trajectories
         WHERE trajectory_id = ANY($1::text[])
         """,
@@ -113,8 +124,53 @@ async def fetch_trajectories_by_ids(
     out: Dict[str, TrajectorySearchItem] = {}
     for r in rows:
         tid = r["trajectory_id"]
-        out[str(tid)] = trajectory_item_from_row(r, rank=rank)
+        out[str(tid)] = trajectory_item_from_row(
+            r, rank=rank, has_is_generated_column=has_ig
+        )
     return out
+
+
+async def fetch_generated_by_rag_fingerprint(
+    conn: asyncpg.Connection,
+    fingerprint: str,
+) -> Optional[Tuple[TrajectorySearchItem, List[str]]]:
+    """
+    Reuse an on-demand generated row when /trajectories/rag is called again with the same
+    normalized question (avoids duplicate traj_gen_* inserts and a second structure LLM call).
+    """
+    if not fingerprint:
+        return None
+    has_ig = await career_trajectories_has_is_generated(conn)
+    gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    row = await conn.fetchrow(
+        f"""
+        SELECT trajectory_id, title, subtitle, start_title, target_title,
+               start_aliases, target_aliases,
+               industry, function, transition_type, career_stage, tags,
+               document,
+               embedding_text,
+               0.0::float AS rank
+               {gen_sel}
+        FROM career_trajectories
+        WHERE (document->>'rag_query_fingerprint') = $1
+        ORDER BY last_updated DESC NULLS LAST, trajectory_id DESC
+        LIMIT 1
+        """,
+        fingerprint,
+    )
+    if row is None:
+        return None
+    item = trajectory_item_from_row(
+        row, rank=0.0, has_is_generated_column=has_ig
+    )
+    raw = row.get("embedding_text")
+    et = (str(raw).strip() if raw is not None else "") or ""
+    title = row["title"] or ""
+    subt = row["subtitle"] or ""
+    chunk = et if et else f"{title}. {subt}".strip()
+    tid = str(row["trajectory_id"])
+    chunks = [f"[{tid}] {chunk}"]
+    return item, chunks
 
 
 async def fetch_trajectory_search(
@@ -134,6 +190,8 @@ async def fetch_trajectory_search(
     """
     q_trim = (q or "").strip()
     emb_col = ", embedding_text" if include_embedding_text else ""
+    has_ig = await career_trajectories_has_is_generated(conn)
+    gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
     fuzzy_rank_by_id: dict[str, int] = {}
     doc_by_id: dict[str, dict[str, Any]] = {}
 
@@ -145,8 +203,8 @@ async def fetch_trajectory_search(
                        start_aliases, target_aliases,
                        industry, function, transition_type, career_stage, tags,
                        document,
-                       {rank_fts} AS rank{emb_col},
-                       COALESCE(is_generated, false) AS is_generated
+                       {rank_fts} AS rank{emb_col}
+                       {gen_sel}
                 FROM career_trajectories
                 WHERE (
                   search_tsv @@ websearch_to_tsquery('english', $1)
@@ -244,8 +302,8 @@ async def fetch_trajectory_search(
                        start_aliases, target_aliases,
                        industry, function, transition_type, career_stage, tags,
                        document,
-                       0.0::float AS rank{emb_col},
-                       COALESCE(is_generated, false) AS is_generated
+                       0.0::float AS rank{emb_col}
+                       {gen_sel}
                 FROM career_trajectories
                 WHERE TRUE
             """ + " ".join(
@@ -268,7 +326,11 @@ async def fetch_trajectory_search(
             doc_by_id.get(r["trajectory_id"])
             or _document_payload(r["document"])
         )
-        merged["is_generated"] = bool(r.get("is_generated", False))
+        merged["is_generated"] = (
+            bool(r.get("is_generated", False))
+            if has_ig
+            else bool(merged.get("is_generated", False))
+        )
         items.append(
             TrajectorySearchItem(
                 trajectory_id=r["trajectory_id"],

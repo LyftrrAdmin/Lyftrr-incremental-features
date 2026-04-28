@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -16,12 +16,13 @@ from ..schemas import (
     TrajectorySearchResponse,
     TrajectorySourcesResponse,
 )
-from ..services.query_normalize import rag_level_hints
+from ..services.query_normalize import normalize_rag_query_fingerprint, rag_level_hints
 from ..services.rag_toon_context import build_rag_context_block
 from ..services.trajectory_generation import generate_trajectory_document
 from ..services.trajectory_persist import upsert_trajectory_document
 from ..services.trajectory_retrieval import (
     _document_payload,
+    fetch_generated_by_rag_fingerprint,
     fetch_trajectories_by_ids,
     fetch_trajectory_search,
     trajectory_item_from_document,
@@ -157,28 +158,36 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         chunks = []
 
     if not sources and query_effective:
-        chat = get_chat_provider()
-        try:
-            doc = await generate_trajectory_document(query_effective, chat)
-        except httpx.HTTPError as e:
-            raise HTTPException(
-                status_code=502,
-                detail=f"Could not reach LLM for trajectory generation ({prov}): {e!s}",
-            ) from e
-        except ValueError as e:
-            raise HTTPException(
-                status_code=502,
-                detail=f"Trajectory generation returned invalid data: {e!s}",
-            ) from e
+        fp = normalize_rag_query_fingerprint(query_effective)
+        reuse: Optional[Tuple[TrajectorySearchItem, List[str]]] = None
         async with pool.acquire() as conn:
-            await upsert_trajectory_document(conn, doc, is_generated=True)
-        sources = [trajectory_item_from_document(doc, 0.0)]
-        et = (doc.get("embedding_text") or "").strip()
-        title = str(doc.get("title") or "")
-        subt = str(doc.get("subtitle") or "")
-        chunk = et if et else f"{title}. {subt}".strip()
-        tid = str(doc["trajectory_id"])
-        chunks = [f"[{tid}] {chunk}"]
+            reuse = await fetch_generated_by_rag_fingerprint(conn, fp)
+        if reuse is not None:
+            sources, chunks = reuse
+        else:
+            chat = get_chat_provider()
+            try:
+                doc = await generate_trajectory_document(query_effective, chat)
+            except httpx.HTTPError as e:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Could not reach LLM for trajectory generation ({prov}): {e!s}",
+                ) from e
+            except ValueError as e:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Trajectory generation returned invalid data: {e!s}",
+                ) from e
+            doc["rag_query_fingerprint"] = fp
+            async with pool.acquire() as conn:
+                await upsert_trajectory_document(conn, doc, is_generated=True)
+            sources = [trajectory_item_from_document(doc, 0.0)]
+            et = (doc.get("embedding_text") or "").strip()
+            title = str(doc.get("title") or "")
+            subt = str(doc.get("subtitle") or "")
+            chunk = et if et else f"{title}. {subt}".strip()
+            tid = str(doc["trajectory_id"])
+            chunks = [f"[{tid}] {chunk}"]
 
     want_stats = body.include_token_stats or settings.rag_toon_token_stats
     context_body, token_stats = build_rag_context_block(
