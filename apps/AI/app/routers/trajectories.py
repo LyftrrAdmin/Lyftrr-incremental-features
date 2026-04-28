@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from ..db import get_pool
 from ..schemas import (
     RAGJobEnqueueResponse,
+    RAGJobRetryResponse,
     RAGJobStatusResponse,
     TrajectoryBatchRequest,
     TrajectoryDetailResponse,
@@ -14,7 +15,12 @@ from ..schemas import (
     TrajectorySourcesResponse,
 )
 from ..services.rag_execute import run_rag_pipeline
-from ..services.rag_jobs import create_queued_job, get_job, spawn_rag_job
+from ..services.rag_jobs import (
+    create_queued_job,
+    get_job,
+    retry_failed_job,
+    spawn_rag_job,
+)
 from ..services.trajectory_retrieval import (
     _document_payload,
     fetch_trajectories_by_ids,
@@ -71,9 +77,20 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
 @router.post("/rag/jobs", response_model=RAGJobEnqueueResponse)
 async def enqueue_rag_job(body: TrajectoryRAGRequest):
     """Enqueue RAG in the background; poll ``GET /rag/jobs/{job_id}`` for status and result."""
-    rec = await create_queued_job()
+    rec = await create_queued_job(body)
     spawn_rag_job(rec.job_id, body)
     return RAGJobEnqueueResponse(job_id=rec.job_id, status="queued")
+
+
+@router.post("/rag/jobs/{job_id}/retry", response_model=RAGJobRetryResponse)
+async def retry_rag_job(job_id: str):
+    """Re-run a **failed** job with the same request body (same ``job_id``)."""
+    rec = await retry_failed_job(job_id)
+    return RAGJobRetryResponse(
+        job_id=rec.job_id,
+        status="queued",
+        retry_count=rec.retry_count,
+    )
 
 
 @router.get("/rag/jobs/{job_id}", response_model=RAGJobStatusResponse)
@@ -86,6 +103,7 @@ async def get_rag_job_status(job_id: str):
         status=rec.status,
         progress_percent=rec.progress_percent,
         message=rec.message,
+        retry_count=rec.retry_count,
         result=rec.result,
         error=rec.error,
         created_at=rec.created_at,

@@ -202,7 +202,19 @@ class RAGJobStatusResponse(BaseModel):
         "",
         description="Human-readable step (e.g. searching catalog, calling LLM).",
     )
+    retry_count: int = Field(
+        0,
+        description="How many times this job was re-queued after failure (POST .../retry).",
+    )
     result: Optional[TrajectoryRAGResponse] = None
     error: Optional[str] = None
     created_at: str
     updated_at: str
+
+
+class RAGJobRetryResponse(BaseModel):
+    """Return value for ``POST /trajectories/rag/jobs/{job_id}/retry`` (failed jobs only)."""
+
+    job_id: str
+    status: Literal["queued"] = "queued"
+    retry_count: int = Field(0, description="Updated retry counter after this enqueue")
