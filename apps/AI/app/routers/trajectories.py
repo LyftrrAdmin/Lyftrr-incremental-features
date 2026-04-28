@@ -163,7 +163,8 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         async with pool.acquire() as conn:
             reuse = await fetch_generated_by_rag_fingerprint(conn, fp)
         if reuse is not None:
-            sources, chunks = reuse
+            hit_item, chunks = reuse
+            sources = [hit_item]
         else:
             chat = get_chat_provider()
             try:
