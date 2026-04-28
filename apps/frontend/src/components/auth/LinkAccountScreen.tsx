@@ -25,7 +25,7 @@ export function LinkAccountScreen({
     <div className="flex flex-1 flex-col items-center justify-center px-4 py-16">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-2xl">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-amber-50 text-2xl">
             🔗
           </div>
           <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">

@@ -58,7 +58,7 @@ export function SkillsIndustryStep({ onComplete, onBack, defaultValues }: Skills
                 key={key}
                 type="button"
                 onClick={() => toggleSkill(key)}
-                className={`px-3 py-1 rounded-full text-sm border transition-colors ${
+                className={`px-3 py-1 rounded-lg text-sm border transition-colors ${
                   selectedSkills.includes(key)
                     ? 'bg-accent-cyan text-black border-accent-cyan'
                     : 'bg-card border-elevated text-text-secondary hover:border-accent-cyan'

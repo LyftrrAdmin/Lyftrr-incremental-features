@@ -55,7 +55,7 @@ export function AvailabilityStep({ onComplete, onBack, defaultValues }: Availabi
                 key={value}
                 type="button"
                 onClick={() => toggleDay(value)}
-                className={`w-10 h-10 rounded-full text-sm font-medium border transition-colors ${
+                className={`w-10 h-10 rounded-lg text-sm font-medium border transition-colors ${
                   selectedDays.includes(value)
                     ? 'bg-accent-cyan text-black border-accent-cyan'
                     : 'bg-card border-elevated text-text-secondary hover:border-accent-cyan'

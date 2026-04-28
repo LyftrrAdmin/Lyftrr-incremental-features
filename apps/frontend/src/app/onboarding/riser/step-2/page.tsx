@@ -17,9 +17,9 @@ type SkillSource = 'linkedin' | 'resume' | 'manual';
 interface SelectedSkill { key: string; source: SkillSource }
 
 const SOURCE_COLORS: Record<SkillSource, string> = {
-  linkedin: 'bg-green-500/20 border-green-500 text-green-400',
-  resume: 'bg-purple-500/20 border-purple-500 text-purple-400',
-  manual: 'bg-accent-cyan/20 border-accent-cyan text-accent-cyan',
+  linkedin: 'bg-green-500/15 border-green-500/60 text-green-400',
+  resume:   'bg-purple-500/15 border-purple-500/60 text-purple-400',
+  manual:   'bg-[#4ECDC4]/15 border-[#4ECDC4]/60 text-[#4ECDC4]',
 };
 
 export default function RiserStep2Page() {
@@ -65,151 +65,222 @@ export default function RiserStep2Page() {
   if (!store || !userId) return null;
 
   const canContinue = skills.length >= MIN_SKILLS && !!industry;
+  const pct = Math.min(100, Math.round((skills.length / MAX_SKILLS) * 100));
 
   return (
-    <div className="flex-1 flex bg-[#1a1a1a]">
-      {/* Main */}
-      <div className="flex-1 overflow-y-auto px-10 py-8">
-        {/* Progress */}
-        <div className="flex items-center gap-3 mb-8 text-sm">
-          <span className="w-5 h-5 rounded-full bg-accent-cyan text-black flex items-center justify-center text-xs">✓</span>
-          <span className="text-text-secondary">Role</span>
-          <div className="h-0.5 flex-1 bg-accent-cyan" />
-          <span className="w-6 h-6 rounded-full bg-accent-cyan text-black flex items-center justify-center text-xs font-bold">2</span>
-          <span className="text-accent-cyan font-medium">Skills</span>
-          <div className="h-px flex-1 bg-[#333]" />
-          <span className="w-6 h-6 rounded-full bg-[#333] text-text-secondary flex items-center justify-center text-xs">3</span>
-          <span className="text-text-secondary">Review</span>
+    <div className="flex-1 flex bg-[#111]">
+      {/* Main content */}
+      <div className="flex-1 flex flex-col min-h-0">
+
+        {/* Progress header */}
+        <div className="border-b border-[#222] bg-[#111] px-10 py-4">
+          <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
+            {[
+              { num: 1, label: 'Role', done: true, active: false },
+              { num: 2, label: 'Skills', done: false, active: true },
+              { num: 3, label: 'Review', done: false, active: false },
+            ].map((step, i) => (
+              <div key={step.num} className="flex items-center gap-0">
+                <div className="flex items-center gap-2">
+                  <div className={[
+                    'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
+                    step.done ? 'bg-[#4ECDC4] text-[#111]' : step.active ? 'bg-[#4ECDC4] text-[#111]' : 'bg-[#222] text-[#555]',
+                  ].join(' ')}>
+                    {step.done ? '✓' : step.num}
+                  </div>
+                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-[#555]'].join(' ')}>
+                    {step.label}
+                  </span>
+                </div>
+                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-[#4ECDC4]/50' : 'bg-[#2a2a2a]'].join(' ')} />}
+              </div>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-col gap-6">
-          {/* Selected skills */}
-          <div>
-            <p className="text-sm font-medium text-text-primary mb-1">Current Skills * (select {MIN_SKILLS}–{MAX_SKILLS})</p>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {skills.map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => toggleSkill(s.key)}
-                  className={`px-3 py-1 rounded-full border text-sm transition-colors ${SOURCE_COLORS[s.source]}`}
-                >
-                  {SKILLS[s.key]?.label ?? s.key} ×
-                </button>
-              ))}
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="px-10 py-8 max-w-2xl w-full mx-auto">
+            <div className="mb-8">
+              <h1 className="text-2xl font-bold text-white mb-1">Skills & industry</h1>
+              <p className="text-sm text-[#888]">Select the skills you actively use — these drive trajectory accuracy and Lifter matching.</p>
             </div>
-            <p className="text-xs text-text-secondary">Green = LinkedIn · Purple = Resume · Cyan = Manual</p>
-          </div>
 
-          {/* Search */}
-          <input
-            ref={inputRef}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search or add a skill..."
-            className="w-full bg-[#252525] border border-[#3a3a3a] focus:border-accent-cyan rounded-lg px-4 py-3 text-text-primary outline-none"
-          />
+            <div className="flex flex-col gap-6">
+              {/* Selected skills */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[#aaa] uppercase tracking-wider">
+                    Selected Skills * ({MIN_SKILLS}–{MAX_SKILLS})
+                  </label>
+                  <span className={['text-xs font-semibold', skills.length >= MIN_SKILLS ? 'text-[#4ECDC4]' : 'text-[#555]'].join(' ')}>
+                    {skills.length} / {MAX_SKILLS}
+                  </span>
+                </div>
+                {/* Progress bar */}
+                <div className="h-1 bg-[#222] rounded-sm">
+                  <div className="h-full bg-[#4ECDC4] rounded-sm transition-all" style={{ width: `${pct}%` }} />
+                </div>
+                {skills.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 mt-1">
+                    {skills.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => toggleSkill(s.key)}
+                        className={`px-3 py-1 rounded-lg border text-xs font-medium transition-colors ${SOURCE_COLORS[s.source]}`}
+                      >
+                        {SKILLS[s.key]?.label ?? s.key} ×
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#555] mt-1">No skills selected yet — pick from below or search.</p>
+                )}
+                <div className="flex gap-3 text-[11px] text-[#555] mt-0.5">
+                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-green-500 inline-block" /> LinkedIn</span>
+                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-purple-500 inline-block" /> Resume</span>
+                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-[#4ECDC4] inline-block" /> Manual</span>
+                </div>
+              </div>
 
-          {/* Skill chips */}
-          <div className="flex flex-wrap gap-2">
-            {filtered.map((key) => {
-              const isSelected = skills.find((s) => s.key === key);
-              const isDisabled = !isSelected && skills.length >= MAX_SKILLS;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={() => toggleSkill(key)}
-                  className={`px-3 py-1 rounded-full border text-sm transition-colors disabled:opacity-30 ${
-                    isSelected
-                      ? SOURCE_COLORS[isSelected.source]
-                      : 'border-[#3a3a3a] text-text-secondary hover:border-accent-cyan'
-                  }`}
-                >
-                  {SKILLS[key]?.label ?? key}
-                </button>
-              );
-            })}
-          </div>
+              {/* Search */}
+              <div className="relative">
+                <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#555]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+                </svg>
+                <input
+                  ref={inputRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search skills..."
+                  className="w-full bg-[#1a1a1a] border border-[#2a2a2a] focus:border-[#4ECDC4] rounded-lg pl-10 pr-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-[#444]"
+                />
+              </div>
 
-          {/* Industry */}
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-text-primary">Industry *</label>
-            <div className="flex gap-3">
-              <input
-                value={industry}
-                onChange={(e) => setIndustry(e.target.value)}
-                placeholder="Technology / IT Services"
-                className="flex-1 bg-[#252525] border border-[#3a3a3a] focus:border-accent-cyan rounded-lg px-4 py-3 text-text-primary outline-none"
-              />
-              <label className="flex items-center gap-2 text-sm text-text-secondary whitespace-nowrap">
-                <input type="checkbox" className="accent-accent-cyan" />
-                Open to Multiple
-              </label>
+              {/* Skill chips */}
+              <div className="flex flex-wrap gap-2">
+                {filtered.map((key) => {
+                  const sel = skills.find((s) => s.key === key);
+                  const isDisabled = !sel && skills.length >= MAX_SKILLS;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => toggleSkill(key)}
+                      className={[
+                        'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all disabled:opacity-30',
+                        sel
+                          ? `${SOURCE_COLORS[sel.source]} shadow-[0_0_8px_rgba(78,205,196,0.2)]`
+                          : 'border-[#2a2a2a] text-[#888] bg-[#1a1a1a] hover:border-[#4ECDC4]/40 hover:text-white',
+                      ].join(' ')}
+                    >
+                      {SKILLS[key]?.label ?? key}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Industry */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-[#aaa] uppercase tracking-wider">Industry *</label>
+                <div className="flex gap-3">
+                  <input
+                    value={industry}
+                    onChange={(e) => setIndustry(e.target.value)}
+                    placeholder="Technology / IT Services"
+                    className="flex-1 bg-[#1a1a1a] border border-[#2a2a2a] focus:border-[#4ECDC4] rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-[#444]"
+                  />
+                  <label className="flex items-center gap-2 text-sm text-[#666] whitespace-nowrap cursor-pointer">
+                    <input type="checkbox" className="accent-[#4ECDC4]" />
+                    Open to Multiple
+                  </label>
+                </div>
+              </div>
+
+              {/* Function */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[#aaa] uppercase tracking-wider">Function</label>
+                  <span className="text-xs text-[#555]">Optional</span>
+                </div>
+                <input
+                  value={fn}
+                  onChange={(e) => setFn(e.target.value)}
+                  placeholder="Engineering"
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] focus:border-[#4ECDC4] rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-[#444]"
+                />
+              </div>
             </div>
           </div>
+        </div>
 
-          {/* Function */}
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-text-primary">Function *</label>
-            <input
-              value={fn}
-              onChange={(e) => setFn(e.target.value)}
-              placeholder="Engineering"
-              className="bg-[#252525] border border-[#3a3a3a] focus:border-accent-cyan rounded-lg px-4 py-3 text-text-primary outline-none"
-            />
-          </div>
-
-          <div className="flex justify-between items-center mt-4">
+        {/* Sticky CTA footer */}
+        <div className="border-t border-[#1e1e1e] bg-[#111] px-10 py-4 flex items-center justify-center">
+          <div className="flex items-center justify-between max-w-2xl w-full">
             <button
               type="button"
               onClick={() => router.push('/onboarding/riser/step-1')}
-              className="px-6 py-3 rounded-xl border border-[#3a3a3a] text-text-secondary hover:border-[#555]"
+              className="text-sm text-[#555] hover:text-white transition-colors flex items-center gap-1.5"
             >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
               Back
             </button>
             <button
               type="button"
               onClick={handleContinue}
               disabled={!canContinue}
-              className="bg-accent-cyan text-black font-semibold px-8 py-3 rounded-xl hover:opacity-90 disabled:opacity-40"
+              className="bg-[#4ECDC4] text-[#111] font-bold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] disabled:opacity-40 transition-all text-sm shadow-[0_0_20px_rgba(78,205,196,0.25)] flex items-center gap-2"
             >
               Continue to Review
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Sidebar */}
-      <aside className="w-80 bg-[#111] border-l border-[#222] p-8 hidden lg:flex flex-col gap-6">
+      {/* Right sidebar */}
+      <aside className="w-72 bg-[#0e0e0e] border-l border-[#1a1a1a] px-7 py-8 hidden lg:flex flex-col gap-7">
         <div>
-          <p className="text-xs text-accent-cyan font-semibold uppercase tracking-wider mb-1">Step 2 of 3</p>
-          <p className="text-sm text-text-secondary">Skills + Industry</p>
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-1.5 h-1.5 rounded-sm bg-[#4ECDC4]" />
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#4ECDC4]">Step 2 of 3</p>
+          </div>
+          <p className="text-base font-bold text-white">Skills & Industry</p>
+          <p className="text-xs text-[#555] mt-1">~3 min to complete</p>
         </div>
+
         <div>
-          <p className="text-sm font-semibold text-text-primary mb-1">Skills selected</p>
-          <p className="text-3xl font-bold text-accent-cyan">{skills.length}</p>
-          <p className="text-xs text-text-secondary">/ {MIN_SKILLS}–{MAX_SKILLS}</p>
-          <div className="mt-2 h-1.5 bg-[#333] rounded-full">
-            <div className="h-full bg-accent-cyan rounded-full transition-all" style={{ width: `${Math.min(100, (skills.length / MAX_SKILLS) * 100)}%` }} />
+          <p className="text-xs font-bold text-white mb-2">Skills selected</p>
+          <p className="text-3xl font-extrabold text-[#4ECDC4]">{skills.length}</p>
+          <p className="text-xs text-[#555]">of {MIN_SKILLS}–{MAX_SKILLS} recommended</p>
+          <div className="mt-2 h-1 bg-[#1e1e1e] rounded-sm">
+            <div className="h-full bg-[#4ECDC4] rounded-sm transition-all" style={{ width: `${pct}%` }} />
           </div>
         </div>
-        <div className="bg-[#1a2a2a] rounded-xl p-4">
-          <p className="text-xs font-semibold text-accent-cyan mb-1">AI quality signal</p>
-          <p className="text-xs text-text-secondary">
+
+        <div className="h-px bg-[#1e1e1e]" />
+
+        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4ECDC4] mb-1.5">AI quality signal</p>
+          <p className="text-xs text-[#666] leading-relaxed">
             {skills.length < MIN_SKILLS
-              ? `Add ${MIN_SKILLS - skills.length} more skills to meet the minimum.`
-              : `${skills.length} skills selected. Adding 2–3 more significantly improves trajectory accuracy and Lifter matching quality.`}
+              ? `Add ${MIN_SKILLS - skills.length} more skill${skills.length === MIN_SKILLS - 1 ? '' : 's'} to meet the minimum.`
+              : `${skills.length} skills selected. Adding 2–3 more improves trajectory accuracy.`}
           </p>
         </div>
-        {skills.length >= 3 && (
-          <div className="bg-[#1a2a2a] rounded-xl p-4">
-            <p className="text-xs text-text-secondary">
-              <span className="text-accent-cyan font-semibold">Tip:</span> Skills from multiple sources produce the most accurate trajectories.
-            </p>
-          </div>
-        )}
+
+        <div>
+          <p className="text-xs font-bold text-white mb-2">Why this matters</p>
+          <p className="text-xs text-[#555] leading-relaxed">
+            Skills from multiple sources produce the most accurate trajectories. LinkedIn + manual entries together yield the best results.
+          </p>
+        </div>
       </aside>
     </div>
   );

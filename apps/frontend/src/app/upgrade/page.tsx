@@ -20,7 +20,7 @@ export default async function UpgradePage({ searchParams }: UpgradePageProps) {
           </div>
         )}
         <div>
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-brand)]/10 text-2xl">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-[var(--color-brand)]/10 text-2xl">
             ✨
           </div>
           <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">

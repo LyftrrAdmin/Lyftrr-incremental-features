@@ -79,7 +79,7 @@ export function PricingSection() {
             ].join(" ")}
           >
             Annual
-            <span className="rounded-full bg-[var(--color-accent-cyan)]/20 px-2 py-0.5 text-xs font-bold text-[var(--color-accent-cyan)]">
+            <span className="rounded-md bg-[var(--color-accent-cyan)]/20 px-2 py-0.5 text-xs font-bold text-[var(--color-accent-cyan)]">
               Save 50%
             </span>
           </button>
@@ -104,7 +104,7 @@ export function PricingSection() {
               >
                 {tier.isFeatured && (
                   <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                    <span className="rounded-full bg-[var(--color-accent-cyan)] px-3 py-1 text-xs font-bold text-[#121212]">
+                    <span className="rounded-md bg-[var(--color-accent-cyan)] px-3 py-1 text-xs font-bold text-[#121212]">
                       MOST POPULAR
                     </span>
                   </div>

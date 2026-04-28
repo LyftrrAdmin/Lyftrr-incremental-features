@@ -25,9 +25,9 @@ export function ProgressBar({ step, path }: ProgressBarProps) {
       <p className="text-xs text-text-secondary">
         Step {step} of {total}
       </p>
-      <div className="h-1.5 rounded-full bg-elevated overflow-hidden">
+      <div className="h-1.5 rounded-sm bg-elevated overflow-hidden">
         <div
-          className="h-full rounded-full bg-accent-cyan transition-all duration-300"
+          className="h-full rounded-sm bg-accent-cyan transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>

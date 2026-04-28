@@ -9,17 +9,11 @@ const STAGES = [
 export function HeroSection() {
   return (
     <section className="relative w-full overflow-hidden px-6 py-20 lg:py-28">
-      {/* Pulsing radial glow */}
-      <div
-        aria-hidden
-        className="animate-glow-pulse pointer-events-none absolute -top-40 left-1/3 h-[600px] w-[600px] -translate-x-1/2 rounded-full bg-[var(--color-accent-cyan)]/8 blur-3xl"
-      />
-
       <div className="mx-auto flex max-w-6xl flex-col items-start gap-12 lg:flex-row lg:items-center">
         {/* Left column — staggered reveal */}
         <div className="flex-1">
           <div
-            className="animate-fade-up mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-widest text-[var(--color-accent-cyan)]"
+            className="animate-fade-up mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[var(--color-accent-cyan)]"
             style={{ animationDelay: "0ms" }}
           >
             <span>⚡</span>
@@ -123,9 +117,9 @@ export function HeroSection() {
                     <span className="text-xs font-medium text-[var(--color-text-secondary)]">{stage.label}</span>
                     <span className="text-xs text-[var(--color-text-muted)]">{stage.value}</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-elevated)]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[var(--color-elevated)]">
                     <div
-                      className="animate-bar-expand h-full rounded-full bg-[var(--color-accent-cyan)]"
+                      className="animate-bar-expand h-full rounded-sm bg-[var(--color-accent-cyan)]"
                       style={{
                         width: `${(stage.filled / 5) * 100}%`,
                         animationDelay: `${850 + idx * 180}ms`,

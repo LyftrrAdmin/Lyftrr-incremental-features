@@ -72,7 +72,7 @@ export function AccomplishmentsStep({ onComplete, onBack, defaultValues }: Accom
                 key={tag}
                 type="button"
                 onClick={() => toggleTag(tag)}
-                className={`px-3 py-1 rounded-full text-sm border transition-colors ${
+                className={`px-3 py-1 rounded-lg text-sm border transition-colors ${
                   selectedTags.includes(tag)
                     ? 'bg-accent-cyan text-black border-accent-cyan'
                     : 'bg-card border-elevated text-text-secondary hover:border-accent-cyan'
@@ -88,7 +88,7 @@ export function AccomplishmentsStep({ onComplete, onBack, defaultValues }: Accom
           <p className="text-sm font-medium text-text-primary">Certifications</p>
           {certifications.map((cert, i) => (
             <div key={i} className="flex items-center gap-2">
-              <span className="text-sm text-text-primary bg-card px-3 py-1 rounded-full">{cert}</span>
+              <span className="text-sm text-text-primary bg-card px-3 py-1 rounded-md">{cert}</span>
               <button
                 type="button"
                 onClick={() => setCertifications((prev) => prev.filter((_, idx) => idx !== i))}

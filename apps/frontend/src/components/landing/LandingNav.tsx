@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NavAuthSection } from "./NavAuthSection";
 
 export function LandingNav() {
   return (
@@ -11,15 +12,9 @@ export function LandingNav() {
         <Link href="#features" className="hover:text-white transition-colors">Discover</Link>
         <Link href="#features" className="hover:text-white transition-colors">For Lifters</Link>
         <Link href="#pricing" className="hover:text-white transition-colors">Pricing</Link>
-        <Link href="/sign-in" className="hover:text-white transition-colors">Sign In</Link>
       </div>
 
-      <Link
-        href="/auth"
-        className="rounded-lg bg-[var(--color-accent-cyan)] px-4 py-2 text-sm font-semibold text-[#121212] hover:opacity-90 transition-opacity"
-      >
-        Get Started
-      </Link>
+      <NavAuthSection />
     </nav>
   );
 }

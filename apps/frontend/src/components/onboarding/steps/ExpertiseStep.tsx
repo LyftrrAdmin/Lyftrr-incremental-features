@@ -52,7 +52,7 @@ export function ExpertiseStep({ onComplete, onBack, defaultValues }: ExpertiseSt
                   type="button"
                   disabled={isDisabled}
                   onClick={() => toggleArea(key)}
-                  className={`px-3 py-1 rounded-full text-sm border transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                  className={`px-3 py-1 rounded-lg text-sm border transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
                     isSelected
                       ? 'bg-accent-cyan text-black border-accent-cyan'
                       : 'bg-card border-elevated text-text-secondary hover:border-accent-cyan'
