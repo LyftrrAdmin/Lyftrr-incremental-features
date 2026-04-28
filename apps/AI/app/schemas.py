@@ -1,6 +1,6 @@
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AlternateTitles(BaseModel):
@@ -43,6 +43,46 @@ class TrajectorySearchResponse(BaseModel):
 class TrajectoryDetailResponse(BaseModel):
     trajectory_id: str
     document: dict[str, Any]
+
+
+class TrajectoryBatchRequest(BaseModel):
+    """Fetch full catalog rows by primary key (same shape as legacy RAG ``sources``)."""
+
+    trajectory_ids: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=50,
+        description="One or more trajectory_id values from the catalog.",
+    )
+
+    @field_validator("trajectory_ids")
+    @classmethod
+    def _non_empty_ids(cls, v: List[str]) -> List[str]:
+        out = [x.strip() for x in v if x and str(x).strip()]
+        if not out:
+            raise ValueError("at least one non-empty trajectory_id is required")
+        return out
+
+
+class TrajectorySourcesResponse(BaseModel):
+    """Batch lookup: full TrajectorySearchItem list (includes embedded ``document``)."""
+
+    retrieval_count: int = Field(
+        ...,
+        description="Number of paths returned (matches ``len(sources)``).",
+    )
+    sources: List[TrajectorySearchItem] = Field(default_factory=list)
+
+
+class TrajectoryRAGHit(BaseModel):
+    """One retrieved or generated path referenced by the RAG answer (compact client payload)."""
+
+    trajectory_id: str
+    is_generated: bool = False
+    score: float = Field(
+        0.0,
+        description="Match strength 0–1 for catalog hits; 0.0 for on-demand generated paths.",
+    )
 
 
 class TrajectoryRAGRequest(BaseModel):
@@ -102,7 +142,10 @@ class TrajectoryRAGResponse(BaseModel):
     answer: str
     model: Optional[str] = None
     retrieval_count: int = 0
-    sources: List[TrajectorySearchItem] = Field(default_factory=list)
+    trajectories: List[TrajectoryRAGHit] = Field(
+        default_factory=list,
+        description="Paths used as CONTEXT for the answer (ids + match score only).",
+    )
     context_format: Literal["toon", "plain"] = Field(
         default="toon",
         description="Format used for the retrieval CONTEXT block sent to the LLM.",

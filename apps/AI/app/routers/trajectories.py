@@ -7,14 +7,25 @@ from ..config import get_settings
 from ..db import get_pool
 from ..llm.factory import get_chat_provider
 from ..schemas import (
+    TrajectoryBatchRequest,
     TrajectoryDetailResponse,
+    TrajectoryRAGHit,
     TrajectoryRAGRequest,
     TrajectoryRAGResponse,
+    TrajectorySearchItem,
     TrajectorySearchResponse,
+    TrajectorySourcesResponse,
 )
 from ..services.query_normalize import rag_level_hints
 from ..services.rag_toon_context import build_rag_context_block
-from ..services.trajectory_retrieval import _document_payload, fetch_trajectory_search
+from ..services.trajectory_generation import generate_trajectory_document
+from ..services.trajectory_persist import upsert_trajectory_document
+from ..services.trajectory_retrieval import (
+    _document_payload,
+    fetch_trajectories_by_ids,
+    fetch_trajectory_search,
+    trajectory_item_from_document,
+)
 
 router = APIRouter(prefix="/trajectories", tags=["trajectories"])
 
@@ -42,6 +53,28 @@ _TOON_CONTEXT_HINT = (
 )
 
 
+def _rag_hit_score(rank: float, *, is_generated: bool) -> float:
+    if is_generated:
+        return 0.0
+    r = float(rank or 0.0)
+    return round(min(max(r, 0.0), 100.0) / 100.0, 4)
+
+
+def _rag_trajectory_hits(sources: List[TrajectorySearchItem]) -> List[TrajectoryRAGHit]:
+    out: List[TrajectoryRAGHit] = []
+    for item in sources:
+        doc = item.document or {}
+        gen = bool(doc.get("is_generated"))
+        out.append(
+            TrajectoryRAGHit(
+                trajectory_id=item.trajectory_id,
+                is_generated=gen,
+                score=_rag_hit_score(item.rank, is_generated=gen),
+            )
+        )
+    return out
+
+
 @router.get("/search", response_model=TrajectorySearchResponse)
 async def search_trajectories(
     q: Optional[str] = Query(None, description="Full-text + title / alias matching"),
@@ -64,6 +97,20 @@ async def search_trajectories(
             include_embedding_text=False,
         )
     return TrajectorySearchResponse(query=q_trim, count=len(results), results=results)
+
+
+@router.post("/batch", response_model=TrajectorySourcesResponse)
+async def batch_trajectories(body: TrajectoryBatchRequest):
+    """Return full trajectory rows (legacy RAG ``sources`` shape) for one or more ids."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        by_id = await fetch_trajectories_by_ids(conn, body.trajectory_ids)
+    sources: List[TrajectorySearchItem] = []
+    for tid in body.trajectory_ids:
+        item = by_id.get(tid)
+        if item is not None:
+            sources.append(item)
+    return TrajectorySourcesResponse(retrieval_count=len(sources), sources=sources)
 
 
 @router.post("/rag", response_model=TrajectoryRAGResponse)
@@ -93,6 +140,30 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
             limit=body.limit,
             include_embedding_text=True,
         )
+
+    if not sources and q_trim:
+        chat = get_chat_provider()
+        try:
+            doc = await generate_trajectory_document(body.q, chat)
+        except httpx.HTTPError as e:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Could not reach LLM for trajectory generation ({prov}): {e!s}",
+            ) from e
+        except ValueError as e:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Trajectory generation returned invalid data: {e!s}",
+            ) from e
+        async with pool.acquire() as conn:
+            await upsert_trajectory_document(conn, doc, is_generated=True)
+        sources = [trajectory_item_from_document(doc, 0.0)]
+        et = (doc.get("embedding_text") or "").strip()
+        title = str(doc.get("title") or "")
+        subt = str(doc.get("subtitle") or "")
+        chunk = et if et else f"{title}. {subt}".strip()
+        tid = str(doc["trajectory_id"])
+        chunks = [f"[{tid}] {chunk}"]
 
     context_body, token_stats = build_rag_context_block(
         sources,
@@ -147,7 +218,7 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         answer=answer,
         model=model_name,
         retrieval_count=len(sources),
-        sources=sources,
+        trajectories=_rag_trajectory_hits(sources),
         context_format=body.context_format,
         token_stats=token_stats,
     )

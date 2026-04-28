@@ -156,6 +156,8 @@ if [[ "$INIT_SQL" == true ]]; then
   echo "Applying infra/sql/*.sql via compose exec postgres..."
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/bootstrap-pgvector.sql"
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/002_career_trajectories.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/003_career_trajectories_title_trgm.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/004_career_trajectories_is_generated.sql"
 fi
 
 echo "Building and starting postgres + ai (backend/frontend are not started unless you omit service names globally)..."
