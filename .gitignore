@@ -60,3 +60,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 apps/AI/.venv/
+
+vitest.config.*.timestamp*
+
+# Playwright MCP debug artifacts
+.playwright-mcp/

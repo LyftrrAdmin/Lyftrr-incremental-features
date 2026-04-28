@@ -1,0 +1,68 @@
+import Link from "next/link";
+
+const LINKS = {
+  Product: [
+    { label: "Discover", href: "#" },
+    { label: "Rise", href: "#pricing" },
+    { label: "For a Riser", href: "#" },
+    { label: "For a Lifter", href: "#" },
+    { label: "Roadmap", href: "#" },
+  ],
+  Company: [
+    { label: "About", href: "#" },
+    { label: "Blog", href: "#" },
+    { label: "Careers", href: "#" },
+    { label: "Contact", href: "#" },
+  ],
+  Legal: [
+    { label: "Privacy", href: "#" },
+    { label: "Terms", href: "#" },
+    { label: "GDPR", href: "#" },
+    { label: "DPDPA", href: "#" },
+  ],
+};
+
+export function LandingFooter() {
+  return (
+    <footer className="w-full border-t border-white/8 bg-[var(--color-base)] px-6 py-12">
+      <div className="mx-auto max-w-6xl">
+        <div className="grid gap-10 sm:grid-cols-4">
+          {/* Brand */}
+          <div>
+            <p className="mb-2 text-lg font-extrabold tracking-tight text-[var(--color-accent-cyan)]">
+              LYFTRR™
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
+              AI-powered career growth.<br />Built for India&apos;s professionals.
+            </p>
+          </div>
+
+          {/* Link columns */}
+          {Object.entries(LINKS).map(([category, links]) => (
+            <div key={category}>
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+                {category}
+              </p>
+              <ul className="space-y-2">
+                {links.map((link) => (
+                  <li key={link.label}>
+                    <Link
+                      href={link.href}
+                      className="text-sm text-[var(--color-text-secondary)] hover:text-white transition-colors"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-10 border-t border-white/8 pt-6 text-center text-xs text-[var(--color-text-muted)]">
+          © 2026 LYFTRR · lyftrr.com
+        </div>
+      </div>
+    </footer>
+  );
+}
