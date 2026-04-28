@@ -52,6 +52,42 @@ def _parse_date(val: object) -> Optional[date]:
     return date.fromisoformat(str(val))
 
 
+def _scalar_text(val: Any, *, list_join: str = ", ") -> Optional[str]:
+    """LLM JSON sometimes returns a list (e.g. multiple industries) — DB text columns need a string."""
+    if val is None:
+        return None
+    if isinstance(val, str):
+        s = val.strip()
+        return s or None
+    if isinstance(val, list):
+        parts = [str(x).strip() for x in val if x is not None and str(x).strip()]
+        return list_join.join(parts) if parts else None
+    return str(val).strip() or None
+
+
+def _text_array(val: Any) -> list[str]:
+    """Normalize tags / search_keywords to text[]."""
+    if val is None:
+        return []
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if x is not None and str(x).strip()]
+    if isinstance(val, str) and val.strip():
+        return [val.strip()]
+    s = str(val).strip()
+    return [s] if s else []
+
+
+def _source_attribution_param(val: Any) -> Any:
+    """Column may be text or text[] depending on schema — match seeded rows (usually list of strings)."""
+    if val is None:
+        return None
+    if isinstance(val, list):
+        return [str(x) for x in val if x is not None and str(x).strip()]
+    if isinstance(val, str) and val.strip():
+        return [val.strip()]
+    return [str(val)]
+
+
 UPSERT_SQL = """
 INSERT INTO career_trajectories (
   trajectory_id, version, title, subtitle, created_date, last_updated,
@@ -161,23 +197,23 @@ async def upsert_trajectory_document(
         _parse_date(row.get("created_date")),
         _parse_date(row.get("last_updated")),
         row.get("data_confidence_score"),
-        row.get("source_attribution"),
-        row.get("tags"),
-        row.get("industry"),
-        row.get("industry_sub_sector"),
-        row.get("function"),
-        row.get("function_specialization"),
-        row.get("transition_type"),
-        row.get("career_stage"),
-        row.get("difficulty"),
+        _source_attribution_param(row.get("source_attribution")),
+        _text_array(row.get("tags")),
+        _scalar_text(row.get("industry")),
+        _scalar_text(row.get("industry_sub_sector")),
+        _scalar_text(row.get("function")),
+        _scalar_text(row.get("function_specialization")),
+        _scalar_text(row.get("transition_type")),
+        _scalar_text(row.get("career_stage")),
+        _scalar_text(row.get("difficulty")),
         row.get("total_duration_months_min"),
         row.get("total_duration_months_max"),
-        sr.get("title"),
-        tr.get("title"),
+        _scalar_text(sr.get("title")),
+        _scalar_text(tr.get("title")),
         start_aliases,
         target_aliases,
-        row.get("search_keywords"),
-        row.get("embedding_text"),
+        _text_array(row.get("search_keywords")),
+        _scalar_text(row.get("embedding_text"), list_join=" "),
         document_json,
     )
     if await career_trajectories_has_is_generated(conn):
