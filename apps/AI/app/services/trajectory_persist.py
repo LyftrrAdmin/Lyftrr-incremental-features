@@ -8,6 +8,8 @@ from typing import Any, Optional
 
 import asyncpg
 
+from .pg_schema import career_trajectories_has_is_generated
+
 
 def build_search_blob(row: dict[str, Any]) -> str:
     """Concatenate searchable text for ``search_tsv`` (same logic as seed_trajectories)."""
@@ -93,6 +95,49 @@ ON CONFLICT (trajectory_id) DO UPDATE SET
   search_tsv = EXCLUDED.search_tsv
 """
 
+# Same row shape as seed_trajectories / pre-004 schema (no ``is_generated`` column).
+UPSERT_SQL_LEGACY = """
+INSERT INTO career_trajectories (
+  trajectory_id, version, title, subtitle, created_date, last_updated,
+  data_confidence_score, source_attribution, tags,
+  industry, industry_sub_sector, function, function_specialization,
+  transition_type, career_stage, difficulty,
+  total_duration_months_min, total_duration_months_max,
+  start_title, target_title, start_aliases, target_aliases,
+  search_keywords, embedding_text, document, search_tsv
+) VALUES (
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+  $19, $20, $21::text[], $22::text[], $23::text[], $24, $25::jsonb,
+  to_tsvector('english', $26::text)
+)
+ON CONFLICT (trajectory_id) DO UPDATE SET
+  version = EXCLUDED.version,
+  title = EXCLUDED.title,
+  subtitle = EXCLUDED.subtitle,
+  created_date = EXCLUDED.created_date,
+  last_updated = EXCLUDED.last_updated,
+  data_confidence_score = EXCLUDED.data_confidence_score,
+  source_attribution = EXCLUDED.source_attribution,
+  tags = EXCLUDED.tags,
+  industry = EXCLUDED.industry,
+  industry_sub_sector = EXCLUDED.industry_sub_sector,
+  function = EXCLUDED.function,
+  function_specialization = EXCLUDED.function_specialization,
+  transition_type = EXCLUDED.transition_type,
+  career_stage = EXCLUDED.career_stage,
+  difficulty = EXCLUDED.difficulty,
+  total_duration_months_min = EXCLUDED.total_duration_months_min,
+  total_duration_months_max = EXCLUDED.total_duration_months_max,
+  start_title = EXCLUDED.start_title,
+  target_title = EXCLUDED.target_title,
+  start_aliases = EXCLUDED.start_aliases,
+  target_aliases = EXCLUDED.target_aliases,
+  search_keywords = EXCLUDED.search_keywords,
+  embedding_text = EXCLUDED.embedding_text,
+  document = EXCLUDED.document,
+  search_tsv = EXCLUDED.search_tsv
+"""
+
 
 async def upsert_trajectory_document(
     conn: asyncpg.Connection,
@@ -108,8 +153,7 @@ async def upsert_trajectory_document(
     target_aliases = [str(x) for x in (tr.get("alternate_titles") or [])]
     search_blob = build_search_blob(row)
     document_json = json.dumps(row, ensure_ascii=False, default=str)
-    await conn.execute(
-        UPSERT_SQL,
+    params = (
         tid,
         row.get("version"),
         row["title"],
@@ -135,7 +179,9 @@ async def upsert_trajectory_document(
         row.get("search_keywords"),
         row.get("embedding_text"),
         document_json,
-        is_generated,
-        search_blob,
     )
+    if await career_trajectories_has_is_generated(conn):
+        await conn.execute(UPSERT_SQL, *params, is_generated, search_blob)
+    else:
+        await conn.execute(UPSERT_SQL_LEGACY, *params, search_blob)
     return tid

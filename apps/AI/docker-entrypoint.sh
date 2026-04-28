@@ -1,0 +1,51 @@
+#!/bin/sh
+# Apply idempotent SQL from /app/migrations/sql before starting the API (Docker Compose / prod).
+# Requires postgresql-client (psql). Set SKIP_DB_MIGRATIONS=1 to bypass.
+
+set -e
+
+if [ "${SKIP_DB_MIGRATIONS:-}" = "true" ] || [ "${SKIP_DB_MIGRATIONS:-}" = "1" ]; then
+  exec "$@"
+fi
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  exec "$@"
+fi
+
+MIG_DIR="${MIGRATIONS_DIR:-/app/migrations/sql}"
+if [ ! -d "$MIG_DIR" ]; then
+  exec "$@"
+fi
+
+echo "Waiting for database (pg_isready)..."
+i=0
+while [ "$i" -lt 60 ]; do
+  if pg_isready -d "$DATABASE_URL" >/dev/null 2>&1; then
+    echo "Database is accepting connections."
+    break
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+if ! pg_isready -d "$DATABASE_URL" >/dev/null 2>&1; then
+  echo "error: database not reachable after 60s (check DATABASE_URL)." >&2
+  exit 1
+fi
+
+# Order matters: extensions → table → indexes → optional columns.
+for f in \
+  bootstrap-pgvector.sql \
+  002_career_trajectories.sql \
+  003_career_trajectories_title_trgm.sql \
+  004_career_trajectories_is_generated.sql
+do
+  p="$MIG_DIR/$f"
+  if [ -f "$p" ]; then
+    echo "Applying migration: $f"
+    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$p"
+  else
+    echo "warning: migration file not found: $p (skipping)" >&2
+  fi
+done
+
+exec "$@"

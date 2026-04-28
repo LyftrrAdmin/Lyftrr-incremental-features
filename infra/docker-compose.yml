@@ -67,8 +67,9 @@ services:
   ai:
     profiles: ["ai"]
     build:
-      context: ../apps/AI
-      dockerfile: Dockerfile
+      # Repo root so the image can COPY infra/sql for startup migrations.
+      context: ..
+      dockerfile: apps/AI/Dockerfile
     ports:
       - "${AI_PORT:-8000}:8000"
     env_file:
