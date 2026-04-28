@@ -67,7 +67,10 @@ class Settings(BaseSettings):
     # Search: max rows pulled from SQL before rapidfuzz rerank (lower = faster, tighter recall).
     search_candidate_cap: int = 120
     # RAG: skip tiktoken JSON vs TOON stats (saves ~2× tokenization per /rag request).
-    rag_toon_token_stats: bool = True
+    rag_toon_token_stats: bool = False
+    # RAG: if best retrieval rank is below this (0–100), discard hits and generate (same as empty).
+    # Default 0 = only generate when retrieval returns no rows. Set e.g. 40 to also replace weak matches.
+    trajectory_rag_min_rank: float = 0.0
 
 @lru_cache
 def get_settings() -> Settings:

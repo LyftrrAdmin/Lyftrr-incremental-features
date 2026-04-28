@@ -47,6 +47,11 @@ _JUNIOR_TO_MGMT_NOTE = (
     "experience first—use only facts supported by CONTEXT."
 )
 
+_BRIEF_ANSWER_HINT = (
+    "\n\nBrevity: Keep the answer under ~200 words unless the user clearly needs a numbered list. "
+    "Prefer short paragraphs or bullets; skip preamble."
+)
+
 _TOON_CONTEXT_HINT = (
     "\nWhen CONTEXT is in TOON (Token-Oriented Object Notation), keys are indented; "
     "arrays of paths use explicit length and table headers — read rows as structured career records."
@@ -141,10 +146,20 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
             include_embedding_text=True,
         )
 
-    if not sources and q_trim:
+    query_effective = (q_trim or body.q.strip()).strip()
+    eff_min = (
+        body.min_rank
+        if body.min_rank is not None
+        else settings.trajectory_rag_min_rank
+    )
+    if sources and eff_min > 0 and float(sources[0].rank or 0) < eff_min:
+        sources = []
+        chunks = []
+
+    if not sources and query_effective:
         chat = get_chat_provider()
         try:
-            doc = await generate_trajectory_document(body.q, chat)
+            doc = await generate_trajectory_document(query_effective, chat)
         except httpx.HTTPError as e:
             raise HTTPException(
                 status_code=502,
@@ -165,17 +180,20 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
         tid = str(doc["trajectory_id"])
         chunks = [f"[{tid}] {chunk}"]
 
+    want_stats = body.include_token_stats or settings.rag_toon_token_stats
     context_body, token_stats = build_rag_context_block(
         sources,
         chunks,
         context_format=body.context_format,
         token_encoding=settings.rag_token_metric_encoding,
-        include_token_stats=settings.rag_toon_token_stats,
+        include_token_stats=want_stats,
+        slim_rows=not body.full_documents_in_context,
     )
     junior_ic, wants_mgmt = rag_level_hints(body.q)
     level_note = _JUNIOR_TO_MGMT_NOTE if (junior_ic and wants_mgmt) else ""
+    brief_note = _BRIEF_ANSWER_HINT if body.brief_answer else ""
     user_content = (
-        f"CONTEXT:\n{context_body}\n\nUSER QUESTION:\n{body.q.strip()}{level_note}"
+        f"CONTEXT:\n{context_body}\n\nUSER QUESTION:\n{body.q.strip()}{level_note}{brief_note}"
     )
     system_text = _RAG_SYSTEM + (
         _TOON_CONTEXT_HINT if body.context_format == "toon" else ""
@@ -214,13 +232,13 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
     else:
         model_name = None
     return TrajectoryRAGResponse(
-        query=q_trim or body.q.strip(),
+        query=query_effective,
         answer=answer,
         model=model_name,
         retrieval_count=len(sources),
         trajectories=_rag_trajectory_hits(sources),
         context_format=body.context_format,
-        token_stats=token_stats,
+        token_stats=token_stats if want_stats else None,
     )
 
 

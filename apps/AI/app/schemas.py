@@ -86,7 +86,7 @@ class TrajectoryRAGHit(BaseModel):
 
 
 class TrajectoryRAGRequest(BaseModel):
-    """Retrieve trajectories with the same filters as /search, then answer with Ollama."""
+    """Retrieve trajectories with the same filters as /search, then answer with the chat LLM."""
 
     q: str = Field(..., min_length=1, description="Search query — also passed to the LLM")
     industry: Optional[str] = None
@@ -100,6 +100,29 @@ class TrajectoryRAGRequest(BaseModel):
             "How to serialize retrieved paths into the LLM prompt: "
             "`toon` uses Token-Oriented Object Notation (fewer tokens than JSON); "
             "`plain` joins embedding excerpts with --- separators."
+        ),
+    )
+    brief_answer: bool = Field(
+        default=False,
+        description="Ask the model for a shorter answer (lower output tokens / cost).",
+    )
+    include_token_stats: bool = Field(
+        default=False,
+        description="Include JSON vs TOON tiktoken stats in the response (extra CPU; omit for smaller payloads).",
+    )
+    min_rank: Optional[float] = Field(
+        default=None,
+        description=(
+            "Override env TRAJECTORY_RAG_MIN_RANK: if the best hit ranks below this (0–100), "
+            "discard it and generate a new trajectory like /orchestrate miss. "
+            "Use 0 to disable weak-hit replacement."
+        ),
+    )
+    full_documents_in_context: bool = Field(
+        default=False,
+        description=(
+            "If true, include full catalog JSON in the LLM CONTEXT (very large). "
+            "Default false: only ids, titles, tags, rank, and embedding excerpt — much cheaper."
         ),
     )
 
