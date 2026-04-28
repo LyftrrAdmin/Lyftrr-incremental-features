@@ -13,7 +13,7 @@ export function StepTransition({ children, direction }: StepTransitionProps) {
     : 'animate-slide-in-left';
 
   return (
-    <div className={`transition-all duration-200 ease-in-out ${translateClass}`}>
+    <div className={`flex-1 flex flex-col transition-all duration-200 ease-in-out ${translateClass}`}>
       {children}
     </div>
   );

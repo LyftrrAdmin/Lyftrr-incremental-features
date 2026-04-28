@@ -7,23 +7,28 @@ import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
+import { paymentsRouter } from './routes/payments';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
+import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { callbackRouter } from './routes/auth/callback';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
 import { schedulePlanSelectionsCleanup } from './workers';
+import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 
 const app = express();
 
-const ALLOWED_ORIGINS = (process.env['FRONTEND_URL'] || 'http://localhost:3000')
+const ALLOWED_ORIGINS = (config.FRONTEND_URL)
   .split(',')
   .map((o) => o.trim());
 
-// Webhook route must use raw body BEFORE global express.json() — required for Svix signature verification
+// Webhook routes must use raw body BEFORE global express.json()
+// Required for HMAC/Svix signature verification
 app.use('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookRouter);
+app.use('/api/webhooks/razorpay', express.raw({ type: 'application/json' }), razorpayWebhookRouter);
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -34,14 +39,15 @@ app.use(cors({
 }));
 app.use(express.json());
 
-// Middleware order required:
+// Middleware order:
 // 1. Logging — generates reqId on every request (must run first)
-// 2. Health — must not be rate-limited (plain infra check)
-// 3. Rate limit — default general limit after health bypass
+// 2. Health — must not be rate-limited
+// 3. Rate limit — applied to all API routes
 app.use(loggingMiddleware);
 app.use('/health', healthRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
+app.use('/api/payments', paymentsRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
@@ -56,7 +62,16 @@ async function bootstrap() {
   });
   await ensureAuditTrigger(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
+
   schedulePlanSelectionsCleanup(getDb());
+
+  // Start BullMQ trajectory worker (connects to Redis, processes trajectory_jobs queue)
+  try {
+    startTrajectoryWorker();
+    console.log('[lyftrr-api] trajectory worker started');
+  } catch (err) {
+    console.warn('[lyftrr-api] trajectory worker failed to start (Redis may not be running)', err);
+  }
 
   server = app.listen(config.PORT, () => {
     console.log(`[lyftrr-api] running on port ${config.PORT}`);

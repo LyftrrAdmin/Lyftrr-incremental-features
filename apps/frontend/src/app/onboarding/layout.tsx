@@ -29,12 +29,16 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
     }
   });
 
+  const showProgress = snapshot.step > 0 && !!snapshot.path;
+
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      <header className="w-full px-6 pt-6">
-        <ProgressBar step={snapshot.step} path={snapshot.path} />
-      </header>
-      <main className="flex-1 flex items-center justify-center px-6 py-8">
+      {showProgress && (
+        <header className="w-full px-6 pt-6">
+          <ProgressBar step={snapshot.step} path={snapshot.path} />
+        </header>
+      )}
+      <main className="flex-1 flex flex-col min-h-0">
         <StepTransition direction={navDirectionRef.current}>
           {children}
         </StepTransition>
