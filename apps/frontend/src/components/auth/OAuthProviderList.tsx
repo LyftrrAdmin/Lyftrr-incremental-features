@@ -93,7 +93,7 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
       {PROVIDERS.map(({ id, label, recommended, icon, className, textClass }) => (
         <div key={id} className="relative">
           {recommended && (
-            <span className="absolute -top-2.5 right-3 z-10 rounded-full bg-[#22c55e] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            <span className="absolute -top-2.5 right-3 z-10 rounded-md bg-[#22c55e] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
               Recommended
             </span>
           )}

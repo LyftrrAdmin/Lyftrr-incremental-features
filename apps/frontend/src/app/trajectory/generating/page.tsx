@@ -159,9 +159,9 @@ export default function TrajectoryGeneratingPage() {
       </div>
 
       {/* Progress bar */}
-      <div className="w-full max-w-sm h-1.5 bg-[#2a2a2a] rounded-full mb-5 overflow-hidden">
+      <div className="w-full max-w-sm h-1.5 bg-[#2a2a2a] rounded-sm mb-5 overflow-hidden">
         <div
-          className="h-full rounded-full transition-all duration-500"
+          className="h-full rounded-sm transition-all duration-500"
           style={{
             width: `${progress}%`,
             background: 'linear-gradient(to right, #06b6d4, #a855f7)',

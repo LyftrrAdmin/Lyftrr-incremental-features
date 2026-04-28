@@ -14,11 +14,11 @@ export function AuthPanel() {
         <h2 className="mb-6 text-3xl font-bold tracking-tight text-white">Welcome</h2>
 
         {/* Sign Up / Sign In toggle */}
-        <div className="mb-8 flex rounded-full bg-[var(--color-elevated)] p-1">
+        <div className="mb-8 flex rounded-xl bg-[var(--color-elevated)] p-1">
           <button
             onClick={() => setTab("signup")}
             className={[
-              "flex-1 rounded-full py-2 text-sm font-semibold transition-all",
+              "flex-1 rounded-lg py-2 text-sm font-semibold transition-all",
               tab === "signup"
                 ? "bg-[var(--color-accent-cyan)] text-[#121212]"
                 : "text-[var(--color-text-secondary)] hover:text-white",
@@ -29,7 +29,7 @@ export function AuthPanel() {
           <button
             onClick={() => setTab("signin")}
             className={[
-              "flex-1 rounded-full py-2 text-sm font-semibold transition-all",
+              "flex-1 rounded-lg py-2 text-sm font-semibold transition-all",
               tab === "signin"
                 ? "bg-[var(--color-accent-cyan)] text-[#121212]"
                 : "text-[var(--color-text-secondary)] hover:text-white",

@@ -43,7 +43,7 @@ export default function AuthPage() {
             {BADGES.map((badge) => (
               <span
                 key={badge}
-                className="rounded-full border border-white/20 px-5 py-2 text-xs font-medium text-[var(--color-text-secondary)]"
+                className="rounded-lg border border-white/20 px-5 py-2 text-xs font-medium text-[var(--color-text-secondary)]"
               >
                 {badge}
               </span>

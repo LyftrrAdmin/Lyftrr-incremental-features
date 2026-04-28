@@ -20,10 +20,21 @@ interface VerificationStep {
 
 const INITIAL_STEPS: VerificationStep[] = [
   { label: 'LinkedIn Cross-reference', description: 'Profile data matches LinkedIn public profile', status: 'in_progress', badge: '' },
-  { label: 'Experience Validation', description: 'Verifying work history and certifications', status: 'pending', badge: '2-4 hours' },
-  { label: 'Reference Check (optional)', description: 'Peer endorsement from a colleague', status: 'pending', badge: '~24 hours' },
-  { label: 'Onboarding Complete', description: 'Your profile is live and visible to Risers', status: 'pending', badge: '' },
+  { label: 'Experience Validation',    description: 'Verifying work history and certifications',   status: 'pending',     badge: '2–4 hours' },
+  { label: 'Reference Check',          description: 'Peer endorsement from a colleague (optional)', status: 'pending',    badge: '~24 hours' },
+  { label: 'Onboarding Complete',      description: 'Your profile is live and visible to Risers',   status: 'pending',    badge: '' },
 ];
+
+const STATUS_BG: Record<StepStatus, string> = {
+  complete:    'bg-green-500',
+  in_progress: 'bg-amber-500',
+  pending:     'bg-[#2a2a2a]',
+};
+const STATUS_TEXT: Record<StepStatus, string> = {
+  complete:    'text-green-400',
+  in_progress: 'text-amber-400',
+  pending:     'text-[#555]',
+};
 
 export default function LifterVerificationPage() {
   const { store, userId } = useHydrateOnboardingStore();
@@ -39,7 +50,6 @@ export default function LifterVerificationPage() {
 
   useEffect(() => {
     if (!store || !userId || submitted) return;
-
     const { lifterData, path } = state;
 
     async function submit() {
@@ -52,11 +62,10 @@ export default function LifterVerificationPage() {
         if (!res.ok) throw new Error('Submission failed');
         store!.clearStorage();
 
-        // Simulate LinkedIn cross-reference completing instantly
         setTimeout(() => {
           setSteps((prev) =>
             prev.map((s, i) => {
-              if (i === 0) return { ...s, status: 'complete', badge: 'Complete' };
+              if (i === 0) return { ...s, status: 'complete', badge: 'Done' };
               if (i === 3) return { ...s, status: 'complete', badge: 'Done' };
               if (i === 1) return { ...s, status: 'in_progress' };
               return s;
@@ -75,99 +84,166 @@ export default function LifterVerificationPage() {
 
   if (!store || !userId) return null;
 
-  const statusDot: Record<StepStatus, string> = {
-    complete:    'bg-green-500',
-    in_progress: 'bg-amber-500',
-    pending:     'bg-[#444]',
-  };
-  const statusIcon: Record<StepStatus, string> = {
-    complete:    '✓',
-    in_progress: '~',
-    pending:     '',
-  };
-  const statusTextColor: Record<StepStatus, string> = {
-    complete:    'text-green-400',
-    in_progress: 'text-amber-400',
-    pending:     'text-text-secondary',
-  };
-
   return (
-    <div className="flex-1 flex bg-[#1a1a1a]">
-      {/* Main */}
-      <div className="flex-1 overflow-y-auto px-10 py-8">
-        {/* Progress */}
-        <div className="flex items-center gap-3 mb-8 text-sm">
-          <span className="w-5 h-5 rounded-full bg-green-500 text-black flex items-center justify-center text-xs">✓</span>
-          <span className="text-text-secondary">Background</span>
-          <div className="h-0.5 flex-1 bg-green-500" />
-          <span className="w-5 h-5 rounded-full bg-green-500 text-black flex items-center justify-center text-xs">✓</span>
-          <span className="text-text-secondary">Expertise</span>
-          <div className="h-0.5 flex-1 bg-amber-500" />
-          <span className="w-6 h-6 rounded-full bg-amber-500 text-black flex items-center justify-center text-xs font-bold">3</span>
-          <span className="text-amber-400 font-medium">Verification</span>
-        </div>
+    <div className="flex-1 flex bg-[#111]">
+      {/* Main content */}
+      <div className="flex-1 flex flex-col min-h-0">
 
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-white mb-2">Verification in Progress</h1>
-          <p className="text-sm text-text-secondary">We're verifying your profile. You can proceed while this completes.</p>
-        </div>
-
-        {/* Status Cards */}
-        <div className="flex flex-col gap-3 mb-6">
-          {steps.map((step, i) => (
-            <div
-              key={step.label}
-              className="bg-[#252525] border border-[#333] rounded-xl px-6 py-4 flex items-center justify-between"
-            >
-              <div className="flex items-center gap-4">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white ${statusDot[step.status]}`}>
-                  {step.status !== 'pending' ? statusIcon[step.status] : i + 1}
+        {/* Progress header */}
+        <div className="border-b border-[#222] bg-[#111] px-10 py-4">
+          <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
+            {[
+              { num: 1, label: 'Background',    done: true,  active: false },
+              { num: 2, label: 'Expertise',     done: true,  active: false },
+              { num: 3, label: 'Verification',  done: false, active: true  },
+            ].map((step, i) => (
+              <div key={step.num} className="flex items-center gap-0">
+                <div className="flex items-center gap-2">
+                  <div className={[
+                    'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
+                    step.done ? 'bg-amber-500 text-[#111]' : step.active ? 'bg-amber-500 text-[#111]' : 'bg-[#222] text-[#555]',
+                  ].join(' ')}>
+                    {step.done ? '✓' : step.num}
+                  </div>
+                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-[#555]'].join(' ')}>
+                    {step.label}
+                  </span>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-text-primary">{step.label}</p>
-                  <p className="text-xs text-text-secondary">{step.description}</p>
-                </div>
+                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-[#2a2a2a]'].join(' ')} />}
               </div>
-              {step.badge && (
-                <span className={`text-sm font-medium ${statusTextColor[step.status]}`}>{step.badge}</span>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* Notice */}
-        <div className="border border-amber-500/40 bg-amber-500/10 rounded-xl px-6 py-4 mb-6 text-center">
-          <p className="text-sm text-amber-400">
-            You can proceed while verification completes. Your profile will be fully active once all steps are verified.
-          </p>
-        </div>
-
-        <button
-          onClick={() => router.push('/home')}
-          className="w-full bg-amber-500 text-black font-bold py-4 rounded-xl text-lg hover:opacity-90 transition-opacity"
-        >
-          Go to Dashboard
-        </button>
-      </div>
-
-      {/* Sidebar */}
-      <aside className="w-80 bg-[#111] border-l border-[#222] p-8 hidden lg:flex flex-col gap-6">
-        <div>
-          <p className="text-xs text-amber-400 font-semibold uppercase tracking-wider mb-1">Step 3 of 3</p>
-          <p className="text-sm text-text-secondary">Verification</p>
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-text-primary mb-3">Verification levels</h3>
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-green-500" /><span className="text-xs text-text-secondary">Green = Verified</span></div>
-            <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /><span className="text-xs text-text-secondary">Yellow = In progress</span></div>
-            <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#444]" /><span className="text-xs text-text-secondary">Gray = Pending</span></div>
+            ))}
           </div>
         </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="px-10 py-8 max-w-2xl w-full mx-auto">
+
+            {/* Heading */}
+            <div className="mb-8 text-center">
+              <div className="w-14 h-14 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto mb-4">
+                <svg className="w-7 h-7 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <h1 className="text-2xl font-bold text-white mb-2">Verification in progress</h1>
+              <p className="text-sm text-[#888]">We&apos;re verifying your profile. You can proceed to your dashboard while this completes.</p>
+            </div>
+
+            {/* Status steps */}
+            <div className="flex flex-col gap-3 mb-6">
+              {steps.map((step, i) => (
+                <div
+                  key={step.label}
+                  className={[
+                    'rounded-xl border px-5 py-4 flex items-center justify-between transition-colors',
+                    step.status === 'complete'    ? 'bg-green-500/5 border-green-500/25'  :
+                    step.status === 'in_progress' ? 'bg-amber-500/5 border-amber-500/25' :
+                    'bg-[#1a1a1a] border-[#2a2a2a]',
+                  ].join(' ')}
+                >
+                  <div className="flex items-center gap-4">
+                    <div className={[
+                      'w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0',
+                      STATUS_BG[step.status],
+                      step.status === 'pending' ? 'text-[#555]' : 'text-[#111]',
+                    ].join(' ')}>
+                      {step.status === 'complete'    ? '✓' :
+                       step.status === 'in_progress' ? (
+                         <svg className="w-4 h-4 animate-spin text-[#111]" fill="none" viewBox="0 0 24 24">
+                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                         </svg>
+                       ) : i + 1}
+                    </div>
+                    <div>
+                      <p className={['text-sm font-semibold', step.status === 'pending' ? 'text-[#666]' : 'text-white'].join(' ')}>
+                        {step.label}
+                      </p>
+                      <p className="text-xs text-[#555] mt-0.5">{step.description}</p>
+                    </div>
+                  </div>
+                  {step.badge && (
+                    <span className={['text-xs font-semibold shrink-0 ml-4', STATUS_TEXT[step.status]].join(' ')}>
+                      {step.badge}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Notice */}
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-5 py-4 mb-6">
+              <p className="text-sm text-amber-400 text-center leading-relaxed">
+                Your profile will be fully active once all steps are verified. Most profiles go live within 24 hours.
+              </p>
+            </div>
+
+            {/* CTA */}
+            <button
+              onClick={() => router.push('/home')}
+              className="w-full bg-amber-500 text-[#111] font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
+            >
+              Go to Dashboard
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Sticky back footer */}
+        <div className="border-t border-[#1e1e1e] bg-[#111] px-10 py-4 flex items-center justify-center">
+          <div className="flex items-center justify-start max-w-2xl w-full">
+            <button
+              type="button"
+              onClick={() => router.push('/onboarding/lifter/step-2')}
+              className="text-sm text-[#555] hover:text-white transition-colors flex items-center gap-1.5"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              Back to Expertise
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Right sidebar */}
+      <aside className="w-72 bg-[#0e0e0e] border-l border-[#1a1a1a] px-7 py-8 hidden lg:flex flex-col gap-7">
         <div>
-          <h3 className="text-sm font-semibold text-text-primary mb-2">Benefits of verification</h3>
-          <p className="text-xs text-text-secondary leading-relaxed">
-            Verified Lifters appear 3x more in search results and earn 2.5x more bookings on average.
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-1.5 h-1.5 rounded-sm bg-amber-500" />
+            <p className="text-[10px] font-bold uppercase tracking-widest text-amber-500">Step 3 of 3</p>
+          </div>
+          <p className="text-base font-bold text-white">Verification</p>
+          <p className="text-xs text-[#555] mt-1">Final step</p>
+        </div>
+
+        <div className="h-px bg-[#1e1e1e]" />
+
+        <div>
+          <p className="text-xs font-bold text-white mb-3">Status legend</p>
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-green-500 shrink-0" />
+              <span className="text-xs text-[#666]">Verified</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-amber-500 shrink-0" />
+              <span className="text-xs text-[#666]">In progress</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-[#2a2a2a] shrink-0" />
+              <span className="text-xs text-[#666]">Pending</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Why verify?</p>
+          <p className="text-xs text-[#666] leading-relaxed">
+            Verified Lifters appear 3× more in search results and earn 2.5× more bookings on average.
           </p>
         </div>
       </aside>

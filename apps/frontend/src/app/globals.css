@@ -5,13 +5,15 @@
 /* Components MUST use Tailwind utility classes (bg-card, text-accent-cyan)     */
 /* or var(--token-name) — NEVER hardcoded hex or px values.                    */
 
-:root {
+/* ─── Tailwind 4 @theme — single source of truth for all design tokens ──────── */
+
+@theme inline {
   /* Backgrounds */
   --color-base:          #1a1a1a;
   --color-card:          #1c1c1e;
   --color-elevated:      #2c2c2e;
 
-  /* Accent colours */
+  /* Accents */
   --color-accent-cyan:   #4ECDC4;
   --color-accent-gold:   #f59e0b;
   --color-accent-green:  #22c55e;
@@ -27,7 +29,7 @@
   --font-display: 'Montserrat', sans-serif;
   --font-body:    'Inter', sans-serif;
 
-  /* Spacing scale */
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -43,22 +45,6 @@
   --radius-lg:   12px;
   --radius-card: 16px;
   --radius-full: 50%;
-}
-
-/* ─── Tailwind 4 @theme mapping ─────────────────────────────────────────────── */
-
-@theme inline {
-  --color-base:          var(--color-base);
-  --color-card:          var(--color-card);
-  --color-elevated:      var(--color-elevated);
-  --color-accent-cyan:   var(--color-accent-cyan);
-  --color-accent-gold:   var(--color-accent-gold);
-  --color-accent-green:  var(--color-accent-green);
-  --color-accent-purple: var(--color-accent-purple);
-  --color-accent-red:    var(--color-accent-red);
-  --color-text-primary:  var(--color-text-primary);
-  --color-text-secondary:var(--color-text-secondary);
-  --color-text-muted:    var(--color-text-muted);
 }
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */

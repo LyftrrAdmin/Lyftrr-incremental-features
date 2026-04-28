@@ -23,7 +23,7 @@ export function NavItem({ item, currentUserType }: NavItemProps) {
       {item.badge && (
         <span
           role="status"
-          className={`ml-auto text-xs px-2 py-0.5 rounded-full bg-accent-${item.badge.variant} text-base`}
+          className={`ml-auto text-xs px-2 py-0.5 rounded-md bg-accent-${item.badge.variant} text-base`}
         >
           {item.badge.label}
         </span>
