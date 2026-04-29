@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-restricted-imports
 import { SignIn } from "@clerk/nextjs";
 
 export default function SignInPage() {

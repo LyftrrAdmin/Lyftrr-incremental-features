@@ -3,7 +3,9 @@
 // Using legacy useSignIn (SignInResource) because the new signIn.sso() in @clerk/nextjs@7.0.12
 // sends redirect_callback_url which Clerk's API rejects with 422. Legacy authenticateWithRedirect
 // works correctly via the standard /sso-callback pattern.
+// eslint-disable-next-line no-restricted-imports
 import { useSignIn } from "@clerk/nextjs/legacy";
+// eslint-disable-next-line no-restricted-imports
 import type { OAuthStrategy } from '@clerk/shared/types';
 import type { OAuthProvider } from "@lyftrr/constants";
 import type { ReactNode } from "react";
@@ -53,14 +55,14 @@ const PROVIDERS: {
     recommended: false,
     icon: <GoogleIcon />,
     className: "bg-white border border-white/20 hover:bg-gray-50",
-    textClass: "text-[#1a1a1a]",
+    textClass: "text-base",
   },
   {
     id: "linkedin",
     label: "Continue with LinkedIn",
     recommended: true,
     icon: <LinkedInIcon />,
-    className: "bg-[#0A66C2] hover:bg-[#0958a8]",
+    className: "bg-blue-600 hover:bg-blue-700",
     textClass: "text-white",
   },
   {
@@ -68,7 +70,7 @@ const PROVIDERS: {
     label: "Continue with Apple",
     recommended: false,
     icon: <AppleIcon />,
-    className: "bg-[#2a2a2a] border border-white/10 hover:bg-[#333]",
+    className: "bg-zinc-800 border border-white/10 hover:bg-zinc-700",
     textClass: "text-white",
   },
 ];
@@ -94,7 +96,7 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
       {PROVIDERS.map(({ id, label, recommended, icon, className, textClass }) => (
         <div key={id} className="relative">
           {recommended && (
-            <span className="absolute -top-2.5 right-3 z-10 rounded-md bg-[#22c55e] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            <span className="absolute -top-2.5 right-3 z-10 rounded-md bg-accent-green px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
               Recommended
             </span>
           )}

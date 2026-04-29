@@ -14,7 +14,7 @@ export function CtaSection() {
           </p>
           <Link
             href="/auth"
-            className="btn-shimmer inline-flex items-center rounded-lg px-8 py-3.5 text-sm font-bold text-[#121212] transition-opacity hover:opacity-90"
+            className="btn-shimmer inline-flex items-center rounded-lg px-8 py-3.5 text-sm font-bold text-zinc-900 transition-opacity hover:opacity-90"
           >
             Get Started Free →
           </Link>

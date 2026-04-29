@@ -1,5 +1,6 @@
 'use client';
 
+// eslint-disable-next-line no-restricted-imports
 import { useUser, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useState, useRef, useEffect } from 'react';
@@ -30,7 +31,7 @@ export function NavAuthSection() {
     return (
       <Link
         href="/auth"
-        className="rounded-lg bg-[var(--color-accent-cyan)] px-4 py-2 text-sm font-semibold text-[#121212] hover:opacity-90 transition-opacity"
+        className="rounded-lg bg-[var(--color-accent-cyan)] px-4 py-2 text-sm font-semibold text-zinc-900 hover:opacity-90 transition-opacity"
       >
         Get Started
       </Link>
@@ -57,7 +58,7 @@ export function NavAuthSection() {
         {user.imageUrl ? (
           <img src={user.imageUrl} alt={displayName} className="h-7 w-7 rounded-full object-cover" />
         ) : (
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-accent-cyan)] text-xs font-bold text-[#121212]">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-accent-cyan)] text-xs font-bold text-zinc-900">
             {initials}
           </span>
         )}

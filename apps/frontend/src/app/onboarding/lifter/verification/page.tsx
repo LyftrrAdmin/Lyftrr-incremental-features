@@ -28,12 +28,12 @@ const INITIAL_STEPS: VerificationStep[] = [
 const STATUS_BG: Record<StepStatus, string> = {
   complete:    'bg-green-500',
   in_progress: 'bg-amber-500',
-  pending:     'bg-[#2a2a2a]',
+  pending:     'bg-zinc-800',
 };
 const STATUS_TEXT: Record<StepStatus, string> = {
   complete:    'text-green-400',
   in_progress: 'text-amber-400',
-  pending:     'text-[#555]',
+  pending:     'text-zinc-600',
 };
 
 export default function LifterVerificationPage() {
@@ -85,12 +85,12 @@ export default function LifterVerificationPage() {
   if (!store || !userId) return null;
 
   return (
-    <div className="flex-1 flex bg-[#111]">
+    <div className="flex-1 flex bg-zinc-950">
       {/* Main content */}
       <div className="flex-1 flex flex-col min-h-0">
 
         {/* Progress header */}
-        <div className="border-b border-[#222] bg-[#111] px-10 py-4">
+        <div className="border-b border-zinc-900 bg-zinc-950 px-10 py-4">
           <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
             {[
               { num: 1, label: 'Background',    done: true,  active: false },
@@ -101,15 +101,15 @@ export default function LifterVerificationPage() {
                 <div className="flex items-center gap-2">
                   <div className={[
                     'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
-                    step.done ? 'bg-amber-500 text-[#111]' : step.active ? 'bg-amber-500 text-[#111]' : 'bg-[#222] text-[#555]',
+                    step.done ? 'bg-amber-500 text-zinc-950' : step.active ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-900 text-zinc-600',
                   ].join(' ')}>
                     {step.done ? '✓' : step.num}
                   </div>
-                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-[#555]'].join(' ')}>
+                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-zinc-600'].join(' ')}>
                     {step.label}
                   </span>
                 </div>
-                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-[#2a2a2a]'].join(' ')} />}
+                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-zinc-800'].join(' ')} />}
               </div>
             ))}
           </div>
@@ -127,7 +127,7 @@ export default function LifterVerificationPage() {
                 </svg>
               </div>
               <h1 className="text-2xl font-bold text-white mb-2">Verification in progress</h1>
-              <p className="text-sm text-[#888]">We&apos;re verifying your profile. You can proceed to your dashboard while this completes.</p>
+              <p className="text-sm text-zinc-400">We&apos;re verifying your profile. You can proceed to your dashboard while this completes.</p>
             </div>
 
             {/* Status steps */}
@@ -139,28 +139,28 @@ export default function LifterVerificationPage() {
                     'rounded-xl border px-5 py-4 flex items-center justify-between transition-colors',
                     step.status === 'complete'    ? 'bg-green-500/5 border-green-500/25'  :
                     step.status === 'in_progress' ? 'bg-amber-500/5 border-amber-500/25' :
-                    'bg-[#1a1a1a] border-[#2a2a2a]',
+                    'bg-base border-zinc-800',
                   ].join(' ')}
                 >
                   <div className="flex items-center gap-4">
                     <div className={[
                       'w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0',
                       STATUS_BG[step.status],
-                      step.status === 'pending' ? 'text-[#555]' : 'text-[#111]',
+                      step.status === 'pending' ? 'text-zinc-600' : 'text-zinc-950',
                     ].join(' ')}>
                       {step.status === 'complete'    ? '✓' :
                        step.status === 'in_progress' ? (
-                         <svg className="w-4 h-4 animate-spin text-[#111]" fill="none" viewBox="0 0 24 24">
+                         <svg className="w-4 h-4 animate-spin text-zinc-950" fill="none" viewBox="0 0 24 24">
                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
                          </svg>
                        ) : i + 1}
                     </div>
                     <div>
-                      <p className={['text-sm font-semibold', step.status === 'pending' ? 'text-[#666]' : 'text-white'].join(' ')}>
+                      <p className={['text-sm font-semibold', step.status === 'pending' ? 'text-zinc-500' : 'text-white'].join(' ')}>
                         {step.label}
                       </p>
-                      <p className="text-xs text-[#555] mt-0.5">{step.description}</p>
+                      <p className="text-xs text-zinc-600 mt-0.5">{step.description}</p>
                     </div>
                   </div>
                   {step.badge && (
@@ -182,7 +182,7 @@ export default function LifterVerificationPage() {
             {/* CTA */}
             <button
               onClick={() => router.push('/home')}
-              className="w-full bg-amber-500 text-[#111] font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
+              className="w-full bg-amber-500 text-zinc-950 font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
             >
               Go to Dashboard
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -193,12 +193,12 @@ export default function LifterVerificationPage() {
         </div>
 
         {/* Sticky back footer */}
-        <div className="border-t border-[#1e1e1e] bg-[#111] px-10 py-4 flex items-center justify-center">
+        <div className="border-t border-zinc-900 bg-zinc-950 px-10 py-4 flex items-center justify-center">
           <div className="flex items-center justify-start max-w-2xl w-full">
             <button
               type="button"
               onClick={() => router.push('/onboarding/lifter/step-2')}
-              className="text-sm text-[#555] hover:text-white transition-colors flex items-center gap-1.5"
+              className="text-sm text-zinc-600 hover:text-white transition-colors flex items-center gap-1.5"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -210,39 +210,39 @@ export default function LifterVerificationPage() {
       </div>
 
       {/* Right sidebar */}
-      <aside className="w-72 bg-[#0e0e0e] border-l border-[#1a1a1a] px-7 py-8 hidden lg:flex flex-col gap-7">
+      <aside className="w-72 bg-zinc-950 border-l border-base px-7 py-8 hidden lg:flex flex-col gap-7">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <div className="w-1.5 h-1.5 rounded-sm bg-amber-500" />
             <p className="text-[10px] font-bold uppercase tracking-widest text-amber-500">Step 3 of 3</p>
           </div>
           <p className="text-base font-bold text-white">Verification</p>
-          <p className="text-xs text-[#555] mt-1">Final step</p>
+          <p className="text-xs text-zinc-600 mt-1">Final step</p>
         </div>
 
-        <div className="h-px bg-[#1e1e1e]" />
+        <div className="h-px bg-zinc-900" />
 
         <div>
           <p className="text-xs font-bold text-white mb-3">Status legend</p>
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center gap-2.5">
               <div className="w-2 h-2 rounded-sm bg-green-500 shrink-0" />
-              <span className="text-xs text-[#666]">Verified</span>
+              <span className="text-xs text-zinc-500">Verified</span>
             </div>
             <div className="flex items-center gap-2.5">
               <div className="w-2 h-2 rounded-sm bg-amber-500 shrink-0" />
-              <span className="text-xs text-[#666]">In progress</span>
+              <span className="text-xs text-zinc-500">In progress</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <div className="w-2 h-2 rounded-sm bg-[#2a2a2a] shrink-0" />
-              <span className="text-xs text-[#666]">Pending</span>
+              <div className="w-2 h-2 rounded-sm bg-zinc-800 shrink-0" />
+              <span className="text-xs text-zinc-500">Pending</span>
             </div>
           </div>
         </div>
 
-        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+        <div className="rounded-lg bg-base border border-zinc-900 px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Why verify?</p>
-          <p className="text-xs text-[#666] leading-relaxed">
+          <p className="text-xs text-zinc-500 leading-relaxed">
             Verified Lifters appear 3× more in search results and earn 2.5× more bookings on average.
           </p>
         </div>

@@ -54,7 +54,7 @@ export default function StatusPage() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-[#0f0f0f] p-8">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-zinc-950 p-8">
       <div className="text-center">
         <h1 className="text-4xl font-bold tracking-tight text-white">
           LYFTRR<span className="align-super text-xs text-zinc-400">&trade;</span>

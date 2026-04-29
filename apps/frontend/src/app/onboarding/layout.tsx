@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useRef, useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore, useState } from 'react';
 import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
@@ -20,15 +20,13 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
     EMPTY_SNAPSHOT_FN,
   );
 
-  const prevStepRef = useRef<number>(snapshot.step);
-  const navDirectionRef = useRef<1 | -1>(1);
+  const [prevStep, setPrevStep] = useState<number>(snapshot.step);
+  const [navDirection, setNavDirection] = useState<1 | -1>(1);
 
-  useEffect(() => {
-    if (snapshot.step !== prevStepRef.current) {
-      navDirectionRef.current = snapshot.step > prevStepRef.current ? 1 : -1;
-      prevStepRef.current = snapshot.step;
-    }
-  });
+  if (snapshot.step !== prevStep) {
+    setNavDirection(snapshot.step > prevStep ? 1 : -1);
+    setPrevStep(snapshot.step);
+  }
 
   const showProgress = snapshot.step > 0 && !!snapshot.path;
 
@@ -40,7 +38,7 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
         </header>
       )}
       <main className="flex-1 flex flex-col min-h-0">
-        <StepTransition direction={navDirectionRef.current}>
+        <StepTransition direction={navDirection}>
           {children}
         </StepTransition>
       </main>

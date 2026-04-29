@@ -79,7 +79,7 @@ export function ConsentStep({ userId, onComplete }: ConsentStepProps) {
       <button
         type="submit"
         disabled={!accepted || isSubmitting}
-        className="w-full rounded-xl bg-[var(--color-accent-cyan)] py-3 text-sm font-bold text-[#121212] transition-opacity hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed"
+        className="w-full rounded-xl bg-[var(--color-accent-cyan)] py-3 text-sm font-bold text-zinc-900 transition-opacity hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed"
       >
         {isSubmitting ? 'Saving…' : 'Get Started'}
       </button>
