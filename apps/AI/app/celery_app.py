@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
+import os
+
 from celery import Celery
 
 from .config import get_settings
 
 
 def _broker_url() -> str:
+    # Prefer process env (Docker Compose `environment:`) over apps/AI/.env so `redis` hostname wins.
+    for key in ("CELERY_BROKER_URL", "REDIS_URL"):
+        raw = (os.environ.get(key) or "").strip()
+        if raw:
+            return raw
     s = get_settings()
     b = (s.celery_broker_url or s.redis_url or "redis://localhost:6379/0").strip()
     return b or "redis://localhost:6379/0"
 
 
 def _result_backend_url() -> str:
+    raw = (os.environ.get("CELERY_RESULT_BACKEND") or "").strip()
+    if raw:
+        return raw
     s = get_settings()
     explicit = (s.celery_result_backend or "").strip()
     if explicit:

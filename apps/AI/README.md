@@ -10,6 +10,14 @@ Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **
 
 Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, and for **background RAG jobs** `REDIS_URL` / `CELERY_*` (see below).
 
+**Docker Compose (AI + jobs + local DB, no Node build):** from the repo root, `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
+```
+
+Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--seed`).
+
 ---
 
 ## Endpoint overview

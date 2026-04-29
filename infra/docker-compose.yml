@@ -1,5 +1,23 @@
 # Container logs — json-file, no calendar TTL; bounded by max-size × max-file.
 # 10m × 144 ≈ ~1 day of history if each file fills about every 10m. Edit here to tune.
+#
+# Profiles: `web` = Node backend + Next frontend. `ai` = redis, FastAPI, Celery worker. `ai-db` = pgvector.
+# - AI stack only (no Node build): list services explicitly, e.g.
+#     docker compose --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
+# - Full web + AI + Caddy (deploy-style): --profile web --profile proxy --profile ai
+#
+# Network `ai-stack` keeps Postgres, Redis, `ai`, and `ai-celery` on one bridge so service DNS
+# (`redis`, `postgres`) always resolves between workers and data stores. `ai` also joins `default`
+# so Caddy / other default-network services can reverse_proxy to `ai:8000`.
+#
+# Logs: pass the same `--profile` flags as `up`, and name services (otherwise Compose may show no
+# streams for profile-only services). Example:
+#   docker compose --profile ai-db --profile ai logs -f --timestamps ai ai-celery redis postgres
+
+networks:
+  ai-stack:
+    driver: bridge
+
 x-default-logging: &default-logging
   driver: json-file
   options:
@@ -8,6 +26,7 @@ x-default-logging: &default-logging
 
 services:
   backend:
+    profiles: ["web"]
     build:
       context: ../apps/backend
       dockerfile: Dockerfile
@@ -26,6 +45,7 @@ services:
     logging: *default-logging
 
   frontend:
+    profiles: ["web"]
     build:
       context: ../apps/frontend
       dockerfile: Dockerfile
@@ -43,12 +63,14 @@ services:
     logging: *default-logging
 
   # Postgres for AI/RAG — optional local DB. Deploy/prod usually uses managed Postgres instead.
-  #   docker compose … --profile ai-db --profile ai up -d postgres ai
+  #   docker compose … --profile ai-db --profile ai up -d postgres redis ai ai-celery
   # Copy apps/AI/.env.example → apps/AI/.env (local: DATABASE_URL host postgres; hosted: external URL).
   postgres:
     profiles: ["ai-db"]
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    networks:
+      - ai-stack
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_USER: postgres
@@ -69,6 +91,8 @@ services:
     profiles: ["ai"]
     image: redis:7-alpine
     restart: unless-stopped
+    networks:
+      - ai-stack
     ports:
       - "${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -84,6 +108,9 @@ services:
       # Repo root so the image can COPY infra/sql for startup migrations.
       context: ..
       dockerfile: apps/AI/Dockerfile
+    networks:
+      - default
+      - ai-stack
     ports:
       - "${AI_PORT:-8000}:8000"
     env_file:
@@ -114,6 +141,8 @@ services:
     build:
       context: ..
       dockerfile: apps/AI/Dockerfile
+    networks:
+      - ai-stack
     command:
       - celery
       - -A
@@ -140,7 +169,7 @@ services:
 
   # Reverse proxy — Caddyfile.prod: dev-app, dev-api (Node), dev-ai (FastAPI) — profile `ai` for dev-ai upstream.
   # Pick file via infra/.env CADDYFILE (default: Caddyfile.ip). TLS: CADDYFILE=Caddyfile.prod + caddy/certs/
-  #   docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
+  #   docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build
   caddy:
     profiles: ["proxy"]
     image: caddy:2-alpine

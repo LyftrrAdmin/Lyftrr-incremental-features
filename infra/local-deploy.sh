@@ -23,8 +23,8 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") [options]
 
-  Starts Postgres (compose service postgres) + FastAPI ai:
-    docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres ai
+  Starts Postgres + Redis + FastAPI ai + Celery worker (no Node backend build):
+    docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
 
   AI containers use DATABASE_URL with hostname postgres (same Docker network), not host.docker.internal.
 
@@ -160,8 +160,8 @@ if [[ "$INIT_SQL" == true ]]; then
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/004_career_trajectories_is_generated.sql"
 fi
 
-echo "Building and starting postgres + ai (backend/frontend are not started unless you omit service names globally)..."
-docker compose -f "$COMPOSE" --profile ai-db --profile ai up -d --build postgres ai
+echo "Building and starting postgres + redis + ai + ai-celery (Node backend/frontend use profile web — not started here)..."
+docker compose -f "$COMPOSE" --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
 
 AI_URL_PORT="${AI_PORT:-8000}"
 echo "AI API: http://localhost:${AI_URL_PORT}"
