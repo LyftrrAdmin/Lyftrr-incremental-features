@@ -83,6 +83,8 @@ services:
     logging: *default-logging
 
   # Redis: RAG job state (JSON keys) + Celery broker. Use with profile `ai` (ai + ai-celery).
+  # Publishes host port REDIS_PORT (default 6380) → container 6379 so a second local Redis can keep 6379.
+  # `ai` / `ai-celery` still use hostname `redis` and port 6379 on the Docker network.
   redis:
     profiles: ["ai"]
     image: redis:7-alpine
@@ -91,7 +93,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${REDIS_PORT:-6380}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
