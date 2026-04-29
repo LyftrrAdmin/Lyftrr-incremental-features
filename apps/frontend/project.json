@@ -12,7 +12,7 @@
       }
     },
     "build": {
-      "command": "next build",
+      "command": "NODE_ENV=production next build",
       "options": {
         "cwd": "apps/frontend"
       },

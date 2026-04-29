@@ -19,7 +19,7 @@ const lifterData: LifterStepData & { service_offerings: ServiceOfferingInput[] }
   linkedin_url: 'https://linkedin.com/in/testuser',
   expertise_areas: ['system_design', 'team_leadership'],
   key_achievements: 'Led migration of 3 legacy systems',
-  certifications: ['AWS Solutions Architect'],
+  certifications: [{ name: 'AWS Solutions Architect' }],
   days_of_week: ['monday', 'wednesday'],
   timezone: 'Asia/Kolkata',
   max_sessions_per_week: 2,
@@ -44,7 +44,7 @@ function makeMockDb(hasConsent = true) {
         ),
       }),
     }),
-    transaction: vi.fn().mockImplementation(async (fn: (tx: typeof tx) => Promise<void>) => {
+    transaction: vi.fn().mockImplementation(async (fn: (arg: typeof tx) => Promise<void>) => {
       await fn(tx);
     }),
     _tx: tx,

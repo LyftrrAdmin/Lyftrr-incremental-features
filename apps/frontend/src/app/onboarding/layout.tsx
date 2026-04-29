@@ -5,8 +5,9 @@ import { useRef, useEffect, useSyncExternalStore } from 'react';
 import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
+import type { OnboardingPath } from '@lyftrr/types';
 
-const EMPTY_SNAPSHOT = { step: 0, path: undefined as undefined };
+const EMPTY_SNAPSHOT = { step: 0, path: undefined as OnboardingPath | undefined };
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_SNAPSHOT_FN = () => EMPTY_SNAPSHOT;
 

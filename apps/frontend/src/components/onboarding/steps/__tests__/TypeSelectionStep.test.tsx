@@ -5,19 +5,19 @@ import { TypeSelectionStep } from '../TypeSelectionStep';
 
 describe('TypeSelectionStep', () => {
   it('renders 3 options', () => {
-    render(<TypeSelectionStep onComplete={vi.fn()} />);
+    render(<TypeSelectionStep userId="test-user" onComplete={vi.fn()} />);
     const options = screen.getAllByRole('radio');
     expect(options).toHaveLength(3);
   });
 
   it('no option is selected by default', () => {
-    render(<TypeSelectionStep onComplete={vi.fn()} />);
+    render(<TypeSelectionStep userId="test-user" onComplete={vi.fn()} />);
     const options = screen.getAllByRole('radio');
     options.forEach((opt) => expect(opt).not.toBeChecked());
   });
 
   it('"Continue" is disabled until a selection is made', () => {
-    render(<TypeSelectionStep onComplete={vi.fn()} />);
+    render(<TypeSelectionStep userId="test-user" onComplete={vi.fn()} />);
     const btn = screen.getByRole('button', { name: /continue/i });
     expect(btn).toBeDisabled();
   });
@@ -25,7 +25,7 @@ describe('TypeSelectionStep', () => {
   it('selecting Riser calls onComplete with path: riser', async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
-    render(<TypeSelectionStep onComplete={onComplete} />);
+    render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
     const riserRadio = screen.getByLabelText('I want to grow');
     await user.click(riserRadio);
     const btn = screen.getByRole('button', { name: /continue/i });
@@ -37,7 +37,7 @@ describe('TypeSelectionStep', () => {
   it('selecting Both calls onComplete with path: both_riser_phase', async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
-    render(<TypeSelectionStep onComplete={onComplete} />);
+    render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
     const bothRadio = screen.getByLabelText('Both');
     await user.click(bothRadio);
     const btn = screen.getByRole('button', { name: /continue/i });

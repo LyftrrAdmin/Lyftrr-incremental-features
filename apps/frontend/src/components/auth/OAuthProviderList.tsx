@@ -4,6 +4,7 @@
 // sends redirect_callback_url which Clerk's API rejects with 422. Legacy authenticateWithRedirect
 // works correctly via the standard /sso-callback pattern.
 import { useSignIn } from "@clerk/nextjs/legacy";
+import type { OAuthStrategy } from '@clerk/shared/types';
 import type { OAuthProvider } from "@lyftrr/constants";
 import type { ReactNode } from "react";
 
@@ -82,7 +83,7 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
     const redirectUrlComplete = `/sso-callback?next=/home${state}`;
 
     await signIn.authenticateWithRedirect({
-      strategy: `oauth_${provider}` as `oauth_${string}`,
+      strategy: `oauth_${provider}` as OAuthStrategy,
       redirectUrl: "/sso-callback",
       redirectUrlComplete,
     });
