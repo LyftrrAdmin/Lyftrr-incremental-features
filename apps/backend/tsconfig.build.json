@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@lyftrr/auth": ["dist/libs/auth"],
+      "@lyftrr/types": ["dist/libs/types"],
+      "@lyftrr/constants": ["dist/libs/constants"]
+    }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts",
+    "src/**/__tests__/**/*"
+  ]
+}

@@ -4,7 +4,7 @@ import { auditActionEnum } from '../../db/schema/enums';
 
 describe('audit_logs append-only invariant', () => {
   it('audit_logs table object has no update() method (immutable by design)', () => {
-    expect(typeof (auditLogs as Record<string, unknown>)['update']).toBe('undefined');
+    expect(typeof (auditLogs as unknown as Record<string, unknown>)['update']).toBe('undefined');
   });
 
   it('auditActionEnum does not contain DELETE or TRUNCATE actions', () => {

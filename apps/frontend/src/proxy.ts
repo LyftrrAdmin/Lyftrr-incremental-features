@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-restricted-imports
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 

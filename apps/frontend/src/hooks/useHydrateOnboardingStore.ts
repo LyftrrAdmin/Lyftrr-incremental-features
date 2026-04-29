@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+// eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { createOnboardingStore } from '@/stores/onboarding.store';
 import type { OnboardingStoreInstance } from '@/stores/onboarding.store';

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Webhook } from 'svix';
 import { randomUUID } from 'crypto';
-import { db } from '../../db';
+import { getDb } from '../../db';
 import { auditLogs } from '../../db/schema';
 
 const EVENT_ACTION_MAP: Record<string, 'SIGN_IN' | 'SIGN_OUT' | 'SIGN_UP' | 'TOKEN_REFRESH'> = {
@@ -33,7 +33,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
   if (action) {
     const data = event.data;
     const clerkUserId = (data['user_id'] ?? data['id']) as string | undefined;
-    await db.insert(auditLogs).values({
+    await getDb().insert(auditLogs).values({
       action,
       entity_type: event.type.startsWith('session.') ? 'clerk_session' : 'clerk_user',
       entity_id: randomUUID(),

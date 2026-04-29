@@ -23,7 +23,7 @@ const ROLES = [
   {
     id: 'lifter' as const,
     icon: 'L',
-    color: 'text-[#F59E0B]',
+    color: 'text-accent-gold',
     bg: 'bg-amber-700',
     label: 'Lifter',
     description: 'Share your expertise, build your brand, and earn by guiding the next generation of professionals.',
@@ -77,14 +77,14 @@ export default function RolePage() {
           <button
             key={role.id}
             onClick={() => handleSelect(role)}
-            className="flex-1 bg-[#252525] border border-[#333] rounded-2xl p-8 flex flex-col items-center text-center hover:border-[#555] transition-all cursor-pointer group"
+            className="flex-1 bg-zinc-900 border border-zinc-700 rounded-2xl p-8 flex flex-col items-center text-center hover:border-zinc-600 transition-all cursor-pointer group"
           >
             <div className={`w-16 h-16 rounded-xl ${role.bg} flex items-center justify-center mb-4`}>
               <span className="text-2xl font-bold text-white">{role.icon}</span>
             </div>
             <h2 className={`text-xl font-bold mb-3 ${role.color}`}>{role.label}</h2>
             <p className="text-sm text-text-secondary mb-6 leading-relaxed">{role.description}</p>
-            <p className="text-xs text-[#555] mt-auto">{role.next}</p>
+            <p className="text-xs text-zinc-600 mt-auto">{role.next}</p>
           </button>
         ))}
       </div>

@@ -36,7 +36,7 @@ function makeMockDb(hasConsent = true) {
         where: vi.fn().mockResolvedValue(hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : []),
       }),
     }),
-    transaction: vi.fn().mockImplementation(async (fn: (tx: typeof tx) => Promise<void>) => {
+    transaction: vi.fn().mockImplementation(async (fn: (arg: typeof tx) => Promise<void>) => {
       await fn(tx);
     }),
     _tx: tx,

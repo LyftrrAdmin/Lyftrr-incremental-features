@@ -17,9 +17,9 @@ import { AvailabilityStep } from '@/components/onboarding/steps/AvailabilityStep
 import { ExperienceLinkedInStep } from '@/components/onboarding/steps/ExperienceLinkedInStep';
 import { BioStep } from '@/components/onboarding/steps/BioStep';
 import { SummaryStep } from '@/components/onboarding/steps/SummaryStep';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
+import type { RiserStepData, LifterStepData, ServiceOfferingInput, OnboardingPath } from '@lyftrr/types';
 
-const EMPTY_STATE = { step: 1, path: undefined as undefined, riserData: {} as Record<string, unknown>, lifterData: {} as Record<string, unknown>, consentGiven: false };
+const EMPTY_STATE = { step: 1, path: undefined as OnboardingPath | undefined, riserData: {} as Record<string, unknown>, lifterData: {} as Record<string, unknown>, consentGiven: false };
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 

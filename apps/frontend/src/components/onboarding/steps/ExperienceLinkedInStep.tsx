@@ -12,7 +12,7 @@ interface ExperienceLinkedInStepProps {
 }
 
 const schema = z.object({
-  years_experience: z.number({ invalid_type_error: 'Must be a number' }).min(0, 'Cannot be negative'),
+  years_experience: z.number({ error: 'Must be a number' }).min(0, 'Cannot be negative'),
   linkedin_url: z
     .string()
     .optional()

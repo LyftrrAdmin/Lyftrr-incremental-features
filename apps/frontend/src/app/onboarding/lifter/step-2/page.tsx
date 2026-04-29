@@ -123,12 +123,12 @@ export default function LifterStep2Page() {
     offerings.some((o) => o.title.trim() && o.description.trim() && o.price_inr);
 
   return (
-    <div className="flex-1 flex bg-[#111]">
+    <div className="flex-1 flex bg-zinc-950">
       {/* Main content */}
       <div className="flex-1 flex flex-col min-h-0">
 
         {/* Progress header */}
-        <div className="border-b border-[#222] bg-[#111] px-10 py-4">
+        <div className="border-b border-zinc-900 bg-zinc-950 px-10 py-4">
           <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
             {[
               { num: 1, label: 'Background', done: true, active: false },
@@ -139,15 +139,15 @@ export default function LifterStep2Page() {
                 <div className="flex items-center gap-2">
                   <div className={[
                     'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
-                    step.done ? 'bg-amber-500 text-[#111]' : step.active ? 'bg-amber-500 text-[#111]' : 'bg-[#222] text-[#555]',
+                    step.done ? 'bg-amber-500 text-zinc-950' : step.active ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-900 text-zinc-600',
                   ].join(' ')}>
                     {step.done ? '✓' : step.num}
                   </div>
-                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-[#555]'].join(' ')}>
+                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-zinc-600'].join(' ')}>
                     {step.label}
                   </span>
                 </div>
-                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-[#2a2a2a]'].join(' ')} />}
+                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-zinc-800'].join(' ')} />}
               </div>
             ))}
           </div>
@@ -158,17 +158,17 @@ export default function LifterStep2Page() {
           <div className="px-10 py-8 max-w-2xl w-full mx-auto">
             <div className="mb-8">
               <h1 className="text-2xl font-bold text-white mb-1">Expertise & offerings</h1>
-              <p className="text-sm text-[#888]">Define what you can teach and how Risers can book sessions with you.</p>
+              <p className="text-sm text-zinc-400">Define what you can teach and how Risers can book sessions with you.</p>
             </div>
 
             <div className="flex flex-col gap-8">
               {/* Expertise Areas */}
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-[#aaa] uppercase tracking-wider">
+                  <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
                     Expertise Areas * ({MIN_EXPERTISE}–{MAX_EXPERTISE})
                   </label>
-                  <span className={['text-xs font-semibold', expertise.length >= MIN_EXPERTISE ? 'text-amber-500' : 'text-[#555]'].join(' ')}>
+                  <span className={['text-xs font-semibold', expertise.length >= MIN_EXPERTISE ? 'text-amber-500' : 'text-zinc-600'].join(' ')}>
                     {expertise.length} selected
                   </span>
                 </div>
@@ -186,7 +186,7 @@ export default function LifterStep2Page() {
                           'px-4 py-2 rounded-lg border text-sm font-medium transition-all disabled:opacity-30',
                           isSelected
                             ? 'bg-amber-500/20 border-amber-500/60 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.15)]'
-                            : 'border-[#2a2a2a] text-[#888] bg-[#1a1a1a] hover:border-amber-500/40 hover:text-white',
+                            : 'border-zinc-800 text-zinc-400 bg-base hover:border-amber-500/40 hover:text-white',
                         ].join(' ')}
                       >
                         {area}
@@ -194,17 +194,17 @@ export default function LifterStep2Page() {
                     );
                   })}
                 </div>
-                <p className="text-xs text-[#555]">Suggested based on your background · Expertise carries 30% weight in Riser matching</p>
+                <p className="text-xs text-zinc-600">Suggested based on your background · Expertise carries 30% weight in Riser matching</p>
 
                 {/* Expertise level */}
                 <div className="flex items-center gap-6 mt-1">
                   {(['expert', 'can_advise'] as const).map((level) => (
-                    <label key={level} className="flex items-center gap-2 text-sm text-[#888] cursor-pointer" onClick={() => setExpertiseLevel(level)}>
+                    <label key={level} className="flex items-center gap-2 text-sm text-zinc-400 cursor-pointer" onClick={() => setExpertiseLevel(level)}>
                       <span className={[
                         'w-4 h-4 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors',
-                        expertiseLevel === level ? 'border-amber-500 bg-amber-500' : 'border-[#333]',
+                        expertiseLevel === level ? 'border-amber-500 bg-amber-500' : 'border-zinc-700',
                       ].join(' ')}>
-                        {expertiseLevel === level && <span className="w-1.5 h-1.5 rounded-sm bg-[#111]" />}
+                        {expertiseLevel === level && <span className="w-1.5 h-1.5 rounded-sm bg-zinc-950" />}
                       </span>
                       {level === 'expert' ? 'Expert' : 'Can advise'}
                     </label>
@@ -216,18 +216,18 @@ export default function LifterStep2Page() {
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-white">Session Offerings *</h2>
-                  <span className="text-xs text-[#555]">At least 1 required</span>
+                  <span className="text-xs text-zinc-600">At least 1 required</span>
                 </div>
 
                 {offerings.map((offering, i) => (
-                  <div key={i} className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-xl p-5 flex flex-col gap-4">
+                  <div key={i} className="bg-base border border-zinc-800 rounded-xl p-5 flex flex-col gap-4">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-bold uppercase tracking-wider text-amber-500">Offering #{i + 1}</p>
                       {offerings.length > 1 && (
                         <button
                           type="button"
                           onClick={() => setOfferings((prev) => prev.filter((_, idx) => idx !== i))}
-                          className="text-xs text-[#555] hover:text-red-400 transition-colors"
+                          className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
                         >
                           Remove
                         </button>
@@ -236,23 +236,23 @@ export default function LifterStep2Page() {
 
                     {/* Title */}
                     <div className="flex flex-col gap-1">
-                      <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Title *</label>
+                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Title *</label>
                       <input
                         value={offering.title}
                         onChange={(e) => updateOffering(i, { title: e.target.value })}
                         placeholder="Engineering Leadership Coaching"
-                        className="bg-[#111] border border-[#2a2a2a] focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors placeholder:text-[#444]"
+                        className="bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
                       />
                     </div>
 
                     {/* Category + Price */}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="flex flex-col gap-1">
-                        <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Category</label>
+                        <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Category</label>
                         <select
                           value={offering.category}
                           onChange={(e) => updateOffering(i, { category: e.target.value as ServiceOfferingInput['category'] })}
-                          className="bg-[#111] border border-[#2a2a2a] focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors"
+                          className="bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors"
                         >
                           {Object.entries(CATEGORY_LABELS).map(([val, label]) => (
                             <option key={val} value={val}>{label}</option>
@@ -260,9 +260,9 @@ export default function LifterStep2Page() {
                         </select>
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Price (INR)</label>
+                        <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Price (INR)</label>
                         <div className="relative">
-                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#555] text-sm">₹</span>
+                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-600 text-sm">₹</span>
                           <input
                             type="number"
                             min={0}
@@ -270,7 +270,7 @@ export default function LifterStep2Page() {
                             value={offering.price_inr}
                             onChange={(e) => updateOffering(i, { price_inr: e.target.value })}
                             placeholder="1500"
-                            className="w-full bg-[#111] border border-[#2a2a2a] focus:border-amber-500 rounded-lg pl-8 pr-4 py-2.5 text-white text-sm outline-none transition-colors placeholder:text-[#444]"
+                            className="w-full bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg pl-8 pr-4 py-2.5 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
                           />
                         </div>
                       </div>
@@ -278,7 +278,7 @@ export default function LifterStep2Page() {
 
                     {/* Duration */}
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Duration</label>
+                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Duration</label>
                       <div className="flex gap-2">
                         {DURATION_OPTIONS.map((d) => (
                           <button
@@ -288,8 +288,8 @@ export default function LifterStep2Page() {
                             className={[
                               'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all',
                               offering.duration_minutes === d
-                                ? 'bg-amber-500 text-[#111] border-amber-500'
-                                : 'border-[#2a2a2a] text-[#888] hover:border-amber-500/40 hover:text-white',
+                                ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                                : 'border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-white',
                             ].join(' ')}
                           >
                             {d} min
@@ -300,7 +300,7 @@ export default function LifterStep2Page() {
 
                     {/* Format */}
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Format</label>
+                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Format</label>
                       <div className="flex gap-2">
                         {FORMAT_OPTIONS.map(({ value, label }) => (
                           <button
@@ -310,8 +310,8 @@ export default function LifterStep2Page() {
                             className={[
                               'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all',
                               offering.delivery_format === value
-                                ? 'bg-amber-500 text-[#111] border-amber-500'
-                                : 'border-[#2a2a2a] text-[#888] hover:border-amber-500/40 hover:text-white',
+                                ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                                : 'border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-white',
                             ].join(' ')}
                           >
                             {label}
@@ -322,20 +322,20 @@ export default function LifterStep2Page() {
 
                     {/* Description */}
                     <div className="flex flex-col gap-1">
-                      <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Description *</label>
+                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Description *</label>
                       <textarea
                         value={offering.description}
                         onChange={(e) => updateOffering(i, { description: e.target.value })}
                         placeholder="Structured 45-minute session focused on engineering leadership..."
                         rows={3}
                         maxLength={500}
-                        className="bg-[#111] border border-[#2a2a2a] focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none resize-none transition-colors placeholder:text-[#444]"
+                        className="bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none resize-none transition-colors placeholder:text-zinc-600"
                       />
                     </div>
 
                     {/* Weekly Availability */}
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-[#777] uppercase tracking-wider">Weekly Availability</label>
+                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Weekly Availability</label>
                       <div className="flex gap-2 flex-wrap">
                         {DAYS.map((day) => (
                           <button
@@ -345,8 +345,8 @@ export default function LifterStep2Page() {
                             className={[
                               'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all',
                               offering.days_of_week.includes(day)
-                                ? 'bg-amber-500 text-[#111] border-amber-500'
-                                : 'border-[#2a2a2a] text-[#888] hover:border-amber-500/40 hover:text-white',
+                                ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                                : 'border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-white',
                             ].join(' ')}
                           >
                             {day}
@@ -361,7 +361,7 @@ export default function LifterStep2Page() {
                   <button
                     type="button"
                     onClick={() => setOfferings((prev) => [...prev, emptyOffering()])}
-                    className="w-full py-3 rounded-xl border border-dashed border-[#2a2a2a] text-sm text-[#555] hover:border-amber-500/40 hover:text-amber-400 transition-colors"
+                    className="w-full py-3 rounded-xl border border-dashed border-zinc-800 text-sm text-zinc-600 hover:border-amber-500/40 hover:text-amber-400 transition-colors"
                   >
                     + Add another offering
                   </button>
@@ -372,12 +372,12 @@ export default function LifterStep2Page() {
         </div>
 
         {/* Sticky CTA footer */}
-        <div className="border-t border-[#1e1e1e] bg-[#111] px-10 py-4 flex items-center justify-center">
+        <div className="border-t border-zinc-900 bg-zinc-950 px-10 py-4 flex items-center justify-center">
           <div className="flex items-center justify-between max-w-2xl w-full">
             <button
               type="button"
               onClick={() => router.push('/onboarding/lifter/step-1')}
-              className="text-sm text-[#555] hover:text-white transition-colors flex items-center gap-1.5"
+              className="text-sm text-zinc-600 hover:text-white transition-colors flex items-center gap-1.5"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -388,7 +388,7 @@ export default function LifterStep2Page() {
               type="button"
               onClick={handleContinue}
               disabled={!canContinue}
-              className="bg-amber-500 text-[#111] font-bold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] disabled:opacity-40 transition-all text-sm shadow-[0_0_20px_rgba(245,158,11,0.25)] flex items-center gap-2"
+              className="bg-amber-500 text-zinc-950 font-bold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] disabled:opacity-40 transition-all text-sm shadow-[0_0_20px_rgba(245,158,11,0.25)] flex items-center gap-2"
             >
               Continue to Verification
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -400,34 +400,34 @@ export default function LifterStep2Page() {
       </div>
 
       {/* Right sidebar */}
-      <aside className="w-72 bg-[#0e0e0e] border-l border-[#1a1a1a] px-7 py-8 hidden lg:flex flex-col gap-7">
+      <aside className="w-72 bg-zinc-950 border-l border-base px-7 py-8 hidden lg:flex flex-col gap-7">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <div className="w-1.5 h-1.5 rounded-sm bg-amber-500" />
             <p className="text-[10px] font-bold uppercase tracking-widest text-amber-500">Step 2 of 3</p>
           </div>
           <p className="text-base font-bold text-white">Expertise & Offerings</p>
-          <p className="text-xs text-[#555] mt-1">~5 min to complete</p>
+          <p className="text-xs text-zinc-600 mt-1">~5 min to complete</p>
         </div>
 
         <div>
           <p className="text-xs font-bold text-white mb-1">Expertise selected</p>
           <p className="text-3xl font-extrabold text-amber-500">{expertise.length}</p>
-          <p className="text-xs text-[#555]">of {MIN_EXPERTISE}–{MAX_EXPERTISE} recommended</p>
+          <p className="text-xs text-zinc-600">of {MIN_EXPERTISE}–{MAX_EXPERTISE} recommended</p>
         </div>
 
-        <div className="h-px bg-[#1e1e1e]" />
+        <div className="h-px bg-zinc-900" />
 
-        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+        <div className="rounded-lg bg-base border border-zinc-900 px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Pricing guidance</p>
-          <p className="text-xs text-[#666] leading-relaxed">
+          <p className="text-xs text-zinc-500 leading-relaxed">
             Top Lifters in your area charge ₹1,000–₹3,000 per session. Starting mid-range maximises early bookings.
           </p>
         </div>
 
-        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+        <div className="rounded-lg bg-base border border-zinc-900 px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Pro tip</p>
-          <p className="text-xs text-[#666] leading-relaxed">
+          <p className="text-xs text-zinc-500 leading-relaxed">
             Offering at least 2 different formats increases your booking rate by 40%.
           </p>
         </div>

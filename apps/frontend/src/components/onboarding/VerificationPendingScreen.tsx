@@ -22,7 +22,7 @@ export function VerificationPendingScreen({ isBothUser, statusBadge }: Verificat
         <p className="text-text-secondary">
           We review all Lifter profiles within{' '}
           <strong className="text-text-primary">24–48 hours</strong> to ensure quality.
-          You'll receive an email once your profile is approved.
+          You&apos;ll receive an email once your profile is approved.
         </p>
       </div>
 
