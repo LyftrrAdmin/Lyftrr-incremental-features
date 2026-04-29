@@ -1,0 +1,20 @@
+"use client";
+
+import { useUser } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+
+// Redirect already-authenticated users away from the auth page.
+// Runs client-side to keep the auth page as a public Server Component.
+export function AuthRedirectGuard() {
+  const { isLoaded, isSignedIn, user } = useUser();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const onboardingComplete = user?.publicMetadata?.onboardingComplete;
+    router.replace(onboardingComplete ? "/home" : "/onboarding");
+  }, [isLoaded, isSignedIn, user, router]);
+
+  return null;
+}

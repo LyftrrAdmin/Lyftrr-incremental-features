@@ -4,12 +4,14 @@
 node_modules
 **/node_modules
 .nx
+**/.nx/cache
 **/dist
 **/.next
 **/out
 **/build
 **/coverage
 **/tmp
+*.log
 .env
 .env.*
 .idea

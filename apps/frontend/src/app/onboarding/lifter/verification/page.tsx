@@ -1,0 +1,252 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
+import { useSyncExternalStore, useEffect, useState } from 'react';
+import { config } from '@/config';
+
+const EMPTY_SUBSCRIBE = () => () => {};
+const EMPTY_STATE = { lifterData: {} as Record<string, unknown>, path: undefined as string | undefined };
+const EMPTY_STATE_FN = () => EMPTY_STATE;
+
+type StepStatus = 'complete' | 'in_progress' | 'pending';
+
+interface VerificationStep {
+  label: string;
+  description: string;
+  status: StepStatus;
+  badge: string;
+}
+
+const INITIAL_STEPS: VerificationStep[] = [
+  { label: 'LinkedIn Cross-reference', description: 'Profile data matches LinkedIn public profile', status: 'in_progress', badge: '' },
+  { label: 'Experience Validation',    description: 'Verifying work history and certifications',   status: 'pending',     badge: '2–4 hours' },
+  { label: 'Reference Check',          description: 'Peer endorsement from a colleague (optional)', status: 'pending',    badge: '~24 hours' },
+  { label: 'Onboarding Complete',      description: 'Your profile is live and visible to Risers',   status: 'pending',    badge: '' },
+];
+
+const STATUS_BG: Record<StepStatus, string> = {
+  complete:    'bg-green-500',
+  in_progress: 'bg-amber-500',
+  pending:     'bg-[#2a2a2a]',
+};
+const STATUS_TEXT: Record<StepStatus, string> = {
+  complete:    'text-green-400',
+  in_progress: 'text-amber-400',
+  pending:     'text-[#555]',
+};
+
+export default function LifterVerificationPage() {
+  const { store, userId } = useHydrateOnboardingStore();
+  const router = useRouter();
+  const state = useSyncExternalStore(
+    store ? store.subscribe : EMPTY_SUBSCRIBE,
+    store ? () => store.getState() : EMPTY_STATE_FN,
+    EMPTY_STATE_FN,
+  );
+
+  const [steps, setSteps] = useState<VerificationStep[]>(INITIAL_STEPS);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    if (!store || !userId || submitted) return;
+    const { lifterData, path } = state;
+
+    async function submit() {
+      try {
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: path ?? 'lifter', userId, lifterData }),
+        });
+        if (!res.ok) throw new Error('Submission failed');
+        store!.clearStorage();
+
+        setTimeout(() => {
+          setSteps((prev) =>
+            prev.map((s, i) => {
+              if (i === 0) return { ...s, status: 'complete', badge: 'Done' };
+              if (i === 3) return { ...s, status: 'complete', badge: 'Done' };
+              if (i === 1) return { ...s, status: 'in_progress' };
+              return s;
+            })
+          );
+        }, 800);
+      } catch {
+        // Silent — user can still proceed to dashboard
+      }
+    }
+
+    setSubmitted(true);
+    submit();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, userId]);
+
+  if (!store || !userId) return null;
+
+  return (
+    <div className="flex-1 flex bg-[#111]">
+      {/* Main content */}
+      <div className="flex-1 flex flex-col min-h-0">
+
+        {/* Progress header */}
+        <div className="border-b border-[#222] bg-[#111] px-10 py-4">
+          <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
+            {[
+              { num: 1, label: 'Background',    done: true,  active: false },
+              { num: 2, label: 'Expertise',     done: true,  active: false },
+              { num: 3, label: 'Verification',  done: false, active: true  },
+            ].map((step, i) => (
+              <div key={step.num} className="flex items-center gap-0">
+                <div className="flex items-center gap-2">
+                  <div className={[
+                    'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
+                    step.done ? 'bg-amber-500 text-[#111]' : step.active ? 'bg-amber-500 text-[#111]' : 'bg-[#222] text-[#555]',
+                  ].join(' ')}>
+                    {step.done ? '✓' : step.num}
+                  </div>
+                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-[#555]'].join(' ')}>
+                    {step.label}
+                  </span>
+                </div>
+                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-amber-500/40' : 'bg-[#2a2a2a]'].join(' ')} />}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="px-10 py-8 max-w-2xl w-full mx-auto">
+
+            {/* Heading */}
+            <div className="mb-8 text-center">
+              <div className="w-14 h-14 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto mb-4">
+                <svg className="w-7 h-7 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <h1 className="text-2xl font-bold text-white mb-2">Verification in progress</h1>
+              <p className="text-sm text-[#888]">We&apos;re verifying your profile. You can proceed to your dashboard while this completes.</p>
+            </div>
+
+            {/* Status steps */}
+            <div className="flex flex-col gap-3 mb-6">
+              {steps.map((step, i) => (
+                <div
+                  key={step.label}
+                  className={[
+                    'rounded-xl border px-5 py-4 flex items-center justify-between transition-colors',
+                    step.status === 'complete'    ? 'bg-green-500/5 border-green-500/25'  :
+                    step.status === 'in_progress' ? 'bg-amber-500/5 border-amber-500/25' :
+                    'bg-[#1a1a1a] border-[#2a2a2a]',
+                  ].join(' ')}
+                >
+                  <div className="flex items-center gap-4">
+                    <div className={[
+                      'w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0',
+                      STATUS_BG[step.status],
+                      step.status === 'pending' ? 'text-[#555]' : 'text-[#111]',
+                    ].join(' ')}>
+                      {step.status === 'complete'    ? '✓' :
+                       step.status === 'in_progress' ? (
+                         <svg className="w-4 h-4 animate-spin text-[#111]" fill="none" viewBox="0 0 24 24">
+                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                         </svg>
+                       ) : i + 1}
+                    </div>
+                    <div>
+                      <p className={['text-sm font-semibold', step.status === 'pending' ? 'text-[#666]' : 'text-white'].join(' ')}>
+                        {step.label}
+                      </p>
+                      <p className="text-xs text-[#555] mt-0.5">{step.description}</p>
+                    </div>
+                  </div>
+                  {step.badge && (
+                    <span className={['text-xs font-semibold shrink-0 ml-4', STATUS_TEXT[step.status]].join(' ')}>
+                      {step.badge}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Notice */}
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-5 py-4 mb-6">
+              <p className="text-sm text-amber-400 text-center leading-relaxed">
+                Your profile will be fully active once all steps are verified. Most profiles go live within 24 hours.
+              </p>
+            </div>
+
+            {/* CTA */}
+            <button
+              onClick={() => router.push('/home')}
+              className="w-full bg-amber-500 text-[#111] font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
+            >
+              Go to Dashboard
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Sticky back footer */}
+        <div className="border-t border-[#1e1e1e] bg-[#111] px-10 py-4 flex items-center justify-center">
+          <div className="flex items-center justify-start max-w-2xl w-full">
+            <button
+              type="button"
+              onClick={() => router.push('/onboarding/lifter/step-2')}
+              className="text-sm text-[#555] hover:text-white transition-colors flex items-center gap-1.5"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              Back to Expertise
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Right sidebar */}
+      <aside className="w-72 bg-[#0e0e0e] border-l border-[#1a1a1a] px-7 py-8 hidden lg:flex flex-col gap-7">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <div className="w-1.5 h-1.5 rounded-sm bg-amber-500" />
+            <p className="text-[10px] font-bold uppercase tracking-widest text-amber-500">Step 3 of 3</p>
+          </div>
+          <p className="text-base font-bold text-white">Verification</p>
+          <p className="text-xs text-[#555] mt-1">Final step</p>
+        </div>
+
+        <div className="h-px bg-[#1e1e1e]" />
+
+        <div>
+          <p className="text-xs font-bold text-white mb-3">Status legend</p>
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-green-500 shrink-0" />
+              <span className="text-xs text-[#666]">Verified</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-amber-500 shrink-0" />
+              <span className="text-xs text-[#666]">In progress</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="w-2 h-2 rounded-sm bg-[#2a2a2a] shrink-0" />
+              <span className="text-xs text-[#666]">Pending</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-[#1a1a1a] border border-[#222] px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Why verify?</p>
+          <p className="text-xs text-[#666] leading-relaxed">
+            Verified Lifters appear 3× more in search results and earn 2.5× more bookings on average.
+          </p>
+        </div>
+      </aside>
+    </div>
+  );
+}
