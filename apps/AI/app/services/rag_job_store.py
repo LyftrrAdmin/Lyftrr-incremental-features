@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -44,11 +45,17 @@ class RAGJobRecord:
     updated_at: str = field(default_factory=_iso_now)
 
 
+def _redis_url() -> str:
+    raw = (os.environ.get("REDIS_URL") or "").strip()
+    if raw:
+        return raw
+    return get_settings().redis_url.strip() or "redis://localhost:6379/0"
+
+
 async def _client() -> aioredis.Redis:
     global _redis
     if _redis is None:
-        url = get_settings().redis_url.strip() or "redis://localhost:6379/0"
-        _redis = aioredis.from_url(url, decode_responses=True)
+        _redis = aioredis.from_url(_redis_url(), decode_responses=True)
     return _redis
 
 
