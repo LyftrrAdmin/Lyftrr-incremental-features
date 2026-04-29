@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     # RAG: if best retrieval rank is below this (0–100), discard hits and generate (same as empty).
     # Default 0 = only generate when retrieval returns no rows. Set e.g. 40 to also replace weak matches.
     trajectory_rag_min_rank: float = 0.0
+    # RAG background jobs: Redis (job state) + Celery broker. Defaults suit local dev; Docker uses redis service host.
+    redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = ""
+    celery_result_backend: str = ""
+    # TTL for each job key in Redis (refreshed on every update).
+    rag_job_ttl_seconds: int = 604800
 
 @lru_cache
 def get_settings() -> Settings:

@@ -64,6 +64,20 @@ services:
       retries: 25
     logging: *default-logging
 
+  # Redis: RAG job state (JSON keys) + Celery broker. Use with profile `ai` (ai + ai-celery).
+  redis:
+    profiles: ["ai"]
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    logging: *default-logging
+
   ai:
     profiles: ["ai"]
     build:
@@ -78,6 +92,12 @@ services:
     # would wrongly resolve to /app/secrets/…; compose mounts the key at /run/secrets/ instead.
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes:
       # Host FILE → /run/secrets/google-credentials.json (chmod 600). Set GOOGLE_CREDENTIALS_HOST_FILE in repo-root `.env`.
       # If the host path does not exist, Docker creates a DIRECTORY there — Vertex then errors "Is a directory".
@@ -86,6 +106,36 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # No depends_on postgres — production uses DATABASE_URL to a hosted DB; use profile ai-db for compose Postgres.
+    logging: *default-logging
+
+  # Celery worker: same image as `ai`, runs RAG job tasks (must be up for /trajectories/rag/jobs).
+  ai-celery:
+    profiles: ["ai"]
+    build:
+      context: ..
+      dockerfile: apps/AI/Dockerfile
+    command:
+      - celery
+      - -A
+      - app.celery_app
+      - worker
+      - -l
+      - info
+      - --concurrency=2
+    env_file:
+      - ../apps/AI/.env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
     logging: *default-logging
 
   # Reverse proxy — Caddyfile.prod: dev-app, dev-api (Node), dev-ai (FastAPI) — profile `ai` for dev-ai upstream.

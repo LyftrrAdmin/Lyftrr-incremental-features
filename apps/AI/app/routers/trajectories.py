@@ -15,12 +15,7 @@ from ..schemas import (
     TrajectorySourcesResponse,
 )
 from ..services.rag_execute import run_rag_pipeline
-from ..services.rag_jobs import (
-    create_queued_job,
-    get_job,
-    retry_failed_job,
-    spawn_rag_job,
-)
+from ..services.rag_jobs import create_queued_job, get_job, retry_failed_job
 from ..services.trajectory_retrieval import (
     _document_payload,
     fetch_trajectories_by_ids,
@@ -78,7 +73,6 @@ async def rag_trajectories(body: TrajectoryRAGRequest):
 async def enqueue_rag_job(body: TrajectoryRAGRequest):
     """Enqueue RAG in the background; poll ``GET /rag/jobs/{job_id}`` for status and result."""
     rec = await create_queued_job(body)
-    spawn_rag_job(rec.job_id, body)
     return RAGJobEnqueueResponse(job_id=rec.job_id, status="queued")
 
 

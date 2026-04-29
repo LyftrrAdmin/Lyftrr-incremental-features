@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .db import close_pool, get_pool
+from .services.rag_job_store import close_store_redis
 from .middleware.request_logging import RequestLoggingMiddleware
 from .routers import health, trajectories
 
@@ -35,6 +36,7 @@ _configure_app_logging()
 async def lifespan(_app: FastAPI):
     await get_pool()
     yield
+    await close_store_redis()
     await close_pool()
 
 

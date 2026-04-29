@@ -8,7 +8,7 @@ Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **
 | **Interactive docs** | [`/docs`](http://127.0.0.1:8000/docs) (Swagger UI), [`/redoc`](http://127.0.0.1:8000/redoc) |
 | **OpenAPI JSON** | [`/openapi.json`](http://127.0.0.1:8000/openapi.json) |
 
-Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, etc.
+Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, and for **background RAG jobs** `REDIS_URL` / `CELERY_*` (see below).
 
 ---
 
@@ -216,7 +216,7 @@ curl -s -X POST http://127.0.0.1:8000/trajectories/rag \
 
 ## `POST /trajectories/rag/jobs`
 
-Enqueue the **same** pipeline as `/rag` asynchronously.
+Enqueue the **same** pipeline as `/rag` asynchronously. Requires **Redis** (job state) and a **Celery worker** process; see **`.env.example`** and Compose services **`redis`** and **`ai-celery`**.
 
 **Request body** — identical to **`TrajectoryRAGRequest`** (see above).
 
@@ -303,7 +303,7 @@ On failure (`failed`):
 
 **404** — unknown `job_id`.
 
-**Note:** Job state is **in-memory** (single process). Restarts clear jobs; scale-out requires a shared store.
+**Note:** Job state is stored in **Redis**; execution runs in **Celery worker** processes. Configure `REDIS_URL` and broker/backend env vars (see `.env.example`). With Compose profile `ai`, start **`redis`**, **`ai`**, and **`ai-celery`**.
 
 ```bash
 curl -s "http://127.0.0.1:8000/trajectories/rag/jobs/$JOB" | jq .
