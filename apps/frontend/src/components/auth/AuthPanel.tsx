@@ -20,7 +20,7 @@ export function AuthPanel() {
             className={[
               "flex-1 rounded-lg py-2 text-sm font-semibold transition-all",
               tab === "signup"
-                ? "bg-[var(--color-accent-cyan)] text-[#121212]"
+                ? "bg-[var(--color-accent-cyan)] text-zinc-900"
                 : "text-[var(--color-text-secondary)] hover:text-white",
             ].join(" ")}
           >
@@ -31,7 +31,7 @@ export function AuthPanel() {
             className={[
               "flex-1 rounded-lg py-2 text-sm font-semibold transition-all",
               tab === "signin"
-                ? "bg-[var(--color-accent-cyan)] text-[#121212]"
+                ? "bg-[var(--color-accent-cyan)] text-zinc-900"
                 : "text-[var(--color-text-secondary)] hover:text-white",
             ].join(" ")}
           >

@@ -59,7 +59,7 @@ export function HeroSection() {
           >
             <Link
               href="/auth"
-              className="btn-shimmer rounded-lg px-6 py-3 text-sm font-bold text-[#121212] transition-opacity hover:opacity-90"
+              className="btn-shimmer rounded-lg px-6 py-3 text-sm font-bold text-zinc-900 transition-opacity hover:opacity-90"
             >
               Get Started Free →
             </Link>

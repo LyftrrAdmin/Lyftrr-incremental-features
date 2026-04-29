@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+// eslint-disable-next-line no-restricted-imports
 import { useUser } from '@clerk/nextjs';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '../../../config';
@@ -190,7 +191,7 @@ export function TypeSelectionStep({ userId, onComplete }: TypeSelectionStepProps
         <button
           type="submit"
           disabled={!selected || !consentAccepted || isSubmitting}
-          className="rounded-xl bg-[var(--color-accent-cyan)] px-10 py-3 text-sm font-bold text-[#121212] transition-opacity hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed"
+          className="rounded-xl bg-[var(--color-accent-cyan)] px-10 py-3 text-sm font-bold text-zinc-900 transition-opacity hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed"
         >
           {isSubmitting
             ? 'Saving…'

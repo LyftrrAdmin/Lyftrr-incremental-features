@@ -89,7 +89,7 @@ export default function TrajectoryGeneratingPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#1a1a1a] flex flex-col items-center justify-center px-6">
+    <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
       {/* Concentric circle spinner */}
       <div className="relative w-48 h-48 mb-8">
         {/* Outer ring — slow spin */}
@@ -159,7 +159,7 @@ export default function TrajectoryGeneratingPage() {
       </div>
 
       {/* Progress bar */}
-      <div className="w-full max-w-sm h-1.5 bg-[#2a2a2a] rounded-sm mb-5 overflow-hidden">
+      <div className="w-full max-w-sm h-1.5 bg-zinc-800 rounded-sm mb-5 overflow-hidden">
         <div
           className="h-full rounded-sm transition-all duration-500"
           style={{
@@ -179,7 +179,7 @@ export default function TrajectoryGeneratingPage() {
       <p className="text-xs text-text-secondary mb-6">~30 seconds remaining</p>
 
       {/* Did you know */}
-      <div className="max-w-sm bg-[#252525] border border-[#333] rounded-xl px-6 py-4 text-center">
+      <div className="max-w-sm bg-zinc-900 border border-zinc-700 rounded-xl px-6 py-4 text-center">
         <p className="text-sm text-text-secondary">{DID_YOU_KNOW[factIndex]}</p>
       </div>
 

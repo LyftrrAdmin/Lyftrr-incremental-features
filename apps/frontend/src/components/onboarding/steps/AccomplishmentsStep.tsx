@@ -19,7 +19,7 @@ export function AccomplishmentsStep({ onComplete, onBack, defaultValues }: Accom
   const [charCount, setCharCount] = useState(0);
   const [selectedTags, setSelectedTags] = useState<string[]>(defaultValues?.accomplishment_tags ?? []);
   const [certInput, setCertInput] = useState('');
-  const [certifications, setCertifications] = useState<string[]>(defaultValues?.certifications ?? []);
+  const [certifications, setCertifications] = useState<string[]>(defaultValues?.certifications?.map(c => c.name) ?? []);
 
   const { register, handleSubmit } = useForm({
     defaultValues: {
@@ -43,7 +43,7 @@ export function AccomplishmentsStep({ onComplete, onBack, defaultValues }: Accom
       <h1 className="text-2xl font-bold text-text-primary">Your accomplishments</h1>
       <form
         onSubmit={handleSubmit((data) =>
-          onComplete({ ...data, accomplishment_tags: selectedTags, certifications })
+          onComplete({ ...data, accomplishment_tags: selectedTags, certifications: certifications.map(name => ({ name })) })
         )}
         className="flex flex-col gap-5"
       >

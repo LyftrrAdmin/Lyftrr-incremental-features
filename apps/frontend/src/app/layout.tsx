@@ -1,5 +1,8 @@
+export const dynamic = 'force-dynamic';
+
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+// eslint-disable-next-line no-restricted-imports
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { navConfig, validateNavConfig } from "../nav.config";

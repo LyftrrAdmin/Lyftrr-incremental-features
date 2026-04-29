@@ -56,6 +56,7 @@ describe('Full Riser E2E flow (US3)', () => {
 
     render(
       <TypeSelectionStep
+        userId="user-e2e-test"
         onComplete={(data) => {
           store.getState().setPath(data.path);
           store.getState().advanceStep();
@@ -175,7 +176,7 @@ describe('Full Riser E2E flow (US3)', () => {
     store.getState().updateRiserData({ current_skills: ['TypeScript', 'React'], industry: 'Technology' });
     store.getState().advanceStep(); // step 4
 
-    store.getState().updateRiserData({ session_style: 'structured', frequency: 'weekly' });
+    store.getState().updateRiserData({ session_style: 'structured', frequency: 'once_a_week' });
     store.getState().advanceStep(); // step 5
 
     expect(store.getState().step).toBe(5);

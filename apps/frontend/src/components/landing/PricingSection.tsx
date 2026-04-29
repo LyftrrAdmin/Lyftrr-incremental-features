@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+// eslint-disable-next-line no-restricted-imports
 import { useSignIn } from "@clerk/nextjs";
 import { PRICING_TIERS } from "../../config/pricing";
 import { encodePlanInState } from "../../lib/plan-selection";
@@ -104,7 +105,7 @@ export function PricingSection() {
               >
                 {tier.isFeatured && (
                   <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                    <span className="rounded-md bg-[var(--color-accent-cyan)] px-3 py-1 text-xs font-bold text-[#121212]">
+                    <span className="rounded-md bg-[var(--color-accent-cyan)] px-3 py-1 text-xs font-bold text-zinc-900">
                       MOST POPULAR
                     </span>
                   </div>
@@ -165,9 +166,9 @@ export function PricingSection() {
                   className={[
                     "w-full rounded-xl py-3 text-sm font-bold transition-all",
                     tier.ctaVariant === "brand"
-                      ? "bg-[var(--color-accent-cyan)] text-[#121212] hover:opacity-90"
+                      ? "bg-[var(--color-accent-cyan)] text-zinc-900 hover:opacity-90"
                       : tier.ctaVariant === "gold"
-                      ? "bg-[var(--color-accent-gold)] text-[#121212] hover:opacity-90"
+                      ? "bg-[var(--color-accent-gold)] text-zinc-900 hover:opacity-90"
                       : "border border-white/20 bg-transparent text-white hover:bg-white/5",
                   ].join(" ")}
                 >

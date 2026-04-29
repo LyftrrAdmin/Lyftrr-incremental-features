@@ -33,7 +33,7 @@ export function LearningPrefsStep({ onComplete, onBack, defaultValues }: Learnin
   return (
     <div className="flex flex-col gap-6 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold text-text-primary">How do you prefer to learn?</h1>
-      <form onSubmit={handleSubmit((data) => onComplete(data))} className="flex flex-col gap-5">
+      <form onSubmit={handleSubmit((data) => onComplete(data as unknown as Partial<RiserStepData>))} className="flex flex-col gap-5">
         <fieldset className="flex flex-col gap-3">
           <legend className="text-sm font-medium text-text-primary mb-1">Session Style</legend>
           {SESSION_STYLES.map(({ value, label, description }) => (

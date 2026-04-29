@@ -65,7 +65,7 @@ export function ServiceOfferingsStep({ onComplete, onBack, defaultValues }: Serv
   return (
     <div className="flex flex-col gap-6 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold text-text-primary">Your service offerings</h1>
-      <p className="text-sm text-text-secondary">Add at least one service you'd like to offer Risers.</p>
+      <p className="text-sm text-text-secondary">Add at least one service you&apos;d like to offer Risers.</p>
 
       <form onSubmit={handleAdd(addOffering)} className="flex flex-col gap-3 p-4 rounded-card bg-card">
         <h2 className="font-semibold text-text-primary">New Offering</h2>
