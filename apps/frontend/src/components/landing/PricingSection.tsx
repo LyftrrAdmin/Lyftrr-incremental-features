@@ -59,7 +59,7 @@ export function PricingSection() {
           <button
             onClick={() => setIsAnnual(!isAnnual)}
             className={[
-              "relative h-6 w-11 rounded-full transition-colors",
+              "relative h-6 w-11 overflow-hidden rounded-full transition-colors",
               isAnnual ? "bg-[var(--color-accent-cyan)]" : "bg-[var(--color-elevated)]",
             ].join(" ")}
             role="switch"
@@ -67,8 +67,8 @@ export function PricingSection() {
           >
             <span
               className={[
-                "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
-                isAnnual ? "translate-x-5" : "translate-x-0.5",
+                "absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200",
+                isAnnual ? "translate-x-[22px]" : "translate-x-0.5",
               ].join(" ")}
             />
           </button>
