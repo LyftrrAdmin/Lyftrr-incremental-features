@@ -81,12 +81,14 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
   async function handleProvider(provider: OAuthProvider) {
     if (!isLoaded || !signIn) return;
 
+    const origin = window.location.origin;
     const state = encodedState ? `&state=${encodeURIComponent(encodedState)}` : "";
-    const redirectUrlComplete = `/sso-callback?next=/home${state}`;
+    const redirectUrl = `${origin}/sso-callback`;
+    const redirectUrlComplete = `${origin}/sso-callback?next=/home${state}`;
 
     await signIn.authenticateWithRedirect({
       strategy: `oauth_${provider}` as OAuthStrategy,
-      redirectUrl: "/sso-callback",
+      redirectUrl,
       redirectUrlComplete,
     });
   }
