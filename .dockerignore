@@ -1,0 +1,14 @@
+node_modules
+.git
+Dockerfile*
+.dockerignore
+dist
+build
+out
+.next
+coverage
+*.log
+.env
+.env.*
+.nx/cache
+tmp

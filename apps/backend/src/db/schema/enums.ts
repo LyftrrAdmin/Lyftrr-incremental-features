@@ -1,0 +1,28 @@
+import { pgEnum } from 'drizzle-orm/pg-core';
+
+export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
+
+export const sessionStatusEnum = pgEnum('session_status', [
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
+  'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
+]);
+
+export const consentPurposeEnum = pgEnum('consent_purpose', [
+  'onboarding', 'marketing', 'analytics',
+]);
+
+export const verificationStatusEnum = pgEnum('verification_status_state', [
+  'pending', 'approved', 'rejected',
+]);
+
+export const auditActionEnum = pgEnum('audit_action', [
+  'USER_CREATED', 'USER_UPDATED', 'USER_DELETED',
+  'VERIFICATION_SUBMITTED', 'VERIFICATION_APPROVED', 'VERIFICATION_REJECTED',
+  'SESSION_CREATED', 'SESSION_ACCEPTED', 'SESSION_CANCELLED', 'SESSION_COMPLETED',
+  'CONSENT_GIVEN', 'CONSENT_WITHDRAWN',
+  'ADMIN_ACTION',
+  // Sprint 2: auth event audit trail (SOC 2)
+  'SIGN_IN', 'SIGN_OUT', 'SIGN_UP', 'TOKEN_REFRESH', 'AUTH_FAILURE',
+  // Sprint 3 (spec 007): cross-provider link audit trail
+  'ACCOUNT_LINKED', 'LINK_ATTEMPTED',
+]);

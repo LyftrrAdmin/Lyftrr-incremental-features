@@ -1,0 +1,233 @@
+import { z } from 'zod';
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+export const UserTypeSchema = z.enum(['riser', 'lifter', 'both']);
+export type UserType = z.infer<typeof UserTypeSchema>;
+
+export const SessionStatusSchema = z.enum([
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
+  'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
+]);
+export type SessionStatus = z.infer<typeof SessionStatusSchema>;
+
+export const ConsentPurposeSchema = z.enum(['onboarding', 'marketing', 'analytics']);
+export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
+
+export const VerificationStatusSchema = z.enum(['pending', 'approved', 'rejected']);
+export type VerificationStatusState = z.infer<typeof VerificationStatusSchema>;
+
+// ─── User ────────────────────────────────────────────────────────────────────
+
+export const UserSchema = z.object({
+  id:             z.string().uuid(),
+  clerkId:        z.string(),
+  email:          z.string().email(),
+  name:           z.string().min(1),
+  avatarUrl:      z.string().url().nullable(),
+  userType:       UserTypeSchema,
+  orgId:          z.string().uuid().nullable(),
+  enterpriseTier: z.string().nullable(),
+  createdAt:      z.string().datetime(),
+  updatedAt:      z.string().datetime(),
+});
+export type User = z.infer<typeof UserSchema>;
+
+// ─── Profile ─────────────────────────────────────────────────────────────────
+
+export const ProfileSchema = z.object({
+  userId:          z.string().uuid(),
+  bio:             z.string().nullable(),
+  linkedinUrl:     z.string().url().nullable(),
+  currentRole:     z.string().nullable(),
+  currentCompany:  z.string().nullable(),
+  yearsExperience: z.number().int().nonnegative().nullable(),
+  industry:        z.string().nullable(),
+  skills:          z.array(z.string()).default([]),
+  goals:           z.array(z.string()).default([]),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+// ─── Session ─────────────────────────────────────────────────────────────────
+
+export const SessionSchema = z.object({
+  id:          z.string().uuid(),
+  riserId:     z.string().uuid(),
+  lifterId:    z.string().uuid(),
+  status:      SessionStatusSchema,
+  topic:       z.string().min(1),
+  scheduledAt: z.string().datetime().nullable(),
+  videoRoomId: z.string().nullable(),
+  createdAt:   z.string().datetime(),
+});
+export type SessionRecord = z.infer<typeof SessionSchema>;
+
+// ─── Consent ─────────────────────────────────────────────────────────────────
+
+export const ConsentRecordSchema = z.object({
+  id:                   z.string().uuid(),
+  userId:               z.string().uuid(),
+  purpose:              ConsentPurposeSchema,
+  consentGiven:         z.boolean(),
+  privacyNoticeVersion: z.string(),
+  timestamp:            z.string().datetime(),
+  withdrawnAt:          z.string().datetime().nullable(),
+});
+export type ConsentRecord = z.infer<typeof ConsentRecordSchema>;
+
+// ─── Verification ────────────────────────────────────────────────────────────
+
+export const VerificationStatusRecordSchema = z.object({
+  userId:     z.string().uuid(),
+  status:     VerificationStatusSchema,
+  score:      z.number().nullable(),
+  reviewedAt: z.string().datetime().nullable(),
+});
+export type VerificationStatusRecord = z.infer<typeof VerificationStatusRecordSchema>;
+
+// ─── API Response Wrapper ────────────────────────────────────────────────────
+
+export const ApiSuccessSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
+  z.object({
+    success: z.literal(true),
+    data: dataSchema,
+  });
+
+export const ApiErrorSchema = z.object({
+  success: z.literal(false),
+  error: z.object({
+    code:    z.string(),
+    message: z.string(),
+    details: z.unknown().optional(),
+  }),
+});
+
+export type ApiSuccess<T> = { success: true; data: T };
+export type ApiError = z.infer<typeof ApiErrorSchema>;
+export type ApiResponse<T> = ApiSuccess<T> | ApiError;
+
+// ─── Onboarding: Path Enum ────────────────────────────────────────────────────
+
+export const onboardingPathEnum = z.enum([
+  'riser',
+  'lifter',
+  'both_riser_phase',
+  'both_lifter_phase',
+]);
+export type OnboardingPath = z.infer<typeof onboardingPathEnum>;
+
+// ─── Onboarding: Service Offering ────────────────────────────────────────────
+
+export const ServiceOfferingInputSchema = z.object({
+  title:            z.string().min(1).max(120),
+  category:         z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
+  duration_minutes: z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
+  price_inr:        z.number().int().min(0).max(10000),
+  description:      z.string().min(1).max(500),
+  delivery_format:  z.enum(['video_call', 'async_feedback', 'chat']),
+});
+export type ServiceOfferingInput = z.infer<typeof ServiceOfferingInputSchema>;
+
+export const ServiceOfferingsPayloadSchema = z.array(ServiceOfferingInputSchema).min(1);
+export type ServiceOfferingsPayload = z.infer<typeof ServiceOfferingsPayloadSchema>;
+
+// ─── Onboarding: Riser Step Data ─────────────────────────────────────────────
+
+export const RiserStepDataSchema = z.object({
+  current_role:          z.string().optional(),
+  current_company:       z.string().optional(),
+  resume_url:            z.string().url().optional(),
+  target_role:           z.string().optional(),
+  target_timeline:       z.string().optional(),
+  career_ambition:       z.string().max(500).optional(),
+  current_skills:        z.array(z.string()).optional(),
+  industry:              z.string().max(100).optional(),
+  professional_function: z.string().max(100).optional(),
+  // skills_to_develop: intentionally absent — AI-generated (Sprint 6)
+  session_style:         z.enum(['structured', 'conversational', 'hands_on']).optional(),
+  frequency:             z.enum(['once_a_week', 'twice_a_week', 'once_a_fortnight', 'once_a_month']).optional(),
+});
+export type RiserStepData = z.infer<typeof RiserStepDataSchema>;
+
+// ─── Onboarding: Lifter Step Data ────────────────────────────────────────────
+
+export const CertificationEntrySchema = z.object({
+  name:   z.string(),
+  issuer: z.string().optional(),
+  year:   z.number().int().optional(),
+});
+export type CertificationEntry = z.infer<typeof CertificationEntrySchema>;
+
+export const LifterStepDataSchema = z.object({
+  current_role:          z.string().optional(),
+  current_company:       z.string().optional(),
+  years_experience:      z.number().int().min(0).optional(),
+  key_achievements:      z.string().max(1000).optional(),
+  accomplishment_tags:   z.array(z.string()).optional(),
+  certifications:        z.array(CertificationEntrySchema).optional(),
+  expertise_areas:       z.array(z.string()).optional(),
+  service_offerings:     z.array(ServiceOfferingInputSchema).optional(),
+  days_of_week:          z.array(z.string()).optional(),
+  timezone:              z.string().optional(),
+  max_sessions_per_week: z.number().int().min(1).max(20).optional(),
+  bio:                   z.string().optional(),
+  linkedin_url:          z.string().url().optional(),
+});
+export type LifterStepData = z.infer<typeof LifterStepDataSchema>;
+
+// ─── Onboarding: State ────────────────────────────────────────────────────────
+
+export const OnboardingStateSchema = z.object({
+  userId:       z.string(),
+  step:         z.number().int().min(0),
+  path:         onboardingPathEnum.optional(),
+  consentGiven: z.boolean().default(false),
+  riserData:    RiserStepDataSchema.optional(),
+  lifterData:   LifterStepDataSchema.optional(),
+});
+export type OnboardingState = z.infer<typeof OnboardingStateSchema>;
+
+// ─── Auth Entry ───────────────────────────────────────────────────────────────
+
+export * from './auth-entry';
+
+// ─── Onboarding: API Types ────────────────────────────────────────────────────
+
+export const ClerkWebhookEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('session.created'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+  z.object({
+    type: z.literal('session.ended'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+  z.object({
+    type: z.literal('user.created'),
+    data: z.object({
+      id: z.string(),
+      created_at: z.number(),
+      external_accounts: z.array(z.object({ provider: z.string() })),
+    }),
+  }),
+  z.object({
+    type: z.literal('session.token_refreshed'),
+    data: z.object({ id: z.string(), user_id: z.string(), created_at: z.number() }),
+  }),
+]);
+export type ClerkWebhookEvent = z.infer<typeof ClerkWebhookEventSchema>;
+
+export const OnboardingCompleteRequestSchema = z.object({
+  path:     onboardingPathEnum,
+  riserData: RiserStepDataSchema.optional(),
+  lifterData: LifterStepDataSchema.optional(),
+});
+export type OnboardingCompleteRequest = z.infer<typeof OnboardingCompleteRequestSchema>;
+
+export const OnboardingStatusResponseSchema = z.object({
+  onboardingComplete:  z.boolean(),
+  userType:            UserTypeSchema.optional(),
+  verificationStatus:  VerificationStatusSchema.optional(),
+  onboarding_phase:    onboardingPathEnum.optional(),
+});
+export type OnboardingStatusResponse = z.infer<typeof OnboardingStatusResponseSchema>;

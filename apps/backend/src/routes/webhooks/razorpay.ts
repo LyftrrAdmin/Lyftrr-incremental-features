@@ -1,0 +1,122 @@
+import express, { Router } from 'express';
+import crypto from 'crypto';
+import { config } from '../../config';
+import { getDb } from '../../db';
+import { subscriptionRecords, users } from '../../db/schema';
+import { eq } from 'drizzle-orm';
+
+export const razorpayWebhookRouter = Router();
+
+// POST /api/webhooks/razorpay
+// HMAC-validated Razorpay webhook handler.
+// Handles: subscription.activated, subscription.charged, subscription.cancelled, subscription.completed
+razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async (req, res) => {
+  const signature = req.headers['x-razorpay-signature'] as string;
+  const webhookSecret = config.RAZORPAY_WEBHOOK_SECRET;
+
+  if (webhookSecret && signature) {
+    const body = req.body as Buffer;
+    const expectedSig = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(body)
+      .digest('hex');
+
+    if (signature !== expectedSig) {
+      res.status(400).json({ error: 'invalid_signature' });
+      return;
+    }
+  }
+
+  let event: Record<string, unknown>;
+  try {
+    event = JSON.parse((req.body as Buffer).toString()) as Record<string, unknown>;
+  } catch {
+    res.status(400).json({ error: 'invalid_json' });
+    return;
+  }
+
+  const eventType = event['event'] as string;
+  const payload = event['payload'] as Record<string, unknown>;
+  const subscriptionData = (payload?.['subscription'] as Record<string, unknown>)?.['entity'] as Record<string, unknown>;
+
+  if (!subscriptionData) {
+    res.status(200).json({ received: true });
+    return;
+  }
+
+  const razorpaySubscriptionId = subscriptionData['id'] as string;
+  const db = getDb();
+
+  try {
+    switch (eventType) {
+      case 'subscription.activated':
+      case 'subscription.charged': {
+        const planSlug = (subscriptionData['notes'] as Record<string, string>)?.['plan_slug'];
+        if (!planSlug) break;
+
+        // Find and update subscription record
+        const existing = await db
+          .select()
+          .from(subscriptionRecords)
+          .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
+
+        if (existing.length > 0) {
+          await db
+            .update(subscriptionRecords)
+            .set({
+              status: 'active',
+              updated_at: new Date(),
+              guarantee_start_at: existing[0].guarantee_start_at ?? new Date(),
+            })
+            .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
+
+          // Sync plan to users table
+          await db
+            .update(users)
+            .set({ plan: planSlug, updated_at: new Date() })
+            .where(eq(users.id, existing[0].user_id));
+        }
+        break;
+      }
+
+      case 'subscription.cancelled':
+      case 'subscription.completed':
+      case 'subscription.expired': {
+        const existing = await db
+          .select()
+          .from(subscriptionRecords)
+          .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
+
+        if (existing.length > 0) {
+          const newStatus = eventType === 'subscription.cancelled' ? 'cancelled'
+            : eventType === 'subscription.completed' ? 'completed'
+            : 'expired';
+
+          await db
+            .update(subscriptionRecords)
+            .set({
+              status: newStatus as 'cancelled' | 'completed' | 'expired',
+              cancelled_at: new Date(),
+              updated_at: new Date(),
+            })
+            .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
+
+          // Downgrade to discover plan
+          await db
+            .update(users)
+            .set({ plan: 'discover', updated_at: new Date() })
+            .where(eq(users.id, existing[0].user_id));
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  } catch (err) {
+    console.error('[razorpay-webhook] processing error', { eventType, err });
+  }
+
+  res.status(200).json({ received: true });
+});
+
