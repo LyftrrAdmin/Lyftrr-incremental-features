@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 // eslint-disable-next-line no-restricted-imports
-import { useSignIn } from "@clerk/nextjs";
+import { useSignIn } from "@clerk/nextjs/legacy";
 import { PRICING_TIERS } from "../../config/pricing";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { AnimateIn } from "../ui/AnimateIn";
@@ -14,18 +14,20 @@ function generateNonce(): string {
 
 export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
-  const { signIn } = useSignIn();
+  const { signIn, isLoaded } = useSignIn();
 
   async function handleCta(tierId: string) {
-    if (!signIn) return;
+    if (!isLoaded || !signIn) return;
     const nonce = generateNonce();
     const tier = tierId === "discover" ? null : (tierId as PlanTier);
     const state = tier ? encodePlanInState(nonce, tier) : nonce;
-    const callbackUrl = `/api/auth/callback?state=${encodeURIComponent(state)}`;
-    await signIn.sso({
+    const origin = window.location.origin;
+    const redirectUrl = `${origin}/sso-callback`;
+    const redirectUrlComplete = `${origin}/sso-callback?next=/home&state=${encodeURIComponent(state)}`;
+    await signIn.authenticateWithRedirect({
       strategy: "oauth_google",
-      redirectUrl: callbackUrl,
-      redirectCallbackUrl: callbackUrl,
+      redirectUrl,
+      redirectUrlComplete,
     });
   }
 
