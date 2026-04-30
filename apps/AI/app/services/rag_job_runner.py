@@ -7,6 +7,7 @@ import logging
 from fastapi import HTTPException
 
 from ..db import close_pool, get_pool
+from ..llm.factory import get_chat_provider, get_embedding_provider
 from ..schemas import TrajectoryRAGRequest
 from .rag_execute import run_rag_pipeline
 from .rag_job_store import close_store_redis, patch_job
@@ -15,6 +16,11 @@ log = logging.getLogger("app.rag_job_runner")
 
 
 async def run_rag_job_async(job_id: str, request_dict: dict) -> None:
+    # Each Celery task uses asyncio.run() → a new event loop per task. Cached LLM
+    # clients (google.genai aio) stay bound to the previous closed loop → "Event loop is closed".
+    get_chat_provider.cache_clear()
+    get_embedding_provider.cache_clear()
+
     body = TrajectoryRAGRequest.model_validate(request_dict)
     await get_pool()
     try:
