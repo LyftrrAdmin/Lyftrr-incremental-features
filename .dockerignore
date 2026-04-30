@@ -21,9 +21,8 @@ node_modules
 *.pem
 docs/
 
-# Not copied into the AI image — keep context small (see apps/AI/Dockerfile).
-apps/backend
-apps/frontend
+# Do not list apps/backend or apps/frontend here: docker compose builds those images
+# with repo-root context; excluding them breaks COPY. (apps/AI/Dockerfile only COPYs apps/AI + infra.)
 
 Dockerfile*
 .dockerignore
