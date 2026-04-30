@@ -2,8 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useSyncExternalStore, useState } from 'react';
-// eslint-disable-next-line no-restricted-imports
-import { useUser } from '@clerk/nextjs';
+import { useUser } from '@lyftrr/auth/clerk-react';
 import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';

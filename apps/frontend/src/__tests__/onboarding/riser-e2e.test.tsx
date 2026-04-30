@@ -20,8 +20,13 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/onboarding',
 }));
 
-vi.mock('@clerk/nextjs', () => ({
+vi.mock('@lyftrr/auth/clerk-react', () => ({
   useAuth: () => ({ userId: 'user-e2e-test' }),
+  useUser: () => ({
+    isLoaded: true,
+    isSignedIn: true,
+    user: { firstName: 'E2E', imageUrl: '', emailAddresses: [], username: null },
+  }),
 }));
 
 beforeEach(() => {
@@ -54,7 +59,7 @@ describe('Full Riser E2E flow (US3)', () => {
   it('type selection step sets path to riser', async () => {
     const store = createOnboardingStore('user-e2e-test');
 
-    render(
+    const { container } = render(
       <TypeSelectionStep
         userId="user-e2e-test"
         onComplete={(data) => {
@@ -64,8 +69,10 @@ describe('Full Riser E2E flow (US3)', () => {
       />
     );
 
-    const riserOption = screen.getByRole('radio', { name: /i want to grow/i });
-    fireEvent.click(riserOption);
+    fireEvent.click(screen.getByRole('checkbox'));
+    const riserRadio = container.querySelector('input[type="radio"][value="riser"]');
+    expect(riserRadio).toBeTruthy();
+    fireEvent.click(riserRadio!);
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => {

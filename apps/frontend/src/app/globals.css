@@ -1,9 +1,11 @@
-@import "tailwindcss";
+@import url("tailwindcss");
 
-/* ─── LYFTRR Design Tokens ─────────────────────────────────────────────────── */
-/* All values defined here as CSS custom properties.                            */
-/* Components MUST use Tailwind utility classes (bg-card, text-accent-cyan)     */
-/* or var(--token-name) — NEVER hardcoded hex or px values.                    */
+/*
+ * ─── LYFTRR Design Tokens ───────────────────────────────────────────────────
+ * All values defined here as CSS custom properties.
+ * Components MUST use Tailwind utility classes (bg-card, text-accent-cyan)
+ * or var(--token-name) — NEVER hardcoded hex or px values.
+ */
 
 /* ─── Tailwind 4 @theme — single source of truth for all design tokens ──────── */
 
@@ -21,7 +23,7 @@
   --color-accent-red:    #ef4444;
 
   /* Text */
-  --color-text-primary:  #ffffff;
+  --color-text-primary:  #fff;
   --color-text-secondary:#a1a1aa;
   --color-text-muted:    #71717a;
 
@@ -58,38 +60,81 @@ body {
 /* ─── Animation keyframes ────────────────────────────────────────────────────── */
 
 @keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(22px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes slide-down {
-  from { opacity: 0; transform: translateY(-100%); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50%       { transform: translateY(-10px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-10px);
+  }
 }
 
 @keyframes glow-pulse {
-  0%, 100% { opacity: 0.08; transform: scale(1); }
-  50%       { opacity: 0.18; transform: scale(1.08); }
+  0%,
+  100% {
+    opacity: 0.08;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.18;
+    transform: scale(1.08);
+  }
 }
 
 @keyframes bar-expand {
-  from { transform: scaleX(0); }
-  to   { transform: scaleX(1); }
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
 }
 
 @keyframes shimmer-sweep {
-  0%   { background-position: 200% center; }
-  100% { background-position: -200% center; }
+  0% {
+    background-position: 200% center;
+  }
+
+  100% {
+    background-position: -200% center;
+  }
 }
 
 /* ─── Animation utility classes ─────────────────────────────────────────────── */
