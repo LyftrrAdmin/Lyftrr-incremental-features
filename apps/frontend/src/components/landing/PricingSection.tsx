@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 // eslint-disable-next-line no-restricted-imports
-import { useSignIn } from "@clerk/nextjs";
+import { useSignIn } from "@clerk/nextjs/legacy";
 import { PRICING_TIERS } from "../../config/pricing";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { AnimateIn } from "../ui/AnimateIn";
@@ -14,18 +14,20 @@ function generateNonce(): string {
 
 export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
-  const { signIn } = useSignIn();
+  const { signIn, isLoaded } = useSignIn();
 
   async function handleCta(tierId: string) {
-    if (!signIn) return;
+    if (!isLoaded || !signIn) return;
     const nonce = generateNonce();
     const tier = tierId === "discover" ? null : (tierId as PlanTier);
     const state = tier ? encodePlanInState(nonce, tier) : nonce;
-    const callbackUrl = `/api/auth/callback?state=${encodeURIComponent(state)}`;
-    await signIn.sso({
+    const origin = window.location.origin;
+    const redirectUrl = `${origin}/sso-callback`;
+    const redirectUrlComplete = `${origin}/sso-callback?next=/home&state=${encodeURIComponent(state)}`;
+    await signIn.authenticateWithRedirect({
       strategy: "oauth_google",
-      redirectUrl: callbackUrl,
-      redirectCallbackUrl: callbackUrl,
+      redirectUrl,
+      redirectUrlComplete,
     });
   }
 
@@ -59,7 +61,7 @@ export function PricingSection() {
           <button
             onClick={() => setIsAnnual(!isAnnual)}
             className={[
-              "relative h-6 w-11 rounded-full transition-colors",
+              "relative h-6 w-11 overflow-hidden rounded-full transition-colors",
               isAnnual ? "bg-[var(--color-accent-cyan)]" : "bg-[var(--color-elevated)]",
             ].join(" ")}
             role="switch"
@@ -67,8 +69,8 @@ export function PricingSection() {
           >
             <span
               className={[
-                "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform",
-                isAnnual ? "translate-x-5" : "translate-x-0.5",
+                "absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-200",
+                isAnnual ? "translate-x-[22px]" : "translate-x-0.5",
               ].join(" ")}
             />
           </button>

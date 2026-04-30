@@ -11,9 +11,11 @@ node_modules
 **/build
 **/coverage
 **/tmp
-*.log
+**/*.log
 .env
 .env.*
+**/.env
+**/.env.*
 .idea
 .vscode
 *.pem
@@ -22,3 +24,6 @@ docs/
 # Not copied into the AI image — keep context small (see apps/AI/Dockerfile).
 apps/backend
 apps/frontend
+
+Dockerfile*
+.dockerignore

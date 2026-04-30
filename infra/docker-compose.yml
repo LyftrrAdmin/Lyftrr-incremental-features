@@ -26,8 +26,8 @@ services:
   backend:
     profiles: ["web"]
     build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/backend/Dockerfile
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     env_file:
@@ -45,8 +45,8 @@ services:
   frontend:
     profiles: ["web"]
     build:
-      context: ../apps/frontend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/frontend/Dockerfile
       args:
         # Landing page /api/* = Node backend (dev-api). Prefer BACKEND_URL if API_URL points at dev-ai (FastAPI).
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-}

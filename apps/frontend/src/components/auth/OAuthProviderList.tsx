@@ -8,6 +8,13 @@ import { useSignIn } from "@clerk/nextjs/legacy";
 // eslint-disable-next-line no-restricted-imports
 import type { OAuthStrategy } from '@clerk/shared/types';
 import type { OAuthProvider } from "@lyftrr/constants";
+
+// Clerk v6 renamed LinkedIn OAuth to OIDC — the old oauth_linkedin strategy is rejected.
+const CLERK_STRATEGY: Record<OAuthProvider, OAuthStrategy> = {
+  google: 'oauth_google',
+  linkedin: 'oauth_linkedin_oidc',
+  apple: 'oauth_apple',
+};
 import type { ReactNode } from "react";
 
 interface OAuthProviderListProps {
@@ -81,12 +88,14 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
   async function handleProvider(provider: OAuthProvider) {
     if (!isLoaded || !signIn) return;
 
+    const origin = window.location.origin;
     const state = encodedState ? `&state=${encodeURIComponent(encodedState)}` : "";
-    const redirectUrlComplete = `/sso-callback?next=/home${state}`;
+    const redirectUrl = `${origin}/sso-callback`;
+    const redirectUrlComplete = `${origin}/sso-callback?next=/home${state}`;
 
     await signIn.authenticateWithRedirect({
-      strategy: `oauth_${provider}` as OAuthStrategy,
-      redirectUrl: "/sso-callback",
+      strategy: CLERK_STRATEGY[provider],
+      redirectUrl,
       redirectUrlComplete,
     });
   }

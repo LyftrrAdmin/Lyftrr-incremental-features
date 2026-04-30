@@ -1,17 +1,32 @@
 import { Router } from 'express';
 import { Webhook } from 'svix';
-import { randomUUID } from 'crypto';
-import { getDb } from '../../db';
-import { auditLogs } from '../../db/schema';
-
-const EVENT_ACTION_MAP: Record<string, 'SIGN_IN' | 'SIGN_OUT' | 'SIGN_UP' | 'TOKEN_REFRESH'> = {
-  'session.created': 'SIGN_IN',
-  'session.ended': 'SIGN_OUT',
-  'user.created': 'SIGN_UP',
-  'session.token_refreshed': 'TOKEN_REFRESH',
-};
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../../db';
 
 export const clerkWebhookRouter = Router();
+
+interface ClerkEmailAddress {
+  id: string;
+  email_address: string;
+}
+
+interface ClerkUserPayload {
+  id: string;
+  email_addresses: ClerkEmailAddress[];
+  primary_email_address_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  image_url: string | null;
+}
+
+function getPrimaryEmail(data: ClerkUserPayload): string {
+  const primary = data.email_addresses.find(e => e.id === data.primary_email_address_id);
+  return primary?.email_address ?? data.email_addresses[0]?.email_address ?? '';
+}
+
+function getFullName(data: ClerkUserPayload): string {
+  return [data.first_name, data.last_name].filter(Boolean).join(' ') || 'New User';
+}
 
 clerkWebhookRouter.post('/', async (req, res) => {
   const webhookSecret = process.env['CLERK_WEBHOOK_SECRET'] ?? '';
@@ -29,16 +44,64 @@ clerkWebhookRouter.post('/', async (req, res) => {
     return;
   }
 
-  const action = EVENT_ACTION_MAP[event.type];
-  if (action) {
-    const data = event.data;
-    const clerkUserId = (data['user_id'] ?? data['id']) as string | undefined;
-    await getDb().insert(auditLogs).values({
-      action,
-      entity_type: event.type.startsWith('session.') ? 'clerk_session' : 'clerk_user',
-      entity_id: randomUUID(),
-      metadata: { event_type: event.type, clerk_id: clerkUserId ?? null },
-    });
+  const db = getDb();
+  const data = event.data as unknown as ClerkUserPayload;
+
+  if (event.type === 'user.created') {
+    const email = getPrimaryEmail(data);
+    const name = getFullName(data);
+
+    const [newUser] = await db.insert(schema.users).values({
+      clerk_id:   data.id,
+      email,
+      name,
+      avatar_url: data.image_url ?? null,
+      user_type:  'riser',
+    })
+    .onConflictDoNothing()
+    .returning();
+
+    if (newUser) {
+      await db.insert(schema.auditLogs).values({
+        actor_user_id: newUser.id,
+        action:        'USER_CREATED',
+        entity_type:   'user',
+        entity_id:     newUser.id,
+        metadata:      { clerk_id: data.id, email },
+      });
+    }
+  }
+
+  if (event.type === 'user.updated') {
+    const email = getPrimaryEmail(data);
+    const name = getFullName(data);
+
+    await db.update(schema.users)
+      .set({
+        email,
+        name,
+        avatar_url:  data.image_url ?? null,
+        updated_at:  new Date(),
+      })
+      .where(eq(schema.users.clerk_id, data.id));
+  }
+
+  if (event.type === 'user.deleted') {
+    await db.delete(schema.users).where(eq(schema.users.clerk_id, data.id));
+  }
+
+  if (event.type === 'session.created') {
+    const clerkUserId = (event.data as Record<string, unknown>)['user_id'] as string;
+    const [existing] = await db.select().from(schema.users).where(eq(schema.users.clerk_id, clerkUserId)).limit(1);
+    if (existing) {
+      await db.insert(schema.auditLogs).values({
+        actor_user_id: existing.id,
+        action:        'SIGN_IN',
+        entity_type:   'user',
+        entity_id:     existing.id,
+        metadata:      { clerk_id: existing.clerk_id },
+      });
+    }
   }
 
   res.json({ received: true });
