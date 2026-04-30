@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-// eslint-disable-next-line no-restricted-imports
-import { useUser } from '@clerk/nextjs';
+import { useUser } from '@lyftrr/auth/clerk-react';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '../../../config';
 import type { OnboardingPath } from '@lyftrr/types';

@@ -1,6 +1,6 @@
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AlternateTitles(BaseModel):
@@ -45,8 +45,48 @@ class TrajectoryDetailResponse(BaseModel):
     document: dict[str, Any]
 
 
+class TrajectoryBatchRequest(BaseModel):
+    """Fetch full catalog rows by primary key (same shape as legacy RAG ``sources``)."""
+
+    trajectory_ids: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=50,
+        description="One or more trajectory_id values from the catalog.",
+    )
+
+    @field_validator("trajectory_ids")
+    @classmethod
+    def _non_empty_ids(cls, v: List[str]) -> List[str]:
+        out = [x.strip() for x in v if x and str(x).strip()]
+        if not out:
+            raise ValueError("at least one non-empty trajectory_id is required")
+        return out
+
+
+class TrajectorySourcesResponse(BaseModel):
+    """Batch lookup: full TrajectorySearchItem list (includes embedded ``document``)."""
+
+    retrieval_count: int = Field(
+        ...,
+        description="Number of paths returned (matches ``len(sources)``).",
+    )
+    sources: List[TrajectorySearchItem] = Field(default_factory=list)
+
+
+class TrajectoryRAGHit(BaseModel):
+    """One retrieved or generated path referenced by the RAG answer (compact client payload)."""
+
+    trajectory_id: str
+    is_generated: bool = False
+    score: float = Field(
+        0.0,
+        description="Match strength 0–1 for catalog hits; 0.0 for on-demand generated paths.",
+    )
+
+
 class TrajectoryRAGRequest(BaseModel):
-    """Retrieve trajectories with the same filters as /search, then answer with Ollama."""
+    """Retrieve trajectories with the same filters as /search, then answer with the chat LLM."""
 
     q: str = Field(..., min_length=1, description="Search query — also passed to the LLM")
     industry: Optional[str] = None
@@ -60,6 +100,29 @@ class TrajectoryRAGRequest(BaseModel):
             "How to serialize retrieved paths into the LLM prompt: "
             "`toon` uses Token-Oriented Object Notation (fewer tokens than JSON); "
             "`plain` joins embedding excerpts with --- separators."
+        ),
+    )
+    brief_answer: bool = Field(
+        default=False,
+        description="Ask the model for a shorter answer (lower output tokens / cost).",
+    )
+    include_token_stats: bool = Field(
+        default=False,
+        description="Include JSON vs TOON tiktoken stats in the response (extra CPU; omit for smaller payloads).",
+    )
+    min_rank: Optional[float] = Field(
+        default=None,
+        description=(
+            "Override env TRAJECTORY_RAG_MIN_RANK: if the best hit ranks below this (0–100), "
+            "discard it and generate a new trajectory like /orchestrate miss. "
+            "Use 0 to disable weak-hit replacement."
+        ),
+    )
+    full_documents_in_context: bool = Field(
+        default=False,
+        description=(
+            "If true, include full catalog JSON in the LLM CONTEXT (very large). "
+            "Default false: only ids, titles, tags, rank, and embedding excerpt — much cheaper."
         ),
     )
 
@@ -102,7 +165,10 @@ class TrajectoryRAGResponse(BaseModel):
     answer: str
     model: Optional[str] = None
     retrieval_count: int = 0
-    sources: List[TrajectorySearchItem] = Field(default_factory=list)
+    trajectories: List[TrajectoryRAGHit] = Field(
+        default_factory=list,
+        description="Paths used as CONTEXT for the answer (ids + match score only).",
+    )
     context_format: Literal["toon", "plain"] = Field(
         default="toon",
         description="Format used for the retrieval CONTEXT block sent to the LLM.",
@@ -114,3 +180,41 @@ class TrajectoryRAGResponse(BaseModel):
             "shows tiktoken counts for compact JSON vs TOON for the retrieved_paths payload."
         ),
     )
+
+
+RAGJobState = Literal["queued", "processing", "completed", "failed"]
+
+
+class RAGJobEnqueueResponse(BaseModel):
+    """Return value for ``POST /trajectories/rag/jobs``."""
+
+    job_id: str
+    status: Literal["queued"] = "queued"
+
+
+class RAGJobStatusResponse(BaseModel):
+    """Poll ``GET /trajectories/rag/jobs/{job_id}`` until status is completed or failed."""
+
+    job_id: str
+    status: RAGJobState
+    progress_percent: int = Field(0, ge=0, le=100, description="Approximate progress while running")
+    message: str = Field(
+        "",
+        description="Human-readable step (e.g. searching catalog, calling LLM).",
+    )
+    retry_count: int = Field(
+        0,
+        description="How many times this job was re-queued after failure (POST .../retry).",
+    )
+    result: Optional[TrajectoryRAGResponse] = None
+    error: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
+class RAGJobRetryResponse(BaseModel):
+    """Return value for ``POST /trajectories/rag/jobs/{job_id}/retry`` (failed jobs only)."""
+
+    job_id: str
+    status: Literal["queued"] = "queued"
+    retry_count: int = Field(0, description="Updated retry counter after this enqueue")

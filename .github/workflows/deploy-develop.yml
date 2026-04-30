@@ -8,7 +8,7 @@
 # AI service: scripts/deploy-on-server.sh starts the FastAPI container with --profile ai (not compose Postgres).
 #   Ensure apps/AI/.env on the server has DATABASE_URL → your hosted Postgres.
 # Local test: ssh -p PORT -i private_key root@DEPLOY_HOST "echo ok"
-name: CI and deploy (develop)
+name: CI and deploy (develop) (Node + Next + FastAPI)
 
 on:
   push:

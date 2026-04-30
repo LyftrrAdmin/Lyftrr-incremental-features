@@ -1,0 +1,385 @@
+# Lyftrr AI service (FastAPI)
+
+Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry).
+
+| | |
+|--|--|
+| **Default base URL (local)** | `http://127.0.0.1:8000` |
+| **Interactive docs** | [`/docs`](http://127.0.0.1:8000/docs) (Swagger UI), [`/redoc`](http://127.0.0.1:8000/redoc) |
+| **OpenAPI JSON** | [`/openapi.json`](http://127.0.0.1:8000/openapi.json) |
+
+Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, and for **background RAG jobs** `REDIS_URL` / `CELERY_*` (see below).
+
+**Docker Compose (AI + jobs + local DB, no Node build):** from the repo root, `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
+```
+
+Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--seed`).
+
+---
+
+## Endpoint overview
+
+| Method | Path | Response model (Pydantic) |
+|--------|------|-----------------------------|
+| `GET` | `/health` | ad hoc dict |
+| `GET` | `/trajectories/search` | `TrajectorySearchResponse` |
+| `POST` | `/trajectories/batch` | `TrajectorySourcesResponse` |
+| `POST` | `/trajectories/rag` | `TrajectoryRAGResponse` |
+| `POST` | `/trajectories/rag/jobs` | `RAGJobEnqueueResponse` |
+| `GET` | `/trajectories/rag/jobs/{job_id}` | `RAGJobStatusResponse` |
+| `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
+| `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
+
+Field-level schemas live in **`app/schemas.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
+
+---
+
+## `GET /health`
+
+Liveness check (no DB dependency).
+
+**200 — response body**
+
+```json
+{
+  "status": "ok",
+  "service": "lyftrr-ai"
+}
+```
+
+```bash
+curl -s http://127.0.0.1:8000/health | jq .
+```
+
+---
+
+## `GET /trajectories/search`
+
+Lexical / fuzzy search over the trajectory catalog.
+
+**Query parameters** (all optional except using at least `q` for meaningful results): `q`, `industry`, `transition_type`, `career_stage`, `tags` (repeatable / array per client), `limit` (1–50, default 20).
+
+**200 — `TrajectorySearchResponse`**
+
+```json
+{
+  "query": "engineering manager",
+  "count": 1,
+  "results": [
+    {
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "title": "Senior Software Engineer to Engineering Manager",
+      "subtitle": "A 2-4 year transition from individual contributor to people leader",
+      "start_title": "Senior Software Engineer",
+      "target_title": "Engineering Manager",
+      "alternate_titles": {
+        "start": ["Tech Lead (IC)", "SDE-2"],
+        "target": ["EM", "Software Development Manager"]
+      },
+      "industry": "Information Technology",
+      "function": "Engineering",
+      "transition_type": "ic_to_management",
+      "career_stage": "mid_career",
+      "tags": ["management-track", "people-leadership"],
+      "rank": 90.0,
+      "document": {
+        "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+        "version": "2.0",
+        "title": "Senior Software Engineer to Engineering Manager",
+        "stages": [],
+        "start_role": {},
+        "target_role": {}
+      }
+    }
+  ]
+}
+```
+
+`document` is the full catalog JSON object (large). **`rank`** is the fused retrieval score used for ordering.
+
+```bash
+curl -s "http://127.0.0.1:8000/trajectories/search?q=engineering%20manager&limit=2" | jq .
+```
+
+---
+
+## `POST /trajectories/batch`
+
+Fetch **full** trajectory rows by primary key (same shape as legacy RAG `sources`).
+
+**Request body — `TrajectoryBatchRequest`**
+
+```json
+{
+  "trajectory_ids": [
+    "traj_eng_senior_swe_to_engineering_manager",
+    "traj_another_id"
+  ]
+}
+```
+
+**200 — `TrajectorySourcesResponse`**
+
+```json
+{
+  "retrieval_count": 1,
+  "sources": [
+    {
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "title": "Senior Software Engineer to Engineering Manager",
+      "subtitle": "…",
+      "start_title": "Senior Software Engineer",
+      "target_title": "Engineering Manager",
+      "alternate_titles": { "start": [], "target": [] },
+      "industry": "Information Technology",
+      "function": "Engineering",
+      "transition_type": "ic_to_management",
+      "career_stage": "mid_career",
+      "tags": [],
+      "rank": 100.0,
+      "document": { "version": "2.0", "stages": [] }
+    }
+  ]
+}
+```
+
+Unknown IDs are **omitted**; `retrieval_count` is the number of rows returned.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/trajectories/batch \
+  -H "Content-Type: application/json" \
+  -d '{"trajectory_ids":["traj_eng_senior_swe_to_engineering_manager"]}' | jq .
+```
+
+---
+
+## `POST /trajectories/rag`
+
+Synchronous RAG: retrieve → optional generated trajectory row → LLM answer in **one** request.
+
+**Request body — `TrajectoryRAGRequest`**
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `q` | string | **required** | User question |
+| `limit` | int | 8 | Paths used as context (1–20) |
+| `context_format` | `"toon"` \| `"plain"` | `toon` | How context is serialized for the LLM |
+| `brief_answer` | bool | false | Shorter answer (fewer output tokens) |
+| `include_token_stats` | bool | false | Adds `token_stats` when TOON metrics run |
+| `min_rank` | float \| null | env | Drop weak retrieval; optional generate |
+| `full_documents_in_context` | bool | false | Full catalog JSON in prompt (expensive) |
+| `industry`, `transition_type`, `career_stage`, `tags` | optional | | Same filters as `/search` |
+
+**200 — `TrajectoryRAGResponse`**
+
+```json
+{
+  "query": "How can I grow from technical lead to engineering manager",
+  "answer": "Based on the career paths in context, …",
+  "model": "gemini-2.5-flash",
+  "retrieval_count": 1,
+  "trajectories": [
+    {
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "is_generated": false,
+      "score": 0.9
+    }
+  ],
+  "context_format": "toon",
+  "token_stats": null
+}
+```
+
+With **`"include_token_stats": true`** and TOON context, `token_stats` may look like:
+
+```json
+{
+  "token_encoding": "o200k_base",
+  "json_tokens": 4162,
+  "toon_tokens": 3170,
+  "tokens_saved": 992,
+  "savings_percent": 23.8347,
+  "compact_json_characters": 14233,
+  "toon_characters": 14711
+}
+```
+
+**Common errors**
+
+| HTTP | When |
+|------|------|
+| 503 | `LLM_CHAT_PROVIDER=mock` — RAG needs a real chat backend |
+| 502 | LLM or generation HTTP / validation failure |
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/trajectories/rag \
+  -H "Content-Type: application/json" \
+  -d '{"q":"How can I grow from technical lead to engineering manager","limit":1}' | jq .
+```
+
+---
+
+## `POST /trajectories/rag/jobs`
+
+Enqueue the **same** pipeline as `/rag` asynchronously. Requires **Redis** (job state) and a **Celery worker** process; see **`.env.example`** and Compose services **`redis`** and **`ai-celery`**.
+
+**Request body** — identical to **`TrajectoryRAGRequest`** (see above).
+
+**200 — `RAGJobEnqueueResponse`**
+
+```json
+{
+  "job_id": "ragjob_a1b2c3d4e5f678901234",
+  "status": "queued"
+}
+```
+
+```bash
+JOB=$(curl -s -X POST http://127.0.0.1:8000/trajectories/rag/jobs \
+  -H "Content-Type: application/json" \
+  -d '{"q":"Your question","limit":1}' | jq -r .job_id)
+```
+
+---
+
+## `GET /trajectories/rag/jobs/{job_id}`
+
+Poll job state until **`completed`** or **`failed`**.
+
+**200 — `RAGJobStatusResponse`**
+
+While running (`queued` or `processing`):
+
+```json
+{
+  "job_id": "ragjob_a1b2c3d4e5f678901234",
+  "status": "processing",
+  "progress_percent": 68,
+  "message": "Generating answer with language model",
+  "retry_count": 0,
+  "result": null,
+  "error": null,
+  "created_at": "2026-04-28T12:00:00.000Z",
+  "updated_at": "2026-04-28T12:00:15.000Z"
+}
+```
+
+On success (`completed`), **`result`** is a full **`TrajectoryRAGResponse`** (same shape as sync `/rag`):
+
+```json
+{
+  "job_id": "ragjob_a1b2c3d4e5f678901234",
+  "status": "completed",
+  "progress_percent": 100,
+  "message": "Completed",
+  "retry_count": 0,
+  "result": {
+    "query": "Your question",
+    "answer": "…",
+    "model": "gemini-2.5-flash",
+    "retrieval_count": 1,
+    "trajectories": [
+      { "trajectory_id": "traj_…", "is_generated": false, "score": 0.9 }
+    ],
+    "context_format": "toon",
+    "token_stats": null
+  },
+  "error": null,
+  "created_at": "2026-04-28T12:00:00.000Z",
+  "updated_at": "2026-04-28T12:00:20.000Z"
+}
+```
+
+On failure (`failed`):
+
+```json
+{
+  "job_id": "ragjob_a1b2c3d4e5f678901234",
+  "status": "failed",
+  "progress_percent": 40,
+  "message": "Failed",
+  "retry_count": 0,
+  "result": null,
+  "error": "Could not reach LLM for trajectory generation (vertex): …",
+  "created_at": "2026-04-28T12:00:00.000Z",
+  "updated_at": "2026-04-28T12:00:10.000Z"
+}
+```
+
+**404** — unknown `job_id`.
+
+**Note:** Job state is stored in **Redis**; execution runs in **Celery worker** processes. Configure `REDIS_URL` and broker/backend env vars (see `.env.example`). With Compose profile `ai`, start **`redis`**, **`ai`**, and **`ai-celery`**.
+
+```bash
+curl -s "http://127.0.0.1:8000/trajectories/rag/jobs/$JOB" | jq .
+```
+
+---
+
+## `POST /trajectories/rag/jobs/{job_id}/retry`
+
+Re-run a **failed** job with the **stored** request (same `job_id`). **`retry_count`** increments.
+
+**200 — `RAGJobRetryResponse`**
+
+```json
+{
+  "job_id": "ragjob_a1b2c3d4e5f678901234",
+  "status": "queued",
+  "retry_count": 1
+}
+```
+
+| HTTP | Meaning |
+|------|---------|
+| 404 | Job not found |
+| 400 | No stored request (legacy job) |
+| 409 | Not `failed` (e.g. still `processing`, or already `completed`) |
+
+```bash
+curl -s -X POST "http://127.0.0.1:8000/trajectories/rag/jobs/$JOB/retry" | jq .
+```
+
+---
+
+## `GET /trajectories/{trajectory_id}`
+
+Return one catalog row: **metadata columns are also inside `document` JSON**; this endpoint returns **`trajectory_id` + `document`**.
+
+**200 — `TrajectoryDetailResponse`**
+
+```json
+{
+  "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+  "document": {
+    "version": "2.0",
+    "title": "Senior Software Engineer to Engineering Manager",
+    "subtitle": "…",
+    "stages": [],
+    "start_role": {},
+    "target_role": {},
+    "trajectory_id": "traj_eng_senior_swe_to_engineering_manager"
+  }
+}
+```
+
+**404** — `{"detail":"Trajectory not found"}`
+
+```bash
+curl -s http://127.0.0.1:8000/trajectories/traj_eng_senior_swe_to_engineering_manager | jq .
+```
+
+---
+
+## Deduped on-demand rows
+
+If lexical retrieval returns nothing, the service may **generate** a trajectory and persist it. The same **normalized** question reuses the row via **`document.rag_query_fingerprint`** (see `normalize_rag_query_fingerprint` in code).
+
+---
+
+## Related environment variables
+
+See **`apps/AI/.env.example`**: `TRAJECTORY_RAG_MIN_RANK`, `RAG_TOON_TOKEN_STATS`, embedding/chat providers, GCP / Vertex, etc.

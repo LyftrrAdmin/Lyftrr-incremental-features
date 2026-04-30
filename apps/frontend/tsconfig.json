@@ -22,7 +22,8 @@
       "@/*": ["./src/*"],
       "@lyftrr/constants": ["../../libs/constants/src/index.ts"],
       "@lyftrr/types": ["../../libs/types/src/index.ts"],
-      "@lyftrr/auth": ["../../libs/auth/src/index.ts"]
+      "@lyftrr/auth": ["../../libs/auth/src/index.ts"],
+      "@lyftrr/auth/clerk-react": ["../../libs/auth/src/clerk-react.ts"]
     }
   },
   "include": [

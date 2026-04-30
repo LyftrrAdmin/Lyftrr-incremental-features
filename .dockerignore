@@ -1,14 +1,29 @@
+# Repo-root Docker build context (e.g. AI image: docker build -f apps/AI/Dockerfile .)
+.git
 **/.git
+node_modules
 **/node_modules
-**/.next
-**/dist
-**/build
-**/out
-**/coverage
+.nx
 **/.nx/cache
+**/dist
+**/.next
+**/out
+**/build
+**/coverage
 **/tmp
 **/*.log
+.env
+.env.*
 **/.env
 **/.env.*
+.idea
+.vscode
+*.pem
+docs/
+
+# Not copied into the AI image — keep context small (see apps/AI/Dockerfile).
+apps/backend
+apps/frontend
+
 Dockerfile*
 .dockerignore

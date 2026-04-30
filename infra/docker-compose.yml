@@ -1,5 +1,21 @@
 # Container logs — json-file, no calendar TTL; bounded by max-size × max-file.
 # 10m × 144 ≈ ~1 day of history if each file fills about every 10m. Edit here to tune.
+#
+# Profiles: `web` = Node backend + Next frontend. `ai` = redis, FastAPI, Celery worker. `ai-db` = pgvector.
+# - AI stack only (no Node build): list services explicitly, e.g.
+#     docker compose --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
+# - Full web + AI + Caddy (deploy-style): --profile web --profile proxy --profile ai
+#
+# Postgres, Redis, and `ai` use the Compose project default network so Docker DNS resolves `redis`
+# / `postgres`. (`web` profile services stay separate unless you also enable those profiles.)
+#
+# Logs: pass the same `--profile` flags as `up`, and name services (otherwise Compose may show no
+# streams for profile-only services). Example:
+#   docker compose --profile ai-db --profile ai logs -f --timestamps ai ai-celery redis postgres
+#
+# `ai-celery` uses `network_mode: service:redis` so the worker reaches Redis on 127.0.0.1 (no DNS
+# for hostname `redis`). Do not scale `ai-celery` above 1 per Redis instance.
+
 x-default-logging: &default-logging
   driver: json-file
   options:
@@ -8,6 +24,7 @@ x-default-logging: &default-logging
 
 services:
   backend:
+    profiles: ["web"]
     build:
       context: ..
       dockerfile: apps/backend/Dockerfile
@@ -26,6 +43,7 @@ services:
     logging: *default-logging
 
   frontend:
+    profiles: ["web"]
     build:
       context: ..
       dockerfile: apps/frontend/Dockerfile
@@ -43,7 +61,7 @@ services:
     logging: *default-logging
 
   # Postgres for AI/RAG — optional local DB. Deploy/prod usually uses managed Postgres instead.
-  #   docker compose … --profile ai-db --profile ai up -d postgres ai
+  #   docker compose … --profile ai-db --profile ai up -d postgres redis ai ai-celery
   # Copy apps/AI/.env.example → apps/AI/.env (local: DATABASE_URL host postgres; hosted: external URL).
   postgres:
     profiles: ["ai-db"]
@@ -64,11 +82,31 @@ services:
       retries: 25
     logging: *default-logging
 
+  # Redis: RAG job state (JSON keys) + Celery broker. Use with profile `ai` (ai + ai-celery).
+  # Publishes host port REDIS_PORT (default 6380) → container 6379 so a second local Redis can keep 6379.
+  # `ai` / `ai-celery` still use hostname `redis` and port 6379 on the Docker network.
+  redis:
+    profiles: ["ai"]
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Celery uses `network_mode: service:redis` — host mappings must live on this service, not ai-celery.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+    logging: *default-logging
+
   ai:
     profiles: ["ai"]
     build:
-      context: ../apps/AI
-      dockerfile: Dockerfile
+      # Repo root so the image can COPY infra/sql for startup migrations.
+      context: ..
+      dockerfile: apps/AI/Dockerfile
     ports:
       - "${AI_PORT:-8000}:8000"
     env_file:
@@ -77,6 +115,12 @@ services:
     # would wrongly resolve to /app/secrets/…; compose mounts the key at /run/secrets/ instead.
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes:
       # Host FILE → /run/secrets/google-credentials.json (chmod 600). Set GOOGLE_CREDENTIALS_HOST_FILE in repo-root `.env`.
       # If the host path does not exist, Docker creates a DIRECTORY there — Vertex then errors "Is a directory".
@@ -87,9 +131,39 @@ services:
     # No depends_on postgres — production uses DATABASE_URL to a hosted DB; use profile ai-db for compose Postgres.
     logging: *default-logging
 
+  # Celery worker: same image as `ai`, runs RAG job tasks (must be up for /trajectories/rag/jobs).
+  # Shares Redis container network stack — broker URLs use 127.0.0.1 (avoids flaky DNS for `redis`).
+  ai-celery:
+    profiles: ["ai"]
+    build:
+      context: ..
+      dockerfile: apps/AI/Dockerfile
+    network_mode: "service:redis"
+    command:
+      - celery
+      - -A
+      - app.celery_app
+      - worker
+      - -l
+      - info
+      - --concurrency=2
+    env_file:
+      - ../apps/AI/.env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-credentials.json
+      REDIS_URL: redis://127.0.0.1:6379/0
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/0
+      CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/1
+    volumes:
+      - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
+    depends_on:
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
   # Reverse proxy — Caddyfile.prod: dev-app, dev-api (Node), dev-ai (FastAPI) — profile `ai` for dev-ai upstream.
   # Pick file via infra/.env CADDYFILE (default: Caddyfile.ip). TLS: CADDYFILE=Caddyfile.prod + caddy/certs/
-  #   docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
+  #   docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build
   caddy:
     profiles: ["proxy"]
     image: caddy:2-alpine

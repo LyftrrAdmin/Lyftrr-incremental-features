@@ -29,14 +29,14 @@ npm install
 
 ## 2. Start infrastructure
 
-The `infra/` directory has a Docker Compose file that starts PostgreSQL and Redis.
+The `infra/` directory includes **`docker-compose.local.yml`**, a minimal Postgres + Redis stack for local dev (ports 5432 / 6379). The main `docker-compose.yml` uses Compose **profiles** (`web`, `ai`, `ai-db`, `proxy`); see comments at the top of that file.
 
 ```bash
 # Start PostgreSQL (port 5432) and Redis (port 6379)
-docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.local.yml up -d
 
 # Verify containers are running
-docker compose -f infra/docker-compose.yml ps
+docker compose -f infra/docker-compose.local.yml ps
 ```
 
 Expected output:
@@ -200,7 +200,7 @@ Opens a browser showing the dependency graph between `apps/frontend`, `apps/back
 
 | Problem | Solution |
 |---------|----------|
-| `DATABASE_URL` connection refused | Run `docker compose -f infra/docker-compose.yml up -d` and wait 5s |
+| `DATABASE_URL` connection refused | Run `docker compose -f infra/docker-compose.local.yml up -d` and wait 5s |
 | `CLERK_SECRET_KEY` format error | Must start with `sk_test_` or `sk_live_` |
 | Port 3001 already in use | `lsof -ti:3001 \| xargs kill` |
 | Migrations fail with permission error | Ensure DB user has `CREATE TABLE` permission |

@@ -12,4 +12,4 @@ git fetch origin develop
 git checkout develop
 git pull --ff-only origin develop
 
-docker compose -f infra/docker-compose.yml --profile proxy --profile ai up -d --build
+docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build

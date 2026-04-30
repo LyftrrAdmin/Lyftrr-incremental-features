@@ -1,7 +1,19 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TypeSelectionStep } from '../TypeSelectionStep';
+
+vi.mock('@lyftrr/auth/clerk-react', () => ({
+  useUser: () => ({ isLoaded: true, isSignedIn: true, user: { firstName: 'Test' } }),
+}));
+
+beforeEach(() => {
+  globalThis.fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({ success: true }),
+  });
+});
 
 describe('TypeSelectionStep', () => {
   it('renders 3 options', () => {
@@ -25,9 +37,11 @@ describe('TypeSelectionStep', () => {
   it('selecting Riser calls onComplete with path: riser', async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
-    render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
-    const riserRadio = screen.getByLabelText('I want to grow');
-    await user.click(riserRadio);
+    const { container } = render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
+    await user.click(screen.getByRole('checkbox'));
+    const riserRadio = container.querySelector('input[type="radio"][value="riser"]');
+    expect(riserRadio).toBeTruthy();
+    await user.click(riserRadio!);
     const btn = screen.getByRole('button', { name: /continue/i });
     await waitFor(() => expect(btn).not.toBeDisabled());
     await user.click(btn);
@@ -37,9 +51,11 @@ describe('TypeSelectionStep', () => {
   it('selecting Both calls onComplete with path: both_riser_phase', async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
-    render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
-    const bothRadio = screen.getByLabelText('Both');
-    await user.click(bothRadio);
+    const { container } = render(<TypeSelectionStep userId="test-user" onComplete={onComplete} />);
+    await user.click(screen.getByRole('checkbox'));
+    const bothRadio = container.querySelector('input[type="radio"][value="both_riser_phase"]');
+    expect(bothRadio).toBeTruthy();
+    await user.click(bothRadio!);
     const btn = screen.getByRole('button', { name: /continue/i });
     await waitFor(() => expect(btn).not.toBeDisabled());
     await user.click(btn);
