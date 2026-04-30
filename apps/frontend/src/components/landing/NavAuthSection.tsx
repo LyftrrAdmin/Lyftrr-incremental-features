@@ -56,6 +56,7 @@ export function NavAuthSection() {
         aria-label="Account menu"
       >
         {user.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- Clerk avatar URL; remotePatterns vary by env
           <img src={user.imageUrl} alt={displayName} className="h-7 w-7 rounded-full object-cover" />
         ) : (
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-accent-cyan)] text-xs font-bold text-zinc-900">

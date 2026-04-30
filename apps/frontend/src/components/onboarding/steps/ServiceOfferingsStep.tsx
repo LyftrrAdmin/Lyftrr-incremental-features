@@ -19,27 +19,10 @@ interface OfferingForm {
   delivery_format: string;
 }
 
-const CATEGORIES = [
-  { value: 'resume_review', label: 'Resume Review' },
-  { value: 'mock_interview', label: 'Mock Interview' },
-  { value: 'career_guidance', label: 'Career Guidance' },
-  { value: 'skill_coaching', label: 'Skill Coaching' },
-  { value: 'networking', label: 'Networking' },
-  { value: 'portfolio_review', label: 'Portfolio Review' },
-  { value: 'salary_negotiation', label: 'Salary Negotiation' },
-  { value: 'other', label: 'Other' },
-];
-
-const DELIVERY_FORMATS = [
-  { value: 'video_call', label: 'Video Call' },
-  { value: 'async_feedback', label: 'Async Feedback' },
-  { value: 'chat', label: 'Chat' },
-];
-
-export function ServiceOfferingsStep({ onComplete, onBack, defaultValues }: ServiceOfferingsStepProps) {
+export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsStepProps) {
   const [offerings, setOfferings] = useState<ServiceOfferingInput[]>([]);
 
-  const { register, handleSubmit: handleAdd, reset, formState: { errors } } = useForm<OfferingForm>({
+  const { register, handleSubmit: handleAdd, reset } = useForm<OfferingForm>({
     defaultValues: { category: 'resume_review', delivery_format: 'video_call', duration_minutes: 30, price_inr: 0 },
   });
 

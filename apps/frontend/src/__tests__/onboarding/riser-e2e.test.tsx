@@ -10,8 +10,6 @@ import { ConsentStep } from '../../components/onboarding/steps/ConsentStep';
 import { TypeSelectionStep } from '../../components/onboarding/steps/TypeSelectionStep';
 import { RoleCompanyStep } from '../../components/onboarding/steps/RoleCompanyStep';
 import { CareerGoalStep } from '../../components/onboarding/steps/CareerGoalStep';
-import { SkillsIndustryStep } from '../../components/onboarding/steps/SkillsIndustryStep';
-import { LearningPrefsStep } from '../../components/onboarding/steps/LearningPrefsStep';
 import { SummaryStep } from '../../components/onboarding/steps/SummaryStep';
 
 const mockPush = vi.fn();

@@ -18,7 +18,7 @@ interface RoleCompanyForm {
 }
 
 export function RoleCompanyStep({ onComplete, onBack, defaultValues }: RoleCompanyStepProps) {
-  const { register, handleSubmit, setValue, watch, formState: { isValid } } = useForm<RoleCompanyForm>({
+  const { register, handleSubmit, setValue, watch } = useForm<RoleCompanyForm>({
     mode: 'onChange',
     defaultValues: {
       current_role: defaultValues?.current_role ?? '',

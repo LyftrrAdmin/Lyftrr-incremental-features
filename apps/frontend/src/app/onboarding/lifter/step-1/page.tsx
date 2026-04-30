@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
@@ -29,7 +29,7 @@ export default function LifterStep1Page() {
     EMPTY_STATE_FN,
   );
 
-  const { register, handleSubmit, watch } = useForm<Step1Form>({
+  const { register, handleSubmit, control } = useForm<Step1Form>({
     defaultValues: {
       current_role: (state.lifterData?.current_role as string) ?? '',
       current_company: (state.lifterData?.current_company as string) ?? '',
@@ -43,7 +43,8 @@ export default function LifterStep1Page() {
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
 
-  const achievement = watch('key_achievements') ?? '';
+  const currentRole = useWatch({ control, name: 'current_role', defaultValue: '' }) ?? '';
+  const achievement = useWatch({ control, name: 'key_achievements', defaultValue: '' }) ?? '';
 
   function toggleCert(name: string) {
     setCerts((prev) => prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name]);
@@ -70,7 +71,7 @@ export default function LifterStep1Page() {
 
   if (!store || !userId) return null;
 
-  const canContinue = !!watch('current_role') && !!watch('key_achievements');
+  const canContinue = !!String(currentRole).trim() && !!String(achievement).trim();
 
   return (
     <div className="flex-1 flex bg-zinc-950">

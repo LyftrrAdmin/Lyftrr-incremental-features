@@ -22,7 +22,7 @@ const MAX_BIO = 500;
 
 export function BioStep({ onComplete, onBack, defaultValues }: BioStepProps) {
   const [charCount, setCharCount] = useState(defaultValues?.bio?.length ?? 0);
-  const { register, handleSubmit, formState: { errors } } = useForm({
+  const { register, handleSubmit } = useForm({
     defaultValues: { bio: defaultValues?.bio ?? '' },
     mode: 'onChange',
   });

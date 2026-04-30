@@ -29,7 +29,7 @@ export function createOnboardingStore(userId: string) {
 
   const store = createStore<OnboardingStore>()(
     persist(
-      (set, get) => ({
+      (set) => ({
         userId,
         step: 0,
         path: undefined,

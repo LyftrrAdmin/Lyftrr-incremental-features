@@ -3,7 +3,7 @@
  * All Clerk access must route via @/lib/clerk-react (not @clerk/* in these dirs).
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ONBOARDING_DIRS = [

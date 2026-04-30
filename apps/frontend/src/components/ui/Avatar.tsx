@@ -25,6 +25,7 @@ export function Avatar({ name, src, size = 'md', className = '' }: AvatarProps) 
 
   if (src && !imgError) {
     return (
+      // eslint-disable-next-line @next/next/no-img-element -- Arbitrary external URL; next/image needs allowlist
       <img
         src={src}
         alt={name}

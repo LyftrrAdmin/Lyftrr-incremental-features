@@ -24,9 +24,6 @@ describe('Avatar', () => {
 
   it('always sets alt attribute', () => {
     render(<Avatar name="Priya" />);
-    const imgOrFallback = screen.getByRole('img', { hidden: true }) ?? document.querySelector('[aria-label]');
-    // alt or aria-label should contain the name
-    const container = document.body;
-    expect(container.textContent).toContain('PS');
+    expect(screen.getByRole('img', { hidden: true })).toHaveAttribute('aria-label', 'Priya');
   });
 });
