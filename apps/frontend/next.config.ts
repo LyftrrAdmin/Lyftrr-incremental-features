@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
 import path from "path";
 
+import { config } from "./src/config";
+
 /** Production CSP: blocks Cloudflare Insights (static.cloudflareinsights.com/beacon) by omitting it from allowlists. */
 function productionContentSecurityPolicy(): string {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  const apiOrigin = apiUrl ? new URL(apiUrl).origin : "";
+  const apiOrigin = new URL(config.NEXT_PUBLIC_API_URL).origin;
   const scriptSrc = [
     "'self'",
     "'unsafe-inline'",
@@ -46,7 +47,7 @@ const nextConfig: NextConfig = {
     root: path.resolve(__dirname, "../.."),
   },
   async headers() {
-    if (process.env.NODE_ENV !== "production") {
+    if (config.NODE_ENV !== "production") {
       return [];
     }
     return [
