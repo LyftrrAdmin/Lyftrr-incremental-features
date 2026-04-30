@@ -8,9 +8,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+FRONTEND_ENV="${ROOT}/apps/frontend/.env"
+if [[ ! -f "$FRONTEND_ENV" ]]; then
+  echo "Missing ${FRONTEND_ENV} (NEXT_PUBLIC_* for Next build + Clerk publishable key)." >&2
+  exit 1
+fi
+
 git fetch origin develop
 git checkout develop
 git pull --ff-only origin develop
 
+# --env-file: supplies NEXT_PUBLIC_* for compose build.args (inlined at next build) and matches runtime env_file.
 # --force-recreate: new containers every deploy (pick up image + env changes reliably)
-docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build --force-recreate --remove-orphans
+docker compose -f infra/docker-compose.yml --env-file "$FRONTEND_ENV" --profile web --profile proxy --profile ai up -d --build --force-recreate --remove-orphans
