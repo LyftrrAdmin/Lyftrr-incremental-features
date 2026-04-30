@@ -17,4 +17,10 @@ const BackendConfigSchema = z.object({
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;
 
-export const config = BackendConfigSchema.parse(process.env);
+const parsed = BackendConfigSchema.safeParse(process.env);
+if (!parsed.success) {
+  console.error('[lyftrr-api] Invalid environment (check apps/backend/.env on the host):');
+  console.error(parsed.error.format());
+  process.exit(1);
+}
+export const config = parsed.data;

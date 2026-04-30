@@ -34,8 +34,11 @@ services:
     env_file:
       - ../apps/backend/.env
     environment:
+      # Override apps/backend/.env for keys that must point at Compose services (not localhost).
+      # Default Redis hostname matches the `redis` service when using profile `ai`.
       - PORT=4000
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
       interval: 10s
