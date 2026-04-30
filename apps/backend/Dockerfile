@@ -13,8 +13,9 @@ RUN npm ci --ignore-scripts
 RUN npx nx run-many -t build --projects=types,auth,constants --skip-nx-cache
 
 # Build backend (tsc resolves @lyftrr/* via tsconfig paths → libs/*/src/*.ts)
+# tsc does not emit .sql — Drizzle needs migration files at runtime.
 WORKDIR /repo/apps/backend
-RUN npm run build
+RUN npm run build && cp -r src/db/migrations dist/db/migrations
 
 # ---- Production stage ----
 FROM node:20-alpine

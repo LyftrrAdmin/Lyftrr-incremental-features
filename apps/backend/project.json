@@ -12,7 +12,7 @@
       }
     },
     "build": {
-      "command": "tsc -p tsconfig.build.json",
+      "command": "npm run build",
       "options": {
         "cwd": "apps/backend"
       },
