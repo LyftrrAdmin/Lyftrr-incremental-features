@@ -1,6 +1,6 @@
 /**
  * T100: CI lint check — onboarding dirs must not import Clerk directly.
- * All Clerk access must route via libs/auth.
+ * All Clerk access must route via @/lib/clerk-react (not @clerk/* in these dirs).
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -55,7 +55,7 @@ describe('CI: no direct Clerk imports in onboarding (T100)', () => {
 
     if (violations.length > 0) {
       throw new Error(
-        `Direct Clerk imports found in onboarding directories — route via libs/auth instead:\n${violations.join('\n')}`
+        `Direct Clerk imports found in onboarding directories — use @/lib/clerk-react instead:\n${violations.join('\n')}`
       );
     }
 

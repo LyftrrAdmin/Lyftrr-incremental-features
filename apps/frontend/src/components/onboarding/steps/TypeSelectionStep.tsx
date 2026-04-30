@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useUser } from '@lyftrr/auth/clerk-react';
+import { useUser } from '@/lib/clerk-react';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '../../../config';
 import type { OnboardingPath } from '@lyftrr/types';

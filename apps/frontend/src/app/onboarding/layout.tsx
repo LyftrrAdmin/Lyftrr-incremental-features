@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useSyncExternalStore, useState } from 'react';
-import { useUser } from '@lyftrr/auth/clerk-react';
+import { useUser } from '@/lib/clerk-react';
 import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';

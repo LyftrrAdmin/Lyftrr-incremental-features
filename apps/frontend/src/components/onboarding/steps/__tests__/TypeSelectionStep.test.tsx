@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TypeSelectionStep } from '../TypeSelectionStep';
 
-vi.mock('@lyftrr/auth/clerk-react', () => ({
+vi.mock('@/lib/clerk-react', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { firstName: 'Test' } }),
 }));
 

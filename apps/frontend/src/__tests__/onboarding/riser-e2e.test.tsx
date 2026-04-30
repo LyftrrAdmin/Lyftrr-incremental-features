@@ -20,7 +20,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/onboarding',
 }));
 
-vi.mock('@lyftrr/auth/clerk-react', () => ({
+vi.mock('@/lib/clerk-react', () => ({
   useAuth: () => ({ userId: 'user-e2e-test' }),
   useUser: () => ({
     isLoaded: true,
