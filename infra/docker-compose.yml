@@ -23,8 +23,9 @@ x-default-logging: &default-logging
     max-file: "144"
 
 services:
+  # `proxy` includes these too so `caddy` depends_on resolves when only `--profile proxy` is used.
   backend:
-    profiles: ["web"]
+    profiles: ["web", "proxy"]
     build:
       context: ..
       dockerfile: apps/backend/Dockerfile
@@ -43,7 +44,7 @@ services:
     logging: *default-logging
 
   frontend:
-    profiles: ["web"]
+    profiles: ["web", "proxy"]
     build:
       context: ..
       dockerfile: apps/frontend/Dockerfile
