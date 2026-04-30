@@ -24,13 +24,15 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 WORKDIR /repo/apps/frontend
 RUN npm run build
 
+# Standalone output nests the app under apps/<workspace>/ when Next lives in a monorepo (see .next/standalone/apps/frontend/server.js).
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=builder /repo/apps/frontend/public ./public
 COPY --from=builder /repo/apps/frontend/.next/standalone ./
-COPY --from=builder /repo/apps/frontend/.next/static ./.next/static
+COPY --from=builder /repo/apps/frontend/.next/static ./apps/frontend/.next/static
+COPY --from=builder /repo/apps/frontend/public ./apps/frontend/public
 
 EXPOSE 3000
+WORKDIR /app/apps/frontend
 CMD ["node", "server.js"]
