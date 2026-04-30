@@ -1,3 +1,5 @@
+/* Clerk + Tailwind v4: utilities must sort after Clerk’s layer (see ClerkProvider cssLayerName). */
+@layer theme, base, clerk, components, utilities;
 @import url("tailwindcss");
 
 /*

@@ -36,7 +36,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body suppressHydrationWarning className="min-h-full flex flex-col bg-[var(--color-base)] text-[var(--color-text-primary)]">
-        <ClerkProvider>
+        <ClerkProvider appearance={{ cssLayerName: "clerk" }}>
           {children}
         </ClerkProvider>
       </body>
