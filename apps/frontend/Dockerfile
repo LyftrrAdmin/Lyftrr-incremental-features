@@ -36,7 +36,20 @@ RUN npm run build
 # Standalone output nests the app under apps/<workspace>/ when Next lives in a monorepo (see .next/standalone/apps/frontend/server.js).
 FROM node:20-alpine
 WORKDIR /app
-ENV NODE_ENV=production
+# Builder-stage ENV is not inherited — Next's server still reads these at runtime (Clerk, config.parse).
+ARG NEXT_PUBLIC_BACKEND_URL
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL
+ARG NEXT_PUBLIC_CLERK_SIGN_UP_URL
+ARG NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
+ENV NODE_ENV=production \
+  NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL \
+  NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
+  NEXT_PUBLIC_CLERK_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_SIGN_IN_URL \
+  NEXT_PUBLIC_CLERK_SIGN_UP_URL=$NEXT_PUBLIC_CLERK_SIGN_UP_URL \
+  NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
 
 COPY --from=builder /repo/apps/frontend/.next/standalone ./
 COPY --from=builder /repo/apps/frontend/.next/static ./apps/frontend/.next/static
