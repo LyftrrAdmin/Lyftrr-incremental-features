@@ -25,6 +25,10 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # next.config.ts imports src/config.ts — Zod parse requires NEXT_PUBLIC_* (no apps/frontend/.env in CI).
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      NEXT_PUBLIC_API_URL: http://localhost:3001
     steps:
       - uses: actions/checkout@v4
 
