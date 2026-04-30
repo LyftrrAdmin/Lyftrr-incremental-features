@@ -12,4 +12,5 @@ git fetch origin develop
 git checkout develop
 git pull --ff-only origin develop
 
-docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build
+# --force-recreate: new containers every deploy (pick up image + env changes reliably)
+docker compose -f infra/docker-compose.yml --profile web --profile proxy --profile ai up -d --build --force-recreate --remove-orphans
