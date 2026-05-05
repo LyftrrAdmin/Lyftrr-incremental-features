@@ -20,6 +20,14 @@ ARG NEXT_PUBLIC_BACKEND_URL
 ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL
+ENV NEXT_PUBLIC_CLERK_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_SIGN_IN_URL
+ARG NEXT_PUBLIC_CLERK_SIGN_UP_URL
+ENV NEXT_PUBLIC_CLERK_SIGN_UP_URL=$NEXT_PUBLIC_CLERK_SIGN_UP_URL
+ARG NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
+ENV NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
 
 WORKDIR /repo/apps/frontend
 RUN npm run build
@@ -28,9 +36,11 @@ FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=builder /repo/apps/frontend/public ./public
+# Monorepo standalone: Next.js preserves the directory structure from outputFileTracingRoot,
+# so server.js lands at apps/frontend/server.js — static and public must match that path.
 COPY --from=builder /repo/apps/frontend/.next/standalone ./
-COPY --from=builder /repo/apps/frontend/.next/static ./.next/static
+COPY --from=builder /repo/apps/frontend/.next/static ./apps/frontend/.next/static
+COPY --from=builder /repo/apps/frontend/public ./apps/frontend/public
 
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "apps/frontend/server.js"]
