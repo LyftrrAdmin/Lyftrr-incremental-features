@@ -6,6 +6,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { navConfig, validateNavConfig } from "../nav.config";
+import { TokenSync } from "../components/auth/TokenSync";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -37,6 +38,7 @@ export default function RootLayout({
     >
       <body suppressHydrationWarning className="min-h-full flex flex-col bg-[var(--color-base)] text-[var(--color-text-primary)]">
         <ClerkProvider>
+          <TokenSync />
           {children}
         </ClerkProvider>
       </body>
