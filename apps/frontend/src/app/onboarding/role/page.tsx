@@ -3,7 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
-import type { OnboardingPath } from '@lyftrr/types';
+import type { OnboardingPath, PlanTier } from '@lyftrr/types';
+
+const PLAN_LABELS: Record<string, string> = {
+  rise: 'Rise',
+  accelerate: 'Accelerate',
+};
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { path: undefined as OnboardingPath | undefined, consentGiven: false };
@@ -45,6 +50,14 @@ const ROLES = [
 export default function RolePage() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
+  const planTier = useSyncExternalStore(
+    () => () => {},
+    () => {
+      const saved = sessionStorage.getItem('lyftrr_plan') as PlanTier | null;
+      return (saved && PLAN_LABELS[saved]) ? saved : null;
+    },
+    () => null,
+  );
 
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
@@ -66,6 +79,14 @@ export default function RolePage() {
   return (
     <div className="flex-1 flex items-center justify-center px-6 py-12">
     <div className="flex flex-col items-center w-full max-w-4xl">
+      {planTier && (
+        <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/10 px-4 py-2.5">
+          <span className="h-2 w-2 shrink-0 rounded-sm bg-[var(--color-accent-cyan)]" />
+          <p className="text-sm text-[var(--color-accent-cyan)]">
+            Your <span className="font-bold">{PLAN_LABELS[planTier]}</span> plan will be activated after setup
+          </p>
+        </div>
+      )}
       <div className="text-center mb-10">
         <p className="text-sm text-text-secondary mb-1">Welcome, {firstName || 'there'}</p>
         <h1 className="text-4xl font-bold text-white mb-3">How do you want to grow?</h1>
