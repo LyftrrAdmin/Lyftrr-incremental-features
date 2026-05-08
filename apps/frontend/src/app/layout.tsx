@@ -2,10 +2,12 @@ export const dynamic = 'force-dynamic';
 
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
 // eslint-disable-next-line no-restricted-imports
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { navConfig, validateNavConfig } from "../nav.config";
+import { RefCapture } from "../components/RefCapture";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -37,6 +39,9 @@ export default function RootLayout({
     >
       <body suppressHydrationWarning className="min-h-full flex flex-col bg-[var(--color-base)] text-[var(--color-text-primary)]">
         <ClerkProvider appearance={{ cssLayerName: "clerk" }}>
+          <Suspense>
+            <RefCapture />
+          </Suspense>
           {children}
         </ClerkProvider>
       </body>

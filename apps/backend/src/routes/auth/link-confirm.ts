@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authRateLimitMiddleware } from '../../middleware/auth-rate-limit';
 import { confirmLinkAccount, decodeLinkState } from '../../services/auth/link-account.service';
+import { ClerkAuthAdapter } from '@lyftrr/auth';
 import { getDb, schema } from '../../db';
 import { eq } from 'drizzle-orm';
 import type { OAuthProvider, LinkAccountConfirmResponse } from '@lyftrr/types';
@@ -9,13 +10,15 @@ export const linkConfirmRouter = Router();
 
 linkConfirmRouter.use(authRateLimitMiddleware);
 
-// POST /api/auth/link-account/confirm
-// Validates re-auth identity, links secondary provider, writes audit log
-linkConfirmRouter.post('/', async (req, res): Promise<void> => {
-  const { state } = req.body as { state?: string };
+const clerkAdapter = new ClerkAuthAdapter();
 
-  if (!state) {
-    res.status(400).json({ success: false, error: 'Missing state', code: 'STATE_MISMATCH' });
+// POST /api/auth/link-confirm
+// Verifies Clerk session token → looks up DB user → links secondary provider → audit log
+linkConfirmRouter.post('/', async (req, res): Promise<void> => {
+  const { state, provider } = req.body as { state?: string; provider?: string };
+
+  if (!state || !provider) {
+    res.status(400).json({ success: false, error: 'Missing state or provider', code: 'STATE_MISMATCH' });
     return;
   }
 
@@ -25,19 +28,25 @@ linkConfirmRouter.post('/', async (req, res): Promise<void> => {
     return;
   }
 
-  const clerkUserId = req.headers['x-clerk-user-id'] as string | undefined;
-  if (!clerkUserId) {
-    res.status(401).json({ success: false, error: 'Unauthorized', code: 'INTERNAL_ERROR' });
+  // Verify Clerk Bearer token
+  const authHeader = req.headers['authorization'];
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.status(401).json({ success: false, error: 'Unauthorized', code: 'UNAUTHORIZED' });
+    return;
+  }
+
+  const authUser = await clerkAdapter.verifyToken(authHeader.slice(7));
+  if (!authUser) {
+    res.status(401).json({ success: false, error: 'Invalid session', code: 'UNAUTHORIZED' });
     return;
   }
 
   const db = getDb();
 
-  // Look up the existing user by clerk ID
   const [user] = await db
     .select()
     .from(schema.users)
-    .where(eq(schema.users.clerk_id, clerkUserId))
+    .where(eq(schema.users.clerk_id, authUser.clerkId))
     .limit(1);
 
   if (!user) {
@@ -45,7 +54,7 @@ linkConfirmRouter.post('/', async (req, res): Promise<void> => {
     return;
   }
 
-  const pendingProvider = (req.body.provider ?? 'google') as OAuthProvider;
+  const pendingProvider = provider as OAuthProvider;
 
   try {
     await confirmLinkAccount(db, user.id, pendingProvider, decoded.pendingProviderId);
