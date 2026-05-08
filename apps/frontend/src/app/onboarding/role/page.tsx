@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { OnboardingPath, PlanTier } from '@lyftrr/types';
 
 const PLAN_LABELS: Record<string, string> = {
@@ -50,12 +50,14 @@ const ROLES = [
 export default function RolePage() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
-  const [planTier, setPlanTier] = useState<PlanTier | null>(null);
-
-  useEffect(() => {
-    const saved = sessionStorage.getItem('lyftrr_plan') as PlanTier | null;
-    if (saved && PLAN_LABELS[saved]) setPlanTier(saved);
-  }, []);
+  const planTier = useSyncExternalStore(
+    () => () => {},
+    () => {
+      const saved = sessionStorage.getItem('lyftrr_plan') as PlanTier | null;
+      return (saved && PLAN_LABELS[saved]) ? saved : null;
+    },
+    () => null,
+  );
 
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
