@@ -1120,8 +1120,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.career_trajectories": {
-      "name": "career_trajectories",
+    "public.user_trajectories": {
+      "name": "user_trajectories",
       "schema": "",
       "columns": {
         "id": {
@@ -1255,9 +1255,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "career_trajectories_user_id_users_id_fk": {
-          "name": "career_trajectories_user_id_users_id_fk",
-          "tableFrom": "career_trajectories",
+        "user_trajectories_user_id_users_id_fk": {
+          "name": "user_trajectories_user_id_users_id_fk",
+          "tableFrom": "user_trajectories",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
@@ -1271,8 +1271,8 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "career_trajectories_user_id_unique": {
-          "name": "career_trajectories_user_id_unique",
+        "user_trajectories_user_id_unique": {
+          "name": "user_trajectories_user_id_unique",
           "nullsNotDistinct": false,
           "columns": [
             "user_id"
@@ -1450,10 +1450,10 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "trajectory_stages_trajectory_id_career_trajectories_id_fk": {
-          "name": "trajectory_stages_trajectory_id_career_trajectories_id_fk",
+        "trajectory_stages_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_stages_trajectory_id_user_trajectories_id_fk",
           "tableFrom": "trajectory_stages",
-          "tableTo": "career_trajectories",
+          "tableTo": "user_trajectories",
           "columnsFrom": [
             "trajectory_id"
           ],
@@ -1575,10 +1575,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "trajectory_milestones_trajectory_id_career_trajectories_id_fk": {
-          "name": "trajectory_milestones_trajectory_id_career_trajectories_id_fk",
+        "trajectory_milestones_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_milestones_trajectory_id_user_trajectories_id_fk",
           "tableFrom": "trajectory_milestones",
-          "tableTo": "career_trajectories",
+          "tableTo": "user_trajectories",
           "columnsFrom": [
             "trajectory_id"
           ],
@@ -1662,10 +1662,10 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "trajectory_skills_trajectory_id_career_trajectories_id_fk": {
-          "name": "trajectory_skills_trajectory_id_career_trajectories_id_fk",
+        "trajectory_skills_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_skills_trajectory_id_user_trajectories_id_fk",
           "tableFrom": "trajectory_skills",
-          "tableTo": "career_trajectories",
+          "tableTo": "user_trajectories",
           "columnsFrom": [
             "trajectory_id"
           ],

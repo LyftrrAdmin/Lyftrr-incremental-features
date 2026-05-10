@@ -1,6 +1,5 @@
 import { Queue, Worker, Job } from 'bullmq';
 import type { ConnectionOptions } from 'bullmq';
-import { randomUUID } from 'crypto';
 import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
@@ -155,7 +154,7 @@ async function processJob(job: Job<TrajectoryJobPayload>): Promise<void> {
       .from(careerTrajectories)
       .where(eq(careerTrajectories.user_id, userId));
 
-    if (!trajectory) throw new Error(`[trajectory-worker] no career_trajectories row for userId=${userId}`);
+    if (!trajectory) throw new Error(`[trajectory-worker] no user_trajectories row for userId=${userId}`);
 
     const [pathOption] = selectedPathId
       ? await db.select().from(trajectoryPathOptions).where(eq(trajectoryPathOptions.id, selectedPathId))
