@@ -16,8 +16,11 @@ import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
 import { usersRouter } from './routes/users';
+import { createBullBoard } from '@bull-board/api';
+import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
+import { ExpressAdapter } from '@bull-board/express';
 import { schedulePlanSelectionsCleanup } from './workers';
-import { startTrajectoryWorker } from './workers/trajectory.worker';
+import { startTrajectoryWorker, getTrajectoryQueue } from './workers/trajectory.worker';
 import { trajectoryRouter } from './routes/trajectory';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient } from './lib/redis';
@@ -42,6 +45,27 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 app.use(express.json());
+
+// ── Bull Board ────────────────────────────────────────────────────────────────
+// Queue dashboard: GET /admin/queues
+// Protected by BULL_BOARD_PASSWORD env var (basic auth). Unset = open (local only).
+const bullBoardAdapter = new ExpressAdapter();
+bullBoardAdapter.setBasePath('/admin/queues');
+createBullBoard({ queues: [new BullMQAdapter(getTrajectoryQueue())], serverAdapter: bullBoardAdapter });
+
+const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';
+const boardPassword = process.env['BULL_BOARD_PASSWORD'];
+
+app.use('/admin/queues', (req, res, next) => {
+  if (!boardPassword) { next(); return; }
+  const auth = req.headers['authorization'];
+  if (auth?.startsWith('Basic ')) {
+    const [u, p] = Buffer.from(auth.slice(6), 'base64').toString().split(':');
+    if (u === boardUser && p === boardPassword) { next(); return; }
+  }
+  res.set('WWW-Authenticate', 'Basic realm="bull-board"').status(401).end();
+}, bullBoardAdapter.getRouter());
+// ─────────────────────────────────────────────────────────────────────────────
 
 // Middleware order:
 // 1. Logging — generates reqId on every request (must run first)
