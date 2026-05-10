@@ -18,7 +18,9 @@ import { signOutRouter } from './routes/auth/sign-out';
 import { usersRouter } from './routes/users';
 import { schedulePlanSelectionsCleanup } from './workers';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
+import { trajectoryRouter } from './routes/trajectory';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
+import { closeRedisClient } from './lib/redis';
 
 const app = express();
 
@@ -37,6 +39,7 @@ app.use(cors({
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
     callback(new Error(`CORS: origin ${origin} not allowed`));
   },
+  allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 app.use(express.json());
 
@@ -56,6 +59,7 @@ app.use('/api/auth/link-account/confirm', linkConfirmRouter);
 app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
+app.use('/api/trajectory', trajectoryRouter);
 
 let server: ReturnType<typeof app.listen>;
 
@@ -68,12 +72,15 @@ async function bootstrap() {
 
   schedulePlanSelectionsCleanup(getDb());
 
-  // Start BullMQ trajectory worker (connects to Redis, processes trajectory_jobs queue)
-  try {
-    startTrajectoryWorker();
-    console.log('[lyftrr-api] trajectory worker started');
-  } catch (err) {
-    console.warn('[lyftrr-api] trajectory worker failed to start (Redis may not be running)', err);
+  // Start embedded trajectory worker unless TRAJECTORY_WORKER_EMBEDDED=false
+  // (set false when running trajectory-mock.worker.ts as a separate process)
+  if (process.env['TRAJECTORY_WORKER_EMBEDDED'] !== 'false') {
+    try {
+      startTrajectoryWorker();
+      console.log('[lyftrr-api] trajectory worker started');
+    } catch (err) {
+      console.warn('[lyftrr-api] trajectory worker failed to start (Redis may not be running)', err);
+    }
   }
 
   server = app.listen(config.PORT, () => {
@@ -92,6 +99,7 @@ function shutdown(signal: string) {
   console.log(`[lyftrr-api] ${signal}, closing…`);
   server.close(async () => {
     await closeDb();
+    await closeRedisClient();
     process.exit(0);
   });
 }

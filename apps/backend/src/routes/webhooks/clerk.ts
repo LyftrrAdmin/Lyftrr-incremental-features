@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Webhook } from 'svix';
 import { eq } from 'drizzle-orm';
+import { createClerkClient } from '@clerk/backend';
 import { getDb, schema } from '../../db';
 
 export const clerkWebhookRouter = Router();
@@ -93,7 +94,35 @@ clerkWebhookRouter.post('/', async (req, res) => {
   if (event.type === 'session.created') {
     const clerkUserId = (event.data as Record<string, unknown>)['user_id'] as string;
     const [existing] = await db.select().from(schema.users).where(eq(schema.users.clerk_id, clerkUserId)).limit(1);
-    if (existing) {
+
+    if (!existing) {
+      const clerkClient = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+      const clerkUser = await clerkClient.users.getUser(clerkUserId);
+
+      const primaryEmail = clerkUser.emailAddresses.find(e => e.id === clerkUser.primaryEmailAddressId);
+      const email = primaryEmail?.emailAddress ?? clerkUser.emailAddresses[0]?.emailAddress ?? '';
+      const name = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') || 'New User';
+
+      const [newUser] = await db.insert(schema.users).values({
+        clerk_id:   clerkUserId,
+        email,
+        name,
+        avatar_url: clerkUser.imageUrl ?? null,
+        user_type:  'riser',
+      })
+      .onConflictDoNothing()
+      .returning();
+
+      if (newUser) {
+        await db.insert(schema.auditLogs).values({
+          actor_user_id: newUser.id,
+          action:        'USER_CREATED',
+          entity_type:   'user',
+          entity_id:     newUser.id,
+          metadata:      { clerk_id: clerkUserId, email, source: 'session.created' },
+        });
+      }
+    } else {
       await db.insert(schema.auditLogs).values({
         actor_user_id: existing.id,
         action:        'SIGN_IN',

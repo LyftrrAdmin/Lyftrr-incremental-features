@@ -51,6 +51,12 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
+    // URL param is the Clerk user ID — verify it matches the token owner
+    if (userId !== clerkUserId) {
+      res.status(403).json({ success: false, error: 'forbidden' });
+      return;
+    }
+
     const rawRole = req.body?.role;
 
     if (typeof rawRole !== 'string' || !(rawRole in ROLE_MAP)) {
@@ -61,29 +67,13 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
     const role = ROLE_MAP[rawRole as RoleInput];
 
     const db = getDb();
-    const [targetUser] = await db
-      .select({ id: schema.users.id, clerk_id: schema.users.clerk_id })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1);
-
-    if (!targetUser) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
-
-    if (targetUser.clerk_id !== clerkUserId) {
-      res.status(403).json({ success: false, error: 'forbidden' });
-      return;
-    }
-
     const updated = await db
       .update(schema.users)
       .set({
         user_type: role,
         updated_at: new Date(),
       })
-      .where(eq(schema.users.id, userId))
+      .where(eq(schema.users.clerk_id, userId))
       .returning({
         id: schema.users.id,
         user_type: schema.users.user_type,

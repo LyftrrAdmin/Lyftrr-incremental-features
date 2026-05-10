@@ -15,6 +15,22 @@ export const verificationStatusEnum = pgEnum('verification_status_state', [
   'pending', 'approved', 'rejected',
 ]);
 
+export const trajectoryStatusEnum = pgEnum('trajectory_status', [
+  'generating', 'ready', 'failed', 'archived',
+]);
+
+export const effortLevelEnum = pgEnum('effort_level', [
+  'low', 'medium', 'high', 'very_high',
+]);
+
+export const milestoneStatusEnum = pgEnum('milestone_status', [
+  'not_started', 'in_progress', 'done', 'already_known', 'not_relevant',
+]);
+
+export const skillStatusEnum = pgEnum('skill_status', [
+  'pending', 'acquired',
+]);
+
 export const auditActionEnum = pgEnum('audit_action', [
   'USER_CREATED', 'USER_UPDATED', 'USER_DELETED',
   'VERIFICATION_SUBMITTED', 'VERIFICATION_APPROVED', 'VERIFICATION_REJECTED',

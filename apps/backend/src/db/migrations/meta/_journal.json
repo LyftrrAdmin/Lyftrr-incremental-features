@@ -29,6 +29,13 @@
       "when": 1777371077762,
       "tag": "0003_stiff_vindicator",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1778423452858,
+      "tag": "0004_free_mephisto",
+      "breakpoints": true
     }
   ]
 }

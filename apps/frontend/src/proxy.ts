@@ -28,7 +28,21 @@ export default clerkMiddleware(async (auth, request) => {
     return NextResponse.redirect(authUrl);
   }
 
-  const onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
+  let onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
+
+  // JWT public metadata may lag behind by up to 60s after onboarding completes.
+  // Fall back to a direct Clerk API check so newly-onboarded users aren't blocked.
+  if (!onboardingComplete) {
+    try {
+      const { createClerkClient } = await import('@clerk/backend');
+      const clerkAdmin = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+      const user = await clerkAdmin.users.getUser(userId);
+      onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
+    } catch {
+      // If the API call fails, fall through to the redirect
+    }
+  }
+
   if (!onboardingComplete) {
     return NextResponse.redirect(new URL('/onboarding', request.url));
   }
