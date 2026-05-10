@@ -6,7 +6,7 @@
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
   "dependencies": {
-    "@clerk/backend": "^3.2.8",
+    "@clerk/backend": "^3.4.7",
     "tslib": "^2.3.0"
   }
 }
