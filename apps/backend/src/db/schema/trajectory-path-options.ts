@@ -1,0 +1,29 @@
+import { pgTable, uuid, text, integer, boolean, timestamp } from 'drizzle-orm/pg-core';
+import { users } from './users';
+import { effortLevelEnum } from './enums';
+
+// 3-4 rows per generation run. Written by: AI/Workers team (trajectory worker after Gemini call).
+// Read by: backend team (GET /api/trajectory/paths).
+// Backend also writes: is_selected=true (on POST /api/trajectory/paths/:pathId/select).
+export const trajectoryPathOptions = pgTable('trajectory_path_options', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+
+  // Groups the 3-4 options from a single generation run
+  generation_id: text('generation_id').notNull(),
+
+  path_name: text('path_name').notNull(),
+  match_score_pct: integer('match_score_pct').notNull(),
+  is_best_match: boolean('is_best_match').notNull().default(false),
+  roi_indicator: text('roi_indicator').notNull(),
+  salary_lpa: text('salary_lpa').notNull(),
+  timeline_label: text('timeline_label').notNull(),
+  skill_gap_count: integer('skill_gap_count').notNull(),
+  effort_level: effortLevelEnum('effort_level').notNull(),
+  why_this_path: text('why_this_path').notNull(),
+
+  // Set by backend on POST /api/trajectory/paths/:pathId/select
+  is_selected: boolean('is_selected').notNull().default(false),
+
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

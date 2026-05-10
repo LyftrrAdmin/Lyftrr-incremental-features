@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getDb } from '../db';
+import { getDb, schema } from '../db';
 import { consentRecords, verificationStatus } from '../db/schema';
 import { eq, and, isNull } from 'drizzle-orm';
 import {
@@ -10,12 +10,21 @@ import {
   completeBothRiserPhase,
   getBothPrefilledData,
 } from '../services/onboarding.service';
-import { StubAuthAdapter } from '@lyftrr/auth';
+import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
 export const onboardingRouter = Router();
 
 const adapter = new StubAuthAdapter();
+const clerkAdapter = new ClerkAuthAdapter();
+
+async function markOnboardingCompleteInClerk(clerkUserId: string): Promise<void> {
+  try {
+    await clerkAdapter.setOnboardingComplete(clerkUserId);
+  } catch (err) {
+    console.warn('[onboarding] failed to set onboardingComplete in Clerk metadata', err);
+  }
+}
 
 // POST /api/onboarding/consent
 onboardingRouter.post('/consent', async (req, res) => {
@@ -29,13 +38,27 @@ onboardingRouter.post('/consent', async (req, res) => {
     const db = getDb();
     const version = privacyNoticeVersion ?? PRIVACY_NOTICE_VERSION;
 
+    // userId from frontend is the Clerk ID — resolve to DB UUID
+    const [consentUserRow] = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.clerk_id, userId))
+      .limit(1);
+
+    if (!consentUserRow) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const consentDbUserId = consentUserRow.id;
+
     // Check if already consented
     const existing = await db
       .select()
       .from(consentRecords)
       .where(
         and(
-          eq(consentRecords.user_id, userId),
+          eq(consentRecords.user_id, consentDbUserId),
           eq(consentRecords.purpose, 'onboarding'),
           isNull(consentRecords.withdrawn_at)
         )
@@ -49,7 +72,7 @@ onboardingRouter.post('/consent', async (req, res) => {
     const result = await db
       .insert(consentRecords)
       .values({
-        user_id: userId,
+        user_id: consentDbUserId,
         purpose: 'onboarding',
         privacy_notice_version: version,
         consent_given: true,
@@ -80,8 +103,22 @@ onboardingRouter.post('/complete', async (req, res) => {
 
     const db = getDb();
 
+    // userId from frontend is the Clerk ID — resolve to DB UUID
+    const [userRow] = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.clerk_id, userId))
+      .limit(1);
+
+    if (!userRow) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const dbUserId = userRow.id;
+
     try {
-      await requireConsent(db, userId, 'onboarding');
+      await requireConsent(db, dbUserId, 'onboarding');
     } catch (e) {
       if (e instanceof ConsentRequiredError) {
         res.status(403).json({ success: false, error: 'consent_required' });
@@ -91,24 +128,27 @@ onboardingRouter.post('/complete', async (req, res) => {
     }
 
     if (path === 'riser') {
-      await completeRiserOnboarding(db, userId, riserData as never ?? {}, adapter);
+      await completeRiserOnboarding(db, dbUserId, riserData as never ?? {}, adapter);
+      await markOnboardingCompleteInClerk(userId);
       res.json({ success: true, redirectTo: '/rise/loading' });
     } else if (path === 'lifter') {
       if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
         res.status(400).json({ success: false, error: 'At least one service offering is required' });
         return;
       }
-      await completeLifterOnboarding(db, userId, lifterData as never, adapter);
+      await completeLifterOnboarding(db, dbUserId, lifterData as never, adapter);
+      await markOnboardingCompleteInClerk(userId);
       res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
     } else if (path === 'both_riser_phase') {
-      await completeBothRiserPhase(db, userId, riserData as never ?? {});
+      await completeBothRiserPhase(db, dbUserId, riserData as never ?? {});
       res.json({ success: true, redirectTo: '/onboarding/1' });
     } else if (path === 'both_lifter_phase') {
       if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
         res.status(400).json({ success: false, error: 'At least one service offering is required' });
         return;
       }
-      await completeLifterOnboarding(db, userId, lifterData as never, adapter);
+      await completeLifterOnboarding(db, dbUserId, lifterData as never, adapter);
+      await markOnboardingCompleteInClerk(userId);
       res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
     } else {
       res.status(400).json({ success: false, error: 'invalid_path' });

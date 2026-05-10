@@ -1,6 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
+import { useSession } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
@@ -12,6 +14,7 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 
 export default function RiserReviewPage() {
   const { store, userId } = useHydrateOnboardingStore();
+  const { session } = useSession();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,12 +48,17 @@ export default function RiserReviewPage() {
         body: JSON.stringify({ path: path ?? 'riser', userId, riserData }),
       });
       if (!res.ok) throw new Error('Submission failed');
+      // Reload Clerk session so the updated onboardingComplete=true public
+      // metadata is embedded in the new JWT before the proxy middleware reads it.
+      // A short buffer ensures the cookie write completes before the hard nav.
+      await session?.reload();
+      await new Promise(r => setTimeout(r, 300));
       store.clearStorage();
       if (path === 'both_riser_phase') {
         store.transitionToBothLifterPhase();
         router.push('/onboarding/lifter/step-1');
       } else {
-        router.push('/trajectory/generating');
+        window.location.href = '/trajectory/generating';
       }
     } catch {
       setError('Something went wrong. Please try again.');

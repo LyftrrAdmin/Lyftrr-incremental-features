@@ -1,9 +1,20 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
+import { config } from '@/config';
 import type { OnboardingPath, PlanTier } from '@lyftrr/types';
+
+const ROLE_ENUM_MAP: Record<string, 'RISER' | 'LIFTER' | 'BOTH'> = {
+  riser: 'RISER',
+  lifter: 'LIFTER',
+  both_riser_phase: 'BOTH',
+  both_lifter_phase: 'BOTH',
+};
 
 const PLAN_LABELS: Record<string, string> = {
   rise: 'Rise',
@@ -49,7 +60,10 @@ const ROLES = [
 
 export default function RolePage() {
   const { store, userId } = useHydrateOnboardingStore();
+  const { getToken } = useAuth();
   const router = useRouter();
+  const [isPersisting, setIsPersisting] = useState(false);
+  const [persistError, setPersistError] = useState<string | null>(null);
   const planTier = useSyncExternalStore(
     () => () => {},
     () => {
@@ -67,11 +81,40 @@ export default function RolePage() {
 
   if (!store || !userId) return null;
 
-  function handleSelect(role: typeof ROLES[0]) {
+  async function handleSelect(role: typeof ROLES[0]) {
+    if (isPersisting) return;
+    setPersistError(null);
+    setIsPersisting(true);
+
     const path: OnboardingPath = role.id === 'both' ? 'both_riser_phase' : role.id;
-    store!.setPath(path);
-    store!.setConsentGiven(true);
-    router.push(role.href);
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error('No auth token available');
+
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/users/${userId}/role`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ role: ROLE_ENUM_MAP[path] }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? `Request failed with status ${res.status}`);
+      }
+
+      store!.setPath(path);
+      store!.setConsentGiven(true);
+      router.push(role.href);
+    } catch (err) {
+      setPersistError('Failed to save your role. Please try again.');
+      console.error('[RolePage] role persist failed:', err);
+    } finally {
+      setIsPersisting(false);
+    }
   }
 
   const firstName = state.path ? '' : '';
@@ -93,12 +136,17 @@ export default function RolePage() {
         <p className="text-text-secondary">You can always switch or add a role later</p>
       </div>
 
+      {persistError && (
+        <p className="mb-4 text-sm text-red-400">{persistError}</p>
+      )}
+
       <div className="flex flex-col md:flex-row gap-4 w-full">
         {ROLES.map((role) => (
           <button
             key={role.id}
             onClick={() => handleSelect(role)}
-            className="flex-1 bg-zinc-900 border border-zinc-700 rounded-2xl p-8 flex flex-col items-center text-center hover:border-zinc-600 transition-all cursor-pointer group"
+            disabled={isPersisting}
+            className="flex-1 bg-zinc-900 border border-zinc-700 rounded-2xl p-8 flex flex-col items-center text-center hover:border-zinc-600 transition-all cursor-pointer group disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <div className={`w-16 h-16 rounded-xl ${role.bg} flex items-center justify-center mb-4`}>
               <span className="text-2xl font-bold text-white">{role.icon}</span>
