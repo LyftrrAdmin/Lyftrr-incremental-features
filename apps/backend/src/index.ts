@@ -46,27 +46,6 @@ app.use(cors({
 }));
 app.use(express.json());
 
-// ── Bull Board ────────────────────────────────────────────────────────────────
-// Queue dashboard: GET /admin/queues
-// Protected by BULL_BOARD_PASSWORD env var (basic auth). Unset = open (local only).
-const bullBoardAdapter = new ExpressAdapter();
-bullBoardAdapter.setBasePath('/admin/queues');
-createBullBoard({ queues: [new BullMQAdapter(getTrajectoryQueue())], serverAdapter: bullBoardAdapter });
-
-const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';
-const boardPassword = process.env['BULL_BOARD_PASSWORD'];
-
-app.use('/admin/queues', (req, res, next) => {
-  if (!boardPassword) { next(); return; }
-  const auth = req.headers['authorization'];
-  if (auth?.startsWith('Basic ')) {
-    const [u, p] = Buffer.from(auth.slice(6), 'base64').toString().split(':');
-    if (u === boardUser && p === boardPassword) { next(); return; }
-  }
-  res.set('WWW-Authenticate', 'Basic realm="bull-board"').status(401).end();
-}, bullBoardAdapter.getRouter());
-// ─────────────────────────────────────────────────────────────────────────────
-
 // Middleware order:
 // 1. Logging — generates reqId on every request (must run first)
 // 2. Health — must not be rate-limited
@@ -105,6 +84,28 @@ async function bootstrap() {
     } catch (err) {
       console.warn('[lyftrr-api] trajectory worker failed to start (Redis may not be running)', err);
     }
+  }
+
+  // Bull Board — mounted inside bootstrap so Redis is already initialised by the worker.
+  // GET /admin/queues — protected by HTTP Basic Auth when BULL_BOARD_PASSWORD is set.
+  try {
+    const bullBoardAdapter = new ExpressAdapter();
+    bullBoardAdapter.setBasePath('/admin/queues');
+    createBullBoard({ queues: [new BullMQAdapter(getTrajectoryQueue())], serverAdapter: bullBoardAdapter });
+    const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';
+    const boardPassword = process.env['BULL_BOARD_PASSWORD'];
+    app.use('/admin/queues', (req, res, next) => {
+      if (!boardPassword) { next(); return; }
+      const auth = req.headers['authorization'];
+      if (auth?.startsWith('Basic ')) {
+        const [u, p] = Buffer.from(auth.slice(6), 'base64').toString().split(':');
+        if (u === boardUser && p === boardPassword) { next(); return; }
+      }
+      res.set('WWW-Authenticate', 'Basic realm="bull-board"').status(401).end();
+    }, bullBoardAdapter.getRouter());
+    console.log('[lyftrr-api] bull board available at /admin/queues');
+  } catch (err) {
+    console.warn('[lyftrr-api] bull board failed to start', err);
   }
 
   server = app.listen(config.PORT, () => {
