@@ -56,7 +56,7 @@ export default function TrajectoryGeneratingPage() {
   const [timedOut, setTimedOut] = useState(false);
 
   const sourceRef = useRef<EventSource | null>(null);
-  const startedAt = useRef(Date.now());
+  const startedAt = useRef<number>(0);
 
   useEffect(() => {
     if (!userId) return;
@@ -154,7 +154,7 @@ export default function TrajectoryGeneratingPage() {
       clearTimeout(timeoutTimer);
       source.close();
     };
-  }, [userId, router]);
+  }, [userId, router, getToken]);
 
   async function handleSelectPath(pathId: string) {
     if (!userId || selectedPathId) return;

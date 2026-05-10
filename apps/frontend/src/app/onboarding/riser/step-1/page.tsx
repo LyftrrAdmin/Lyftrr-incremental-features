@@ -42,7 +42,7 @@ export default function RiserStep1Page() {
   const [selectedTimeline, setSelectedTimeline] = useState<string>(
     (state.riserData?.target_timeline as string) ?? '1–3 years',
   );
-  const [fromLinkedIn, setFromLinkedIn] = useState(true);
+  const [_fromLinkedIn, setFromLinkedIn] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [exploring, setExploring] = useState(false);
