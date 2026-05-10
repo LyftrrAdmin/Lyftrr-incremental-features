@@ -8,6 +8,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { navConfig, validateNavConfig } from "../nav.config";
 import { RefCapture } from "../components/RefCapture";
+import { TokenSync } from "../components/auth/TokenSync";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -42,6 +43,7 @@ export default function RootLayout({
           <Suspense>
             <RefCapture />
           </Suspense>
+          <TokenSync />
           {children}
         </ClerkProvider>
       </body>

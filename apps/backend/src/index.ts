@@ -15,6 +15,7 @@ import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
+import { usersRouter } from './routes/users';
 import { schedulePlanSelectionsCleanup } from './workers';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
@@ -54,6 +55,7 @@ app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
 app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
+app.use('/api/users', usersRouter);
 
 let server: ReturnType<typeof app.listen>;
 

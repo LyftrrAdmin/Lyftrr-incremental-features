@@ -134,10 +134,10 @@
 - [X] T055 Create BullMQ job `apps/backend/src/workers/plan-selections-cleanup.worker.ts` — nightly cron (`0 2 * * *`); deletes `plan_selections` rows where `expires_at < NOW()`; idempotent (`DELETE WHERE expires_at < NOW()` is safe to re-run); dead-lettered on failure; no PII in logs; T054 tests pass
 - [X] T056 [P] Add `plan-selections-cleanup` to BullMQ queue registration in `apps/backend/src/workers/index.ts`
 - [X] T057 Run Lighthouse CI on `apps/frontend/src/app/page.tsx` (landing page); assert score ≥ 95 on performance, accessibility, best practices, and SEO — asserts Constitution IV
-- [X] T058 [P] E2E Playwright test (`tests/e2e/auth-path-a.spec.ts`): new user → landing → OAuth (Google test mode) → Role Selection; asserts new user DB row + `sign_up` audit log; asserts total wall-clock time from landing page load to `/onboarding` arrival is under 60 seconds — asserts SC-001
-- [X] T059 [P] E2E Playwright test (`tests/e2e/auth-path-b.spec.ts`): Rise CTA → OAuth → plan badge visible on onboarding screen
-- [X] T060 [P] E2E Playwright test (`tests/e2e/auth-dedup.spec.ts`): LinkedIn sign-in with `shared@example.com` → Link Account screen shown, no duplicate account
-- [X] T061 [P] E2E Playwright test (`tests/e2e/auth-failure.spec.ts`): provider error simulation → recovery screen with three CTAs; Path B plan badge present
+- [ ] T058 [P] E2E Playwright test (`tests/e2e/auth-path-a.spec.ts`): new user → landing → OAuth (Google test mode) → Role Selection; asserts new user DB row + `sign_up` audit log; asserts total wall-clock time from landing page load to `/onboarding` arrival is under 60 seconds — asserts SC-001
+- [ ] T059 [P] E2E Playwright test (`tests/e2e/auth-path-b.spec.ts`): Rise CTA → OAuth → plan badge visible on onboarding screen
+- [ ] T060 [P] E2E Playwright test (`tests/e2e/auth-dedup.spec.ts`): LinkedIn sign-in with `shared@example.com` → Link Account screen shown, no duplicate account
+- [ ] T061 [P] E2E Playwright test (`tests/e2e/auth-failure.spec.ts`): provider error simulation → recovery screen with three CTAs; Path B plan badge present
 
 ---
 
