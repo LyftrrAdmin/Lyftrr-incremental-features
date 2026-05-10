@@ -6,7 +6,7 @@ import { trajectoryStatusEnum } from './enums';
 // Read by: backend team (GET /api/trajectory, GET /api/trajectory/refinement-status).
 // Backend also writes: refinement_count, last_refined_at, previous_snapshot (on refine),
 //                      status='generating' (on enqueue), trajectory_updated=false (on dismiss).
-export const careerTrajectories = pgTable('career_trajectories', {
+export const careerTrajectories = pgTable('user_trajectories', {
   id: uuid('id').primaryKey().defaultRandom(),
   user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
 

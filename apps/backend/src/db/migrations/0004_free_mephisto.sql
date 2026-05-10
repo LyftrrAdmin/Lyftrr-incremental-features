@@ -2,7 +2,7 @@ CREATE TYPE "public"."effort_level" AS ENUM('low', 'medium', 'high', 'very_high'
 CREATE TYPE "public"."milestone_status" AS ENUM('not_started', 'in_progress', 'done', 'already_known', 'not_relevant');--> statement-breakpoint
 CREATE TYPE "public"."skill_status" AS ENUM('pending', 'acquired');--> statement-breakpoint
 CREATE TYPE "public"."trajectory_status" AS ENUM('generating', 'ready', 'failed', 'archived');--> statement-breakpoint
-CREATE TABLE "career_trajectories" (
+CREATE TABLE "user_trajectories" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"generation_id" text,
@@ -23,7 +23,7 @@ CREATE TABLE "career_trajectories" (
 	"generated_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "career_trajectories_user_id_unique" UNIQUE("user_id")
+	CONSTRAINT "user_trajectories_user_id_unique" UNIQUE("user_id")
 );
 --> statement-breakpoint
 CREATE TABLE "trajectory_path_options" (
@@ -90,11 +90,11 @@ CREATE TABLE "legacy_trajectories" (
 	CONSTRAINT "legacy_trajectories_lifter_id_unique" UNIQUE("lifter_id")
 );
 --> statement-breakpoint
-ALTER TABLE "career_trajectories" ADD CONSTRAINT "career_trajectories_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "user_trajectories" ADD CONSTRAINT "user_trajectories_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "trajectory_path_options" ADD CONSTRAINT "trajectory_path_options_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "trajectory_stages" ADD CONSTRAINT "trajectory_stages_trajectory_id_career_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."career_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "trajectory_stages" ADD CONSTRAINT "trajectory_stages_trajectory_id_user_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."user_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "trajectory_milestones" ADD CONSTRAINT "trajectory_milestones_stage_id_trajectory_stages_id_fk" FOREIGN KEY ("stage_id") REFERENCES "public"."trajectory_stages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "trajectory_milestones" ADD CONSTRAINT "trajectory_milestones_trajectory_id_career_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."career_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "trajectory_milestones" ADD CONSTRAINT "trajectory_milestones_trajectory_id_user_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."user_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "trajectory_skills" ADD CONSTRAINT "trajectory_skills_stage_id_trajectory_stages_id_fk" FOREIGN KEY ("stage_id") REFERENCES "public"."trajectory_stages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "trajectory_skills" ADD CONSTRAINT "trajectory_skills_trajectory_id_career_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."career_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "trajectory_skills" ADD CONSTRAINT "trajectory_skills_trajectory_id_user_trajectories_id_fk" FOREIGN KEY ("trajectory_id") REFERENCES "public"."user_trajectories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "legacy_trajectories" ADD CONSTRAINT "legacy_trajectories_lifter_id_users_id_fk" FOREIGN KEY ("lifter_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
