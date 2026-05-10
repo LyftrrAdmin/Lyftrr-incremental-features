@@ -1,6 +1,7 @@
 // eslint-disable-next-line no-restricted-imports
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import { config as appConfig } from '@/config';
 
 const isPublicRoute = createRouteMatcher([
   '/',                // landing page — must be publicly accessible (spec 007)
@@ -35,7 +36,7 @@ export default clerkMiddleware(async (auth, request) => {
   if (!onboardingComplete) {
     try {
       const { createClerkClient } = await import('@clerk/backend');
-      const clerkAdmin = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+      const clerkAdmin = createClerkClient({ secretKey: appConfig.CLERK_SECRET_KEY });
       const user = await clerkAdmin.users.getUser(userId);
       onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
     } catch {
