@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { AuthRedirectGuard } from "../../components/auth/AuthRedirectGuard";
 import { AuthPanel } from "../../components/auth/AuthPanel";
 
@@ -53,7 +54,9 @@ export default function AuthPage() {
       </div>
 
       {/* Right panel */}
-      <AuthPanel />
+      <Suspense>
+        <AuthPanel />
+      </Suspense>
     </div>
   );
 }
