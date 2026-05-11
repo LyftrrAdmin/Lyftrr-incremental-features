@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { getDb, schema } from '../db';
 import { consentRecords, verificationStatus } from '../db/schema';
 import { eq, and, isNull } from 'drizzle-orm';
@@ -10,6 +10,11 @@ import {
   completeBothRiserPhase,
   getBothPrefilledData,
 } from '../services/onboarding.service';
+import {
+  getOnboardingDraft,
+  upsertOnboardingDraft,
+  type OnboardingDraftFlow,
+} from '../services/onboarding-draft.service';
 import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
@@ -17,6 +22,21 @@ export const onboardingRouter = Router();
 
 const adapter = new StubAuthAdapter();
 const clerkAdapter = new ClerkAuthAdapter();
+
+function parseDraftFlow(value: string): OnboardingDraftFlow | null {
+  return value === 'riser' || value === 'lifter' ? value : null;
+}
+
+async function resolveDbUserIdFromClerkId(clerkUserId: string): Promise<string | null> {
+  const db = getDb();
+  const [userRow] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.clerk_id, clerkUserId))
+    .limit(1);
+
+  return userRow?.id ?? null;
+}
 
 async function markOnboardingCompleteInClerk(clerkUserId: string): Promise<void> {
   try {
@@ -80,6 +100,106 @@ onboardingRouter.post('/consent', async (req, res) => {
       .returning({ id: consentRecords.id });
 
     res.status(201).json({ success: true, consentRecordId: result[0].id });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+});
+
+// POST/PATCH /api/onboarding/:flow/draft
+async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
+  try {
+    const flowParam = req.params['flow'];
+    const flow = parseDraftFlow(typeof flowParam === 'string' ? flowParam : '');
+    if (!flow) {
+      res.status(400).json({ success: false, error: 'invalid_flow' });
+      return;
+    }
+
+    const { userId, currentStep, fieldValues } = req.body as {
+      userId?: string;
+      currentStep?: number;
+      fieldValues?: Record<string, unknown>;
+    };
+
+    if (!userId) {
+      res.status(400).json({ success: false, error: 'userId is required' });
+      return;
+    }
+
+    if (!Number.isInteger(currentStep) || currentStep! < 1 || currentStep! > 3) {
+      res.status(400).json({ success: false, error: 'currentStep must be an integer between 1 and 3' });
+      return;
+    }
+
+    if (!fieldValues || typeof fieldValues !== 'object' || Array.isArray(fieldValues)) {
+      res.status(400).json({ success: false, error: 'fieldValues must be an object' });
+      return;
+    }
+
+    const normalizedCurrentStep = currentStep as number;
+    const normalizedFieldValues = fieldValues as Record<string, unknown>;
+
+    const dbUserId = await resolveDbUserIdFromClerkId(userId);
+    if (!dbUserId) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const draft = await upsertOnboardingDraft(getDb(), dbUserId, flow, normalizedCurrentStep, normalizedFieldValues);
+
+    res.status(req.method === 'POST' ? 201 : 200).json({
+      success: true,
+      draft: {
+        flow,
+        currentStep: draft.currentStep,
+        fieldValues: draft.fieldValues,
+        lastUpdated: draft.lastUpdated,
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+}
+
+onboardingRouter.post('/:flow/draft', handleUpsertDraft);
+onboardingRouter.patch('/:flow/draft', handleUpsertDraft);
+
+// GET /api/onboarding/:flow/draft
+onboardingRouter.get('/:flow/draft', async (req, res) => {
+  try {
+    const flowParam = req.params['flow'];
+    const flow = parseDraftFlow(typeof flowParam === 'string' ? flowParam : '');
+    if (!flow) {
+      res.status(400).json({ success: false, error: 'invalid_flow' });
+      return;
+    }
+
+    const userId = (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
+    if (!userId) {
+      res.status(400).json({ success: false, error: 'userId is required' });
+      return;
+    }
+
+    const dbUserId = await resolveDbUserIdFromClerkId(userId);
+    if (!dbUserId) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const draft = await getOnboardingDraft(getDb(), dbUserId, flow);
+    res.json({
+      success: true,
+      draft: draft
+        ? {
+            flow,
+            currentStep: draft.currentStep,
+            fieldValues: draft.fieldValues,
+            lastUpdated: draft.lastUpdated,
+          }
+        : null,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });

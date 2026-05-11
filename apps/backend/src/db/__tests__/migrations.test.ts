@@ -95,4 +95,19 @@ describe('Sprint 1 DB migrations', () => {
     expect(constraints).toContain('PRIMARY KEY:user_id');
     expect(constraints).toContain('FOREIGN KEY:user_id');
   });
+
+  it('profiles table has onboarding draft columns', async () => {
+    if (!db) return;
+    const result = await db.query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_name = 'profiles'
+         AND column_name IN ('riser_draft', 'riser_draft_step', 'lifter_draft', 'lifter_draft_step', 'draft_last_updated')`
+    );
+    const columns = result.rows.map((r: { column_name: string }) => r.column_name);
+    expect(columns).toContain('riser_draft');
+    expect(columns).toContain('riser_draft_step');
+    expect(columns).toContain('lifter_draft');
+    expect(columns).toContain('lifter_draft_step');
+    expect(columns).toContain('draft_last_updated');
+  });
 });

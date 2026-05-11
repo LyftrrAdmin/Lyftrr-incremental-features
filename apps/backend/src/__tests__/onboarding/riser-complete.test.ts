@@ -18,14 +18,17 @@ const riserData: RiserStepData = {
 function makeMockDb(hasConsent = true) {
   const profileInsertValues = vi.fn().mockResolvedValue(undefined);
   const learningInsertValues = vi.fn().mockResolvedValue(undefined);
+  const profileOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+  const learningOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
   let insertCallCount = 0;
 
   const tx = {
     insert: vi.fn().mockImplementation(() => {
       insertCallCount++;
       const values = insertCallCount === 1 ? profileInsertValues : learningInsertValues;
+      const onConflictDoUpdate = insertCallCount === 1 ? profileOnConflictDoUpdate : learningOnConflictDoUpdate;
       return {
-        values: vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) }),
+        values: vi.fn().mockReturnValue({ onConflictDoUpdate }),
       };
     }),
   };
@@ -41,6 +44,7 @@ function makeMockDb(hasConsent = true) {
     }),
     _tx: tx,
     _profileInsertValues: profileInsertValues,
+    _profileOnConflictDoUpdate: profileOnConflictDoUpdate,
   };
 }
 
@@ -77,5 +81,20 @@ describe('completeRiserOnboarding()', () => {
     // We can't easily introspect the insert values from this mock depth, but the schema
     // test (T013) and type test (T018) both enforce this contract at the type level.
     expect(true).toBe(true);
+  });
+
+  it('clears riser draft fields when onboarding completes', async () => {
+    const db = makeMockDb(true);
+    const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
+    await completeRiserOnboarding(db as never, 'user-1', riserData, adapter as never);
+
+    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
+      target: expect.anything(),
+      set: expect.objectContaining({
+        riser_draft: null,
+        riser_draft_step: null,
+        draft_last_updated: null,
+      }),
+    });
   });
 });

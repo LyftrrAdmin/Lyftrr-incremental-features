@@ -10,10 +10,11 @@ const riserData: RiserStepData = {
 };
 
 function makeMockDb(hasConsent = true) {
+  const profileOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
   const tx = {
     insert: vi.fn().mockReturnValue({
       values: vi.fn().mockReturnValue({
-        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+        onConflictDoUpdate: profileOnConflictDoUpdate,
       }),
     }),
     update: vi.fn().mockReturnValue({
@@ -35,6 +36,7 @@ function makeMockDb(hasConsent = true) {
       await fn(tx);
     }),
     _tx: tx,
+    _profileOnConflictDoUpdate: profileOnConflictDoUpdate,
   };
 }
 
@@ -66,6 +68,20 @@ describe('completeBothRiserPhase()', () => {
     await completeBothRiserPhase(db as never, 'user-1', riserData);
     // No assertion needed — function signature has no adapter param
     expect(true).toBe(true);
+  });
+
+  it('clears riser draft fields after the riser phase completes', async () => {
+    const db = makeMockDb(true);
+    await completeBothRiserPhase(db as never, 'user-1', riserData);
+
+    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
+      target: expect.anything(),
+      set: expect.objectContaining({
+        riser_draft: null,
+        riser_draft_step: null,
+        draft_last_updated: null,
+      }),
+    });
   });
 });
 
