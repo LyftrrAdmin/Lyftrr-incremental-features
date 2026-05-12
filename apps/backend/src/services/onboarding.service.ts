@@ -46,6 +46,9 @@ export async function completeRiserOnboarding(
           professional_function: data.professional_function ?? null,
           resume_parsed: data.resume_url ? true : false,
           skills: data.current_skills ?? [],
+          riser_draft: null,
+          riser_draft_step: null,
+          draft_last_updated: null,
         },
       });
 
@@ -106,6 +109,8 @@ export async function completeBothRiserPhase(
           professional_function: data.professional_function ?? null,
           resume_parsed: data.resume_url ? true : false,
           skills: data.current_skills ?? [],
+          riser_draft: null,
+          riser_draft_step: null,
         },
       });
 
@@ -189,6 +194,9 @@ export async function completeLifterOnboarding(
           expertise_areas: data.expertise_areas ?? [],
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
+          lifter_draft: null,
+          lifter_draft_step: null,
+          draft_last_updated: null,
         },
       });
 

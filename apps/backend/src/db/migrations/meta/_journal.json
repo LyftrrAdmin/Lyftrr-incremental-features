@@ -36,6 +36,13 @@
       "when": 1778423452858,
       "tag": "0004_free_mephisto",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1778495293545,
+      "tag": "0005_outgoing_kid_colt",
+      "breakpoints": true
     }
   ]
 }

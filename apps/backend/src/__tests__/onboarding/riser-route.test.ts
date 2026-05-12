@@ -16,9 +16,17 @@ vi.mock('../../services/onboarding.service', async (importOriginal) => {
   };
 });
 
-vi.mock('../../db', () => ({
-  getDb: vi.fn().mockReturnValue({}),
+const { mockGetDb } = vi.hoisted(() => ({
+  mockGetDb: vi.fn(),
 }));
+
+vi.mock('../../db', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../db')>();
+  return {
+    ...original,
+    getDb: mockGetDb,
+  };
+});
 
 import { onboardingRouter } from '../../routes/onboarding';
 
@@ -29,10 +37,23 @@ function buildApp() {
   return app;
 }
 
+function makeUserLookupDb(userRow = { id: 'db-user-1' } as { id: string } | null) {
+  return {
+    select: vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(userRow ? [userRow] : []),
+        }),
+      }),
+    }),
+  };
+}
+
 describe('POST /api/onboarding/complete — riser path', () => {
   it('returns redirectTo /rise/loading on success', async () => {
     mockRequireConsent.mockResolvedValue(undefined);
     mockCompleteRiser.mockResolvedValue(undefined);
+    mockGetDb.mockReturnValue(makeUserLookupDb());
 
     const app = buildApp();
     const res = await request(app)
@@ -41,11 +62,13 @@ describe('POST /api/onboarding/complete — riser path', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ success: true, redirectTo: '/rise/loading' });
+    expect(mockCompleteRiser).toHaveBeenCalledWith(expect.anything(), 'db-user-1', {}, expect.anything());
   });
 
   it('returns 403 when no consent record exists', async () => {
     const { ConsentRequiredError } = await import('../../services/onboarding.service');
     mockRequireConsent.mockRejectedValue(new ConsentRequiredError('user-1', 'onboarding'));
+    mockGetDb.mockReturnValue(makeUserLookupDb());
 
     const app = buildApp();
     const res = await request(app)

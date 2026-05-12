@@ -27,12 +27,35 @@ const lifterData: LifterStepData & { service_offerings: ServiceOfferingInput[] }
 };
 
 function makeMockDb(hasConsent = true) {
+  const profileOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+  const availabilityOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+  const verificationOnConflictDoNothing = vi.fn().mockResolvedValue(undefined);
+  let insertCallCount = 0;
+
   const tx = {
-    insert: vi.fn().mockReturnValue({
-      values: vi.fn().mockReturnValue({
-        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
-        onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
-      }),
+    insert: vi.fn().mockImplementation(() => {
+      insertCallCount++;
+      if (insertCallCount === 1) {
+        return {
+          values: vi.fn().mockReturnValue({
+            onConflictDoUpdate: profileOnConflictDoUpdate,
+          }),
+        };
+      }
+
+      if (insertCallCount === 2) {
+        return {
+          values: vi.fn().mockReturnValue({
+            onConflictDoUpdate: availabilityOnConflictDoUpdate,
+          }),
+        };
+      }
+
+      return {
+        values: vi.fn().mockReturnValue({
+          onConflictDoNothing: verificationOnConflictDoNothing,
+        }),
+      };
     }),
   };
 
@@ -48,6 +71,7 @@ function makeMockDb(hasConsent = true) {
       await fn(tx);
     }),
     _tx: tx,
+    _profileOnConflictDoUpdate: profileOnConflictDoUpdate,
   };
 }
 
@@ -89,5 +113,20 @@ describe('completeLifterOnboarding()', () => {
     await completeLifterOnboarding(db as never, 'user-1', lifterData, adapter as never);
     // Verify insert was called at least 3 times (profiles, availability_preferences, service_offerings)
     expect(db._tx.insert).toHaveBeenCalled();
+  });
+
+  it('clears lifter draft fields when onboarding completes', async () => {
+    const db = makeMockDb(true);
+    const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
+    await completeLifterOnboarding(db as never, 'user-1', lifterData, adapter as never);
+
+    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
+      target: expect.anything(),
+      set: expect.objectContaining({
+        lifter_draft: null,
+        lifter_draft_step: null,
+        draft_last_updated: null,
+      }),
+    });
   });
 });
