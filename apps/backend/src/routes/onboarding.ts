@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import multer from 'multer';
 import { getDb, schema } from '../db';
 import { consentRecords, verificationStatus } from '../db/schema';
 import { eq, and, isNull } from 'drizzle-orm';
@@ -15,6 +16,11 @@ import {
   upsertOnboardingDraft,
   type OnboardingDraftFlow,
 } from '../services/onboarding-draft.service';
+import {
+  parseResumeFile,
+  ResumeParseInputError,
+  ResumeParseUnavailableError,
+} from '../services/resume-parser.service';
 import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
@@ -22,6 +28,13 @@ export const onboardingRouter = Router();
 
 const adapter = new StubAuthAdapter();
 const clerkAdapter = new ClerkAuthAdapter();
+const resumeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: 1,
+  },
+});
 
 function parseDraftFlow(value: string): OnboardingDraftFlow | null {
   return value === 'riser' || value === 'lifter' ? value : null;
@@ -36,6 +49,24 @@ async function resolveDbUserIdFromClerkId(clerkUserId: string): Promise<string |
     .limit(1);
 
   return userRow?.id ?? null;
+}
+
+async function extractClerkUserId(req: Request): Promise<string | null> {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader?.startsWith('Bearer ')) return null;
+
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) return null;
+
+  try {
+    const { verifyToken } = await import('@clerk/backend');
+    const payload = await verifyToken(token, {
+      secretKey: process.env['CLERK_SECRET_KEY'],
+    });
+    return payload?.sub ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function markOnboardingCompleteInClerk(clerkUserId: string): Promise<void> {
@@ -361,15 +392,97 @@ onboardingRouter.patch('/consent/withdraw', async (req, res) => {
 
 // POST /api/onboarding/parse-resume
 onboardingRouter.post('/parse-resume', async (req, res) => {
-  // Sprint 2 stub — returns mock parsed data
-  // Full parser implementation deferred to Sprint 6
   try {
-    res.json({
-      role: 'Software Engineer',
-      company: 'Acme Corp',
-      skills: ['TypeScript', 'React', 'Node.js'],
+    const clerkUserId = await extractClerkUserId(req);
+    if (!clerkUserId) {
+      res.status(401).json({ success: false, error: 'unauthorized' });
+      return;
+    }
+
+    const dbUserId = await resolveDbUserIdFromClerkId(clerkUserId);
+    if (!dbUserId) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    try {
+      await requireConsent(getDb(), dbUserId, 'onboarding');
+    } catch (error) {
+      if (error instanceof ConsentRequiredError) {
+        res.status(403).json({ success: false, error: 'consent_required' });
+        return;
+      }
+      throw error;
+    }
+
+    await new Promise<void>((resolve) => {
+      resumeUpload.single('resume')(req, res, async (uploadError) => {
+        try {
+          if (uploadError instanceof multer.MulterError) {
+            if (uploadError.code === 'LIMIT_FILE_SIZE') {
+              res.status(413).json({ success: false, error: 'file_too_large' });
+              resolve();
+              return;
+            }
+            res.status(400).json({ success: false, error: uploadError.code.toLowerCase() });
+            resolve();
+            return;
+          }
+
+          if (uploadError) {
+            res.status(400).json({ success: false, error: 'upload_failed' });
+            resolve();
+            return;
+          }
+
+          if (!req.file) {
+            res.status(400).json({ success: false, error: 'resume_file_required' });
+            resolve();
+            return;
+          }
+
+          const parsed = await parseResumeFile({
+            buffer: req.file.buffer,
+            filename: req.file.originalname,
+            mimeType: req.file.mimetype,
+          });
+
+          res.json({
+            success: true,
+            ...parsed,
+            // Keep legacy aliases temporarily so the current frontend
+            // continues to auto-fill role before it switches to the new fields.
+            role: parsed.current_role,
+            company: parsed.current_company,
+            skills: parsed.current_skills,
+          });
+          resolve();
+        } catch (error) {
+          if (error instanceof ResumeParseInputError) {
+            res.status(422).json({ success: false, error: 'resume_parse_input_error', message: error.message });
+            resolve();
+            return;
+          }
+
+          if (error instanceof ResumeParseUnavailableError) {
+            console.error('[onboarding] resume parse unavailable', {
+              message: error.message,
+              cause: error.cause,
+              details: error.details,
+            });
+            res.status(502).json({ success: false, error: 'resume_parse_failed', message: error.message });
+            resolve();
+            return;
+          }
+
+          console.error('[onboarding] resume parse failed', error);
+          res.status(500).json({ success: false, error: 'internal_error' });
+          resolve();
+        }
+      });
     });
   } catch (err) {
-    res.status(500).json({ error: 'parse_failed' });
+    console.error('[onboarding] resume parse request failed', err);
+    res.status(500).json({ success: false, error: 'internal_error' });
   }
 });
