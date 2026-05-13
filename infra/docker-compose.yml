@@ -39,6 +39,12 @@ services:
       - PORT=4000
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      # Vertex / resume parser: JSON key is bind-mounted from the host (set GOOGLE_CREDENTIALS_HOST_FILE_BACKEND in infra/.env).
+      - GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/lyftrr-vertex-sa.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${GOOGLE_CREDENTIALS_HOST_FILE_BACKEND:?GOOGLE_CREDENTIALS_HOST_FILE_BACKEND must be set in infra/.env}:/run/secrets/lyftrr-vertex-sa.json:ro"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
       interval: 10s

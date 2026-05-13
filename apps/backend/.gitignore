@@ -1,0 +1,5 @@
+# GCP service account keys — never commit
+*-sa.json
+*service-account*.json
+google-credentials.json
+secrets/

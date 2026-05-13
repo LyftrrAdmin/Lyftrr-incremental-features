@@ -21,6 +21,11 @@ node_modules
 *.pem
 docs/
 
+# GCP keys — never send into image build context (mount at runtime via Compose instead).
+**/secrets/
+**/*-sa.json
+**/*service-account*.json
+
 # Do not list apps/backend or apps/frontend here: docker compose builds those images
 # with repo-root context; excluding them breaks COPY. (apps/AI/Dockerfile only COPYs apps/AI + infra.)
 
