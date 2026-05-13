@@ -1,0 +1,300 @@
+import { Router, type Request, type Response } from 'express';
+import { eq } from 'drizzle-orm';
+import {
+  authenticateTrajectoryRequest,
+  requireLifterOrBoth,
+  requireRiserOrBoth,
+} from '../middleware/trajectory-auth';
+import { businessLogger } from '../lib/business-log';
+import { config } from '../config';
+import {
+  createTrajectoryGenSubscriber,
+  trajectoryGenChannel,
+  trajectoryUpdChannel,
+} from '../services/trajectory-redis';
+import {
+  getFullTrajectory,
+  getLegacyTrajectory,
+  getPathsResponse,
+  getRefinementStatusDto,
+  patchMilestone,
+  patchSkill,
+  postGenerate,
+  refineTrajectory,
+  selectPath,
+} from '../services/trajectory.service';
+import {
+  milestoneStatusSchema,
+  refineTrajectoryRequestSchema,
+  skillStatusSchema,
+} from '../contracts/trajectory';
+import { CooldownActiveError } from '../services/trajectory-refinement';
+import { formatGenerationId } from '../lib/trajectory-ids';
+import { getDb } from '../db';
+import { riserTrajectories } from '../db/schema';
+
+export const trajectoryRouter = Router();
+
+async function authOr401(req: Request, res: Response) {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+  return ctx;
+}
+
+function setupSse(res: Response): void {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof (res as Response & { flushHeaders?: () => void }).flushHeaders === 'function') {
+    (res as Response & { flushHeaders: () => void }).flushHeaders();
+  }
+}
+
+trajectoryRouter.post('/generate', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const correlationId = (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
+  const result = await postGenerate(ctx.userId, correlationId);
+  businessLogger(req)?.info({
+    event: 'trajectory.generate_enqueued',
+    userId: ctx.userId,
+    jobId: result.publicJobId,
+  });
+  res.status(202).json({
+    jobId: result.publicJobId,
+    generationId: formatGenerationId(result.genUuid),
+    estimatedSeconds: result.estimatedSeconds,
+  });
+});
+
+/** Compatibility: frontend polls ``GET /api/trajectory/status``. */
+trajectoryRouter.get('/status', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const db = getDb();
+  const [rt] = await db
+    .select()
+    .from(riserTrajectories)
+    .where(eq(riserTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!rt) {
+    res.json({ status: 'generating' });
+    return;
+  }
+  if (rt.status === 'ready' && rt.selected_path_option_id) {
+    res.json({ status: 'complete' });
+    return;
+  }
+  res.json({ status: rt.status === 'failed' ? 'failed' : 'generating' });
+});
+
+trajectoryRouter.get('/events', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  setupSse(res);
+  businessLogger(req)?.info({ event: 'trajectory.sse.gen_connect', userId: ctx.userId });
+  const sub = createTrajectoryGenSubscriber();
+  const channel = trajectoryGenChannel(ctx.userId);
+  await sub.subscribe(channel);
+  const pingMs = config.TRAJECTORY_SSE_PING_MS;
+  const ping = setInterval(() => {
+    res.write(': ping\n\n');
+  }, pingMs);
+  const onMessage = (_ch: string, message: string) => {
+    res.write(`data: ${message}\n\n`);
+  };
+  sub.on('message', onMessage);
+  req.on('close', () => {
+    clearInterval(ping);
+    sub.off('message', onMessage);
+    void sub.unsubscribe(channel);
+    sub.disconnect();
+  });
+});
+
+trajectoryRouter.get('/updates', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  setupSse(res);
+  businessLogger(req)?.info({ event: 'trajectory.sse.upd_connect', userId: ctx.userId });
+  const sub = createTrajectoryGenSubscriber();
+  const channel = trajectoryUpdChannel(ctx.userId);
+  await sub.subscribe(channel);
+  const pingMs = config.TRAJECTORY_SSE_PING_MS;
+  const ping = setInterval(() => {
+    res.write(': ping\n\n');
+  }, pingMs);
+  const onMessage = (_ch: string, message: string) => {
+    res.write(`data: ${message}\n\n`);
+  };
+  sub.on('message', onMessage);
+  req.on('close', () => {
+    clearInterval(ping);
+    sub.off('message', onMessage);
+    void sub.unsubscribe(channel);
+    sub.disconnect();
+  });
+});
+
+trajectoryRouter.get('/paths', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const body = await getPathsResponse(ctx.userId);
+  res.json(body);
+});
+
+trajectoryRouter.post('/paths/:pathId/select', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  try {
+    const out = await selectPath(ctx.userId, req.params['pathId'] ?? '');
+    businessLogger(req)?.info({ event: 'trajectory.path_selected', userId: ctx.userId });
+    res.json(out);
+  } catch (e) {
+    if ((e as Error).message === 'invalid_path' || (e as Error).message === 'path_not_found') {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if ((e as Error).message === 'no_trajectory') {
+      res.status(404).json({ error: 'no_trajectory' });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.get('/', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const body = await getFullTrajectory(ctx);
+  res.json(body);
+});
+
+trajectoryRouter.get('/refinement-status', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const body = await getRefinementStatusDto(ctx);
+  res.json(body);
+});
+
+trajectoryRouter.post('/refine', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = refineTrajectoryRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const out = await refineTrajectory(ctx, parsed.data);
+    if (out.kind === 'reset') {
+      businessLogger(req)?.info({ event: 'trajectory.refine_reset', userId: ctx.userId });
+      res.status(200).json({ reset: true, trajectoryId: out.trajectoryId });
+      return;
+    }
+    businessLogger(req)?.info({ event: 'trajectory.refine_enqueued', userId: ctx.userId, jobId: out.jobId });
+    res.status(202).json({
+      jobId: out.jobId,
+      estimatedSeconds: out.estimatedSeconds,
+      nextScreen: out.nextScreen,
+      refinementStatus: out.refinementStatus,
+    });
+  } catch (e) {
+    if (e instanceof CooldownActiveError) {
+      res.status(429).json({ error: 'COOLDOWN_ACTIVE', nextRefineAt: e.nextRefineAt });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.patch('/milestones/:id', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const st = milestoneStatusSchema.safeParse((req.body as { status?: unknown })?.status);
+  if (!st.success) {
+    res.status(400).json({ error: 'invalid_status' });
+    return;
+  }
+  try {
+    const out = await patchMilestone(ctx, req.params['id'] ?? '', st.data);
+    businessLogger(req)?.info({ event: 'trajectory.milestone_patched', userId: ctx.userId });
+    res.json(out);
+  } catch (e) {
+    if ((e as Error).message === 'invalid_milestone' || (e as Error).message === 'not_found') {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.patch('/skills', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const body = req.body as { stageId?: string; skill?: string; status?: unknown };
+  const st = skillStatusSchema.safeParse(body.status);
+  if (!body.stageId || !body.skill || !st.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const out = await patchSkill(ctx, { stageId: body.stageId, skill: body.skill, status: st.data });
+    businessLogger(req)?.info({ event: 'trajectory.skill_patched', userId: ctx.userId });
+    res.json(out);
+  } catch (e) {
+    if ((e as Error).message === 'not_found') {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.get('/legacy', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireLifterOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+  const body = await getLegacyTrajectory(ctx);
+  res.json(body);
+});

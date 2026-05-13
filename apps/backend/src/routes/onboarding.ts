@@ -1,7 +1,10 @@
 import { Router } from 'express';
+import { StubAuthAdapter } from '@lyftrr/auth';
+import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
+import { eq, and, isNull } from 'drizzle-orm';
 import { getDb } from '../db';
 import { consentRecords, verificationStatus } from '../db/schema';
-import { eq, and, isNull } from 'drizzle-orm';
+import { businessLogger } from '../lib/business-log';
 import {
   requireConsent,
   ConsentRequiredError,
@@ -10,8 +13,6 @@ import {
   completeBothRiserPhase,
   getBothPrefilledData,
 } from '../services/onboarding.service';
-import { StubAuthAdapter } from '@lyftrr/auth';
-import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
 export const onboardingRouter = Router();
 
@@ -56,6 +57,11 @@ onboardingRouter.post('/consent', async (req, res) => {
       })
       .returning({ id: consentRecords.id });
 
+    businessLogger(req)?.info({
+      event: 'onboarding.consent_recorded',
+      consentRecordId: result[0].id,
+    });
+
     res.status(201).json({ success: true, consentRecordId: result[0].id });
   } catch (err) {
     console.error(err);
@@ -92,6 +98,7 @@ onboardingRouter.post('/complete', async (req, res) => {
 
     if (path === 'riser') {
       await completeRiserOnboarding(db, userId, riserData as never ?? {}, adapter);
+      businessLogger(req)?.info({ event: 'onboarding.complete', path: 'riser' });
       res.json({ success: true, redirectTo: '/rise/loading' });
     } else if (path === 'lifter') {
       if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
@@ -99,9 +106,11 @@ onboardingRouter.post('/complete', async (req, res) => {
         return;
       }
       await completeLifterOnboarding(db, userId, lifterData as never, adapter);
+      businessLogger(req)?.info({ event: 'onboarding.complete', path: 'lifter' });
       res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
     } else if (path === 'both_riser_phase') {
       await completeBothRiserPhase(db, userId, riserData as never ?? {});
+      businessLogger(req)?.info({ event: 'onboarding.complete', path: 'both_riser_phase' });
       res.json({ success: true, redirectTo: '/onboarding/1' });
     } else if (path === 'both_lifter_phase') {
       if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
@@ -109,6 +118,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         return;
       }
       await completeLifterOnboarding(db, userId, lifterData as never, adapter);
+      businessLogger(req)?.info({ event: 'onboarding.complete', path: 'both_lifter_phase' });
       res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
     } else {
       res.status(400).json({ success: false, error: 'invalid_path' });
@@ -182,6 +192,11 @@ onboardingRouter.patch('/consent/withdraw', async (req, res) => {
       .update(consentRecords)
       .set({ withdrawn_at: new Date() })
       .where(eq(consentRecords.id, existing[0].id));
+
+    businessLogger(req)?.info({
+      event: 'onboarding.consent_withdrawn',
+      consentRecordId: existing[0].id,
+    });
 
     await adapter.logAuthEvent({
       action: 'SIGN_OUT',

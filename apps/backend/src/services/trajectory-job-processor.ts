@@ -1,0 +1,544 @@
+import { eq, sql } from 'drizzle-orm';
+import pino from 'pino';
+import { config } from '../config';
+import { getDb } from '../db';
+import {
+  riserTrajectories,
+  trajectoryGenerationJobs,
+  trajectoryMilestones,
+  trajectoryPathOptions,
+  trajectorySkills,
+  trajectoryStages,
+} from '../db/schema';
+import { formatGenerationId, formatTrajectoryId } from '../lib/trajectory-ids';
+import { effortLevelSchema } from '../contracts/trajectory';
+import { publishTrajectoryGen } from './trajectory-redis';
+import {
+  buildPathOptionsForSse,
+  type TrajectoryPathOptionInsertFields,
+} from './trajectory.service';
+import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
+import type { z } from 'zod';
+
+const log = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'trajectory-job-processor' },
+});
+
+/** Margin so HTTP abort fires before ``assertWithinDeadline`` using ``TRAJECTORY_JOB_DEADLINE_MS``. */
+const AI_FETCH_DEADLINE_MARGIN_MS = 5_000;
+
+function aiInternalFetchTimeoutMs(): number {
+  return Math.max(1_000, config.TRAJECTORY_JOB_DEADLINE_MS - AI_FETCH_DEADLINE_MARGIN_MS);
+}
+
+type AiPathInput = TrajectoryPathOptionInsertFields;
+
+type AiMilestoneRow = {
+  sortOrder: number;
+  name: string;
+  description: string;
+  rationale: string;
+  recommendedActions: string[];
+  careerValueInr: number;
+};
+
+type AiStageRow = {
+  number: number;
+  name: string;
+  timelineLabel: string;
+  milestones: AiMilestoneRow[];
+  skills: { name: string }[];
+};
+
+type AiMilestonesPayload = {
+  stages: AiStageRow[];
+  detailsCache: Record<string, unknown>;
+};
+
+function parseEffort(raw: string): z.infer<typeof effortLevelSchema> {
+  const p = effortLevelSchema.safeParse(raw);
+  return p.success ? p.data : 'medium';
+}
+
+function normalizeAiPaths(
+  raw: unknown,
+  profile: TrajectoryJobPayload['profileSnapshot']
+): AiPathInput[] {
+  const paths = (raw as { paths?: unknown }).paths;
+  if (!Array.isArray(paths) || paths.length === 0) return [];
+  const out: AiPathInput[] = [];
+  for (const row of paths) {
+    if (!row || typeof row !== 'object') continue;
+    const o = row as Record<string, unknown>;
+    const catalogTrajectoryId =
+      typeof o['catalogTrajectoryId'] === 'string' ? o['catalogTrajectoryId'] : undefined;
+    const pathName = String(o['pathName'] ?? '');
+    if (!pathName) continue;
+    out.push({
+      pathName,
+      matchScorePct: Number(o['matchScorePct'] ?? 80),
+      isBestMatch: Boolean(o['isBestMatch']),
+      roiIndicator: String(o['roiIndicator'] ?? '—'),
+      salaryLpa: String(o['salaryLpa'] ?? '—'),
+      timelineLabel: String(o['timelineLabel'] ?? ''),
+      skillGapCount: Math.max(0, Number(o['skillGapCount'] ?? 0)),
+      effortLevel: parseEffort(String(o['effortLevel'] ?? 'medium')),
+      whyThisPath:
+        typeof o['whyThisPath'] === 'string' ? o['whyThisPath'] : undefined,
+      isSelected: Boolean(o['isSelected']),
+      catalogTrajectoryId,
+    });
+  }
+  if (out.length === 0) return [];
+  let bestIdx = out.findIndex((p) => p.isBestMatch);
+  if (bestIdx < 0) bestIdx = 0;
+  return out.map((p, i) => ({ ...p, isBestMatch: i === bestIdx }));
+}
+
+async function fetchPathsFromAi(
+  profile: TrajectoryJobPayload['profileSnapshot'],
+  correlationId?: string
+): Promise<AiPathInput[]> {
+  const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
+  const key = config.AI_INTERNAL_API_KEY;
+  if (!base || !key) {
+    return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+  }
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Internal-Api-Key': key,
+    };
+    if (correlationId) headers['X-Correlation-Id'] = correlationId;
+    const res = await fetch(`${base}/internal/trajectory/generate-paths`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ profile }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      log.warn({ event: 'trajectory.ai.paths_http_error', status: res.status });
+      return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+    }
+    const json = (await res.json()) as { paths?: unknown };
+    const normalized = normalizeAiPaths(json, profile);
+    if (!normalized.length) return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+    return normalized;
+  } catch (e) {
+    log.warn({ event: 'trajectory.ai.paths_fetch_error', err: String(e) });
+    return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function stubPaths(profile: TrajectoryJobPayload['profileSnapshot']): AiPathInput[] {
+  const role = profile.target_role || 'Senior IC';
+  return [
+    {
+      pathName: `${role} — leadership track`,
+      matchScorePct: 94,
+      isBestMatch: true,
+      roiIndicator: '3.2x',
+      salaryLpa: '35-50',
+      timelineLabel: '2-3 years',
+      skillGapCount: 4,
+      effortLevel: 'medium',
+      whyThisPath: `Aligns your experience in ${profile.current_role || 'your field'} with ${role}.`,
+      isSelected: false,
+    },
+    {
+      pathName: `${role} — IC excellence`,
+      matchScorePct: 87,
+      isBestMatch: false,
+      roiIndicator: '2.8x',
+      salaryLpa: '40-60',
+      timelineLabel: '2-4 years',
+      skillGapCount: 6,
+      effortLevel: 'high',
+      whyThisPath: 'Deep technical track with lighter people management load.',
+      isSelected: false,
+    },
+  ];
+}
+
+async function fetchMilestonesFromAi(
+  catalogTrajectoryId: string,
+  profile: TrajectoryJobPayload['profileSnapshot'],
+  correlationId?: string
+): Promise<AiMilestonesPayload | null> {
+  const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
+  const key = config.AI_INTERNAL_API_KEY;
+  if (!base || !key || !catalogTrajectoryId) return null;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Internal-Api-Key': key,
+    };
+    if (correlationId) headers['X-Correlation-Id'] = correlationId;
+    const res = await fetch(`${base}/internal/trajectory/generate-milestones`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ catalogTrajectoryId, profile }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      log.warn({ event: 'trajectory.ai.milestones_http_error', status: res.status });
+      return null;
+    }
+    const json = (await res.json()) as {
+      stages?: AiStageRow[];
+      detailsCache?: Record<string, unknown>;
+    };
+    if (!json.stages?.length) return null;
+    return {
+      stages: json.stages,
+      detailsCache: json.detailsCache ?? {},
+    };
+  } catch (e) {
+    log.warn({ event: 'trajectory.ai.milestones_fetch_error', err: String(e) });
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function persistMilestonesPayload(
+  db: ReturnType<typeof getDb>,
+  riserTrajectoryId: string,
+  payload: AiMilestonesPayload
+): Promise<void> {
+  await db.delete(trajectoryStages).where(eq(trajectoryStages.riser_trajectory_id, riserTrajectoryId));
+
+  for (const st of payload.stages) {
+    const [stageRow] = await db
+      .insert(trajectoryStages)
+      .values({
+        riser_trajectory_id: riserTrajectoryId,
+        number: st.number,
+        name: st.name.slice(0, 200),
+        timeline_label: st.timelineLabel.slice(0, 120),
+      })
+      .returning({ id: trajectoryStages.id });
+    const sid = stageRow!.id;
+
+    let sortOrder = 0;
+    for (const m of st.milestones) {
+      sortOrder += 1;
+      await db.insert(trajectoryMilestones).values({
+        stage_id: sid,
+        sort_order: m.sortOrder ?? sortOrder,
+        name: m.name.slice(0, 200),
+        description: m.description.slice(0, 2000),
+        rationale: m.rationale.slice(0, 2000),
+        recommended_actions: (m.recommendedActions ?? []).map((s) => s.slice(0, 500)),
+        career_value_inr: Math.max(0, Math.floor(m.careerValueInr)),
+        status: 'not_started',
+        completion_percent: 0,
+      });
+    }
+    for (const sk of st.skills) {
+      const nm = sk.name.trim().slice(0, 200);
+      if (!nm) continue;
+      await db.insert(trajectorySkills).values({
+        stage_id: sid,
+        name: nm,
+        status: 'pending',
+      });
+    }
+  }
+
+  await db
+    .update(riserTrajectories)
+    .set({
+      status: 'ready',
+      generated_at: new Date(),
+      details_cache: payload.detailsCache as Record<string, unknown>,
+      this_week_actions_refresh_on: new Date(),
+      updated_at: new Date(),
+    })
+    .where(eq(riserTrajectories.id, riserTrajectoryId));
+}
+
+async function persistStubMilestones(
+  db: ReturnType<typeof getDb>,
+  data: TrajectoryJobPayload
+): Promise<void> {
+  await db.delete(trajectoryStages).where(eq(trajectoryStages.riser_trajectory_id, data.riserTrajectoryId));
+
+  const [stage] = await db
+    .insert(trajectoryStages)
+    .values({
+      riser_trajectory_id: data.riserTrajectoryId,
+      number: 1,
+      name: 'Foundation',
+      timeline_label: '0-6 months',
+    })
+    .returning({ id: trajectoryStages.id });
+
+  const sid = stage!.id;
+  await db.insert(trajectoryMilestones).values([
+    {
+      stage_id: sid,
+      sort_order: 1,
+      name: 'Volunteer for tech lead on next project',
+      description: 'Step up as tech lead on an upcoming project.',
+      rationale: 'Builds leadership credibility.',
+      recommended_actions: ['Talk to your manager', 'Pick a pilot project'],
+      career_value_inr: 500_000,
+      status: 'not_started',
+      completion_percent: 0,
+    },
+    {
+      stage_id: sid,
+      sort_order: 2,
+      name: 'Weekly 1:1s with two team members',
+      description: 'Structured 1:1 habit for people management.',
+      rationale: 'Predicts team health and EM readiness.',
+      career_value_inr: 300_000,
+      status: 'not_started',
+      completion_percent: 0,
+    },
+  ]);
+
+  await db.insert(trajectorySkills).values([
+    { stage_id: sid, name: 'People Management', status: 'pending' },
+    { stage_id: sid, name: 'Stakeholder Communication', status: 'pending' },
+  ]);
+
+  const detailsCache = {
+    skillGaps: [
+      { name: 'People Management', criticality: 'critical' },
+      { name: 'Product Thinking', criticality: 'important' },
+    ],
+    yearByYear: [
+      { label: 'Year 1', salaryLpa: '22-28', growthPct: 15 },
+      { label: 'Year 2', salaryLpa: '30-40', growthPct: 40 },
+    ],
+    skillProgress: [
+      { skill: 'People Management', acquiredPct: 40, etaLabel: '~3 months' },
+      { skill: 'Product Thinking', acquiredPct: 70, etaLabel: '~1 month' },
+    ],
+    thisWeekActions: [
+      { action: 'Take on tech lead role', stageName: 'Foundation', stageNumber: 1 },
+      { action: 'Start 1-on-1s with 2 juniors', stageName: 'Foundation', stageNumber: 1 },
+    ],
+  };
+
+  await db
+    .update(riserTrajectories)
+    .set({
+      status: 'ready',
+      generated_at: new Date(),
+      details_cache: detailsCache as unknown as Record<string, unknown>,
+      this_week_actions_refresh_on: new Date(),
+      updated_at: new Date(),
+    })
+    .where(eq(riserTrajectories.id, data.riserTrajectoryId));
+}
+
+function assertWithinDeadline(startedAt: number): void {
+  if (Date.now() - startedAt > config.TRAJECTORY_JOB_DEADLINE_MS) {
+    throw new Error('trajectory_job_deadline_exceeded');
+  }
+}
+
+export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<void> {
+  const jobStarted = Date.now();
+  const db = getDb();
+  await db
+    .update(trajectoryGenerationJobs)
+    .set({ status: 'processing', started_at: new Date(), updated_at: new Date() })
+    .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+
+  const retryingTimer = setTimeout(() => {
+    void publishTrajectoryGen(data.userId, {
+      type: 'retrying',
+      jobId: data.publicJobId,
+      generationId: formatGenerationId(data.generationUuid),
+      message: "This is taking longer than expected — we're still trying",
+    });
+  }, 30_000);
+
+  const genIdStr = formatGenerationId(data.generationUuid);
+
+  try {
+    if (data.kind === 'generate_paths' || data.kind === 'refine') {
+      assertWithinDeadline(jobStarted);
+      await publishTrajectoryGen(data.userId, {
+        type: 'progress',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        message: 'Analyzing your career data…',
+        pct: 15,
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      assertWithinDeadline(jobStarted);
+      await publishTrajectoryGen(data.userId, {
+        type: 'progress',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        message: 'Mapping skill gaps…',
+        pct: 40,
+      });
+
+      const pathPayloads = await fetchPathsFromAi(data.profileSnapshot, data.correlationId);
+      assertWithinDeadline(jobStarted);
+      await db
+        .delete(trajectoryPathOptions)
+        .where(eq(trajectoryPathOptions.riser_trajectory_id, data.riserTrajectoryId));
+
+      let bestIdx = pathPayloads.findIndex((p) => p.isBestMatch);
+      if (bestIdx < 0) bestIdx = 0;
+
+      const inserted: { id: string }[] = [];
+      for (let i = 0; i < pathPayloads.length; i++) {
+        const p = pathPayloads[i]!;
+        const [row] = await db
+          .insert(trajectoryPathOptions)
+          .values({
+            riser_trajectory_id: data.riserTrajectoryId,
+            generation_id: data.generationUuid,
+            path_name: p.pathName,
+            match_score_pct: p.matchScorePct,
+            is_best_match: i === bestIdx,
+            roi_indicator: p.roiIndicator,
+            salary_lpa: p.salaryLpa,
+            timeline_label: p.timelineLabel,
+            skill_gap_count: p.skillGapCount,
+            effort_level: p.effortLevel,
+            why_this_path: p.whyThisPath ?? null,
+            is_selected: false,
+            catalog_trajectory_id: p.catalogTrajectoryId ?? null,
+          })
+          .returning({ id: trajectoryPathOptions.id });
+        inserted.push({ id: row!.id });
+      }
+
+      const pathsForSse = buildPathOptionsForSse(inserted, pathPayloads, bestIdx, genIdStr);
+
+      await publishTrajectoryGen(data.userId, {
+        type: 'paths_ready',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        paths: pathsForSse,
+      });
+
+      await db
+        .update(trajectoryGenerationJobs)
+        .set({ status: 'completed', updated_at: new Date(), last_event_at: new Date() })
+        .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+    } else if (data.kind === 'generate_milestones') {
+      assertWithinDeadline(jobStarted);
+      await publishTrajectoryGen(data.userId, {
+        type: 'progress',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        message: 'Generating detailed roadmap from catalog…',
+        pct: 55,
+      });
+      await new Promise((r) => setTimeout(r, 200));
+
+      let catalogId: string | null = null;
+      if (data.pathOptionId) {
+        const [optRow] = await db
+          .select()
+          .from(trajectoryPathOptions)
+          .where(eq(trajectoryPathOptions.id, data.pathOptionId))
+          .limit(1);
+        catalogId = optRow?.catalog_trajectory_id ?? null;
+      }
+
+      const aiPayload =
+        catalogId != null
+          ? await fetchMilestonesFromAi(catalogId, data.profileSnapshot, data.correlationId)
+          : null;
+      assertWithinDeadline(jobStarted);
+
+      if (aiPayload?.stages?.length) {
+        await persistMilestonesPayload(db, data.riserTrajectoryId, aiPayload);
+      } else {
+        await persistStubMilestones(db, data);
+      }
+
+      await publishTrajectoryGen(data.userId, {
+        type: 'complete',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        trajectoryId: formatTrajectoryId(data.riserTrajectoryId),
+      });
+
+      await db
+        .update(trajectoryGenerationJobs)
+        .set({ status: 'completed', updated_at: new Date(), last_event_at: new Date() })
+        .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+    }
+
+    clearTimeout(retryingTimer);
+  } catch (err) {
+    clearTimeout(retryingTimer);
+    log.error({ event: 'trajectory.job.error', err: String(err), jobId: data.publicJobId });
+    const db2 = getDb();
+    const [row] = await db2
+      .update(trajectoryGenerationJobs)
+      .set({
+        consecutive_failures: sql`${trajectoryGenerationJobs.consecutive_failures} + 1`,
+        updated_at: new Date(),
+        last_event_at: new Date(),
+      })
+      .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId))
+      .returning({ c: trajectoryGenerationJobs.consecutive_failures });
+
+    const fails = row?.c ?? 1;
+    const errCode =
+      String(err).includes('trajectory_job_deadline_exceeded') ||
+      String(err).includes('abort')
+        ? 'JOB_TIMEOUT'
+        : 'PROCESSING_ERROR';
+    if (fails >= 3) {
+      log.warn({
+        event: 'trajectory.job.escalated',
+        jobId: data.publicJobId,
+        userId: data.userId,
+        message: 'notifications_stub_email_backlog',
+      });
+      await db2
+        .update(trajectoryGenerationJobs)
+        .set({ status: 'escalated', updated_at: new Date() })
+        .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+      await publishTrajectoryGen(data.userId, {
+        type: 'escalated',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        message: "We've saved your profile and will email you when your trajectory is ready.",
+      });
+      return;
+    }
+    await db2
+      .update(trajectoryGenerationJobs)
+      .set({ status: 'failed', updated_at: new Date() })
+      .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+    await publishTrajectoryGen(data.userId, {
+      type: 'failed',
+      jobId: data.publicJobId,
+      generationId: genIdStr,
+      errorCode: errCode,
+      retryable: true,
+    });
+    await markRiserTrajectoryFailed(data.riserTrajectoryId);
+    throw err;
+  }
+}
+
+async function markRiserTrajectoryFailed(riserTrajectoryId: string): Promise<void> {
+  const db = getDb();
+  await db
+    .update(riserTrajectories)
+    .set({ status: 'failed', updated_at: new Date() })
+    .where(eq(riserTrajectories.id, riserTrajectoryId));
+}

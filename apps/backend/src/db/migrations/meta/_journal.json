@@ -29,6 +29,27 @@
       "when": 1777371077762,
       "tag": "0003_stiff_vindicator",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1778247029843,
+      "tag": "0004_trajectory_contract",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1778247046852,
+      "tag": "0005_trajectory_details_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1778248000000,
+      "tag": "0006_trajectory_path_catalog_id",
+      "breakpoints": true
     }
   ]
 }

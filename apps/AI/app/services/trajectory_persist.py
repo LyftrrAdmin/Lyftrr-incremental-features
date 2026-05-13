@@ -1,4 +1,19 @@
-"""Upsert trajectory documents into Postgres (shared shape with seed_trajectories)."""
+"""Upsert trajectory documents into Postgres (shared shape with seed_trajectories).
+
+**Indexing:** ``build_search_blob`` is the single implementation of “what text is
+full-text indexed” for a catalog row. It feeds ``to_tsvector('english', …)`` on
+upsert (see ``UPSERT_SQL``). On each upsert we also embed ``embedding_text`` (fallback:
+search blob / title) into ``embedding`` for pgvector ANN — see ``embedding_vector`` and
+``embedding_retrieval``.
+
+**See also**
+
+- ``../../docs/trajectory-lexical-retrieval.md`` — end-to-end lexical retrieval map and DDL pointers.
+- ``trajectory_retrieval.py`` (same directory) — sparse / lexical retrieval and rerank.
+- ``embedding_retrieval.py`` (same directory) — cosine distance (``<=>``) over ``embedding``.
+- ``../../scripts/seed_trajectories.py`` — bulk load; imports ``build_search_blob`` here.
+- ``../../../../infra/sql/002_career_trajectories.sql`` — table DDL; ``../../../../infra/sql/005_career_trajectories_embedding_hnsw.sql`` — HNSW + ``vector`` width.
+"""
 
 from __future__ import annotations
 
@@ -8,11 +23,21 @@ from typing import Any, Optional
 
 import asyncpg
 
+from ..llm.factory import get_embedding_provider
+from .embedding_vector import (
+    assert_embedding_width,
+    format_vector_param,
+    text_for_trajectory_embedding,
+)
 from .pg_schema import career_trajectories_has_is_generated
 
 
 def build_search_blob(row: dict[str, Any]) -> str:
-    """Concatenate searchable text for ``search_tsv`` (same logic as seed_trajectories)."""
+    """Concatenate searchable text for ``search_tsv`` (canonical source for seed + API upsert).
+
+    Keep this in sync with retrieval expectations in ``trajectory_retrieval.py`` and
+    query expansion in ``query_normalize.augment_query_for_retrieval``.
+    """
     parts: list[str] = [
         str(row.get("title") or ""),
         str(row.get("subtitle") or ""),
@@ -96,11 +121,11 @@ INSERT INTO career_trajectories (
   transition_type, career_stage, difficulty,
   total_duration_months_min, total_duration_months_max,
   start_title, target_title, start_aliases, target_aliases,
-  search_keywords, embedding_text, document, is_generated, search_tsv
+  search_keywords, embedding_text, document, is_generated, embedding, search_tsv
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-  $19, $20, $21::text[], $22::text[], $23::text[], $24, $25::jsonb, $26,
-  to_tsvector('english', $27::text)
+  $19, $20, $21::text[], $22::text[], $23::text[], $24, $25::jsonb, $26, $27::vector,
+  to_tsvector('english', $28::text)
 )
 ON CONFLICT (trajectory_id) DO UPDATE SET
   version = EXCLUDED.version,
@@ -128,6 +153,7 @@ ON CONFLICT (trajectory_id) DO UPDATE SET
   embedding_text = EXCLUDED.embedding_text,
   document = EXCLUDED.document,
   is_generated = EXCLUDED.is_generated,
+  embedding = EXCLUDED.embedding,
   search_tsv = EXCLUDED.search_tsv
 """
 
@@ -140,11 +166,11 @@ INSERT INTO career_trajectories (
   transition_type, career_stage, difficulty,
   total_duration_months_min, total_duration_months_max,
   start_title, target_title, start_aliases, target_aliases,
-  search_keywords, embedding_text, document, search_tsv
+  search_keywords, embedding_text, document, embedding, search_tsv
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-  $19, $20, $21::text[], $22::text[], $23::text[], $24, $25::jsonb,
-  to_tsvector('english', $26::text)
+  $19, $20, $21::text[], $22::text[], $23::text[], $24, $25::jsonb, $26::vector,
+  to_tsvector('english', $27::text)
 )
 ON CONFLICT (trajectory_id) DO UPDATE SET
   version = EXCLUDED.version,
@@ -171,6 +197,7 @@ ON CONFLICT (trajectory_id) DO UPDATE SET
   search_keywords = EXCLUDED.search_keywords,
   embedding_text = EXCLUDED.embedding_text,
   document = EXCLUDED.document,
+  embedding = EXCLUDED.embedding,
   search_tsv = EXCLUDED.search_tsv
 """
 
@@ -216,8 +243,18 @@ async def upsert_trajectory_document(
         _scalar_text(row.get("embedding_text"), list_join=" "),
         document_json,
     )
+    etext = text_for_trajectory_embedding(row, search_blob=search_blob)
+    prov = get_embedding_provider()
+    emb_list = await prov.embed([etext if etext.strip() else " "])
+    assert_embedding_width(emb_list[0])
+    vec_lit = format_vector_param(emb_list[0])
+
     if await career_trajectories_has_is_generated(conn):
-        await conn.execute(UPSERT_SQL, *params, is_generated, search_blob)
+        await conn.execute(
+            UPSERT_SQL, *params, is_generated, vec_lit, search_blob
+        )
     else:
-        await conn.execute(UPSERT_SQL_LEGACY, *params, search_blob)
+        await conn.execute(
+            UPSERT_SQL_LEGACY, *params, vec_lit, search_blob
+        )
     return tid

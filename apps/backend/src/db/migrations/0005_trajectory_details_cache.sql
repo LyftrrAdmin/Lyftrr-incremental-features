@@ -1,0 +1,1 @@
+ALTER TABLE "riser_trajectories" ADD COLUMN "details_cache" jsonb;

@@ -7,7 +7,7 @@ from .providers.vertex_gemini import (
     VertexGeminiChatProvider,
     VertexGeminiEmbeddingProvider,
 )
-from ..config import get_settings
+from ..config import effective_embedding_dimension, get_settings
 
 
 @lru_cache
@@ -15,7 +15,7 @@ def get_embedding_provider() -> EmbeddingProvider:
     s = get_settings()
     p = (s.llm_embedding_provider or "vertex").lower()
     if p == "mock":
-        return MockEmbeddingProvider()
+        return MockEmbeddingProvider(dimension=effective_embedding_dimension(s))
     if p in ("vertex", "vertex_gemini", "gemini"):
         project = (s.google_cloud_project or "").strip()
         location = (s.google_cloud_location or "").strip()
@@ -33,7 +33,7 @@ def get_embedding_provider() -> EmbeddingProvider:
             project=project,
             location=location,
             model=model,
-            dimension=s.gemini_embedding_dimension,
+            dimension=effective_embedding_dimension(s),
             output_dimensionality=s.gemini_embedding_output_dimensionality,
         )
     raise NotImplementedError(f"Embedding provider not implemented: {p}")

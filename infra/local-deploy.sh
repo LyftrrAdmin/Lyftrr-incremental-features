@@ -158,6 +158,7 @@ if [[ "$INIT_SQL" == true ]]; then
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/002_career_trajectories.sql"
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/003_career_trajectories_title_trgm.sql"
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/004_career_trajectories_is_generated.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/005_career_trajectories_embedding_hnsw.sql"
 fi
 
 echo "Building and starting postgres + redis + ai + ai-celery (Node backend/frontend use profile web — not started here)..."

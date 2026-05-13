@@ -20,6 +20,36 @@ describe('logging middleware', () => {
     expect(typeof capturedReqId).toBe('string');
   });
 
+  it('reuses a valid incoming X-Request-Id', async () => {
+    const { loggingMiddleware } = await import('../../middleware/logging');
+    const app = express();
+    app.use(loggingMiddleware);
+    let capturedReqId: string | undefined;
+    app.get('/test', (req, res) => {
+      capturedReqId = (req as express.Request & { id?: string }).id;
+      res.json({ ok: true });
+    });
+
+    const incoming = 'gateway-trace-abc-01';
+    await supertest(app).get('/test').set('X-Request-Id', incoming);
+    expect(capturedReqId).toBe(incoming);
+  });
+
+  it('ignores malformed incoming correlation headers and assigns a new id', async () => {
+    const { loggingMiddleware } = await import('../../middleware/logging');
+    const app = express();
+    app.use(loggingMiddleware);
+    let capturedReqId: string | undefined;
+    app.get('/test', (req, res) => {
+      capturedReqId = (req as express.Request & { id?: string }).id;
+      res.json({ ok: true });
+    });
+
+    await supertest(app).get('/test').set('X-Request-Id', 'bad id!');
+    expect(capturedReqId).toBeTruthy();
+    expect(capturedReqId).not.toBe('bad id!');
+  });
+
   it('log output does not contain PII patterns (email regex)', async () => {
     const { loggingMiddleware } = await import('../../middleware/logging');
     const logs: string[] = [];

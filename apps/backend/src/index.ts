@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 import path from 'path';
 import express from 'express';
 import cors from 'cors';
@@ -15,6 +17,7 @@ import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
+import { trajectoryRouter } from './routes/trajectory';
 import { schedulePlanSelectionsCleanup } from './workers';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
@@ -48,6 +51,7 @@ app.use('/health', healthRouter);
 app.use('/api/db-status', dbStatusRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
+app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);

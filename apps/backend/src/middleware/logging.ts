@@ -1,8 +1,11 @@
 import pinoHttp from 'pino-http';
-import { randomUUID } from 'crypto';
+import { resolveRequestId } from '../lib/correlation-id';
 
 export const loggingMiddleware = pinoHttp({
-  genReqId: () => randomUUID(),
+  genReqId: (req) => resolveRequestId(req.headers),
+  customProps: (req) => ({
+    correlationId: req.id,
+  }),
   redact: {
     paths: [
       'req.body.password',

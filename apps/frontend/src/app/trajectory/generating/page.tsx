@@ -1,5 +1,10 @@
 'use client';
 
+/**
+ * Backlog: migrate from ``GET /api/trajectory/status`` polling to ``EventSource`` on
+ * ``/api/trajectory/events`` (and ``/updates`` after milestone changes) per product contract.
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { config } from '@/config';

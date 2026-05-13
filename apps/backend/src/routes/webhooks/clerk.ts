@@ -1,9 +1,16 @@
 import { Router } from 'express';
-import { Webhook } from 'svix';
 import { eq } from 'drizzle-orm';
+import pino from 'pino';
+import { Webhook } from 'svix';
 import { getDb, schema } from '../../db';
+import { incomingRequestCorrelationId } from '../../lib/correlation-id';
 
 export const clerkWebhookRouter = Router();
+
+const webhookLog = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'clerk-webhook' },
+});
 
 interface ClerkEmailAddress {
   id: string;
@@ -29,6 +36,10 @@ function getFullName(data: ClerkUserPayload): string {
 }
 
 clerkWebhookRouter.post('/', async (req, res) => {
+  const correlationId =
+    incomingRequestCorrelationId(req.headers) ??
+    (typeof req.headers['svix-id'] === 'string' ? req.headers['svix-id'] : undefined);
+
   const webhookSecret = process.env['CLERK_WEBHOOK_SECRET'] ?? '';
   const wh = new Webhook(webhookSecret);
 
@@ -47,6 +58,12 @@ clerkWebhookRouter.post('/', async (req, res) => {
   const db = getDb();
   const data = event.data as unknown as ClerkUserPayload;
 
+  webhookLog.info({
+    event: 'webhook.clerk.verified',
+    clerkEventType: event.type,
+    correlationId,
+  });
+
   if (event.type === 'user.created') {
     const email = getPrimaryEmail(data);
     const name = getFullName(data);
@@ -62,6 +79,12 @@ clerkWebhookRouter.post('/', async (req, res) => {
     .returning();
 
     if (newUser) {
+      webhookLog.info({
+        event: 'webhook.clerk.user_created',
+        correlationId,
+        clerkUserId: data.id,
+        internalUserId: newUser.id,
+      });
       await db.insert(schema.auditLogs).values({
         actor_user_id: newUser.id,
         action:        'USER_CREATED',
@@ -76,6 +99,12 @@ clerkWebhookRouter.post('/', async (req, res) => {
     const email = getPrimaryEmail(data);
     const name = getFullName(data);
 
+    webhookLog.info({
+      event: 'webhook.clerk.user_updated',
+      correlationId,
+      clerkUserId: data.id,
+    });
+
     await db.update(schema.users)
       .set({
         email,
@@ -87,10 +116,19 @@ clerkWebhookRouter.post('/', async (req, res) => {
   }
 
   if (event.type === 'user.deleted') {
+    webhookLog.info({
+      event: 'webhook.clerk.user_deleted',
+      correlationId,
+      clerkUserId: data.id,
+    });
     await db.delete(schema.users).where(eq(schema.users.clerk_id, data.id));
   }
 
   if (event.type === 'session.created') {
+    webhookLog.info({
+      event: 'webhook.clerk.session_created',
+      correlationId,
+    });
     const clerkUserId = (event.data as Record<string, unknown>)['user_id'] as string;
     const [existing] = await db.select().from(schema.users).where(eq(schema.users.clerk_id, clerkUserId)).limit(1);
     if (existing) {

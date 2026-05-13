@@ -13,6 +13,12 @@ const BackendConfigSchema = z.object({
   PORT:                      z.coerce.number().int().positive().default(3001),
   NODE_ENV:                  z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL:                 z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  /** Lyftrr AI FastAPI base URL (no trailing slash). Omit to use worker stubs. */
+  AI_SERVICE_URL: z.string().optional(),
+  /** Shared secret for ``X-Internal-Api-Key`` on AI ``/internal/*`` routes. */
+  AI_INTERNAL_API_KEY: z.string().optional(),
+  /** Overall processing budget for a single trajectory worker run (~60s contract fail). */
+  TRAJECTORY_JOB_DEADLINE_MS: z.coerce.number().int().positive().default(60_000),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

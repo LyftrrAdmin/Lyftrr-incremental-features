@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Directory containing this package's parent — i.e. apps/AI/ (not cwd-dependent).
@@ -77,6 +77,26 @@ class Settings(BaseSettings):
     celery_result_backend: str = ""
     # TTL for each job key in Redis (refreshed on every update).
     rag_job_ttl_seconds: int = 604800
+    lyftrr_internal_api_key: str = Field(
+        default="",
+        validation_alias="LYFTRR_INTERNAL_API_KEY",
+    )
+
+    @model_validator(mode="after")
+    def _embedding_dimension_alignment(self):
+        """Stored vector length must be one value: output_dimensionality or model dimension.
+
+        When ``GEMINI_EMBEDDING_OUTPUT_DIMENSIONALITY`` is set, it must equal
+        ``GEMINI_EMBEDDING_DIMENSION`` so providers, mocks, and ``vector(N)`` stay aligned.
+        """
+        od = self.gemini_embedding_output_dimensionality
+        if od is not None and int(od) != int(self.gemini_embedding_dimension):
+            raise ValueError(
+                "GEMINI_EMBEDDING_DIMENSION must equal GEMINI_EMBEDDING_OUTPUT_DIMENSIONALITY "
+                "when output dimensionality is set (single product-wide embedding width)."
+            )
+        return self
+
 
 @lru_cache
 def get_settings() -> Settings:
@@ -85,3 +105,13 @@ def get_settings() -> Settings:
     if creds:
         _apply_google_application_credentials_path(creds)
     return s
+
+
+def effective_embedding_dimension(settings: Optional[Settings] = None) -> int:
+    """Stored / model output vector length (``vector(N)`` and embedding providers).
+
+    When ``GEMINI_EMBEDDING_OUTPUT_DIMENSIONALITY`` is set, validation requires
+    ``GEMINI_EMBEDDING_DIMENSION`` to match it, so this is always ``gemini_embedding_dimension``.
+    """
+    s = settings if settings is not None else get_settings()
+    return int(s.gemini_embedding_dimension)
