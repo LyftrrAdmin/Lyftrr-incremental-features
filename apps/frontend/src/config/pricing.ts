@@ -36,8 +36,8 @@ export const PRICING_TIERS: PricingTier[] = [
   {
     id: 'rise',
     name: 'Rise',
-    priceMonthly: 599,
-    priceAnnual: 3588, // 599 × 6 (50% off annual)
+    priceMonthly: 499,
+    priceAnnual: 3588,
     currency: 'INR',
     tagline: 'Everything you need to act on your trajectory with confidence.',
     highlights: [

@@ -1,17 +1,75 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { useUser } from "@clerk/nextjs";
 import { PRICING_TIERS } from "../../config/pricing";
 import { AnimateIn } from "../ui/AnimateIn";
+import { createSubscription, openSubscriptionCheckout } from "../../lib/razorpay-checkout";
+
+// Maps pricing tier id + billing period to the DB plan slug
+function toPlanSlug(tierId: string, isAnnual: boolean): string {
+  if (tierId === "discover") return "discover";
+  return isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
+}
 
 export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
+  const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const router = useRouter();
+  const { isSignedIn, user } = useUser();
+  const autoTriggered = useRef(false);
 
-  function handleCta(tierId: string) {
-    const url = tierId === "discover" ? "/auth" : `/auth?plan=${tierId}`;
-    router.push(url);
+  // Auto-trigger checkout when redirected back from auth with a pending plan
+  useEffect(() => {
+    if (!isSignedIn || !user || autoTriggered.current) return;
+    const pendingSlug = sessionStorage.getItem('lyftrr_pending_plan');
+    if (!pendingSlug) return;
+    autoTriggered.current = true;
+    sessionStorage.removeItem('lyftrr_pending_plan');
+    const tier = pendingSlug.replace(/-monthly$|-yearly$/, '');
+    handleCta(tier, pendingSlug.endsWith('-yearly'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSignedIn, user]);
+
+  async function handleCta(tierId: string, forceAnnual?: boolean) {
+    const billingIsAnnual = forceAnnual ?? isAnnual;
+    if (tierId === "discover") {
+      router.push("/auth");
+      return;
+    }
+
+    const planSlug = toPlanSlug(tierId, billingIsAnnual);
+
+    // Not logged in — store full slug for post-auth pickup, redirect with tier only
+    if (!isSignedIn) {
+      sessionStorage.setItem('lyftrr_pending_plan', planSlug);
+      router.push(`/auth?plan=${tierId}`);
+      return;
+    }
+
+    setLoadingTier(tierId);
+    try {
+      const { subscriptionId, planDisplayName } = await createSubscription(
+        planSlug,
+        user.id,
+      );
+
+      await openSubscriptionCheckout({
+        subscriptionId,
+        planDisplayName,
+        userName:  user.fullName ?? "",
+        userEmail: user.primaryEmailAddress?.emailAddress ?? "",
+        onSuccess: () => {
+          const onboarded = user?.publicMetadata?.onboardingComplete;
+          router.push(onboarded ? "/home?subscribed=true" : "/onboarding?subscribed=true");
+        },
+        onDismiss: () => setLoadingTier(null),
+      });
+    } catch (err) {
+      console.error("[PricingSection] checkout error", err);
+      setLoadingTier(null);
+    }
   }
 
   return (
@@ -77,6 +135,7 @@ export function PricingSection() {
             const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
             const monthlyEquiv = isAnnual && tier.priceAnnual ? Math.round(tier.priceAnnual / 12) : price;
             const isFree = price === 0;
+            const isLoading = loadingTier === tier.id;
 
             return (
               <AnimateIn key={tier.id} delay={i * 120}>
@@ -148,8 +207,9 @@ export function PricingSection() {
                 {/* CTA */}
                 <button
                   onClick={() => handleCta(tier.id)}
+                  disabled={isLoading}
                   className={[
-                    "w-full rounded-xl py-3 text-sm font-bold transition-all",
+                    "w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-60 disabled:cursor-not-allowed",
                     tier.ctaVariant === "brand"
                       ? "bg-[var(--color-accent-cyan)] text-zinc-900 hover:opacity-90"
                       : tier.ctaVariant === "gold"
@@ -157,7 +217,7 @@ export function PricingSection() {
                       : "border border-white/20 bg-transparent text-white hover:bg-white/5",
                   ].join(" ")}
                 >
-                  {tier.ctaLabel}
+                  {isLoading ? "Processing…" : tier.ctaLabel}
                 </button>
               </div>
               </AnimateIn>

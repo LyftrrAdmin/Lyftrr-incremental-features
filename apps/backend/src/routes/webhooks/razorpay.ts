@@ -14,17 +14,26 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
   const signature = req.headers['x-razorpay-signature'] as string;
   const webhookSecret = config.RAZORPAY_WEBHOOK_SECRET;
 
-  if (webhookSecret && signature) {
-    const body = req.body as Buffer;
-    const expectedSig = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(body)
-      .digest('hex');
+  if (!webhookSecret) {
+    console.error('[razorpay-webhook] RAZORPAY_WEBHOOK_SECRET is not set — rejecting request');
+    res.status(500).json({ error: 'webhook_not_configured' });
+    return;
+  }
 
-    if (signature !== expectedSig) {
-      res.status(400).json({ error: 'invalid_signature' });
-      return;
-    }
+  if (!signature) {
+    res.status(400).json({ error: 'missing_signature' });
+    return;
+  }
+
+  const body = req.body as Buffer;
+  const expectedSig = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(body)
+    .digest('hex');
+
+  if (signature !== expectedSig) {
+    res.status(400).json({ error: 'invalid_signature' });
+    return;
   }
 
   let event: Record<string, unknown>;

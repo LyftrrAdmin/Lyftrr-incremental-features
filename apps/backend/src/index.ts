@@ -23,10 +23,7 @@ import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import { schedulePlanSelectionsCleanup } from './workers';
-import {
-  startTrajectoryWorker,
-  getTrajectoryQueue,
-} from './workers/trajectory.worker';
+import { getTrajectoryQueue } from './workers/trajectory.queue';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient } from './lib/redis';
 
@@ -88,18 +85,6 @@ async function bootstrap() {
   console.log('[lyftrr-api] migrations up to date');
 
   schedulePlanSelectionsCleanup(getDb());
-
-  if (process.env['TRAJECTORY_WORKER_EMBEDDED'] !== 'false') {
-    try {
-      startTrajectoryWorker();
-      console.log('[lyftrr-api] trajectory worker started');
-    } catch (err) {
-      console.warn(
-        '[lyftrr-api] trajectory worker failed to start (Redis may not be running)',
-        err,
-      );
-    }
-  }
 
   try {
     const bullBoardAdapter = new ExpressAdapter();

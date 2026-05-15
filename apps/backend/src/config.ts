@@ -21,12 +21,6 @@ const BackendConfigSchema = z.object({
   AI_SERVICE_URL: z.string().optional(),
   /** Shared secret for ``X-Internal-Api-Key`` on AI ``/internal/*`` routes. */
   AI_INTERNAL_API_KEY: z.string().optional(),
-  /** Overall processing budget for a single trajectory worker run (~60s contract fail). */
-  TRAJECTORY_JOB_DEADLINE_MS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(60_000),
   /** Idle ping interval for trajectory SSE endpoints (milliseconds). */
   TRAJECTORY_SSE_PING_MS: z.coerce.number().int().positive().default(15_000),
 });
