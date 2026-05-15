@@ -1,0 +1,188 @@
+import { z } from 'zod';
+
+export const planSlugSchema = z.enum(['discover', 'rise', 'accelerate']);
+export type PlanSlug = z.infer<typeof planSlugSchema>;
+
+export const effortLevelSchema = z.enum(['low', 'medium', 'high', 'very_high']);
+
+export const milestoneStatusSchema = z.enum([
+  'not_started',
+  'in_progress',
+  'done',
+  'already_known',
+  'not_relevant',
+]);
+
+export const skillStatusSchema = z.enum(['pending', 'acquired']);
+
+export const trajectoryPathOptionSchema = z.object({
+  id: z.string(),
+  generationId: z.string(),
+  pathName: z.string(),
+  matchScorePct: z.number().int().min(0).max(100),
+  isBestMatch: z.boolean(),
+  roiIndicator: z.string(),
+  salaryLpa: z.string(),
+  timelineLabel: z.string(),
+  skillGapCount: z.number().int().nonnegative(),
+  effortLevel: effortLevelSchema,
+  whyThisPath: z.string().optional(),
+  /** ``career_trajectories.trajectory_id`` when this path came from catalog retrieval; omit when absent. */
+  catalogTrajectoryId: z.string().optional(),
+  isSelected: z.boolean(),
+});
+
+export const trajectoryPathsResponseSchema = z.object({
+  generationId: z.string().nullable(),
+  status: z.enum(['generating', 'ready', 'failed']),
+  paths: z.array(trajectoryPathOptionSchema),
+});
+
+export const generateTrajectoryResponseSchema = z.object({
+  jobId: z.string(),
+  generationId: z.string(),
+  estimatedSeconds: z.number().int().positive(),
+});
+
+export const refinementStatusSchema = z.object({
+  canRefine: z.boolean(),
+  refinementsRemaining: z.number().int().nonnegative(),
+  refinementsTotal: z.number().int().nonnegative(),
+  cooldownDays: z.number().int().nonnegative(),
+  nextRefineAt: z.union([z.string(), z.null()]),
+  isFirstRefinement: z.boolean(),
+});
+
+export type RefinementStatus = z.infer<typeof refinementStatusSchema>;
+
+export const refineTrajectoryRequestSchema = z
+  .object({
+    freeTextRequest: z.string().optional(),
+    timelineMonths: z.number().int().positive().optional(),
+    stageOrder: z.array(z.string()).optional(),
+    skillPriorities: z
+      .array(
+        z.object({
+          skill: z.string(),
+          priority: z.enum(['priority', 'normal']),
+        })
+      )
+      .optional(),
+    resetToOriginal: z.boolean().optional(),
+  })
+  .strict();
+
+export const refineTrajectoryAcceptedSchema = z.object({
+  jobId: z.string(),
+  estimatedSeconds: z.number().int().positive(),
+  nextScreen: z.enum(['dashboard', 'rise']),
+  refinementStatus: refinementStatusSchema,
+});
+
+export const refineResetResponseSchema = z.object({
+  reset: z.literal(true),
+  trajectoryId: z.string(),
+});
+
+export const cooldownErrorSchema = z.object({
+  error: z.literal('COOLDOWN_ACTIVE'),
+  nextRefineAt: z.string(),
+});
+
+const sseGenQueued = z.object({
+  type: z.literal('queued'),
+  jobId: z.string(),
+  generationId: z.string(),
+  estimatedSeconds: z.number().int(),
+});
+
+const sseGenProgress = z.object({
+  type: z.literal('progress'),
+  jobId: z.string(),
+  generationId: z.string(),
+  message: z.string(),
+  pct: z.number().int().min(0).max(100),
+});
+
+const sseGenRetrying = z.object({
+  type: z.literal('retrying'),
+  jobId: z.string(),
+  generationId: z.string(),
+  message: z.string(),
+});
+
+const sseGenPathsReady = z.object({
+  type: z.literal('paths_ready'),
+  jobId: z.string(),
+  generationId: z.string(),
+  paths: z.array(trajectoryPathOptionSchema),
+});
+
+const sseGenComplete = z.object({
+  type: z.literal('complete'),
+  jobId: z.string(),
+  generationId: z.string(),
+  trajectoryId: z.string(),
+});
+
+const sseGenFailed = z.object({
+  type: z.literal('failed'),
+  jobId: z.string(),
+  generationId: z.string(),
+  errorCode: z.string(),
+  retryable: z.boolean(),
+});
+
+const sseGenEscalated = z.object({
+  type: z.literal('escalated'),
+  jobId: z.string(),
+  generationId: z.string(),
+  message: z.string(),
+});
+
+export const trajectoryGenerationSseSchema = z.discriminatedUnion('type', [
+  sseGenQueued,
+  sseGenProgress,
+  sseGenRetrying,
+  sseGenPathsReady,
+  sseGenComplete,
+  sseGenFailed,
+  sseGenEscalated,
+]);
+
+export type TrajectoryGenerationSse = z.infer<typeof trajectoryGenerationSseSchema>;
+
+const sseMilestoneUpdated = z.object({
+  type: z.literal('milestone_updated'),
+  milestoneId: z.string(),
+  stageId: z.string(),
+  status: milestoneStatusSchema,
+  stageCompletionPct: z.number().int().min(0).max(100),
+  trajectoryProgressPct: z.number().int().min(0).max(100),
+});
+
+const sseSkillUpdated = z.object({
+  type: z.literal('skill_updated'),
+  stageId: z.string(),
+  skill: z.string(),
+  status: skillStatusSchema,
+});
+
+const sseStatsUpdated = z.object({
+  type: z.literal('stats_updated'),
+  stats: z.object({
+    totalSkills: z.number().int().nonnegative(),
+    skillsAcquired: z.number().int().nonnegative(),
+    totalMilestones: z.number().int().nonnegative(),
+    milestonesDone: z.number().int().nonnegative(),
+    estCompletionMonths: z.number().int().nonnegative(),
+  }),
+});
+
+export const trajectoryUpdatesSseSchema = z.discriminatedUnion('type', [
+  sseMilestoneUpdated,
+  sseSkillUpdated,
+  sseStatsUpdated,
+]);
+
+export type TrajectoryUpdatesSse = z.infer<typeof trajectoryUpdatesSseSchema>;

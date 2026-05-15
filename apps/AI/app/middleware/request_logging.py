@@ -84,6 +84,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         query = str(request.query_params) if request.query_params else ""
 
         hdrs = _safe_headers({k: v for k, v in request.headers.items()})
+        correlation_id = getattr(request.state, "correlation_id", None) or "-"
 
         body_bytes = b""
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
@@ -104,8 +105,10 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             body_log = _format_body_for_log(body_bytes, max_chars) or "-"
 
         logger.info(
-            "request_in ts=%s method=%s path=%s query=%s client=%s headers=%s body=%s",
+            "request_in ts=%s correlation_id=%s method=%s path=%s query=%s client=%s "
+            "headers=%s body=%s",
             ts_in,
+            correlation_id,
             request.method,
             path,
             query or "-",
@@ -120,8 +123,9 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         ts_out = _utc_iso_ms()
 
         logger.info(
-            "request_out ts=%s method=%s path=%s status=%s elapsed_ms=%.2f",
+            "request_out ts=%s correlation_id=%s method=%s path=%s status=%s elapsed_ms=%.2f",
             ts_out,
+            getattr(request.state, "correlation_id", None) or "-",
             request.method,
             path,
             response.status_code,

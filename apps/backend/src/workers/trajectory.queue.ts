@@ -1,0 +1,74 @@
+import { Queue } from 'bullmq';
+import type { ConnectionOptions } from 'bullmq';
+import pino from 'pino';
+
+const log = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'trajectory-queue' },
+});
+
+export interface TrajectoryJobPayload {
+  userId: string;
+  publicJobId: string;
+  generationUuid: string;
+  trajectoryId: string;
+  kind: 'generate_paths' | 'generate_milestones' | 'refine';
+  correlationId?: string;
+  pathOptionId?: string;
+  profileSnapshot: {
+    current_role: string;
+    target_role: string;
+    years_experience: number;
+    skills: string[];
+    industry: string;
+    career_ambition?: string;
+    target_timeline?: string;
+  };
+}
+
+function getRedisConnection(): ConnectionOptions {
+  const redisUrl = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
+  try {
+    const url = new URL(redisUrl);
+    return {
+      host: url.hostname,
+      port: parseInt(url.port || '6379', 10),
+      password: url.password || undefined,
+    };
+  } catch {
+    return { host: 'localhost', port: 6379 };
+  }
+}
+
+let trajectoryQueue: Queue<TrajectoryJobPayload> | null = null;
+
+export function getTrajectoryQueue(): Queue<TrajectoryJobPayload> {
+  if (!trajectoryQueue) {
+    trajectoryQueue = new Queue<TrajectoryJobPayload>('trajectory_jobs', {
+      connection: getRedisConnection(),
+      defaultJobOptions: {
+        attempts: 1,
+        removeOnComplete: 100,
+        removeOnFail: 50,
+      },
+    });
+  }
+  return trajectoryQueue;
+}
+
+export async function enqueueTrajectoryJob(
+  data: TrajectoryJobPayload,
+  bullMqJobId: string,
+): Promise<void> {
+  const queue = getTrajectoryQueue();
+  await queue.add('trajectory', data, {
+    jobId: bullMqJobId,
+    attempts: 1,
+  });
+  log.info({
+    event: 'trajectory.job.enqueued',
+    jobId: data.publicJobId,
+    userId: data.userId,
+    kind: data.kind,
+  });
+}

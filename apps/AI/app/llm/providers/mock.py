@@ -3,8 +3,12 @@ from ..base import ChatProvider, EmbeddingProvider
 
 
 class MockEmbeddingProvider(EmbeddingProvider):
-    dimension = 1536
+    """Deterministic zero vectors; width matches ``effective_embedding_dimension()``."""
+
     model_id = "mock-embed"
+
+    def __init__(self, *, dimension: int) -> None:
+        self.dimension = int(dimension)
 
     async def embed(self, texts: List[str]) -> List[List[float]]:
         return [[0.0] * self.dimension for _ in texts]

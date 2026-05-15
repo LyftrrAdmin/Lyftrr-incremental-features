@@ -17,3 +17,5 @@ export * from './trajectory-stages';
 export * from './trajectory-milestones';
 export * from './trajectory-skills';
 export * from './legacy-trajectories';
+export * from './trajectory-generation-jobs';
+export * from './trajectory-refinement-log';

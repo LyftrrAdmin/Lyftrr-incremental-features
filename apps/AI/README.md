@@ -1,6 +1,6 @@
 # Lyftrr AI service (FastAPI)
 
-Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry).
+Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry). Catalog rows also store **pgvector** embeddings (cosine / HNSW) — see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md) and `scripts/backfill_trajectory_embeddings.py`.
 
 | | |
 |--|--|
@@ -10,13 +10,15 @@ Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **
 
 Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, and for **background RAG jobs** `REDIS_URL` / `CELERY_*` (see below).
 
-**Docker Compose (AI + jobs + local DB, no Node build):** from the repo root, `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker:
+**Docker Compose (AI + jobs + local DB, no Node build):** `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker, run **from the repository root**:
 
 ```bash
 docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
 ```
 
-Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--seed`).
+If your shell is in **`apps/AI`**, use the compose file path **`../../infra/docker-compose.yml`** (and **`../../infra/local-deploy.sh`** for the helper script).
+
+Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service set; can also `--seed`).
 
 ---
 
@@ -32,6 +34,15 @@ Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--s
 | `GET` | `/trajectories/rag/jobs/{job_id}` | `RAGJobStatusResponse` |
 | `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
+
+### Internal-only (Node BFF / worker)
+
+Requires header **`X-Internal-Api-Key`** matching **`LYFTRR_INTERNAL_API_KEY`** on the AI service. Not for browser clients.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/trajectory/generate-paths` | Path cards from lexical (+ optional dense) catalog retrieval |
+| `POST` | `/internal/trajectory/generate-milestones` | Stages/milestones from `career_trajectories.document` for a `catalogTrajectoryId` |
 
 Field-level schemas live in **`app/schemas.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
 
@@ -59,6 +70,8 @@ curl -s http://127.0.0.1:8000/health | jq .
 ## `GET /trajectories/search`
 
 Lexical / fuzzy search over the trajectory catalog.
+
+**Architecture (indexing, SQL, caps, RAG relationship):** see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
 
 **Query parameters** (all optional except using at least `q` for meaningful results): `q`, `industry`, `transition_type`, `career_stage`, `tags` (repeatable / array per client), `limit` (1–50, default 20).
 
@@ -159,6 +172,8 @@ curl -s -X POST http://127.0.0.1:8000/trajectories/batch \
 ## `POST /trajectories/rag`
 
 Synchronous RAG: retrieve → optional generated trajectory row → LLM answer in **one** request.
+
+Retrieval uses the same lexical pipeline as `/search`; see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
 
 **Request body — `TrajectoryRAGRequest`**
 

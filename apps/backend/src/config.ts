@@ -1,25 +1,43 @@
 import { z } from 'zod';
 
 const BackendConfigSchema = z.object({
-  DATABASE_URL:              z.string().url(),
-  REDIS_URL:                 z.string().min(1),
-  CLERK_SECRET_KEY:          z.string().startsWith('sk_'),
-  CLERK_PUBLISHABLE_KEY:     z.string().startsWith('pk_'),
-  CLERK_WEBHOOK_SECRET:      z.string().optional(),
-  RAZORPAY_KEY_ID:           z.string().optional(),
-  RAZORPAY_KEY_SECRET:       z.string().optional(),
-  RAZORPAY_WEBHOOK_SECRET:   z.string().optional(),
-  FRONTEND_URL:              z.string().default('http://localhost:3000'),
-  PORT:                      z.coerce.number().int().positive().default(3001),
-  NODE_ENV:                  z.enum(['development', 'test', 'production']).default('development'),
-  LOG_LEVEL:                 z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().min(1),
+  CLERK_SECRET_KEY: z.string().startsWith('sk_'),
+  CLERK_PUBLISHABLE_KEY: z.string().startsWith('pk_'),
+  CLERK_WEBHOOK_SECRET: z.string().optional(),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  FRONTEND_URL: z.string().default('http://localhost:3000'),
+  PORT: z.coerce.number().int().positive().default(3001),
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
+  LOG_LEVEL: z
+    .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal'])
+    .default('info'),
+  /** Lyftrr AI FastAPI base URL (no trailing slash). Omit to use worker stubs. */
+  AI_SERVICE_URL: z.string().optional(),
+  /** Shared secret for ``X-Internal-Api-Key`` on AI ``/internal/*`` routes. */
+  AI_INTERNAL_API_KEY: z.string().optional(),
+  /** Overall processing budget for a single trajectory worker run (~60s contract fail). */
+  TRAJECTORY_JOB_DEADLINE_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60_000),
+  /** Idle ping interval for trajectory SSE endpoints (milliseconds). */
+  TRAJECTORY_SSE_PING_MS: z.coerce.number().int().positive().default(15_000),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;
 
 const parsed = BackendConfigSchema.safeParse(process.env);
 if (!parsed.success) {
-  console.error('[lyftrr-api] Invalid environment (check apps/backend/.env on the host):');
+  console.error(
+    '[lyftrr-api] Invalid environment (check apps/backend/.env on the host):',
+  );
   console.error(parsed.error.format());
   process.exit(1);
 }

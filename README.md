@@ -64,6 +64,14 @@ Never run SQL directly. All schema changes must go through Drizzle migrations.
 
 Migrations run automatically when the backend starts — no manual step needed.
 
+**Trajectory + AI catalog:** App tables (`riser_trajectories`, etc.) live in the same database as `DATABASE_URL`. The AI service may apply additional DDL under [`infra/sql/`](infra/sql/) (e.g. `career_trajectories` catalog). If one Postgres hosts both, apply Drizzle migrations first, then infra SQL in the order documented in [`infra/local-deploy.sh`](infra/local-deploy.sh). Redis: BullMQ (backend trajectory jobs) and Celery (AI RAG jobs) should use distinct DB indexes or instances in production to avoid key collisions.
+
+**Trajectory SSE:** Generation uses Redis channel `trajectory:events:{internalUserId}`; live PATCH updates use `trajectory:updates:{internalUserId}`. Behind a reverse proxy, disable response buffering (`X-Accel-Buffering: no` for nginx; Caddy and many ALBs stream by default), keep idle timeouts above the server’s SSE ping interval (`TRAJECTORY_SSE_PING_MS` in backend config), and expect clients to reconnect with `Last-Event-ID` strategy if you add it later—the API currently sends comment heartbeats (`: ping`) only.
+
+**Trajectory backlog:** Move the generating screen from status polling to `EventSource` on `/api/trajectory/events` (and `/updates` after edits). US7 (in-app “trajectory updated” surface) stays a separate epic in `specs/006-*` — do not fold into the BFF tables without an explicit product decision.
+
+With AI + Postgres configured, path generation uses **lexical** ``fetch_trajectory_search`` over ``career_trajectories`` plus **dense** pgvector candidates when ``LLM_EMBEDDING_PROVIDER`` is not ``mock``. Milestones load from the selected catalog row’s ``document.stages`` via ``POST /internal/trajectory/generate-milestones`` (falls back to a local stub if the row has no stages or AI is offline).
+
 To create a new migration after editing schema files:
 
 ```bash

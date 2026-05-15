@@ -19,29 +19,43 @@
     {
       "idx": 2,
       "version": "7",
+      "when": 1777005743668,
+      "tag": "0002_audit_logs_append_only_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
       "when": 1777005743669,
       "tag": "0002_sticky_avengers",
       "breakpoints": true
     },
     {
-      "idx": 3,
+      "idx": 4,
       "version": "7",
       "when": 1777371077762,
       "tag": "0003_stiff_vindicator",
       "breakpoints": true
     },
     {
-      "idx": 4,
+      "idx": 5,
       "version": "7",
       "when": 1778423452858,
       "tag": "0004_free_mephisto",
       "breakpoints": true
     },
     {
-      "idx": 5,
+      "idx": 6,
       "version": "7",
       "when": 1778495293545,
       "tag": "0005_outgoing_kid_colt",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1778500000000,
+      "tag": "0006_trajectory_jobs_and_cache",
       "breakpoints": true
     }
   ]

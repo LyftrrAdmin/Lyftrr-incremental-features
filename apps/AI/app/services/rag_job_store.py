@@ -14,6 +14,7 @@ import redis.asyncio as aioredis
 from fastapi import HTTPException
 
 from ..config import get_settings
+from ..observability import correlation_id_var, emit_json
 from ..schemas import TrajectoryRAGRequest, TrajectoryRAGResponse
 
 log = logging.getLogger("app.rag_job_store")
@@ -41,6 +42,7 @@ class RAGJobRecord:
     result: Optional[TrajectoryRAGResponse] = None
     error: Optional[str] = None
     retry_count: int = 0
+    correlation_id: Optional[str] = None
     created_at: str = field(default_factory=_iso_now)
     updated_at: str = field(default_factory=_iso_now)
 
@@ -72,6 +74,7 @@ def _record_from_dict(d: dict[str, Any]) -> RAGJobRecord:
     req = TrajectoryRAGRequest.model_validate(req_raw) if req_raw else None
     res_raw = d.get("result")
     res = TrajectoryRAGResponse.model_validate(res_raw) if res_raw else None
+    corr_raw = d.get("correlation_id")
     return RAGJobRecord(
         job_id=str(d["job_id"]),
         status=str(d["status"]),
@@ -81,6 +84,7 @@ def _record_from_dict(d: dict[str, Any]) -> RAGJobRecord:
         result=res,
         error=d.get("error"),
         retry_count=int(d.get("retry_count") or 0),
+        correlation_id=str(corr_raw) if corr_raw else None,
         created_at=str(d.get("created_at") or _iso_now()),
         updated_at=str(d.get("updated_at") or _iso_now()),
     )
@@ -96,6 +100,7 @@ def _record_to_dict(rec: RAGJobRecord) -> dict[str, Any]:
         "result": rec.result.model_dump(mode="json") if rec.result else None,
         "error": rec.error,
         "retry_count": rec.retry_count,
+        "correlation_id": rec.correlation_id,
         "created_at": rec.created_at,
         "updated_at": rec.updated_at,
     }
@@ -109,16 +114,25 @@ async def _save(rec: RAGJobRecord) -> None:
 
 async def create_job(request: TrajectoryRAGRequest) -> RAGJobRecord:
     now = _iso_now()
+    cid_raw = correlation_id_var.get()
     rec = RAGJobRecord(
         job_id=_new_id(),
         status="queued",
         progress_percent=0,
         message="Job queued",
         request=request.model_copy(deep=True),
+        correlation_id=cid_raw if cid_raw else None,
         created_at=now,
         updated_at=now,
     )
     await _save(rec)
+    emit_json(
+        log,
+        logging.INFO,
+        "rag.job.created",
+        job_id=rec.job_id,
+        status=rec.status,
+    )
     return rec
 
 
@@ -166,6 +180,17 @@ async def patch_job(
         rec.result = None
     rec.updated_at = _iso_now()
     await _save(rec)
+    if status is not None or result is not None or error is not None:
+        emit_json(
+            log,
+            logging.INFO,
+            "rag.job.patch",
+            job_id=job_id,
+            status=rec.status,
+            progress_percent=rec.progress_percent,
+            has_result=rec.result is not None,
+            has_error=rec.error is not None,
+        )
 
 
 async def retry_prepare(job_id: str) -> RAGJobRecord:

@@ -23,7 +23,9 @@ DO $$ BEGIN
 END $$;
 `;
 
-export async function ensureAuditTrigger(connectionString: string): Promise<void> {
+export async function ensureAuditTrigger(
+  connectionString: string,
+): Promise<void> {
   const client = new Pool({ connectionString, max: 1 });
   try {
     await client.query(AUDIT_TRIGGER_SQL);
@@ -32,18 +34,28 @@ export async function ensureAuditTrigger(connectionString: string): Promise<void
   }
 }
 
-let db: ReturnType<typeof drizzle> | null = null;
+let dbInstance: ReturnType<typeof drizzle> | null = null;
 let pool: Pool | null = null;
 
 export function getDb() {
-  if (!db) {
+  if (!dbInstance) {
     const databaseUrl = process.env['DATABASE_URL'];
     if (!databaseUrl) throw new Error('DATABASE_URL is required');
-    pool = new Pool({ connectionString: databaseUrl, max: 10, idleTimeoutMillis: 30_000 });
-    db = drizzle(pool, { schema });
+    pool = new Pool({
+      connectionString: databaseUrl,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+    });
+    dbInstance = drizzle(pool, { schema });
   }
-  return db;
+  return dbInstance;
 }
+
+export const db = new Proxy({} as ReturnType<typeof getDb>, {
+  get(_target, prop, receiver) {
+    return Reflect.get(getDb(), prop, receiver);
+  },
+});
 
 export function getPool(): Pool | null {
   return pool;
@@ -53,7 +65,7 @@ export async function closeDb(): Promise<void> {
   if (pool) {
     await pool.end();
     pool = null;
-    db = null;
+    dbInstance = null;
   }
 }
 

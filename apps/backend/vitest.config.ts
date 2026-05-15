@@ -10,6 +10,7 @@ export default defineConfig({
     },
   },
   test: {
+    setupFiles: [path.resolve(__dirname, 'src/__tests__/setup-env.ts')],
     environment: 'node',
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],

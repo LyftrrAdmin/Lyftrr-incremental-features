@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS career_trajectories (
   embedding_text TEXT,
   document JSONB NOT NULL,
   search_tsv tsvector,
-  embedding vector(1536)
+  embedding vector(768)
 );
 
 CREATE INDEX IF NOT EXISTS idx_career_trajectories_search_tsv

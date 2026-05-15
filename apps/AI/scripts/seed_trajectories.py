@@ -19,6 +19,12 @@ from pathlib import Path
 
 import asyncpg
 
+_AI_ROOT = Path(__file__).resolve().parent.parent
+if str(_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(_AI_ROOT))
+
+from app.services.trajectory_persist import build_search_blob
+
 
 def _parse_date(val: object) -> date | None:
     if val is None or val == "":
@@ -26,38 +32,6 @@ def _parse_date(val: object) -> date | None:
     if isinstance(val, date):
         return val
     return date.fromisoformat(str(val))
-
-
-def _build_search_text(row: dict) -> str:
-    parts: list[str] = [
-        str(row.get("title") or ""),
-        str(row.get("subtitle") or ""),
-        str(row.get("embedding_text") or ""),
-    ]
-    parts.append(" ".join(str(x) for x in (row.get("search_keywords") or [])))
-    parts.append(" ".join(str(x) for x in (row.get("tags") or [])))
-    sr = row.get("start_role") or {}
-    tr = row.get("target_role") or {}
-    parts.append(str(sr.get("title") or ""))
-    parts.extend(str(x) for x in (sr.get("alternate_titles") or []))
-    for ks in sr.get("key_skills") or []:
-        if isinstance(ks, dict) and ks.get("skill"):
-            parts.append(str(ks["skill"]))
-    parts.append(str(tr.get("title") or ""))
-    parts.extend(str(x) for x in (tr.get("alternate_titles") or []))
-    for ks in tr.get("key_skills") or []:
-        if isinstance(ks, dict) and ks.get("skill"):
-            parts.append(str(ks["skill"]))
-    for st in row.get("stages") or []:
-        if isinstance(st, dict):
-            parts.extend(
-                [
-                    str(st.get("title") or ""),
-                    str(st.get("objective") or ""),
-                    str(st.get("role_during_stage") or ""),
-                ]
-            )
-    return " ".join(p for p in parts if p)
 
 
 UPSERT_SQL = """
@@ -119,7 +93,7 @@ async def _run_seed(json_path: Path, dsn: str) -> int:
             tr = row.get("target_role") or {}
             start_aliases = [str(x) for x in (sr.get("alternate_titles") or [])]
             target_aliases = [str(x) for x in (tr.get("alternate_titles") or [])]
-            search_blob = _build_search_text(row)
+            search_blob = build_search_blob(row)
             # asyncpg jsonb bind: pass JSON text (dict alone can fail depending on codec build)
             document_json = json.dumps(row, ensure_ascii=False, default=str)
             await conn.execute(
