@@ -42,9 +42,115 @@ Requires header **`X-Internal-Api-Key`** matching **`LYFTRR_INTERNAL_API_KEY`** 
 | Method | Path | Purpose |
 |--------|------|---------|
 | `POST` | `/internal/trajectory/generate-paths` | Path cards from lexical (+ optional dense) catalog retrieval |
+| `POST` | `/internal/trajectory/generate-milestones` | Map catalog `document` → `stages` + `detailsCache` for a selected path |
 | `POST` | `/internal/trajectory/refine` | In-place milestone/detail refinement (same response shape as generate-milestones) |
 
-Field-level schemas live in **`app/schemas.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
+**Auth:** every internal route requires header **`X-Internal-Api-Key`** equal to **`LYFTRR_INTERNAL_API_KEY`** in `apps/AI/.env` (must match **`AI_INTERNAL_API_KEY`** in `apps/backend/.env` when the Node worker calls here). **Not for browsers.**
+
+| HTTP | Meaning |
+|------|---------|
+| `401` | Missing or wrong `X-Internal-Api-Key` |
+| `503` | `LYFTRR_INTERNAL_API_KEY` unset on the AI service |
+| `404` | `POST .../generate-milestones` — unknown `catalogTrajectoryId` |
+
+Request bodies use **snake_case** for `profile` (as the worker sends). **`catalogTrajectoryId`** accepts camelCase (Pydantic alias on generate-milestones).
+
+Replace `BASE` and `KEY` for your environment (local default **`BASE=http://127.0.0.1:8000`**).
+
+```bash
+export BASE=http://127.0.0.1:8000
+export KEY='your-lyftrr-internal-api-key'
+```
+
+### `POST /internal/trajectory/generate-paths`
+
+Returns `{ "paths": [ ... ] }` — BFF path cards (names, match %, salary LPA string, etc.). Catalog + retrieval must be configured; otherwise behavior depends on data/LLM settings.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python", "system design"],
+      "industry": "Information Technology",
+      "career_ambition": "People leadership",
+      "target_timeline": "24 months"
+    }
+  }' | jq .
+```
+
+### `POST /internal/trajectory/generate-milestones`
+
+Body: **`catalogTrajectoryId`** (UUID string stored as `career_trajectories.trajectory_id`) + **`profile`**. Response: **`stages`** (UI roadmap tree) and **`detailsCache`** (insights / this-week actions, etc.). Use an id from **`GET /trajectories/search`** or **`GET /trajectories/{trajectory_id}`**.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-milestones" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "REPLACE_WITH_REAL_TRAJECTORY_ID",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python"],
+      "industry": "Information Technology"
+    }
+  }' | jq .
+```
+
+### `POST /internal/trajectory/refine`
+
+In-place adjustment only (no new path cards). Body: **`profile`** (same shape), **`refinementRequest`** (optional fields: `freeTextRequest`, `timelineMonths`, `stageOrder`, `skillPriorities`), **`currentTrajectory`** — object with at least **`stages`** (and usually **`detailsCache`**), matching the generate-milestones output shape. Response matches generate-milestones: **`stages`** + **`detailsCache`**.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/refine" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python"],
+      "industry": "Information Technology"
+    },
+    "refinementRequest": {
+      "freeTextRequest": "Prioritize stakeholder communication this month",
+      "timelineMonths": 18,
+      "stageOrder": ["Foundation", "Growth"],
+      "skillPriorities": [{ "skill": "Communication", "priority": "priority" }]
+    },
+    "currentTrajectory": {
+      "catalogTrajectoryId": "optional-echo-id",
+      "stages": [
+        {
+          "number": 1,
+          "name": "Growth",
+          "timelineLabel": "6m",
+          "milestones": [],
+          "skills": []
+        },
+        {
+          "number": 2,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [],
+          "skills": []
+        }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+Optional: pass **`X-Correlation-Id`** (same as the Node worker) for log correlation.
+
+Field-level schemas for **public** `/trajectories/*` live in **`app/schemas.py`**. Public examples below are **illustrative** (your DB and LLM output will vary).
 
 ---
 
@@ -115,6 +221,17 @@ Lexical / fuzzy search over the trajectory catalog.
 
 ```bash
 curl -s "http://127.0.0.1:8000/trajectories/search?q=engineering%20manager&limit=2" | jq .
+```
+
+Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value).
+
+```bash
+curl -sG "http://127.0.0.1:8000/trajectories/search" \
+  --data-urlencode "q=product manager" \
+  --data-urlencode "industry=fintech" \
+  --data-urlencode "limit=5" \
+  --data-urlencode "tags=management-track" \
+  --data-urlencode "tags=leadership" | jq .
 ```
 
 ---
