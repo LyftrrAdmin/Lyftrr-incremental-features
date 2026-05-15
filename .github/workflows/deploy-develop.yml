@@ -37,10 +37,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .nx/cache
-          key: ${{ runner.os }}-nx-${{ hashFiles('package-lock.json', 'nx.json', 'tsconfig.base.json', 'apps/**/project.json', 'apps/**/package.json') }}
+          # Include libs project graphs in the key; omitting them can restore stale graph cache.
+          # Do not use a bare `${{ runner.os }}-nx-` restore key — it can pull an incompatible
+          # .nx/cache from unrelated commits and cause "Failed to process project graph".
+          key: ${{ runner.os }}-nx-${{ hashFiles('package-lock.json', 'nx.json', 'tsconfig.base.json', 'apps/**/project.json', 'apps/**/package.json', 'libs/**/project.json') }}
           restore-keys: |
             ${{ runner.os }}-nx-${{ hashFiles('package-lock.json', 'nx.json') }}-
-            ${{ runner.os }}-nx-
 
       # npm package cache — speeds npm ci
       - uses: actions/setup-node@v4
