@@ -18,6 +18,13 @@ import { ExperienceLinkedInStep } from '@/components/onboarding/steps/Experience
 import { BioStep } from '@/components/onboarding/steps/BioStep';
 import { SummaryStep } from '@/components/onboarding/steps/SummaryStep';
 import type { RiserStepData, LifterStepData, ServiceOfferingInput, OnboardingPath } from '@lyftrr/types';
+import { saveDraft } from '@/lib/onboarding-draft-api';
+
+function draftStep(step: number): 1 | 2 | 3 {
+  if (step <= 3) return 1;
+  if (step <= 6) return 2;
+  return 3;
+}
 
 const EMPTY_STATE = { step: 1, path: undefined as OnboardingPath | undefined, riserData: {} as Record<string, unknown>, lifterData: {} as Record<string, unknown>, consentGiven: false };
 const EMPTY_SUBSCRIBE = () => () => {};
@@ -84,7 +91,11 @@ export default function OnboardingStepPage() {
         return (
           <RoleCompanyStep
             defaultValues={riserData}
-            onComplete={(data) => { store.updateRiserData(data as Partial<RiserStepData>); advanceTo(3); }}
+            onComplete={(data) => {
+              store.updateRiserData(data as Partial<RiserStepData>);
+              if (userId) saveDraft(userId, 'riser', draftStep(stepParam), { ...store.getState().riserData, _resumeStep: `/onboarding/3` }).catch(() => {});
+              advanceTo(3);
+            }}
             onBack={() => goBack(1)}
           />
         );
@@ -92,7 +103,11 @@ export default function OnboardingStepPage() {
         return (
           <CareerGoalStep
             defaultValues={riserData}
-            onComplete={(data) => { store.updateRiserData(data as Partial<RiserStepData>); advanceTo(4); }}
+            onComplete={(data) => {
+              store.updateRiserData(data as Partial<RiserStepData>);
+              if (userId) saveDraft(userId, 'riser', draftStep(stepParam), { ...store.getState().riserData, _resumeStep: `/onboarding/4` }).catch(() => {});
+              advanceTo(4);
+            }}
             onBack={() => goBack(2)}
           />
         );
@@ -100,7 +115,11 @@ export default function OnboardingStepPage() {
         return (
           <SkillsIndustryStep
             defaultValues={riserData}
-            onComplete={(data) => { store.updateRiserData(data as Partial<RiserStepData>); advanceTo(5); }}
+            onComplete={(data) => {
+              store.updateRiserData(data as Partial<RiserStepData>);
+              if (userId) saveDraft(userId, 'riser', draftStep(stepParam), { ...store.getState().riserData, _resumeStep: `/onboarding/5` }).catch(() => {});
+              advanceTo(5);
+            }}
             onBack={() => goBack(3)}
           />
         );
@@ -108,7 +127,11 @@ export default function OnboardingStepPage() {
         return (
           <LearningPrefsStep
             defaultValues={riserData}
-            onComplete={(data) => { store.updateRiserData(data as Partial<RiserStepData>); advanceTo(6); }}
+            onComplete={(data) => {
+              store.updateRiserData(data as Partial<RiserStepData>);
+              if (userId) saveDraft(userId, 'riser', draftStep(stepParam), { ...store.getState().riserData, _resumeStep: `/onboarding/6` }).catch(() => {});
+              advanceTo(6);
+            }}
             onBack={() => goBack(4)}
           />
         );
@@ -146,7 +169,11 @@ export default function OnboardingStepPage() {
         return (
           <RoleCompanyStep
             defaultValues={lifterData as Partial<RiserStepData>}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(3); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/3` }).catch(() => {});
+              advanceTo(3);
+            }}
             onBack={() => goBack(1)}
           />
         );
@@ -154,7 +181,11 @@ export default function OnboardingStepPage() {
         return (
           <AccomplishmentsStep
             defaultValues={lifterData}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(4); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/4` }).catch(() => {});
+              advanceTo(4);
+            }}
             onBack={() => goBack(2)}
           />
         );
@@ -162,7 +193,11 @@ export default function OnboardingStepPage() {
         return (
           <ExpertiseStep
             defaultValues={lifterData}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(5); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/5` }).catch(() => {});
+              advanceTo(5);
+            }}
             onBack={() => goBack(3)}
           />
         );
@@ -172,6 +207,7 @@ export default function OnboardingStepPage() {
             defaultValues={lifterData}
             onComplete={(data) => {
               store.updateLifterData({ ...(data as Partial<LifterStepData>), service_offerings: (data as { service_offerings: ServiceOfferingInput[] }).service_offerings });
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/6` }).catch(() => {});
               advanceTo(6);
             }}
             onBack={() => goBack(4)}
@@ -181,7 +217,11 @@ export default function OnboardingStepPage() {
         return (
           <AvailabilityStep
             defaultValues={lifterData}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(7); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/7` }).catch(() => {});
+              advanceTo(7);
+            }}
             onBack={() => goBack(5)}
           />
         );
@@ -189,7 +229,11 @@ export default function OnboardingStepPage() {
         return (
           <ExperienceLinkedInStep
             defaultValues={lifterData}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(8); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/8` }).catch(() => {});
+              advanceTo(8);
+            }}
             onBack={() => goBack(6)}
           />
         );
@@ -197,7 +241,11 @@ export default function OnboardingStepPage() {
         return (
           <BioStep
             defaultValues={lifterData}
-            onComplete={(data) => { store.updateLifterData(data as Partial<LifterStepData>); advanceTo(9); }}
+            onComplete={(data) => {
+              store.updateLifterData(data as Partial<LifterStepData>);
+              if (userId) saveDraft(userId, 'lifter', draftStep(stepParam), { ...store.getState().lifterData, _resumeStep: `/onboarding/9` }).catch(() => {});
+              advanceTo(9);
+            }}
             onBack={() => goBack(7)}
           />
         );

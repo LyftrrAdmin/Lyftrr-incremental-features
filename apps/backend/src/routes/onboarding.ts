@@ -402,18 +402,24 @@ onboardingRouter.get('/status', async (req, res) => {
       return;
     }
 
+    const dbUserId = await resolveDbUserIdFromClerkId(userId);
+    if (!dbUserId) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
     const db = getDb();
     const verRows = await db
       .select()
       .from(verificationStatus)
-      .where(eq(verificationStatus.user_id, userId));
+      .where(eq(verificationStatus.user_id, dbUserId));
 
     const consentRows = await db
       .select()
       .from(consentRecords)
       .where(
         and(
-          eq(consentRecords.user_id, userId),
+          eq(consentRecords.user_id, dbUserId),
           eq(consentRecords.purpose, 'onboarding'),
         ),
       );
@@ -440,13 +446,19 @@ onboardingRouter.patch('/consent/withdraw', async (req, res) => {
       return;
     }
 
+    const dbUserId = await resolveDbUserIdFromClerkId(userId);
+    if (!dbUserId) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
     const db = getDb();
     const existing = await db
       .select()
       .from(consentRecords)
       .where(
         and(
-          eq(consentRecords.user_id, userId),
+          eq(consentRecords.user_id, dbUserId),
           eq(consentRecords.purpose, 'onboarding'),
           isNull(consentRecords.withdrawn_at),
         ),
