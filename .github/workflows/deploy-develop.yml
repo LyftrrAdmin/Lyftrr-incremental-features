@@ -34,15 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Nx computation cache — speeds nx build/lint when inputs unchanged
-      - name: Restore Nx cache
-        uses: actions/cache@v4
-        with:
-          path: .nx/cache
-          # Include libs project graphs in the key; omitting them can restore stale graph cache.
-          # No restore-keys: prefix restores can hydrate .nx/cache from a different workspace
-          # fingerprint (same lockfile/nx.json, different apps/libs) → "Failed to process project graph".
-          key: ${{ runner.os }}-nx-nxcache-v2-${{ hashFiles('package-lock.json', 'nx.json', 'tsconfig.base.json', 'apps/**/project.json', 'apps/**/package.json', 'libs/**/project.json') }}
+      # Do not cache `.nx/cache` in CI: a failed or partial Nx graph write can still be
+      # uploaded as the cache artifact, and restores then cause immediate
+      # "Failed to process project graph" on every subsequent run.
 
       # npm package cache — speeds npm ci
       - uses: actions/setup-node@v4
