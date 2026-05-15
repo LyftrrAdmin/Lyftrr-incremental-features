@@ -1,11 +1,20 @@
 import { Queue } from 'bullmq';
 import type { ConnectionOptions } from 'bullmq';
 import pino from 'pino';
+import type { TrajectorySnapshotV1 } from '../services/trajectory-snapshot';
 
 const log = pino({
   level: process.env['LOG_LEVEL'] ?? 'info',
   base: { component: 'trajectory-queue' },
 });
+
+export type TrajectoryRefinementRequestPayload = {
+  freeTextRequest?: string;
+  timelineMonths?: number;
+  stageOrder?: string[];
+  skillPriorities?: Array<{ skill: string; priority: 'priority' | 'normal' }>;
+  resetToOriginal?: boolean;
+};
 
 export interface TrajectoryJobPayload {
   userId: string;
@@ -15,6 +24,9 @@ export interface TrajectoryJobPayload {
   kind: 'generate_paths' | 'generate_milestones' | 'refine';
   correlationId?: string;
   pathOptionId?: string;
+  /** Present for ``kind: 'refine'`` — state captured before enqueue for merge + reset. */
+  preRefineSnapshot?: TrajectorySnapshotV1;
+  refinementRequest?: TrajectoryRefinementRequestPayload;
   profileSnapshot: {
     current_role: string;
     target_role: string;

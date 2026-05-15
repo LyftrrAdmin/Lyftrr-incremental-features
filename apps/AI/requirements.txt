@@ -9,3 +9,4 @@ https://github.com/toon-format/toon-python/archive/refs/tags/v0.9.0-beta.1.tar.g
 rapidfuzz>=3.0.0
 celery[redis]>=5.4.0
 redis>=5.0.0
+pytest>=8.0.0

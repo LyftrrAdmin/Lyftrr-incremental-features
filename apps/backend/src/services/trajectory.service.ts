@@ -30,12 +30,19 @@ import {
 import {
   buildRefinementStatus,
   CooldownActiveError,
+  NoRefinementSnapshotError,
+  PlanCannotRefineError,
+  TrajectoryNotReadyForRefineError,
 } from './trajectory-refinement';
-import type { RefinementStatus } from '../contracts/trajectory';
+import {
+  parsePreviousSnapshot,
+  type TrajectorySnapshotV1,
+} from './trajectory-snapshot';
 import {
   milestoneStatusSchema,
   skillStatusSchema,
   trajectoryPathOptionSchema,
+  type RefinementStatus,
 } from '../contracts/trajectory';
 import type { z } from 'zod';
 
@@ -517,7 +524,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           userId: ctx.userId,
           selectedPathId: rt.selected_path_id
             ? formatPathOptionId(rt.selected_path_id)
-            : formatPathOptionId(pathsRaw[0]?.id ?? rt.id),
+            : '',
           pathName: rt.path_name ?? '',
           matchScorePct: rt.match_score_pct ?? 0,
           roiIndicator: rt.roi_indicator ?? '',
@@ -548,6 +555,11 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             ? 'Upgrade to Rise for full trajectory insights.'
             : null,
           trajectoryProgressPct: trajProg,
+          trajectoryUpdated: rt.trajectory_updated,
+          trajectoryUpdateChanges: Array.isArray(rt.trajectory_update_changes)
+            ? rt.trajectory_update_changes
+            : [],
+          sessionsCount: rt.sessions_count ?? 0,
         }
       : null;
 
@@ -578,6 +590,170 @@ function assertRefinementAllowed(status: RefinementStatus): void {
   }
 }
 
+export async function captureTrajectorySnapshotV1(
+  rt: typeof careerTrajectories.$inferSelect,
+): Promise<TrajectorySnapshotV1> {
+  const db = getDb();
+  const stages = await db
+    .select()
+    .from(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, rt.id))
+    .orderBy(asc(trajectoryStages.stage_number));
+
+  const snapStages: TrajectorySnapshotV1['stages'] = [];
+  for (const st of stages) {
+    const ms = await db
+      .select()
+      .from(trajectoryMilestones)
+      .where(eq(trajectoryMilestones.stage_id, st.id))
+      .orderBy(asc(trajectoryMilestones.milestone_order));
+    const sk = await db
+      .select()
+      .from(trajectorySkills)
+      .where(eq(trajectorySkills.stage_id, st.id));
+    snapStages.push({
+      stageNumber: st.stage_number,
+      name: st.name,
+      timelineLabel: st.timeline_label,
+      milestoneCount: ms.length,
+      milestones: ms.map((m) => ({
+        milestoneOrder: m.milestone_order,
+        name: m.name,
+        description: m.description,
+        recommendedActions: (m.recommended_actions as string[]) ?? [],
+        rationale: m.rationale,
+        careerValueInr: m.career_value_inr,
+        status: m.status,
+        completionPercent: m.completion_percent,
+      })),
+      skills: sk.map((s) => ({
+        skillName: s.skill_name,
+        status: s.status,
+      })),
+    });
+  }
+
+  return {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    trajectoryRow: {
+      status: rt.status,
+      generation_id: rt.generation_id ?? null,
+      selected_path_id: rt.selected_path_id ?? null,
+      path_name: rt.path_name ?? null,
+      match_score_pct: rt.match_score_pct ?? null,
+      roi_indicator: rt.roi_indicator ?? null,
+      salary_lpa: rt.salary_lpa ?? null,
+      timeline_label: rt.timeline_label ?? null,
+      details_cache:
+        (rt.details_cache as Record<string, unknown> | null) ?? null,
+      this_week_actions:
+        (rt.this_week_actions as Array<{
+          action: string;
+          stageName: string;
+          stageNumber: number;
+        }> | null) ?? null,
+      this_week_actions_refresh_on:
+        rt.this_week_actions_refresh_on?.toISOString() ?? null,
+      generated_at: rt.generated_at?.toISOString() ?? null,
+      last_refined_at: rt.last_refined_at?.toISOString() ?? null,
+      refinement_count: rt.refinement_count,
+      is_first_refinement_used: rt.is_first_refinement_used,
+      trajectory_updated: rt.trajectory_updated,
+      trajectory_update_changes:
+        (rt.trajectory_update_changes as string[] | null) ?? null,
+      sessions_count: rt.sessions_count ?? 0,
+    },
+    stages: snapStages,
+  };
+}
+
+async function restoreTrajectoryFromPreviousSnapshot(
+  trajectoryRowId: string,
+  snap: TrajectorySnapshotV1,
+): Promise<void> {
+  const db = getDb();
+  const tr = snap.trajectoryRow;
+  await db
+    .delete(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, trajectoryRowId));
+
+  for (const st of snap.stages) {
+    const [stageRow] = await db
+      .insert(trajectoryStages)
+      .values({
+        trajectory_id: trajectoryRowId,
+        stage_number: st.stageNumber,
+        name: st.name.slice(0, 200),
+        timeline_label: st.timelineLabel.slice(0, 120),
+        milestone_count: st.milestones.length,
+      })
+      .returning({ id: trajectoryStages.id });
+    const sid = stageRow!.id;
+    for (const m of st.milestones) {
+      const stParse = milestoneStatusSchema.safeParse(m.status);
+      const msStatus = stParse.success ? stParse.data : 'not_started';
+      await db.insert(trajectoryMilestones).values({
+        stage_id: sid,
+        trajectory_id: trajectoryRowId,
+        milestone_order: m.milestoneOrder,
+        name: m.name.slice(0, 200),
+        description: (m.description ?? '').slice(0, 2000),
+        rationale: m.rationale.slice(0, 2000),
+        recommended_actions: m.recommendedActions.map((s) => s.slice(0, 500)),
+        career_value_inr: Math.max(0, Math.floor(m.careerValueInr)),
+        status: msStatus,
+        completion_percent: Math.max(0, Math.min(100, m.completionPercent)),
+      });
+    }
+    for (const sk of st.skills) {
+      const skParse = skillStatusSchema.safeParse(sk.status);
+      const skStatus = skParse.success ? skParse.data : 'pending';
+      await db.insert(trajectorySkills).values({
+        stage_id: sid,
+        trajectory_id: trajectoryRowId,
+        skill_name: sk.skillName.slice(0, 200),
+        status: skStatus,
+      });
+    }
+  }
+
+  const baseSet = {
+    status: tr.status as (typeof careerTrajectories.$inferSelect)['status'],
+    generation_id: tr.generation_id,
+    selected_path_id: tr.selected_path_id,
+    path_name: tr.path_name,
+    match_score_pct: tr.match_score_pct,
+    roi_indicator: tr.roi_indicator,
+    salary_lpa: tr.salary_lpa,
+    timeline_label: tr.timeline_label,
+    details_cache: tr.details_cache ?? null,
+    this_week_actions: tr.this_week_actions,
+    this_week_actions_refresh_on: tr.this_week_actions_refresh_on
+      ? new Date(tr.this_week_actions_refresh_on)
+      : null,
+    generated_at: tr.generated_at ? new Date(tr.generated_at) : null,
+    last_refined_at: tr.last_refined_at ? new Date(tr.last_refined_at) : null,
+    refinement_count: tr.refinement_count,
+    is_first_refinement_used: tr.is_first_refinement_used,
+    trajectory_updated: tr.trajectory_updated,
+    trajectory_update_changes:
+      tr.trajectory_update_changes === undefined
+        ? null
+        : tr.trajectory_update_changes,
+    updated_at: new Date(),
+  } satisfies Partial<(typeof careerTrajectories)['$inferInsert']>;
+
+  await db
+    .update(careerTrajectories)
+    .set(
+      typeof tr.sessions_count === 'number'
+        ? { ...baseSet, sessions_count: tr.sessions_count }
+        : baseSet,
+    )
+    .where(eq(careerTrajectories.id, trajectoryRowId));
+}
+
 export async function refineTrajectory(
   ctx: TrajectoryAuthContext,
   body: {
@@ -598,20 +774,16 @@ export async function refineTrajectory(
       .where(eq(careerTrajectories.user_id, ctx.userId))
       .limit(1);
     if (!rt) throw new Error('no_trajectory');
-    await db
-      .update(careerTrajectories)
-      .set({
-        details_cache: sql`'{}'::jsonb`,
-        updated_at: new Date(),
-      })
-      .where(eq(careerTrajectories.id, rt.id));
+    const snap = parsePreviousSnapshot(rt.previous_snapshot);
+    if (!snap) throw new NoRefinementSnapshotError();
+    await restoreTrajectoryFromPreviousSnapshot(rt.id, snap);
     return { kind: 'reset' as const, trajectoryId: formatTrajectoryId(rt.id) };
   }
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
   if (plan === 'discover') {
-    throw new CooldownActiveError(new Date().toISOString());
+    throw new PlanCannotRefineError();
   }
 
   assertRefinementAllowed(refinementStatus);
@@ -622,38 +794,37 @@ export async function refineTrajectory(
     .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   if (!rt) throw new Error('no_trajectory');
+  if (!rt.selected_path_id || rt.status !== 'ready' || !rt.generation_id) {
+    throw new TrajectoryNotReadyForRefineError();
+  }
 
-  const genUuid = newGenerationUuid();
+  const wasFirstRefinement = !rt.is_first_refinement_used;
+  const preRefineSnapshot = await captureTrajectorySnapshotV1(rt);
 
   await db.insert(trajectoryRefinementLog).values({
     user_id: ctx.userId,
     trajectory_id: rt.id,
   });
+
   await db
     .update(careerTrajectories)
     .set({
+      previous_snapshot: preRefineSnapshot as unknown as Record<
+        string,
+        unknown
+      >,
       last_refined_at: new Date(),
       is_first_refinement_used: true,
       status: 'generating',
-      generation_id: genUuid,
-      selected_path_id: null,
-      path_name: null,
-      match_score_pct: null,
-      roi_indicator: null,
-      salary_lpa: null,
-      timeline_label: null,
+      refinement_count: sql`${careerTrajectories.refinement_count} + 1`,
       updated_at: new Date(),
     })
     .where(eq(careerTrajectories.id, rt.id));
 
-  await db
-    .delete(trajectoryPathOptions)
-    .where(eq(trajectoryPathOptions.user_id, ctx.userId));
-
   const publicJobId = formatJobId();
   await db.insert(trajectoryGenerationJobs).values({
     public_job_id: publicJobId,
-    generation_id: genUuid,
+    generation_id: rt.generation_id,
     trajectory_id: rt.id,
     user_id: ctx.userId,
     kind: 'refine',
@@ -663,14 +834,31 @@ export async function refineTrajectory(
   });
 
   const profile = await loadProfileSnapshot(ctx.userId);
+  await publishTrajectoryGen(ctx.userId, {
+    type: 'progress',
+    jobId: publicJobId,
+    generationId: formatGenerationId(rt.generation_id),
+    message: 'Refining your roadmap…',
+    pct: 15,
+  });
+
   await enqueueTrajectoryJob(
     {
       userId: ctx.userId,
       publicJobId,
-      generationUuid: genUuid,
+      generationUuid: rt.generation_id,
       trajectoryId: rt.id,
       kind: 'refine',
       profileSnapshot: profile,
+      preRefineSnapshot,
+      refinementRequest: {
+        freeTextRequest: body.freeTextRequest,
+        timelineMonths: body.timelineMonths,
+        stageOrder: body.stageOrder,
+        skillPriorities: body.skillPriorities as
+          | Array<{ skill: string; priority: 'priority' | 'normal' }>
+          | undefined,
+      },
     },
     bullMqJobIdFromPublicJobId(publicJobId),
   );
@@ -680,9 +868,23 @@ export async function refineTrajectory(
     kind: 'accepted' as const,
     jobId: publicJobId,
     estimatedSeconds: 10,
-    nextScreen: 'dashboard' as const,
+    nextScreen: wasFirstRefinement ? ('dashboard' as const) : ('rise' as const),
     refinementStatus: newRefinement,
   };
+}
+
+export async function dismissTrajectoryUpdate(
+  ctx: TrajectoryAuthContext,
+): Promise<void> {
+  const db = getDb();
+  await db
+    .update(careerTrajectories)
+    .set({
+      trajectory_updated: false,
+      trajectory_update_changes: null,
+      updated_at: new Date(),
+    })
+    .where(eq(careerTrajectories.user_id, ctx.userId));
 }
 
 export async function patchMilestone(

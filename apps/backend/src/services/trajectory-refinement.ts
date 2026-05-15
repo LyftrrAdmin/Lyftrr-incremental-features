@@ -4,7 +4,10 @@ const RISE_TOTAL = 5;
 const COOLDOWN_DAYS = 7;
 
 /** Count refinements in current UTC calendar month. */
-export function refinementsThisMonthCount(refinementTimestampsUtc: Date[], now: Date = new Date()): number {
+export function refinementsThisMonthCount(
+  refinementTimestampsUtc: Date[],
+  now: Date = new Date(),
+): number {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
   const start = Date.UTC(y, m, 1);
@@ -15,7 +18,10 @@ export function refinementsThisMonthCount(refinementTimestampsUtc: Date[], now: 
   }).length;
 }
 
-export function nextCooldownDateMs(lastRefinedAt: Date, cooldownDays: number): number {
+export function nextCooldownDateMs(
+  lastRefinedAt: Date,
+  cooldownDays: number,
+): number {
   return lastRefinedAt.getTime() + cooldownDays * 24 * 60 * 60 * 1000;
 }
 
@@ -84,8 +90,34 @@ export class CooldownActiveError extends Error {
   }
 }
 
+/** Discover tier cannot call ``POST /api/trajectory/refine`` (non-reset). */
+export class PlanCannotRefineError extends Error {
+  constructor() {
+    super('PLAN_CANNOT_REFINE');
+    this.name = 'PlanCannotRefineError';
+  }
+}
+
+/** ``resetToOriginal`` but ``previous_snapshot`` is missing. */
+export class NoRefinementSnapshotError extends Error {
+  constructor() {
+    super('no_refinement_snapshot');
+    this.name = 'NoRefinementSnapshotError';
+  }
+}
+
+/** No selected path or trajectory not ready for refinement. */
+export class TrajectoryNotReadyForRefineError extends Error {
+  constructor() {
+    super('trajectory_not_ready_for_refine');
+    this.name = 'TrajectoryNotReadyForRefineError';
+  }
+}
+
 export function assertCanRefine(status: RefinementStatus): void {
   if (!status.canRefine) {
-    throw new CooldownActiveError(status.nextRefineAt ?? new Date().toISOString());
+    throw new CooldownActiveError(
+      status.nextRefineAt ?? new Date().toISOString(),
+    );
   }
 }

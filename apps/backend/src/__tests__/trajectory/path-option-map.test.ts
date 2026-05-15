@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { trajectoryPathOptionSchema } from '../../contracts/trajectory';
 import type { trajectoryPathOptions } from '../../db/schema';
-import { buildPathOptionsForSse, mapTrajectoryPathOptionRow } from '../../services/trajectory.service';
+import {
+  buildPathOptionsForSse,
+  mapTrajectoryPathOptionRow,
+} from '../../services/trajectory.service';
 
 describe('mapTrajectoryPathOptionRow', () => {
   const baseRow: typeof trajectoryPathOptions.$inferSelect = {
     id: '11111111-1111-1111-1111-111111111111',
-    riser_trajectory_id: '22222222-2222-2222-2222-222222222222',
+    user_id: '22222222-2222-2222-2222-222222222222',
     generation_id: '33333333-3333-3333-3333-333333333333',
     path_name: 'Leadership',
     match_score_pct: 88,
@@ -54,15 +57,16 @@ describe('buildPathOptionsForSse', () => {
         catalogTrajectoryId: '  cat-from-ai ',
       },
     ];
-    const out = buildPathOptionsForSse(inserted, pathPayloads, 0, 'gen_display');
-    expect(out).toHaveLength(1);
-    expect(out[0]!.id).toBe(
-      `path_${inserted[0]!.id.replace(/-/g, '')}`
+    const out = buildPathOptionsForSse(
+      inserted,
+      pathPayloads,
+      0,
+      'gen_display',
     );
+    expect(out).toHaveLength(1);
+    expect(out[0]!.id).toBe(`path_${inserted[0]!.id.replace(/-/g, '')}`);
     expect(out[0]!.catalogTrajectoryId).toBe('cat-from-ai');
-    expect(() =>
-      trajectoryPathOptionSchema.parse(out[0])
-    ).not.toThrow();
+    expect(() => trajectoryPathOptionSchema.parse(out[0])).not.toThrow();
   });
 
   it('omits catalogTrajectoryId when not in payload', () => {
@@ -80,7 +84,12 @@ describe('buildPathOptionsForSse', () => {
         isSelected: false,
       },
     ];
-    const out = buildPathOptionsForSse(inserted, pathPayloads, 0, 'gen_display');
+    const out = buildPathOptionsForSse(
+      inserted,
+      pathPayloads,
+      0,
+      'gen_display',
+    );
     expect(out[0]!.catalogTrajectoryId).toBeUndefined();
     expect(() => trajectoryPathOptionSchema.parse(out[0])).not.toThrow();
   });

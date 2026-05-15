@@ -3,7 +3,7 @@
  * `apps/backend/src/contracts/trajectory.ts` (Zod source of truth for runtime validation).
  *
  * Display salary is **LPA strings** (e.g. `"35-50"`), not raw INR integers.
- * US7 (`trajectory_updated`, dismiss-update, What Changed) is out of scope for this contract file.
+ * US7: ``trajectoryUpdated`` / ``trajectoryUpdateChanges`` + ``PATCH /api/trajectory/dismiss-update`` are implemented; full Pulse notification delivery remains separate from this contract file.
  */
 
 import type { PlanSlug } from './payments-api';
@@ -127,6 +127,12 @@ export interface CareerTrajectoryActive {
   isGated: boolean;
   upgradeCtaText: string | null;
   trajectoryProgressPct: number;
+  /** True after a significant in-place refinement (US7). */
+  trajectoryUpdated: boolean;
+  /** Lines for the “What changed” panel; empty when not updated. */
+  trajectoryUpdateChanges: string[];
+  /** Completed Lifter sessions for this Riser (FR-045b). */
+  sessionsCount: number;
 }
 
 // ─── Refinement ────────────────────────────────────────────────────────────────

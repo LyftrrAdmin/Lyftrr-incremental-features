@@ -43,6 +43,13 @@ export const careerTrajectories = pgTable('user_trajectories', {
 
   // Set by worker when trajectory changes significantly; cleared by backend on user dismiss
   trajectory_updated: boolean('trajectory_updated').notNull().default(false),
+  /** Human-readable lines for "What changed" (US7). */
+  trajectory_update_changes: jsonb('trajectory_update_changes').$type<
+    string[] | null
+  >(),
+
+  /** Completed Lifter sessions count for this Riser (FR-045b). Incremented when a session is marked COMPLETED. */
+  sessions_count: integer('sessions_count').notNull().default(0),
 
   // Written by worker; refreshed weekly
   this_week_actions:

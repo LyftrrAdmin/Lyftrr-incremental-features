@@ -17,6 +17,7 @@ import {
   getLegacyTrajectory,
   getPathsResponse,
   getRefinementStatusDto,
+  dismissTrajectoryUpdate,
   patchMilestone,
   patchSkill,
   postGenerate,
@@ -28,7 +29,12 @@ import {
   refineTrajectoryRequestSchema,
   skillStatusSchema,
 } from '../contracts/trajectory';
-import { CooldownActiveError } from '../services/trajectory-refinement';
+import {
+  CooldownActiveError,
+  NoRefinementSnapshotError,
+  PlanCannotRefineError,
+  TrajectoryNotReadyForRefineError,
+} from '../services/trajectory-refinement';
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
@@ -222,6 +228,16 @@ trajectoryRouter.get('/refinement-status', async (req, res) => {
   res.json(body);
 });
 
+trajectoryRouter.patch('/dismiss-update', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  await dismissTrajectoryUpdate(ctx);
+  res.status(204).send();
+});
+
 trajectoryRouter.post('/refine', async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx || !requireRiserOrBoth(ctx)) {
@@ -255,6 +271,18 @@ trajectoryRouter.post('/refine', async (req, res) => {
       refinementStatus: out.refinementStatus,
     });
   } catch (e) {
+    if (e instanceof PlanCannotRefineError) {
+      res.status(403).json({ error: 'PLAN_CANNOT_REFINE' });
+      return;
+    }
+    if (e instanceof NoRefinementSnapshotError) {
+      res.status(409).json({ error: 'NO_REFINEMENT_SNAPSHOT' });
+      return;
+    }
+    if (e instanceof TrajectoryNotReadyForRefineError) {
+      res.status(409).json({ error: 'TRAJECTORY_NOT_READY_FOR_REFINE' });
+      return;
+    }
     if (e instanceof CooldownActiveError) {
       res
         .status(429)

@@ -42,7 +42,7 @@ Requires header **`X-Internal-Api-Key`** matching **`LYFTRR_INTERNAL_API_KEY`** 
 | Method | Path | Purpose |
 |--------|------|---------|
 | `POST` | `/internal/trajectory/generate-paths` | Path cards from lexical (+ optional dense) catalog retrieval |
-| `POST` | `/internal/trajectory/generate-milestones` | Stages/milestones from `career_trajectories.document` for a `catalogTrajectoryId` |
+| `POST` | `/internal/trajectory/refine` | In-place milestone/detail refinement (same response shape as generate-milestones) |
 
 Field-level schemas live in **`app/schemas.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
 
