@@ -26,6 +26,14 @@
         "cwd": "apps/backend"
       },
       "dependsOn": ["build"]
+    },
+    "test": {
+      "command": "vitest run",
+      "options": {
+        "cwd": "apps/backend"
+      },
+      "cache": true,
+      "inputs": ["default", "^production"]
     }
   }
 }

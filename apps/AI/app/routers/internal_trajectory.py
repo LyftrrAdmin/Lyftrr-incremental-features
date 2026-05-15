@@ -10,6 +10,7 @@ from ..services.bff_trajectory_catalog import (
     generate_path_cards_for_profile,
     milestones_payload_for_catalog_id,
     profile_from_body,
+    refine_trajectory_milestones,
 )
 
 router = APIRouter(prefix="/internal/trajectory", tags=["internal-trajectory"])
@@ -38,6 +39,14 @@ class GenerateMilestonesRequest(BaseModel):
         description="``career_trajectories.trajectory_id`` from the selected path card",
     )
     profile: ProfileSnapshot
+
+
+class RefineTrajectoryRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    profile: ProfileSnapshot
+    refinement_request: Dict[str, Any] = Field(alias="refinementRequest")
+    current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
 
 
 def _require_internal_key(x_internal_api_key: Optional[str]) -> None:
@@ -72,3 +81,17 @@ async def generate_milestones(
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
+
+
+@router.post("/refine")
+async def refine_trajectory(
+    body: RefineTrajectoryRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> Dict[str, Any]:
+    """Adjust an existing milestone payload using refinement constraints (no new path cards)."""
+    _require_internal_key(x_internal_api_key)
+    _ = profile_from_body(body.profile.model_dump())
+    return refine_trajectory_milestones(
+        body.refinement_request,
+        body.current_trajectory,
+    )

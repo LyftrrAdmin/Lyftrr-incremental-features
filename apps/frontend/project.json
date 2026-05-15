@@ -33,6 +33,14 @@
         "cwd": "apps/frontend"
       },
       "cache": true
+    },
+    "test": {
+      "command": "vitest run",
+      "options": {
+        "cwd": "apps/frontend"
+      },
+      "cache": true,
+      "inputs": ["default", "^production"]
     }
   }
 }

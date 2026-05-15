@@ -14,6 +14,14 @@
         "tsConfig": "libs/constants/tsconfig.lib.json",
         "assets": ["libs/constants/*.md"]
       }
+    },
+    "test": {
+      "command": "vitest run",
+      "options": {
+        "cwd": "libs/constants"
+      },
+      "cache": true,
+      "inputs": ["default", "^production"]
     }
   }
 }

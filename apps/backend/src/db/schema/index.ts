@@ -19,3 +19,4 @@ export * from './trajectory-skills';
 export * from './legacy-trajectories';
 export * from './trajectory-generation-jobs';
 export * from './trajectory-refinement-log';
+export * from './in-app-notifications';

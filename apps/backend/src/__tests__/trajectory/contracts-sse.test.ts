@@ -15,6 +15,24 @@ describe('trajectory contract Zod — SSE wire payloads', () => {
     });
     expect(queued.type).toBe('queued');
 
+    const complete = trajectoryGenerationSseSchema.parse({
+      type: 'complete',
+      jobId: 'job_a',
+      generationId: 'gen_b',
+      trajectoryId: 'traj_x',
+    });
+    expect(complete.type).toBe('complete');
+
+    const failed = trajectoryGenerationSseSchema.parse({
+      type: 'failed',
+      jobId: 'job_a',
+      generationId: 'gen_b',
+      errorCode: 'GEMINI_TIMEOUT',
+      retryable: true,
+    });
+    expect(failed.type).toBe('failed');
+    expect(failed.errorCode).toBe('GEMINI_TIMEOUT');
+
     const pathsReady = trajectoryGenerationSseSchema.parse({
       type: 'paths_ready',
       jobId: 'job_a',

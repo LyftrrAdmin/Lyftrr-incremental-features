@@ -6,6 +6,7 @@ Used by ``/internal/trajectory/*`` only (Node worker). Combines lexical retrieva
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from dataclasses import dataclass
@@ -612,3 +613,93 @@ async def milestones_payload_for_catalog_id(
         duration_ms=round((time.perf_counter() - t0) * 1000, 2),
     )
     return payload
+
+
+def refine_trajectory_milestones(
+    refinement: Dict[str, Any],
+    current: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Deterministic in-place roadmap adjustment for ``POST /internal/trajectory/refine``.
+
+    Returns the same shape as ``generate-milestones``: ``{ stages, detailsCache }``.
+    """
+    stages_in: List[Dict[str, Any]] = copy.deepcopy(current.get("stages") or [])
+    if not isinstance(stages_in, list):
+        stages_in = []
+
+    order = refinement.get("stageOrder")
+    if isinstance(order, list) and order and stages_in:
+        title_to_stage = {
+            str(s.get("name", "")).strip().lower(): s
+            for s in stages_in
+            if isinstance(s, dict)
+        }
+        ordered: List[Dict[str, Any]] = []
+        for title in order:
+            key = str(title).strip().lower()
+            st = title_to_stage.get(key)
+            if st is not None and st not in ordered:
+                ordered.append(st)
+        for s in stages_in:
+            if isinstance(s, dict) and s not in ordered:
+                ordered.append(s)
+        stages_in = ordered
+
+    months = refinement.get("timelineMonths")
+    if isinstance(months, int) and months > 0 and stages_in:
+        n = len(stages_in)
+        per = max(1, months // max(1, n))
+        for st in stages_in:
+            if isinstance(st, dict):
+                st["timelineLabel"] = f"~{per} mo blocks (~{months} mo total)"
+
+    pri = refinement.get("skillPriorities")
+    if isinstance(pri, list) and pri:
+        priority_names = {
+            str(p.get("skill", "")).strip().lower()
+            for p in pri
+            if isinstance(p, dict)
+            and str(p.get("priority", "")).lower() == "priority"
+        }
+
+        def sort_skills(skills: Any) -> List[Dict[str, Any]]:
+            if not isinstance(skills, list):
+                return []
+            out = [x for x in skills if isinstance(x, dict)]
+            out.sort(
+                key=lambda x: (
+                    0
+                    if str(x.get("name", "")).strip().lower() in priority_names
+                    else 1,
+                    str(x.get("name", "")).lower(),
+                )
+            )
+            return out
+
+        for st in stages_in:
+            if isinstance(st, dict):
+                st["skills"] = sort_skills(st.get("skills"))
+
+    details = copy.deepcopy(current.get("detailsCache") or {})
+    if not isinstance(details, dict):
+        details = {}
+
+    ft = refinement.get("freeTextRequest")
+    if isinstance(ft, str) and ft.strip():
+        tw = list(details.get("thisWeekActions") or [])
+        first = stages_in[0] if stages_in else {}
+        sn = str(first.get("name", "")) if isinstance(first, dict) else ""
+        snum = int(first.get("number") or 1) if isinstance(first, dict) else 1
+        tw.insert(
+            0,
+            {"action": ft.strip()[:200], "stageName": sn, "stageNumber": snum},
+        )
+        details["thisWeekActions"] = tw[:8]
+
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.refine.done",
+        stage_count=len(stages_in),
+    )
+    return {"stages": stages_in, "detailsCache": details}
