@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, boolean, json, varchar } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export type CertificationEntry = {
@@ -6,6 +6,8 @@ export type CertificationEntry = {
   issuer?: string;
   year?: number;
 };
+
+export type OnboardingDraftValues = Record<string, unknown>;
 
 export const profiles = pgTable('profiles', {
   user_id:               uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
@@ -26,5 +28,10 @@ export const profiles = pgTable('profiles', {
   expertise_areas:       json('expertise_areas').$type<string[]>().default([]),
   key_achievements:      text('key_achievements'),
   certifications:        json('certifications').$type<CertificationEntry[]>().default([]),
+  riser_draft:           jsonb('riser_draft').$type<OnboardingDraftValues | null>(),
+  riser_draft_step:      integer('riser_draft_step'),
+  lifter_draft:          jsonb('lifter_draft').$type<OnboardingDraftValues | null>(),
+  lifter_draft_step:     integer('lifter_draft_step'),
+  draft_last_updated:    timestamp('draft_last_updated'),
   // skills_to_develop: NOT here — AI-populated by Sprint 6 trajectory engine only
 });

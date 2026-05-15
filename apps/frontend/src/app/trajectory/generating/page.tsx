@@ -7,9 +7,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 
-const STATUS_MESSAGES = [
+const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
   'Mapping skill gaps...',
   'Generating trajectory options...',
@@ -23,91 +25,259 @@ const DID_YOU_KNOW = [
   'Skills from multiple sources produce trajectories with 40% higher confidence scores.',
 ];
 
-const POLL_INTERVAL_MS = 3000;
-const STATUS_ROTATE_MS = 6000;
-const TIMEOUT_MS = 60000;
+type Phase = 'loading' | 'paths' | 'selecting' | 'done';
+
+interface PathOption {
+  id: string;
+  pathName: string;
+  matchScorePct: number;
+  isBestMatch: boolean;
+  roiIndicator: string;
+  salaryLpa: string;
+  timelineLabel: string;
+  skillGapCount: number;
+  effortLevel: string;
+  whyThisPath: string;
+}
+
+const EFFORT_LABEL: Record<string, string> = {
+  low: 'Low effort',
+  medium: 'Medium effort',
+  high: 'High effort',
+  very_high: 'Very high effort',
+};
 
 export default function TrajectoryGeneratingPage() {
   const router = useRouter();
-  const [msgIndex, setMsgIndex] = useState(0);
+  const { userId, getToken } = useAuth();
+
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [progressPct, setProgressPct] = useState(5);
+  const [statusMsg, setStatusMsg] = useState(PROGRESS_MESSAGES[0]);
   const [factIndex, setFactIndex] = useState(0);
-  const [progress, setProgress] = useState(5);
+  const [paths, setPaths] = useState<PathOption[]>([]);
+  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
-  const startedAt = useRef(Date.now());
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const sourceRef = useRef<EventSource | null>(null);
+  const startedAt = useRef<number>(0);
 
   useEffect(() => {
-    // Prevent browser back (generation in progress)
-    history.replaceState(null, '', window.location.href);
+    if (!userId) return;
 
-    // Rotate status messages every 6 seconds
-    const msgTimer = setInterval(() => {
-      setMsgIndex((i) => (i + 1) % STATUS_MESSAGES.length);
-    }, STATUS_ROTATE_MS);
-
-    // Rotate facts every 10 seconds
+    // Rotate "did you know" facts every 10 seconds
     const factTimer = setInterval(() => {
-      setFactIndex((i) => (i + 1) % DID_YOU_KNOW.length);
-    }, 10000);
+      setFactIndex(i => (i + 1) % DID_YOU_KNOW.length);
+    }, 10_000);
 
-    // Animate progress bar forward (time-based estimate, 30–35s total)
-    const progressTimer = setInterval(() => {
-      const elapsed = Date.now() - startedAt.current;
-      const estimated = Math.min(95, Math.round((elapsed / 33000) * 100));
-      setProgress(estimated);
-    }, 500);
+    // Timeout guard — 60 seconds
+    const timeoutTimer = setTimeout(() => {
+      setTimedOut(true);
+      sourceRef.current?.close();
+    }, 60_000);
 
-    // Poll trajectory status
-    pollRef.current = setInterval(async () => {
-      const elapsed = Date.now() - startedAt.current;
-      if (elapsed >= TIMEOUT_MS) {
-        setTimedOut(true);
-        clearAllTimers();
-        return;
+    // Open SSE stream first, then call generate
+    const source = new EventSource(
+      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`
+    );
+    sourceRef.current = source;
+
+    source.onmessage = (e: MessageEvent) => {
+      let msg: Record<string, unknown>;
+      try { msg = JSON.parse(e.data as string) as Record<string, unknown>; }
+      catch { return; }
+
+      const type = msg['type'] as string;
+
+      if (type === 'queued') {
+        setStatusMsg('Queued — starting generation…');
+        setProgressPct(5);
       }
 
+      if (type === 'progress') {
+        const pct = msg['pct'] as number | undefined;
+        const message = msg['message'] as string | undefined;
+        if (pct != null) setProgressPct(Math.min(95, pct));
+        if (message) setStatusMsg(message);
+      }
+
+      if (type === 'retrying') {
+        const message = msg['message'] as string | undefined;
+        if (message) setStatusMsg(message);
+        // Do not show error — worker is still processing
+      }
+
+      if (type === 'paths_ready') {
+        const rawPaths = (msg['paths'] as PathOption[]) ?? [];
+        setPaths(rawPaths);
+        setProgressPct(100);
+        setPhase('paths');
+        clearTimeout(timeoutTimer);
+      }
+
+      if (type === 'complete') {
+        setProgressPct(100);
+        setPhase('done');
+        source.close();
+        clearTimeout(timeoutTimer);
+        setTimeout(() => router.push('/rise'), 400);
+      }
+    };
+
+    source.onerror = () => {
+      // EventSource auto-reconnects; only show error if we've fully timed out
+    };
+
+    // Call generate after the SSE connection is ready
+    void (async () => {
       try {
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/status`, {
-          credentials: 'include',
+        const token = await getToken();
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
         });
-        if (!res.ok) return;
-        const data = await res.json() as { status?: string };
-        if (data.status === 'complete') {
-          setProgress(100);
-          clearAllTimers();
-          setTimeout(() => router.push('/rise'), 400);
+        if (!res.ok) {
+          const data = await res.json() as { error?: string };
+          if (data.error === 'generation_in_progress') {
+            // Already generating — SSE stream will fire events
+            return;
+          }
+          setError(`Generation failed: ${data.error ?? 'unknown error'}`);
         }
       } catch {
-        // Silently retry on network errors
+        setError('Could not reach the server. Please check your connection.');
       }
-    }, POLL_INTERVAL_MS);
+    })();
 
-    function clearAllTimers() {
-      clearInterval(msgTimer);
+    return () => {
       clearInterval(factTimer);
-      clearInterval(progressTimer);
-      if (pollRef.current) clearInterval(pollRef.current);
+      clearTimeout(timeoutTimer);
+      source.close();
+    };
+  }, [userId, router, getToken]);
+
+  async function handleSelectPath(pathId: string) {
+    if (!userId || selectedPathId) return;
+    setSelectedPathId(pathId);
+    setPhase('selecting');
+    setProgressPct(10);
+    setStatusMsg('Building your personalised roadmap…');
+
+    try {
+      const token = await getToken();
+      const res = await fetch(
+        `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(pathId)}/select`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      if (!res.ok) {
+        const data = await res.json() as { error?: string };
+        setError(`Path selection failed: ${data.error ?? 'unknown error'}`);
+        setPhase('paths');
+        setSelectedPathId(null);
+      }
+      // SSE stream will fire progress + complete
+    } catch {
+      setError('Could not reach the server. Please try again.');
+      setPhase('paths');
+      setSelectedPathId(null);
     }
+  }
 
-    return () => clearAllTimers();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // ── Path selection screen ──────────────────────────────────────────────────
+  if (phase === 'paths') {
+    return (
+      <div className="min-h-screen bg-base flex flex-col items-center px-6 py-12">
+        <div className="w-full max-w-2xl">
+          <div className="mb-8 text-center">
+            <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-2">Step 4 of 4</p>
+            <h1 className="text-2xl font-bold text-white mb-2">Choose your trajectory</h1>
+            <p className="text-sm text-zinc-400">Our AI found {paths.length} paths. Pick the one that fits your ambition.</p>
+          </div>
 
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3">
+              <p className="text-sm text-red-400">{error}</p>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-4">
+            {paths.map(path => (
+              <button
+                key={path.id}
+                onClick={() => void handleSelectPath(path.id)}
+                className={[
+                  'text-left w-full bg-zinc-900 border rounded-xl p-5 transition-all hover:border-accent-cyan/60 hover:bg-zinc-800/60 active:scale-[0.99]',
+                  path.isBestMatch ? 'border-accent-cyan/40' : 'border-zinc-800',
+                ].join(' ')}
+              >
+                <div className="flex items-start justify-between gap-4 mb-3">
+                  <div>
+                    {path.isBestMatch && (
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5 mb-2">
+                        Best Match
+                      </span>
+                    )}
+                    <h2 className="text-base font-bold text-white">{path.pathName}</h2>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-2xl font-bold text-accent-cyan">{path.matchScorePct}%</p>
+                    <p className="text-[10px] text-zinc-500">match</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-3">
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Salary</p>
+                    <p className="text-white font-medium">₹{path.salaryLpa} LPA</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Timeline</p>
+                    <p className="text-white font-medium">{path.timelineLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">ROI</p>
+                    <p className="text-white font-medium">{path.roiIndicator}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Effort</p>
+                    <p className="text-white font-medium">{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</p>
+                  </div>
+                </div>
+
+                <p className="text-xs text-zinc-400 leading-relaxed">{path.whyThisPath}</p>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <span className="text-xs text-zinc-600">{path.skillGapCount} skill gaps to close</span>
+                  <span className="text-xs font-semibold text-accent-cyan">Choose this path →</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Loading / selecting screen (spinner) ──────────────────────────────────
   return (
     <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
       {/* Concentric circle spinner */}
       <div className="relative w-48 h-48 mb-8">
-        {/* Outer ring — slow spin */}
         <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="88" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />
-          <circle
-            cx="96" cy="96" r="88"
-            fill="none"
-            stroke="url(#grad-outer)"
-            strokeWidth="1.5"
-            strokeDasharray="120 432"
-            strokeLinecap="round"
-          />
+          <circle cx="96" cy="96" r="88" fill="none" stroke="url(#grad-outer)" strokeWidth="1.5" strokeDasharray="120 432" strokeLinecap="round" />
           <defs>
             <linearGradient id="grad-outer" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#06b6d4" />
@@ -116,17 +286,9 @@ export default function TrajectoryGeneratingPage() {
           </defs>
         </svg>
 
-        {/* Middle ring — medium spin, reverse */}
         <svg className="absolute inset-0 w-full h-full" style={{ animation: 'spin 5s linear infinite reverse' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="64" fill="none" stroke="#222" strokeWidth="1.5" />
-          <circle
-            cx="96" cy="96" r="64"
-            fill="none"
-            stroke="url(#grad-mid)"
-            strokeWidth="1.5"
-            strokeDasharray="80 322"
-            strokeLinecap="round"
-          />
+          <circle cx="96" cy="96" r="64" fill="none" stroke="url(#grad-mid)" strokeWidth="1.5" strokeDasharray="80 322" strokeLinecap="round" />
           <defs>
             <linearGradient id="grad-mid" x1="1" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#a855f7" />
@@ -135,17 +297,9 @@ export default function TrajectoryGeneratingPage() {
           </defs>
         </svg>
 
-        {/* Inner ring — fast spin */}
         <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '3s' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="40" fill="none" stroke="#1a1a1a" strokeWidth="1.5" />
-          <circle
-            cx="96" cy="96" r="40"
-            fill="none"
-            stroke="url(#grad-inner)"
-            strokeWidth="2"
-            strokeDasharray="40 211"
-            strokeLinecap="round"
-          />
+          <circle cx="96" cy="96" r="40" fill="none" stroke="url(#grad-inner)" strokeWidth="2" strokeDasharray="40 211" strokeLinecap="round" />
           <defs>
             <linearGradient id="grad-inner" x1="0" y1="1" x2="1" y2="0">
               <stop offset="0%" stopColor="#06b6d4" />
@@ -154,41 +308,34 @@ export default function TrajectoryGeneratingPage() {
           </defs>
         </svg>
 
-        {/* Gradient center dot */}
         <div className="absolute inset-0 flex items-center justify-center">
-          <div
-            className="w-16 h-16 rounded-full"
-            style={{ background: 'radial-gradient(circle at 40% 40%, #a855f7, #06b6d4 60%, #1a1a1a)' }}
-          />
+          <div className="w-16 h-16 rounded-full" style={{ background: 'radial-gradient(circle at 40% 40%, #a855f7, #06b6d4 60%, #1a1a1a)' }} />
         </div>
       </div>
 
       {/* Progress bar */}
       <div className="w-full max-w-sm h-1.5 bg-zinc-800 rounded-sm mb-5 overflow-hidden">
         <div
-          className="h-full rounded-sm transition-all duration-500"
-          style={{
-            width: `${progress}%`,
-            background: 'linear-gradient(to right, #06b6d4, #a855f7)',
-          }}
+          className="h-full rounded-sm transition-all duration-700"
+          style={{ width: `${progressPct}%`, background: 'linear-gradient(to right, #06b6d4, #a855f7)' }}
         />
       </div>
 
-      {/* Rotating status message */}
-      <p className="text-base font-medium text-accent-cyan mb-1 transition-opacity duration-500">
-        {STATUS_MESSAGES[msgIndex]}
+      <p className="text-base font-medium text-accent-cyan mb-1">{statusMsg}</p>
+      <p className="text-xs text-zinc-600 mb-6">
+        {phase === 'selecting' ? '~10 seconds remaining' : '~30 seconds remaining'}
       </p>
-      <p className="text-xs text-text-secondary mb-1">
-        Status messages rotate: {STATUS_MESSAGES.map((m) => `"${m}"`).join(' / ')}
-      </p>
-      <p className="text-xs text-text-secondary mb-6">~30 seconds remaining</p>
 
-      {/* Did you know */}
       <div className="max-w-sm bg-zinc-900 border border-zinc-700 rounded-xl px-6 py-4 text-center">
-        <p className="text-sm text-text-secondary">{DID_YOU_KNOW[factIndex]}</p>
+        <p className="text-sm text-zinc-400">{DID_YOU_KNOW[factIndex]}</p>
       </div>
 
-      {/* Timeout retry */}
+      {error && (
+        <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 max-w-sm w-full">
+          <p className="text-sm text-red-400 text-center">{error}</p>
+        </div>
+      )}
+
       {timedOut && (
         <div className="mt-8 text-center">
           <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
@@ -196,7 +343,7 @@ export default function TrajectoryGeneratingPage() {
             onClick={() => {
               startedAt.current = Date.now();
               setTimedOut(false);
-              setProgress(5);
+              setProgressPct(5);
               window.location.reload();
             }}
             className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90"
@@ -209,7 +356,7 @@ export default function TrajectoryGeneratingPage() {
       <style>{`
         @keyframes spin {
           from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
+          to   { transform: rotate(360deg); }
         }
       `}</style>
     </div>

@@ -1,6 +1,6 @@
 # Lyftrr
 
-NX monorepo — Next.js frontend + Express backend + shared libs.
+NX monorepo — Next.js frontend + Express backend + shared libs..
 
 ## Prerequisites
 

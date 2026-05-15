@@ -1,9 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { config } from '../config';
 import { getDb } from '../db';
 import {
-  riserTrajectories,
+  careerTrajectories,
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
@@ -29,7 +29,10 @@ const log = pino({
 const AI_FETCH_DEADLINE_MARGIN_MS = 5_000;
 
 function aiInternalFetchTimeoutMs(): number {
-  return Math.max(1_000, config.TRAJECTORY_JOB_DEADLINE_MS - AI_FETCH_DEADLINE_MARGIN_MS);
+  return Math.max(
+    1_000,
+    config.TRAJECTORY_JOB_DEADLINE_MS - AI_FETCH_DEADLINE_MARGIN_MS,
+  );
 }
 
 type AiPathInput = TrajectoryPathOptionInsertFields;
@@ -63,7 +66,7 @@ function parseEffort(raw: string): z.infer<typeof effortLevelSchema> {
 
 function normalizeAiPaths(
   raw: unknown,
-  profile: TrajectoryJobPayload['profileSnapshot']
+  profile: TrajectoryJobPayload['profileSnapshot'],
 ): AiPathInput[] {
   const paths = (raw as { paths?: unknown }).paths;
   if (!Array.isArray(paths) || paths.length === 0) return [];
@@ -72,7 +75,9 @@ function normalizeAiPaths(
     if (!row || typeof row !== 'object') continue;
     const o = row as Record<string, unknown>;
     const catalogTrajectoryId =
-      typeof o['catalogTrajectoryId'] === 'string' ? o['catalogTrajectoryId'] : undefined;
+      typeof o['catalogTrajectoryId'] === 'string'
+        ? o['catalogTrajectoryId']
+        : undefined;
     const pathName = String(o['pathName'] ?? '');
     if (!pathName) continue;
     out.push({
@@ -98,7 +103,7 @@ function normalizeAiPaths(
 
 async function fetchPathsFromAi(
   profile: TrajectoryJobPayload['profileSnapshot'],
-  correlationId?: string
+  correlationId?: string,
 ): Promise<AiPathInput[]> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
@@ -125,7 +130,8 @@ async function fetchPathsFromAi(
     }
     const json = (await res.json()) as { paths?: unknown };
     const normalized = normalizeAiPaths(json, profile);
-    if (!normalized.length) return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+    if (!normalized.length)
+      return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
     return normalized;
   } catch (e) {
     log.warn({ event: 'trajectory.ai.paths_fetch_error', err: String(e) });
@@ -135,7 +141,9 @@ async function fetchPathsFromAi(
   }
 }
 
-function stubPaths(profile: TrajectoryJobPayload['profileSnapshot']): AiPathInput[] {
+function stubPaths(
+  profile: TrajectoryJobPayload['profileSnapshot'],
+): AiPathInput[] {
   const role = profile.target_role || 'Senior IC';
   return [
     {
@@ -168,7 +176,7 @@ function stubPaths(profile: TrajectoryJobPayload['profileSnapshot']): AiPathInpu
 async function fetchMilestonesFromAi(
   catalogTrajectoryId: string,
   profile: TrajectoryJobPayload['profileSnapshot'],
-  correlationId?: string
+  correlationId?: string,
 ): Promise<AiMilestonesPayload | null> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
@@ -188,7 +196,10 @@ async function fetchMilestonesFromAi(
       signal: ctrl.signal,
     });
     if (!res.ok) {
-      log.warn({ event: 'trajectory.ai.milestones_http_error', status: res.status });
+      log.warn({
+        event: 'trajectory.ai.milestones_http_error',
+        status: res.status,
+      });
       return null;
     }
     const json = (await res.json()) as {
@@ -210,19 +221,23 @@ async function fetchMilestonesFromAi(
 
 async function persistMilestonesPayload(
   db: ReturnType<typeof getDb>,
-  riserTrajectoryId: string,
-  payload: AiMilestonesPayload
+  trajectoryRowId: string,
+  payload: AiMilestonesPayload,
 ): Promise<void> {
-  await db.delete(trajectoryStages).where(eq(trajectoryStages.riser_trajectory_id, riserTrajectoryId));
+  await db
+    .delete(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, trajectoryRowId));
 
   for (const st of payload.stages) {
+    const milestoneCount = st.milestones.length;
     const [stageRow] = await db
       .insert(trajectoryStages)
       .values({
-        riser_trajectory_id: riserTrajectoryId,
-        number: st.number,
+        trajectory_id: trajectoryRowId,
+        stage_number: st.number,
         name: st.name.slice(0, 200),
         timeline_label: st.timelineLabel.slice(0, 120),
+        milestone_count: milestoneCount,
       })
       .returning({ id: trajectoryStages.id });
     const sid = stageRow!.id;
@@ -232,11 +247,14 @@ async function persistMilestonesPayload(
       sortOrder += 1;
       await db.insert(trajectoryMilestones).values({
         stage_id: sid,
-        sort_order: m.sortOrder ?? sortOrder,
+        trajectory_id: trajectoryRowId,
+        milestone_order: m.sortOrder ?? sortOrder,
         name: m.name.slice(0, 200),
         description: m.description.slice(0, 2000),
         rationale: m.rationale.slice(0, 2000),
-        recommended_actions: (m.recommendedActions ?? []).map((s) => s.slice(0, 500)),
+        recommended_actions: (m.recommendedActions ?? []).map((s) =>
+          s.slice(0, 500),
+        ),
         career_value_inr: Math.max(0, Math.floor(m.careerValueInr)),
         status: 'not_started',
         completion_percent: 0,
@@ -247,14 +265,15 @@ async function persistMilestonesPayload(
       if (!nm) continue;
       await db.insert(trajectorySkills).values({
         stage_id: sid,
-        name: nm,
+        trajectory_id: trajectoryRowId,
+        skill_name: nm,
         status: 'pending',
       });
     }
   }
 
   await db
-    .update(riserTrajectories)
+    .update(careerTrajectories)
     .set({
       status: 'ready',
       generated_at: new Date(),
@@ -262,22 +281,25 @@ async function persistMilestonesPayload(
       this_week_actions_refresh_on: new Date(),
       updated_at: new Date(),
     })
-    .where(eq(riserTrajectories.id, riserTrajectoryId));
+    .where(eq(careerTrajectories.id, trajectoryRowId));
 }
 
 async function persistStubMilestones(
   db: ReturnType<typeof getDb>,
-  data: TrajectoryJobPayload
+  data: TrajectoryJobPayload,
 ): Promise<void> {
-  await db.delete(trajectoryStages).where(eq(trajectoryStages.riser_trajectory_id, data.riserTrajectoryId));
+  await db
+    .delete(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, data.trajectoryId));
 
   const [stage] = await db
     .insert(trajectoryStages)
     .values({
-      riser_trajectory_id: data.riserTrajectoryId,
-      number: 1,
+      trajectory_id: data.trajectoryId,
+      stage_number: 1,
       name: 'Foundation',
       timeline_label: '0-6 months',
+      milestone_count: 2,
     })
     .returning({ id: trajectoryStages.id });
 
@@ -285,7 +307,8 @@ async function persistStubMilestones(
   await db.insert(trajectoryMilestones).values([
     {
       stage_id: sid,
-      sort_order: 1,
+      trajectory_id: data.trajectoryId,
+      milestone_order: 1,
       name: 'Volunteer for tech lead on next project',
       description: 'Step up as tech lead on an upcoming project.',
       rationale: 'Builds leadership credibility.',
@@ -296,7 +319,8 @@ async function persistStubMilestones(
     },
     {
       stage_id: sid,
-      sort_order: 2,
+      trajectory_id: data.trajectoryId,
+      milestone_order: 2,
       name: 'Weekly 1:1s with two team members',
       description: 'Structured 1:1 habit for people management.',
       rationale: 'Predicts team health and EM readiness.',
@@ -307,8 +331,18 @@ async function persistStubMilestones(
   ]);
 
   await db.insert(trajectorySkills).values([
-    { stage_id: sid, name: 'People Management', status: 'pending' },
-    { stage_id: sid, name: 'Stakeholder Communication', status: 'pending' },
+    {
+      stage_id: sid,
+      trajectory_id: data.trajectoryId,
+      skill_name: 'People Management',
+      status: 'pending',
+    },
+    {
+      stage_id: sid,
+      trajectory_id: data.trajectoryId,
+      skill_name: 'Stakeholder Communication',
+      status: 'pending',
+    },
   ]);
 
   const detailsCache = {
@@ -325,21 +359,30 @@ async function persistStubMilestones(
       { skill: 'Product Thinking', acquiredPct: 70, etaLabel: '~1 month' },
     ],
     thisWeekActions: [
-      { action: 'Take on tech lead role', stageName: 'Foundation', stageNumber: 1 },
-      { action: 'Start 1-on-1s with 2 juniors', stageName: 'Foundation', stageNumber: 1 },
+      {
+        action: 'Take on tech lead role',
+        stageName: 'Foundation',
+        stageNumber: 1,
+      },
+      {
+        action: 'Start 1-on-1s with 2 juniors',
+        stageName: 'Foundation',
+        stageNumber: 1,
+      },
     ],
   };
 
   await db
-    .update(riserTrajectories)
+    .update(careerTrajectories)
     .set({
       status: 'ready',
       generated_at: new Date(),
       details_cache: detailsCache as unknown as Record<string, unknown>,
+      this_week_actions: detailsCache.thisWeekActions,
       this_week_actions_refresh_on: new Date(),
       updated_at: new Date(),
     })
-    .where(eq(riserTrajectories.id, data.riserTrajectoryId));
+    .where(eq(careerTrajectories.id, data.trajectoryId));
 }
 
 function assertWithinDeadline(startedAt: number): void {
@@ -348,12 +391,18 @@ function assertWithinDeadline(startedAt: number): void {
   }
 }
 
-export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<void> {
+export async function processTrajectoryJob(
+  data: TrajectoryJobPayload,
+): Promise<void> {
   const jobStarted = Date.now();
   const db = getDb();
   await db
     .update(trajectoryGenerationJobs)
-    .set({ status: 'processing', started_at: new Date(), updated_at: new Date() })
+    .set({
+      status: 'processing',
+      started_at: new Date(),
+      updated_at: new Date(),
+    })
     .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
 
   const retryingTimer = setTimeout(() => {
@@ -387,11 +436,19 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
         pct: 40,
       });
 
-      const pathPayloads = await fetchPathsFromAi(data.profileSnapshot, data.correlationId);
+      const pathPayloads = await fetchPathsFromAi(
+        data.profileSnapshot,
+        data.correlationId,
+      );
       assertWithinDeadline(jobStarted);
       await db
         .delete(trajectoryPathOptions)
-        .where(eq(trajectoryPathOptions.riser_trajectory_id, data.riserTrajectoryId));
+        .where(
+          and(
+            eq(trajectoryPathOptions.user_id, data.userId),
+            eq(trajectoryPathOptions.generation_id, data.generationUuid),
+          ),
+        );
 
       let bestIdx = pathPayloads.findIndex((p) => p.isBestMatch);
       if (bestIdx < 0) bestIdx = 0;
@@ -402,7 +459,7 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
         const [row] = await db
           .insert(trajectoryPathOptions)
           .values({
-            riser_trajectory_id: data.riserTrajectoryId,
+            user_id: data.userId,
             generation_id: data.generationUuid,
             path_name: p.pathName,
             match_score_pct: p.matchScorePct,
@@ -412,7 +469,7 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
             timeline_label: p.timelineLabel,
             skill_gap_count: p.skillGapCount,
             effort_level: p.effortLevel,
-            why_this_path: p.whyThisPath ?? null,
+            why_this_path: p.whyThisPath ?? '',
             is_selected: false,
             catalog_trajectory_id: p.catalogTrajectoryId ?? null,
           })
@@ -420,7 +477,12 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
         inserted.push({ id: row!.id });
       }
 
-      const pathsForSse = buildPathOptionsForSse(inserted, pathPayloads, bestIdx, genIdStr);
+      const pathsForSse = buildPathOptionsForSse(
+        inserted,
+        pathPayloads,
+        bestIdx,
+        genIdStr,
+      );
 
       await publishTrajectoryGen(data.userId, {
         type: 'paths_ready',
@@ -431,7 +493,11 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
 
       await db
         .update(trajectoryGenerationJobs)
-        .set({ status: 'completed', updated_at: new Date(), last_event_at: new Date() })
+        .set({
+          status: 'completed',
+          updated_at: new Date(),
+          last_event_at: new Date(),
+        })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
     } else if (data.kind === 'generate_milestones') {
       assertWithinDeadline(jobStarted);
@@ -456,12 +522,16 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
 
       const aiPayload =
         catalogId != null
-          ? await fetchMilestonesFromAi(catalogId, data.profileSnapshot, data.correlationId)
+          ? await fetchMilestonesFromAi(
+              catalogId,
+              data.profileSnapshot,
+              data.correlationId,
+            )
           : null;
       assertWithinDeadline(jobStarted);
 
       if (aiPayload?.stages?.length) {
-        await persistMilestonesPayload(db, data.riserTrajectoryId, aiPayload);
+        await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
       } else {
         await persistStubMilestones(db, data);
       }
@@ -470,19 +540,27 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
         type: 'complete',
         jobId: data.publicJobId,
         generationId: genIdStr,
-        trajectoryId: formatTrajectoryId(data.riserTrajectoryId),
+        trajectoryId: formatTrajectoryId(data.trajectoryId),
       });
 
       await db
         .update(trajectoryGenerationJobs)
-        .set({ status: 'completed', updated_at: new Date(), last_event_at: new Date() })
+        .set({
+          status: 'completed',
+          updated_at: new Date(),
+          last_event_at: new Date(),
+        })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
     }
 
     clearTimeout(retryingTimer);
   } catch (err) {
     clearTimeout(retryingTimer);
-    log.error({ event: 'trajectory.job.error', err: String(err), jobId: data.publicJobId });
+    log.error({
+      event: 'trajectory.job.error',
+      err: String(err),
+      jobId: data.publicJobId,
+    });
     const db2 = getDb();
     const [row] = await db2
       .update(trajectoryGenerationJobs)
@@ -515,7 +593,8 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
         type: 'escalated',
         jobId: data.publicJobId,
         generationId: genIdStr,
-        message: "We've saved your profile and will email you when your trajectory is ready.",
+        message:
+          "We've saved your profile and will email you when your trajectory is ready.",
       });
       return;
     }
@@ -530,15 +609,17 @@ export async function processTrajectoryJob(data: TrajectoryJobPayload): Promise<
       errorCode: errCode,
       retryable: true,
     });
-    await markRiserTrajectoryFailed(data.riserTrajectoryId);
+    await markCareerTrajectoryFailed(data.trajectoryId);
     throw err;
   }
 }
 
-async function markRiserTrajectoryFailed(riserTrajectoryId: string): Promise<void> {
+async function markCareerTrajectoryFailed(
+  trajectoryRowId: string,
+): Promise<void> {
   const db = getDb();
   await db
-    .update(riserTrajectories)
+    .update(careerTrajectories)
     .set({ status: 'failed', updated_at: new Date() })
-    .where(eq(riserTrajectories.id, riserTrajectoryId));
+    .where(eq(careerTrajectories.id, trajectoryRowId));
 }

@@ -3,26 +3,87 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
 export const sessionStatusEnum = pgEnum('session_status', [
-  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
-  'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
+  'PENDING',
+  'ACCEPTED',
+  'SCHEDULED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELLED',
+  'EXPIRED',
+  'NO_SHOW',
 ]);
 
 export const consentPurposeEnum = pgEnum('consent_purpose', [
-  'onboarding', 'marketing', 'analytics',
+  'onboarding',
+  'marketing',
+  'analytics',
 ]);
 
 export const verificationStatusEnum = pgEnum('verification_status_state', [
-  'pending', 'approved', 'rejected',
+  'pending',
+  'approved',
+  'rejected',
+]);
+
+export const trajectoryStatusEnum = pgEnum('trajectory_status', [
+  'generating',
+  'ready',
+  'failed',
+  'archived',
+]);
+
+export const effortLevelEnum = pgEnum('effort_level', [
+  'low',
+  'medium',
+  'high',
+  'very_high',
+]);
+
+export const milestoneStatusEnum = pgEnum('milestone_status', [
+  'not_started',
+  'in_progress',
+  'done',
+  'already_known',
+  'not_relevant',
+]);
+
+export const skillStatusEnum = pgEnum('skill_status', ['pending', 'acquired']);
+
+export const trajectoryJobKindEnum = pgEnum('trajectory_job_kind', [
+  'generate_paths',
+  'generate_milestones',
+  'refine',
+]);
+
+export const trajectoryJobStatusEnum = pgEnum('trajectory_job_status', [
+  'queued',
+  'processing',
+  'completed',
+  'failed',
+  'escalated',
 ]);
 
 export const auditActionEnum = pgEnum('audit_action', [
-  'USER_CREATED', 'USER_UPDATED', 'USER_DELETED',
-  'VERIFICATION_SUBMITTED', 'VERIFICATION_APPROVED', 'VERIFICATION_REJECTED',
-  'SESSION_CREATED', 'SESSION_ACCEPTED', 'SESSION_CANCELLED', 'SESSION_COMPLETED',
-  'CONSENT_GIVEN', 'CONSENT_WITHDRAWN',
+  'USER_CREATED',
+  'USER_UPDATED',
+  'USER_DELETED',
+  'VERIFICATION_SUBMITTED',
+  'VERIFICATION_APPROVED',
+  'VERIFICATION_REJECTED',
+  'SESSION_CREATED',
+  'SESSION_ACCEPTED',
+  'SESSION_CANCELLED',
+  'SESSION_COMPLETED',
+  'CONSENT_GIVEN',
+  'CONSENT_WITHDRAWN',
   'ADMIN_ACTION',
   // Sprint 2: auth event audit trail (SOC 2)
-  'SIGN_IN', 'SIGN_OUT', 'SIGN_UP', 'TOKEN_REFRESH', 'AUTH_FAILURE',
+  'SIGN_IN',
+  'SIGN_OUT',
+  'SIGN_UP',
+  'TOKEN_REFRESH',
+  'AUTH_FAILURE',
   // Sprint 3 (spec 007): cross-provider link audit trail
-  'ACCOUNT_LINKED', 'LINK_ATTEMPTED',
+  'ACCOUNT_LINKED',
+  'LINK_ATTEMPTED',
 ]);

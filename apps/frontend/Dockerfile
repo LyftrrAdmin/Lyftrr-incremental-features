@@ -20,7 +20,6 @@ ARG NEXT_PUBLIC_BACKEND_URL
 ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-# Next.js inlines NEXT_PUBLIC_* at build time — must match runtime env (see compose build.args + deploy --env-file).
 ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL
@@ -36,25 +35,13 @@ RUN npm run build
 # Standalone output nests the app under apps/<workspace>/ when Next lives in a monorepo (see .next/standalone/apps/frontend/server.js).
 FROM node:20-alpine
 WORKDIR /app
-# Builder-stage ENV is not inherited — Next's server still reads these at runtime (Clerk, config.parse).
-ARG NEXT_PUBLIC_BACKEND_URL
-ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL
-ARG NEXT_PUBLIC_CLERK_SIGN_UP_URL
-ARG NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
-ENV NODE_ENV=production \
-  NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL \
-  NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
-  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
-  NEXT_PUBLIC_CLERK_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_SIGN_IN_URL \
-  NEXT_PUBLIC_CLERK_SIGN_UP_URL=$NEXT_PUBLIC_CLERK_SIGN_UP_URL \
-  NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
+ENV NODE_ENV=production
 
+# Monorepo standalone: Next.js preserves the directory structure from outputFileTracingRoot,
+# so server.js lands at apps/frontend/server.js — static and public must match that path.
 COPY --from=builder /repo/apps/frontend/.next/standalone ./
 COPY --from=builder /repo/apps/frontend/.next/static ./apps/frontend/.next/static
 COPY --from=builder /repo/apps/frontend/public ./apps/frontend/public
 
 EXPOSE 3000
-WORKDIR /app/apps/frontend
-CMD ["node", "server.js"]
+CMD ["node", "apps/frontend/server.js"]

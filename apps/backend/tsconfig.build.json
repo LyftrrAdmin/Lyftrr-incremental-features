@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "rootDir": "./src",
     "paths": {
       "@lyftrr/auth": ["dist/libs/auth"],
       "@lyftrr/types": ["dist/libs/types"],

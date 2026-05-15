@@ -1,8 +1,10 @@
-import { Worker } from 'bullmq';
 import type { ConnectionOptions } from 'bullmq';
+import { Worker } from 'bullmq';
 import pino from 'pino';
 import type { TrajectoryJobPayload } from './trajectory.queue';
 import { processTrajectoryJob } from '../services/trajectory-job-processor';
+
+export { getTrajectoryQueue } from './trajectory.queue';
 
 const log = pino({
   level: process.env['LOG_LEVEL'] ?? 'info',
@@ -27,19 +29,35 @@ export function startTrajectoryWorker(): Worker<TrajectoryJobPayload> {
   const worker = new Worker<TrajectoryJobPayload>(
     'trajectory_jobs',
     async (job) => {
-      const t0 = Date.now();
-      log.info({
-        event: 'trajectory.job.processing',
+      const payload = job.data as TrajectoryJobPayload | undefined;
+      if (
+        payload &&
+        typeof payload.kind === 'string' &&
+        (payload.kind === 'generate_paths' ||
+          payload.kind === 'generate_milestones' ||
+          payload.kind === 'refine')
+      ) {
+        const t0 = Date.now();
+        log.info({
+          event: 'trajectory.job.processing',
+          jobId: job.id,
+          userId: payload.userId,
+          kind: payload.kind,
+        });
+        await processTrajectoryJob(payload);
+        log.info({
+          event: 'trajectory.job.completed',
+          jobId: job.id,
+          userId: payload.userId,
+          durationMs: Date.now() - t0,
+        });
+        return;
+      }
+
+      log.warn({
+        event: 'trajectory.job.skipped_legacy_payload',
         jobId: job.id,
-        userId: job.data.userId,
-        kind: job.data.kind,
-      });
-      await processTrajectoryJob(job.data);
-      log.info({
-        event: 'trajectory.job.completed',
-        jobId: job.id,
-        userId: job.data.userId,
-        durationMs: Date.now() - t0,
+        reason: 'expected_trajectory_queue_payload_with_kind',
       });
     },
     {
@@ -47,7 +65,7 @@ export function startTrajectoryWorker(): Worker<TrajectoryJobPayload> {
       concurrency: 2,
       lockDuration: 180_000,
       stalledInterval: 60_000,
-    }
+    },
   );
 
   worker.on('failed', (job, err) => {

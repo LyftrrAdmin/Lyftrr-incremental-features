@@ -1,22 +1,60 @@
 import { eq } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
-import { profiles, learningPreferences, availabilityPreferences, serviceOfferings, verificationStatus, users } from '../db/schema';
+import {
+  profiles,
+  learningPreferences,
+  availabilityPreferences,
+  serviceOfferings,
+  verificationStatus,
+  users,
+} from '../db/schema';
 import { requireConsent, ConsentRequiredError } from './consent.service';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
+import type {
+  RiserStepData,
+  LifterStepData,
+  ServiceOfferingInput,
+} from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
 export { ConsentRequiredError };
 export { requireConsent };
+
+type RiserPersistenceInput = RiserStepData & {
+  years_experience?: number;
+  resume_parsed?: boolean;
+  skills?: string[];
+  current_skills?: string[];
+};
+
+function normalizeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is string =>
+      typeof item === 'string' && item.trim().length > 0,
+  );
+}
+
+function getRiserSkills(data: RiserPersistenceInput): string[] {
+  const currentSkills = normalizeStringArray(data.current_skills);
+  if (currentSkills.length > 0) return currentSkills;
+  return normalizeStringArray(data.skills);
+}
+
+function getResumeParsedFlag(data: RiserPersistenceInput): boolean {
+  return data.resume_parsed ?? Boolean(data.resume_url);
+}
 
 // ─── Riser onboarding ────────────────────────────────────────────────────────
 
 export async function completeRiserOnboarding(
   db: DrizzleDB,
   userId: string,
-  data: RiserStepData,
+  data: RiserPersistenceInput,
   adapter: AuthAdapter,
 ): Promise<void> {
   await requireConsent(db, userId, 'onboarding');
+  const riserSkills = getRiserSkills(data);
+  const resumeParsed = getResumeParsedFlag(data);
 
   await db.transaction(async (tx) => {
     await tx
@@ -25,13 +63,14 @@ export async function completeRiserOnboarding(
         user_id: userId,
         current_role: data.current_role ?? null,
         current_company: data.current_company ?? null,
+        years_experience: data.years_experience ?? null,
         target_role: data.target_role ?? null,
         target_timeline: data.target_timeline ?? null,
         career_ambition: data.career_ambition ?? null,
         industry: data.industry ?? null,
         professional_function: data.professional_function ?? null,
-        resume_parsed: data.resume_url ? true : false,
-        skills: data.current_skills ?? [],
+        resume_parsed: resumeParsed,
+        skills: riserSkills,
         // skills_to_develop: NOT set here — AI-populated by Sprint 6 only
       })
       .onConflictDoUpdate({
@@ -39,13 +78,17 @@ export async function completeRiserOnboarding(
         set: {
           current_role: data.current_role ?? null,
           current_company: data.current_company ?? null,
+          years_experience: data.years_experience ?? null,
           target_role: data.target_role ?? null,
           target_timeline: data.target_timeline ?? null,
           career_ambition: data.career_ambition ?? null,
           industry: data.industry ?? null,
           professional_function: data.professional_function ?? null,
-          resume_parsed: data.resume_url ? true : false,
-          skills: data.current_skills ?? [],
+          resume_parsed: resumeParsed,
+          skills: riserSkills,
+          riser_draft: null,
+          riser_draft_step: null,
+          draft_last_updated: null,
         },
       });
 
@@ -75,9 +118,11 @@ export async function completeRiserOnboarding(
 export async function completeBothRiserPhase(
   db: DrizzleDB,
   userId: string,
-  data: RiserStepData,
+  data: RiserPersistenceInput,
 ): Promise<void> {
   await requireConsent(db, userId, 'onboarding');
+  const riserSkills = getRiserSkills(data);
+  const resumeParsed = getResumeParsedFlag(data);
 
   await db.transaction(async (tx) => {
     await tx
@@ -86,26 +131,31 @@ export async function completeBothRiserPhase(
         user_id: userId,
         current_role: data.current_role ?? null,
         current_company: data.current_company ?? null,
+        years_experience: data.years_experience ?? null,
         target_role: data.target_role ?? null,
         target_timeline: data.target_timeline ?? null,
         career_ambition: data.career_ambition ?? null,
         industry: data.industry ?? null,
         professional_function: data.professional_function ?? null,
-        resume_parsed: data.resume_url ? true : false,
-        skills: data.current_skills ?? [],
+        resume_parsed: resumeParsed,
+        skills: riserSkills,
       })
       .onConflictDoUpdate({
         target: profiles.user_id,
         set: {
           current_role: data.current_role ?? null,
           current_company: data.current_company ?? null,
+          years_experience: data.years_experience ?? null,
           target_role: data.target_role ?? null,
           target_timeline: data.target_timeline ?? null,
           career_ambition: data.career_ambition ?? null,
           industry: data.industry ?? null,
           professional_function: data.professional_function ?? null,
-          resume_parsed: data.resume_url ? true : false,
-          skills: data.current_skills ?? [],
+          resume_parsed: resumeParsed,
+          skills: riserSkills,
+          riser_draft: null,
+          riser_draft_step: null,
+          draft_last_updated: null,
         },
       });
 
@@ -142,12 +192,18 @@ export async function getBothPrefilledData(
   userId: string,
 ): Promise<{ current_role: string | null; current_company: string | null }> {
   const rows = await db
-    .select({ current_role: profiles.current_role, current_company: profiles.current_company })
+    .select({
+      current_role: profiles.current_role,
+      current_company: profiles.current_company,
+    })
     .from(profiles)
     .where(eq(profiles.user_id, userId));
 
   if (rows.length === 0) return { current_role: null, current_company: null };
-  return { current_role: rows[0].current_role ?? null, current_company: rows[0].current_company ?? null };
+  return {
+    current_role: rows[0].current_role ?? null,
+    current_company: rows[0].current_company ?? null,
+  };
 }
 
 // ─── Lifter onboarding ────────────────────────────────────────────────────────
@@ -189,6 +245,9 @@ export async function completeLifterOnboarding(
           expertise_areas: data.expertise_areas ?? [],
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
+          lifter_draft: null,
+          lifter_draft_step: null,
+          draft_last_updated: null,
         },
       });
 
@@ -221,7 +280,7 @@ export async function completeLifterOnboarding(
         price_inr: offering.price_inr,
         description: offering.description,
         delivery_format: offering.delivery_format,
-      }))
+      })),
     );
 
     // Create verification record

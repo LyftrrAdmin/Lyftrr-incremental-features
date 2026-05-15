@@ -11,7 +11,7 @@ export interface TrajectoryJobPayload {
   userId: string;
   publicJobId: string;
   generationUuid: string;
-  riserTrajectoryId: string;
+  trajectoryId: string;
   kind: 'generate_paths' | 'generate_milestones' | 'refine';
   correlationId?: string;
   pathOptionId?: string;
@@ -58,7 +58,7 @@ export function getTrajectoryQueue(): Queue<TrajectoryJobPayload> {
 
 export async function enqueueTrajectoryJob(
   data: TrajectoryJobPayload,
-  bullMqJobId: string
+  bullMqJobId: string,
 ): Promise<void> {
   const queue = getTrajectoryQueue();
   await queue.add('trajectory', data, {

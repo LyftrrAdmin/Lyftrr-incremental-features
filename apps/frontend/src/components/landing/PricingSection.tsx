@@ -1,34 +1,17 @@
 "use client";
 
 import { useState } from "react";
-// eslint-disable-next-line no-restricted-imports
-import { useSignIn } from "@clerk/nextjs/legacy";
+import { useRouter } from "next/navigation";
 import { PRICING_TIERS } from "../../config/pricing";
-import { encodePlanInState } from "../../lib/plan-selection";
 import { AnimateIn } from "../ui/AnimateIn";
-import type { PlanTier } from "@lyftrr/types";
-
-function generateNonce(): string {
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
 
 export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
-  const { signIn, isLoaded } = useSignIn();
+  const router = useRouter();
 
-  async function handleCta(tierId: string) {
-    if (!isLoaded || !signIn) return;
-    const nonce = generateNonce();
-    const tier = tierId === "discover" ? null : (tierId as PlanTier);
-    const state = tier ? encodePlanInState(nonce, tier) : nonce;
-    const origin = window.location.origin;
-    const redirectUrl = `${origin}/sso-callback`;
-    const redirectUrlComplete = `${origin}/sso-callback?next=/home&state=${encodeURIComponent(state)}`;
-    await signIn.authenticateWithRedirect({
-      strategy: "oauth_google",
-      redirectUrl,
-      redirectUrlComplete,
-    });
+  function handleCta(tierId: string) {
+    const url = tierId === "discover" ? "/auth" : `/auth?plan=${tierId}`;
+    router.push(url);
   }
 
   return (

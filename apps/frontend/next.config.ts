@@ -30,7 +30,7 @@ function productionContentSecurityPolicy(): string {
     "default-src 'self'",
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    "img-src 'self' data: blob: https: https://img.clerk.com",
     "font-src 'self' data:",
     `connect-src ${connectParts.join(" ")}`,
     "frame-src 'self' https://*.clerk.com https://*.clerk.accounts.dev https://challenges.cloudflare.com",
@@ -43,6 +43,7 @@ function productionContentSecurityPolicy(): string {
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingRoot: path.resolve(__dirname, "../.."),
   turbopack: {
     root: path.resolve(__dirname, "../.."),
   },

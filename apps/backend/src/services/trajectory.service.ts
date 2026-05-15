@@ -1,9 +1,9 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
-  lifterLegacyTrajectories,
+  legacyTrajectories,
   profiles,
-  riserTrajectories,
+  careerTrajectories,
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
@@ -45,7 +45,11 @@ type SkillStatus = z.infer<typeof skillStatusSchema>;
 
 export async function loadProfileSnapshot(userId: string) {
   const db = getDb();
-  const [p] = await db.select().from(profiles).where(eq(profiles.user_id, userId)).limit(1);
+  const [p] = await db
+    .select()
+    .from(profiles)
+    .where(eq(profiles.user_id, userId))
+    .limit(1);
   if (!p) {
     return {
       current_role: '',
@@ -74,35 +78,39 @@ export async function postGenerate(userId: string, correlationId?: string) {
   const profile = await loadProfileSnapshot(userId);
   const [existing] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, userId))
     .limit(1);
 
   let trajId: string;
+  const genUuid = newGenerationUuid();
   if (!existing) {
     const [ins] = await db
-      .insert(riserTrajectories)
-      .values({ user_id: userId, status: 'generating' })
-      .returning({ id: riserTrajectories.id });
+      .insert(careerTrajectories)
+      .values({ user_id: userId, status: 'generating', generation_id: genUuid })
+      .returning({ id: careerTrajectories.id });
     trajId = ins!.id;
   } else {
     trajId = existing.id;
     await db
-      .update(riserTrajectories)
-      .set({ status: 'generating', updated_at: new Date() })
-      .where(eq(riserTrajectories.id, trajId));
+      .update(careerTrajectories)
+      .set({
+        status: 'generating',
+        generation_id: genUuid,
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, trajId));
     await db
       .delete(trajectoryPathOptions)
-      .where(eq(trajectoryPathOptions.riser_trajectory_id, trajId));
+      .where(eq(trajectoryPathOptions.user_id, userId));
   }
 
-  const genUuid = newGenerationUuid();
   const publicJobId = formatJobId();
 
   await db.insert(trajectoryGenerationJobs).values({
     public_job_id: publicJobId,
     generation_id: genUuid,
-    riser_trajectory_id: trajId,
+    trajectory_id: trajId,
     user_id: userId,
     kind: 'generate_paths',
     status: 'queued',
@@ -123,46 +131,67 @@ export async function postGenerate(userId: string, correlationId?: string) {
       userId,
       publicJobId,
       generationUuid: genUuid,
-      riserTrajectoryId: trajId,
+      trajectoryId: trajId,
       kind: 'generate_paths',
       correlationId,
       profileSnapshot: profile,
     },
-    bullMqJobIdFromPublicJobId(publicJobId)
+    bullMqJobIdFromPublicJobId(publicJobId),
   );
 
-  return { publicJobId, genUuid, estimatedSeconds: 35, riserTrajectoryId: trajId };
+  return {
+    publicJobId,
+    genUuid,
+    estimatedSeconds: 35,
+    trajectoryId: trajId,
+  };
 }
 
 export async function getPathsResponse(userId: string) {
   const db = getDb();
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, userId))
     .limit(1);
   if (!rt) {
-    return { generationId: null, status: 'generating' as const, paths: [] as PathOpt[] };
+    return {
+      generationId: null,
+      status: 'generating' as const,
+      paths: [] as PathOpt[],
+    };
   }
-  const paths = await db
-    .select()
-    .from(trajectoryPathOptions)
-    .where(eq(trajectoryPathOptions.riser_trajectory_id, rt.id));
+  const paths = rt.generation_id
+    ? await db
+        .select()
+        .from(trajectoryPathOptions)
+        .where(
+          and(
+            eq(trajectoryPathOptions.user_id, userId),
+            eq(trajectoryPathOptions.generation_id, rt.generation_id),
+          ),
+        )
+    : [];
 
   if (paths.length === 0) {
     return {
       generationId: null,
-      status: rt.status === 'failed' ? ('failed' as const) : ('generating' as const),
+      status:
+        rt.status === 'failed' ? ('failed' as const) : ('generating' as const),
       paths: [] as PathOpt[],
     };
   }
   const genId = paths[0]!.generation_id;
   const pathDtos: PathOpt[] = paths.map((r) => mapTrajectoryPathOptionRow(r));
-  return { generationId: formatGenerationId(genId), status: 'ready' as const, paths: pathDtos };
+  return {
+    generationId: formatGenerationId(genId),
+    status: 'ready' as const,
+    paths: pathDtos,
+  };
 }
 
 export function mapTrajectoryPathOptionRow(
-  r: typeof trajectoryPathOptions.$inferSelect
+  r: typeof trajectoryPathOptions.$inferSelect,
 ): PathOpt {
   const dto: PathOpt = {
     id: formatPathOptionId(r.id),
@@ -184,13 +213,16 @@ export function mapTrajectoryPathOptionRow(
 }
 
 /** Same shape as AI/stub payloads before IDs are assigned (used by worker + SSE). */
-export type TrajectoryPathOptionInsertFields = Omit<PathOpt, 'id' | 'generationId'>;
+export type TrajectoryPathOptionInsertFields = Omit<
+  PathOpt,
+  'id' | 'generationId'
+>;
 
 export function buildPathOptionsForSse(
   inserted: { id: string }[],
   pathPayloads: TrajectoryPathOptionInsertFields[],
   bestIdx: number,
-  genIdStr: string
+  genIdStr: string,
 ): PathOpt[] {
   return inserted.map((row, i) => {
     const p = pathPayloads[i]!;
@@ -232,8 +264,8 @@ export async function selectPath(userId: string, pathExternalId: string) {
 
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, userId))
     .limit(1);
   if (!rt) throw new Error('no_trajectory');
 
@@ -241,7 +273,10 @@ export async function selectPath(userId: string, pathExternalId: string) {
     .select()
     .from(trajectoryPathOptions)
     .where(
-      and(eq(trajectoryPathOptions.id, pathId), eq(trajectoryPathOptions.riser_trajectory_id, rt.id))
+      and(
+        eq(trajectoryPathOptions.id, pathId),
+        eq(trajectoryPathOptions.user_id, userId),
+      ),
     )
     .limit(1);
   if (!opt) throw new Error('path_not_found');
@@ -249,16 +284,16 @@ export async function selectPath(userId: string, pathExternalId: string) {
   await db
     .update(trajectoryPathOptions)
     .set({ is_selected: false })
-    .where(eq(trajectoryPathOptions.riser_trajectory_id, rt.id));
+    .where(eq(trajectoryPathOptions.user_id, userId));
   await db
     .update(trajectoryPathOptions)
     .set({ is_selected: true })
     .where(eq(trajectoryPathOptions.id, pathId));
 
   await db
-    .update(riserTrajectories)
+    .update(careerTrajectories)
     .set({
-      selected_path_option_id: pathId,
+      selected_path_id: pathId,
       status: 'generating',
       path_name: opt.path_name,
       match_score_pct: opt.match_score_pct,
@@ -267,14 +302,14 @@ export async function selectPath(userId: string, pathExternalId: string) {
       timeline_label: opt.timeline_label,
       updated_at: new Date(),
     })
-    .where(eq(riserTrajectories.id, rt.id));
+    .where(eq(careerTrajectories.id, rt.id));
 
   const genUuid = opt.generation_id;
   const publicJobId = formatJobId();
   await db.insert(trajectoryGenerationJobs).values({
     public_job_id: publicJobId,
     generation_id: genUuid,
-    riser_trajectory_id: rt.id,
+    trajectory_id: rt.id,
     user_id: userId,
     kind: 'generate_milestones',
     status: 'queued',
@@ -297,15 +332,18 @@ export async function selectPath(userId: string, pathExternalId: string) {
       userId,
       publicJobId,
       generationUuid: genUuid,
-      riserTrajectoryId: rt.id,
+      trajectoryId: rt.id,
       kind: 'generate_milestones',
       pathOptionId: pathId,
       profileSnapshot: profile,
     },
-    bullMqJobIdFromPublicJobId(publicJobId)
+    bullMqJobIdFromPublicJobId(publicJobId),
   );
 
-  return { selectedPathId: formatPathOptionId(pathId), trajectoryStatus: 'generating' as const };
+  return {
+    selectedPathId: formatPathOptionId(pathId),
+    trajectoryStatus: 'generating' as const,
+  };
 }
 
 async function refinementLogDates(userId: string): Promise<Date[]> {
@@ -317,19 +355,21 @@ async function refinementLogDates(userId: string): Promise<Date[]> {
   return rows.map((r) => r.created_at);
 }
 
-export async function getRefinementStatusDto(ctx: TrajectoryAuthContext): Promise<RefinementStatus> {
+export async function getRefinementStatusDto(
+  ctx: TrajectoryAuthContext,
+): Promise<RefinementStatus> {
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
   const db = getDb();
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, ctx.userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   const dates = await refinementLogDates(ctx.userId);
   return buildRefinementStatus({
     plan,
-    isFirstRefinement: rt?.is_first_refinement ?? true,
+    isFirstRefinement: !Boolean(rt?.is_first_refinement_used),
     lastRefinedAt: rt?.last_refined_at ?? null,
     refinementLogDates: dates,
   });
@@ -343,20 +383,29 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
 
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, ctx.userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
 
   const pathsRaw = rt
-    ? await db
-        .select()
-        .from(trajectoryPathOptions)
-        .where(eq(trajectoryPathOptions.riser_trajectory_id, rt.id))
+    ? rt.generation_id
+      ? await db
+          .select()
+          .from(trajectoryPathOptions)
+          .where(
+            and(
+              eq(trajectoryPathOptions.user_id, ctx.userId),
+              eq(trajectoryPathOptions.generation_id, rt.generation_id),
+            ),
+          )
+      : []
     : [];
-  const pathOptions: PathOpt[] = pathsRaw.map((r) => mapTrajectoryPathOptionRow(r));
-  const pathOptionsOut = rt?.selected_path_option_id ? [] : pathOptions;
+  const pathOptions: PathOpt[] = pathsRaw.map((r) =>
+    mapTrajectoryPathOptionRow(r),
+  );
+  const pathOptionsOut = rt?.selected_path_id ? [] : pathOptions;
 
-  if (!rt || (rt.status === 'generating' && !rt.selected_path_option_id)) {
+  if (!rt || (rt.status === 'generating' && !rt.selected_path_id)) {
     return {
       trajectory: null,
       pathOptions: pathOptionsOut,
@@ -368,8 +417,8 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
   const stages = await db
     .select()
     .from(trajectoryStages)
-    .where(eq(trajectoryStages.riser_trajectory_id, rt.id))
-    .orderBy(asc(trajectoryStages.number));
+    .where(eq(trajectoryStages.trajectory_id, rt.id))
+    .orderBy(asc(trajectoryStages.stage_number));
 
   type StageDto = {
     id: string;
@@ -400,7 +449,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       .select()
       .from(trajectoryMilestones)
       .where(eq(trajectoryMilestones.stage_id, st.id))
-      .orderBy(asc(trajectoryMilestones.sort_order));
+      .orderBy(asc(trajectoryMilestones.milestone_order));
     const sk = await db
       .select()
       .from(trajectorySkills)
@@ -408,19 +457,22 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     allMilestones.push(...ms);
     allSkills.push(...sk);
     const scp = stageCompletionPct(
-      ms.map((m) => ({ status: m.status, completionPercent: m.completion_percent }))
+      ms.map((m) => ({
+        status: m.status,
+        completionPercent: m.completion_percent,
+      })),
     );
     stageDtos.push({
       id: st.id,
-      number: st.number,
+      number: st.stage_number,
       name: st.name,
       timelineLabel: st.timeline_label,
       milestoneCount: ms.length,
-      skills: sk.map((s) => ({ name: s.name, status: s.status })),
+      skills: sk.map((s) => ({ name: s.skill_name, status: s.status })),
       milestones: ms.map((m) => ({
         id: formatMilestoneId(m.id),
         name: m.name,
-        description: m.description,
+        description: m.description ?? '',
         recommendedActions: (m.recommended_actions as string[]) ?? [],
         rationale: m.rationale,
         careerValueInr: m.career_value_inr,
@@ -431,22 +483,31 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     });
   }
 
-  const trajProg = trajectoryProgressPct(stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })));
+  const trajProg = trajectoryProgressPct(
+    stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
+  );
   const stats = aggregateTrajectoryStats({
     milestones: allMilestones.map((m) => ({ status: m.status })),
     skills: allSkills.map((s) => ({ status: s.status })),
   });
 
   const details = (rt.details_cache as Record<string, unknown> | null) ?? {};
-  const skillGaps = (details.skillGaps as { name: string; criticality: string }[] | undefined) ?? [];
+  const skillGaps =
+    (details.skillGaps as
+      | { name: string; criticality: string }[]
+      | undefined) ?? [];
   const yearByYear =
-    (details.yearByYear as { label: string; salaryLpa: string; growthPct: number }[] | undefined) ?? [];
+    (details.yearByYear as
+      | { label: string; salaryLpa: string; growthPct: number }[]
+      | undefined) ?? [];
   const skillProgress =
-    (details.skillProgress as { skill: string; acquiredPct: number; etaLabel: string }[] | undefined) ??
-    [];
+    (details.skillProgress as
+      | { skill: string; acquiredPct: number; etaLabel: string }[]
+      | undefined) ?? [];
   const thisWeekActions =
-    (details.thisWeekActions as { action: string; stageName: string; stageNumber: number }[] | undefined) ??
-    [];
+    (details.thisWeekActions as
+      | { action: string; stageName: string; stageNumber: number }[]
+      | undefined) ?? [];
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -454,8 +515,8 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       ? {
           id: formatTrajectoryId(rt.id),
           userId: ctx.userId,
-          selectedPathId: rt.selected_path_option_id
-            ? formatPathOptionId(rt.selected_path_option_id)
+          selectedPathId: rt.selected_path_id
+            ? formatPathOptionId(rt.selected_path_id)
             : formatPathOptionId(pathsRaw[0]?.id ?? rt.id),
           pathName: rt.path_name ?? '',
           matchScorePct: rt.match_score_pct ?? 0,
@@ -475,14 +536,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           skillProgress: skillProgress.slice(0, 3),
           thisWeekActions: thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
-            rt.this_week_actions_refresh_on?.toISOString() ?? new Date().toISOString(),
+            rt.this_week_actions_refresh_on?.toISOString() ??
+            new Date().toISOString(),
           stages: stageDtos.map(({ _stagePct: _a, ...rest }) => rest),
           detailedInsights:
             isGated || (skillGaps.length === 0 && yearByYear.length === 0)
               ? undefined
               : { skillGaps, yearByYear },
           isGated,
-          upgradeCtaText: isGated ? 'Upgrade to Rise for full trajectory insights.' : null,
+          upgradeCtaText: isGated
+            ? 'Upgrade to Rise for full trajectory insights.'
+            : null,
           trajectoryProgressPct: trajProg,
         }
       : null;
@@ -508,7 +572,9 @@ function parseMilestoneExternalId(id: string): string | null {
 
 function assertRefinementAllowed(status: RefinementStatus): void {
   if (!status.canRefine) {
-    throw new CooldownActiveError(status.nextRefineAt ?? new Date().toISOString());
+    throw new CooldownActiveError(
+      status.nextRefineAt ?? new Date().toISOString(),
+    );
   }
 }
 
@@ -520,7 +586,7 @@ export async function refineTrajectory(
     stageOrder?: string[];
     skillPriorities?: { skill: string; priority: string }[];
     resetToOriginal?: boolean;
-  }
+  },
 ) {
   const db = getDb();
   const refinementStatus = await getRefinementStatusDto(ctx);
@@ -528,17 +594,17 @@ export async function refineTrajectory(
   if (body.resetToOriginal) {
     const [rt] = await db
       .select()
-      .from(riserTrajectories)
-      .where(eq(riserTrajectories.user_id, ctx.userId))
+      .from(careerTrajectories)
+      .where(eq(careerTrajectories.user_id, ctx.userId))
       .limit(1);
     if (!rt) throw new Error('no_trajectory');
     await db
-      .update(riserTrajectories)
+      .update(careerTrajectories)
       .set({
         details_cache: sql`'{}'::jsonb`,
         updated_at: new Date(),
       })
-      .where(eq(riserTrajectories.id, rt.id));
+      .where(eq(careerTrajectories.id, rt.id));
     return { kind: 'reset' as const, trajectoryId: formatTrajectoryId(rt.id) };
   }
 
@@ -552,22 +618,25 @@ export async function refineTrajectory(
 
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, ctx.userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   if (!rt) throw new Error('no_trajectory');
 
+  const genUuid = newGenerationUuid();
+
   await db.insert(trajectoryRefinementLog).values({
     user_id: ctx.userId,
-    riser_trajectory_id: rt.id,
+    trajectory_id: rt.id,
   });
   await db
-    .update(riserTrajectories)
+    .update(careerTrajectories)
     .set({
       last_refined_at: new Date(),
-      is_first_refinement: false,
+      is_first_refinement_used: true,
       status: 'generating',
-      selected_path_option_id: null,
+      generation_id: genUuid,
+      selected_path_id: null,
       path_name: null,
       match_score_pct: null,
       roi_indicator: null,
@@ -575,18 +644,17 @@ export async function refineTrajectory(
       timeline_label: null,
       updated_at: new Date(),
     })
-    .where(eq(riserTrajectories.id, rt.id));
+    .where(eq(careerTrajectories.id, rt.id));
 
   await db
     .delete(trajectoryPathOptions)
-    .where(eq(trajectoryPathOptions.riser_trajectory_id, rt.id));
+    .where(eq(trajectoryPathOptions.user_id, ctx.userId));
 
   const publicJobId = formatJobId();
-  const genUuid = newGenerationUuid();
   await db.insert(trajectoryGenerationJobs).values({
     public_job_id: publicJobId,
     generation_id: genUuid,
-    riser_trajectory_id: rt.id,
+    trajectory_id: rt.id,
     user_id: ctx.userId,
     kind: 'refine',
     status: 'queued',
@@ -600,11 +668,11 @@ export async function refineTrajectory(
       userId: ctx.userId,
       publicJobId,
       generationUuid: genUuid,
-      riserTrajectoryId: rt.id,
+      trajectoryId: rt.id,
       kind: 'refine',
       profileSnapshot: profile,
     },
-    bullMqJobIdFromPublicJobId(publicJobId)
+    bullMqJobIdFromPublicJobId(publicJobId),
   );
 
   const newRefinement = await getRefinementStatusDto(ctx);
@@ -620,7 +688,7 @@ export async function refineTrajectory(
 export async function patchMilestone(
   ctx: TrajectoryAuthContext,
   externalMilestoneId: string,
-  status: MilestoneStatus
+  status: MilestoneStatus,
 ) {
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
@@ -629,9 +697,20 @@ export async function patchMilestone(
   const [row] = await db
     .select()
     .from(trajectoryMilestones)
-    .innerJoin(trajectoryStages, eq(trajectoryMilestones.stage_id, trajectoryStages.id))
-    .innerJoin(riserTrajectories, eq(trajectoryStages.riser_trajectory_id, riserTrajectories.id))
-    .where(and(eq(trajectoryMilestones.id, msId), eq(riserTrajectories.user_id, ctx.userId)))
+    .innerJoin(
+      trajectoryStages,
+      eq(trajectoryMilestones.stage_id, trajectoryStages.id),
+    )
+    .innerJoin(
+      careerTrajectories,
+      eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+    )
+    .where(
+      and(
+        eq(trajectoryMilestones.id, msId),
+        eq(careerTrajectories.user_id, ctx.userId),
+      ),
+    )
     .limit(1);
 
   if (!row) throw new Error('not_found');
@@ -649,14 +728,20 @@ export async function patchMilestone(
     .from(trajectoryMilestones)
     .where(eq(trajectoryMilestones.stage_id, stageRow.id));
   const stagePct = stageCompletionPct(
-    stageMs.map((m) => ({ status: m.status, completionPercent: m.completion_percent }))
+    stageMs.map((m) => ({
+      status: m.status,
+      completionPercent: m.completion_percent,
+    })),
   );
 
   const allStagesList = await db
     .select()
     .from(trajectoryStages)
-    .innerJoin(riserTrajectories, eq(trajectoryStages.riser_trajectory_id, riserTrajectories.id))
-    .where(eq(riserTrajectories.user_id, ctx.userId));
+    .innerJoin(
+      careerTrajectories,
+      eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+    )
+    .where(eq(careerTrajectories.user_id, ctx.userId));
 
   const stagePcts: number[] = [];
   for (const { trajectory_stages: s } of allStagesList) {
@@ -665,10 +750,17 @@ export async function patchMilestone(
       .from(trajectoryMilestones)
       .where(eq(trajectoryMilestones.stage_id, s.id));
     stagePcts.push(
-      stageCompletionPct(sms.map((m) => ({ status: m.status, completionPercent: m.completion_percent })))
+      stageCompletionPct(
+        sms.map((m) => ({
+          status: m.status,
+          completionPercent: m.completion_percent,
+        })),
+      ),
     );
   }
-  const trajPct = trajectoryProgressPct(stagePcts.map((milestoneCompletion) => ({ milestoneCompletion })));
+  const trajPct = trajectoryProgressPct(
+    stagePcts.map((milestoneCompletion) => ({ milestoneCompletion })),
+  );
 
   await publishTrajectoryUpd(ctx.userId, {
     type: 'milestone_updated',
@@ -682,16 +774,28 @@ export async function patchMilestone(
   const allM = await db
     .select()
     .from(trajectoryMilestones)
-    .innerJoin(trajectoryStages, eq(trajectoryMilestones.stage_id, trajectoryStages.id))
-    .innerJoin(riserTrajectories, eq(trajectoryStages.riser_trajectory_id, riserTrajectories.id))
-    .where(eq(riserTrajectories.user_id, ctx.userId));
+    .innerJoin(
+      trajectoryStages,
+      eq(trajectoryMilestones.stage_id, trajectoryStages.id),
+    )
+    .innerJoin(
+      careerTrajectories,
+      eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+    )
+    .where(eq(careerTrajectories.user_id, ctx.userId));
 
   const allS = await db
     .select()
     .from(trajectorySkills)
-    .innerJoin(trajectoryStages, eq(trajectorySkills.stage_id, trajectoryStages.id))
-    .innerJoin(riserTrajectories, eq(trajectoryStages.riser_trajectory_id, riserTrajectories.id))
-    .where(eq(riserTrajectories.user_id, ctx.userId));
+    .innerJoin(
+      trajectoryStages,
+      eq(trajectorySkills.stage_id, trajectoryStages.id),
+    )
+    .innerJoin(
+      careerTrajectories,
+      eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+    )
+    .where(eq(careerTrajectories.user_id, ctx.userId));
 
   const agg = aggregateTrajectoryStats({
     milestones: allM.map((r) => ({ status: r.trajectory_milestones.status })),
@@ -720,20 +824,26 @@ export async function patchMilestone(
 
 export async function patchSkill(
   ctx: TrajectoryAuthContext,
-  body: { stageId: string; skill: string; status: SkillStatus }
+  body: { stageId: string; skill: string; status: SkillStatus },
 ) {
   const db = getDb();
   const [skRow] = await db
     .select()
     .from(trajectorySkills)
-    .innerJoin(trajectoryStages, eq(trajectorySkills.stage_id, trajectoryStages.id))
-    .innerJoin(riserTrajectories, eq(trajectoryStages.riser_trajectory_id, riserTrajectories.id))
+    .innerJoin(
+      trajectoryStages,
+      eq(trajectorySkills.stage_id, trajectoryStages.id),
+    )
+    .innerJoin(
+      careerTrajectories,
+      eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+    )
     .where(
       and(
         eq(trajectorySkills.stage_id, body.stageId),
-        eq(trajectorySkills.name, body.skill),
-        eq(riserTrajectories.user_id, ctx.userId)
-      )
+        eq(trajectorySkills.skill_name, body.skill),
+        eq(careerTrajectories.user_id, ctx.userId),
+      ),
     )
     .limit(1);
 
@@ -766,8 +876,8 @@ export async function getLegacyTrajectory(ctx: TrajectoryAuthContext) {
   }
   const [row] = await db
     .select()
-    .from(lifterLegacyTrajectories)
-    .where(eq(lifterLegacyTrajectories.user_id, ctx.userId))
+    .from(legacyTrajectories)
+    .where(eq(legacyTrajectories.lifter_id, ctx.userId))
     .limit(1);
   if (!row) return { trajectory: null, status: 'ready' as const };
   return {
@@ -775,14 +885,16 @@ export async function getLegacyTrajectory(ctx: TrajectoryAuthContext) {
     trajectory: {
       id: formatTrajectoryId(row.id),
       lifterId: ctx.userId,
-      impactGoal: row.impact_goal,
-      stages: (row.document.stages as unknown[]) ?? [],
+      impactGoal: row.impact_goal ?? '',
+      stages: (row.stages as unknown[]) ?? [],
       generatedAt: row.generated_at?.toISOString() ?? null,
     },
   };
 }
 
-export async function incrementJobFailures(publicJobId: string): Promise<number> {
+export async function incrementJobFailures(
+  publicJobId: string,
+): Promise<number> {
   const db = getDb();
   const [row] = await db
     .update(trajectoryGenerationJobs)
@@ -797,7 +909,7 @@ export async function incrementJobFailures(publicJobId: string): Promise<number>
 
 export async function markJobStatus(
   publicJobId: string,
-  status: 'processing' | 'completed' | 'failed' | 'escalated'
+  status: 'processing' | 'completed' | 'failed' | 'escalated',
 ) {
   const db = getDb();
   await db

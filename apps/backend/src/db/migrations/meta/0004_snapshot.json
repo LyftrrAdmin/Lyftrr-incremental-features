@@ -1,5 +1,5 @@
 {
-  "id": "510647e5-7901-470d-b745-20b0f1c8e562",
+  "id": "d8b8bd99-b067-4c7f-adf8-85c6c7416745",
   "prevId": "4a012ebd-da31-4b79-9a3f-5a02435f4e73",
   "version": "7",
   "dialect": "postgresql",
@@ -1120,8 +1120,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.lifter_legacy_trajectories": {
-      "name": "lifter_legacy_trajectories",
+    "public.user_trajectories": {
+      "name": "user_trajectories",
       "schema": "",
       "columns": {
         "id": {
@@ -1137,103 +1137,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "impact_goal": {
-          "name": "impact_goal",
+        "generation_id": {
+          "name": "generation_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "document": {
-          "name": "document",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "status": {
-          "name": "status",
-          "type": "trajectory_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ready'"
-        },
-        "generated_at": {
-          "name": "generated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
           "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "lifter_legacy_trajectories_user_unique": {
-          "name": "lifter_legacy_trajectories_user_unique",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "lifter_legacy_trajectories_user_id_users_id_fk": {
-          "name": "lifter_legacy_trajectories_user_id_users_id_fk",
-          "tableFrom": "lifter_legacy_trajectories",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.riser_trajectories": {
-      "name": "riser_trajectories",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
         },
         "status": {
           "name": "status",
@@ -1243,28 +1151,9 @@
           "notNull": true,
           "default": "'generating'"
         },
-        "selected_path_option_id": {
-          "name": "selected_path_option_id",
+        "selected_path_id": {
+          "name": "selected_path_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_refined_at": {
-          "name": "last_refined_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_first_refinement": {
-          "name": "is_first_refinement",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "this_week_actions_refresh_on": {
-          "name": "this_week_actions_refresh_on",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -1298,6 +1187,51 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refinement_count": {
+          "name": "refinement_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_refined_at": {
+          "name": "last_refined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_first_refinement_used": {
+          "name": "is_first_refinement_used",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "previous_snapshot": {
+          "name": "previous_snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trajectory_updated": {
+          "name": "trajectory_updated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "this_week_actions": {
+          "name": "this_week_actions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "this_week_actions_refresh_on": {
+          "name": "this_week_actions_refresh_on",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "generated_at": {
           "name": "generated_at",
           "type": "timestamp with time zone",
@@ -1319,195 +1253,11 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "riser_trajectories_user_id_unique": {
-          "name": "riser_trajectories_user_id_unique",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "riser_trajectories_user_id_users_id_fk": {
-          "name": "riser_trajectories_user_id_users_id_fk",
-          "tableFrom": "riser_trajectories",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.trajectory_generation_jobs": {
-      "name": "trajectory_generation_jobs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "public_job_id": {
-          "name": "public_job_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "generation_id": {
-          "name": "generation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "riser_trajectory_id": {
-          "name": "riser_trajectory_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "trajectory_job_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "trajectory_job_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "consecutive_failures": {
-          "name": "consecutive_failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "profile_snapshot": {
-          "name": "profile_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "correlation_id": {
-          "name": "correlation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "path_option_id_for_milestones": {
-          "name": "path_option_id_for_milestones",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_event_at": {
-          "name": "last_event_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "trajectory_generation_jobs_user_idx": {
-          "name": "trajectory_generation_jobs_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "trajectory_generation_jobs_traj_idx": {
-          "name": "trajectory_generation_jobs_traj_idx",
-          "columns": [
-            {
-              "expression": "riser_trajectory_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "trajectory_generation_jobs_riser_trajectory_id_riser_trajectories_id_fk": {
-          "name": "trajectory_generation_jobs_riser_trajectory_id_riser_trajectories_id_fk",
-          "tableFrom": "trajectory_generation_jobs",
-          "tableTo": "riser_trajectories",
-          "columnsFrom": [
-            "riser_trajectory_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "trajectory_generation_jobs_user_id_users_id_fk": {
-          "name": "trajectory_generation_jobs_user_id_users_id_fk",
-          "tableFrom": "trajectory_generation_jobs",
+        "user_trajectories_user_id_users_id_fk": {
+          "name": "user_trajectories_user_id_users_id_fk",
+          "tableFrom": "user_trajectories",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"
@@ -1521,139 +1271,14 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "trajectory_generation_jobs_public_job_id_unique": {
-          "name": "trajectory_generation_jobs_public_job_id_unique",
+        "user_trajectories_user_id_unique": {
+          "name": "user_trajectories_user_id_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "public_job_id"
+            "user_id"
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.trajectory_milestones": {
-      "name": "trajectory_milestones",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "stage_id": {
-          "name": "stage_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "rationale": {
-          "name": "rationale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "recommended_actions": {
-          "name": "recommended_actions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "career_value_inr": {
-          "name": "career_value_inr",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "status": {
-          "name": "status",
-          "type": "milestone_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'not_started'"
-        },
-        "completion_percent": {
-          "name": "completion_percent",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "trajectory_milestones_stage_idx": {
-          "name": "trajectory_milestones_stage_idx",
-          "columns": [
-            {
-              "expression": "stage_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "trajectory_milestones_stage_id_trajectory_stages_id_fk": {
-          "name": "trajectory_milestones_stage_id_trajectory_stages_id_fk",
-          "tableFrom": "trajectory_milestones",
-          "tableTo": "trajectory_stages",
-          "columnsFrom": [
-            "stage_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -1669,15 +1294,15 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "riser_trajectory_id": {
-          "name": "riser_trajectory_id",
+        "user_id": {
+          "name": "user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
         "generation_id": {
           "name": "generation_id",
-          "type": "uuid",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -1722,8 +1347,7 @@
           "name": "skill_gap_count",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": true
         },
         "effort_level": {
           "name": "effort_level",
@@ -1736,7 +1360,7 @@
           "name": "why_this_path",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "is_selected": {
           "name": "is_selected",
@@ -1753,36 +1377,14 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "trajectory_path_options_riser_gen_idx": {
-          "name": "trajectory_path_options_riser_gen_idx",
-          "columns": [
-            {
-              "expression": "riser_trajectory_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "generation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "trajectory_path_options_riser_trajectory_id_riser_trajectories_id_fk": {
-          "name": "trajectory_path_options_riser_trajectory_id_riser_trajectories_id_fk",
+        "trajectory_path_options_user_id_users_id_fk": {
+          "name": "trajectory_path_options_user_id_users_id_fk",
           "tableFrom": "trajectory_path_options",
-          "tableTo": "riser_trajectories",
+          "tableTo": "users",
           "columnsFrom": [
-            "riser_trajectory_id"
+            "user_id"
           ],
           "columnsTo": [
             "id"
@@ -1797,8 +1399,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.trajectory_refinement_log": {
-      "name": "trajectory_refinement_log",
+    "public.trajectory_stages": {
+      "name": "trajectory_stages",
       "schema": "",
       "columns": {
         "id": {
@@ -1808,15 +1410,33 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "user_id": {
-          "name": "user_id",
+        "trajectory_id": {
+          "name": "trajectory_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "riser_trajectory_id": {
-          "name": "riser_trajectory_id",
-          "type": "uuid",
+        "stage_number": {
+          "name": "stage_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "timeline_label": {
+          "name": "timeline_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "milestone_count": {
+          "name": "milestone_count",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
@@ -1828,36 +1448,126 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "trajectory_refinement_log_user_idx": {
-          "name": "trajectory_refinement_log_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
+      "indexes": {},
+      "foreignKeys": {
+        "trajectory_stages_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_stages_trajectory_id_user_trajectories_id_fk",
+          "tableFrom": "trajectory_stages",
+          "tableTo": "user_trajectories",
+          "columnsFrom": [
+            "trajectory_id"
           ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.trajectory_milestones": {
+      "name": "trajectory_milestones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "stage_id": {
+          "name": "stage_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trajectory_id": {
+          "name": "trajectory_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "milestone_order": {
+          "name": "milestone_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recommended_actions": {
+          "name": "recommended_actions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "rationale": {
+          "name": "rationale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "career_value_inr": {
+          "name": "career_value_inr",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "milestone_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'not_started'"
+        },
+        "completion_percent": {
+          "name": "completion_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
       "foreignKeys": {
-        "trajectory_refinement_log_user_id_users_id_fk": {
-          "name": "trajectory_refinement_log_user_id_users_id_fk",
-          "tableFrom": "trajectory_refinement_log",
-          "tableTo": "users",
+        "trajectory_milestones_stage_id_trajectory_stages_id_fk": {
+          "name": "trajectory_milestones_stage_id_trajectory_stages_id_fk",
+          "tableFrom": "trajectory_milestones",
+          "tableTo": "trajectory_stages",
           "columnsFrom": [
-            "user_id"
+            "stage_id"
           ],
           "columnsTo": [
             "id"
@@ -1865,12 +1575,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "trajectory_refinement_log_riser_trajectory_id_riser_trajectories_id_fk": {
-          "name": "trajectory_refinement_log_riser_trajectory_id_riser_trajectories_id_fk",
-          "tableFrom": "trajectory_refinement_log",
-          "tableTo": "riser_trajectories",
+        "trajectory_milestones_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_milestones_trajectory_id_user_trajectories_id_fk",
+          "tableFrom": "trajectory_milestones",
+          "tableTo": "user_trajectories",
           "columnsFrom": [
-            "riser_trajectory_id"
+            "trajectory_id"
           ],
           "columnsTo": [
             "id"
@@ -1902,15 +1612,21 @@
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "trajectory_id": {
+          "name": "trajectory_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_name": {
+          "name": "skill_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
         "status": {
           "name": "status",
-          "type": "skill_status_traj",
+          "type": "skill_status",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
@@ -1931,23 +1647,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "trajectory_skills_stage_idx": {
-          "name": "trajectory_skills_stage_idx",
-          "columns": [
-            {
-              "expression": "stage_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "trajectory_skills_stage_id_trajectory_stages_id_fk": {
           "name": "trajectory_skills_stage_id_trajectory_stages_id_fk",
@@ -1955,6 +1655,19 @@
           "tableTo": "trajectory_stages",
           "columnsFrom": [
             "stage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "trajectory_skills_trajectory_id_user_trajectories_id_fk": {
+          "name": "trajectory_skills_trajectory_id_user_trajectories_id_fk",
+          "tableFrom": "trajectory_skills",
+          "tableTo": "user_trajectories",
+          "columnsFrom": [
+            "trajectory_id"
           ],
           "columnsTo": [
             "id"
@@ -1969,8 +1682,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.trajectory_stages": {
-      "name": "trajectory_stages",
+    "public.legacy_trajectories": {
+      "name": "legacy_trajectories",
       "schema": "",
       "columns": {
         "id": {
@@ -1980,29 +1693,37 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "riser_trajectory_id": {
-          "name": "riser_trajectory_id",
+        "lifter_id": {
+          "name": "lifter_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "number": {
-          "name": "number",
-          "type": "integer",
+        "status": {
+          "name": "status",
+          "type": "trajectory_status",
+          "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "'generating'"
         },
-        "name": {
-          "name": "name",
+        "impact_goal": {
+          "name": "impact_goal",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "timeline_label": {
-          "name": "timeline_label",
-          "type": "text",
+        "stages": {
+          "name": "stages",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "generated_at": {
+          "name": "generated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -2014,12 +1735,12 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "trajectory_stages_riser_trajectory_id_riser_trajectories_id_fk": {
-          "name": "trajectory_stages_riser_trajectory_id_riser_trajectories_id_fk",
-          "tableFrom": "trajectory_stages",
-          "tableTo": "riser_trajectories",
+        "legacy_trajectories_lifter_id_users_id_fk": {
+          "name": "legacy_trajectories_lifter_id_users_id_fk",
+          "tableFrom": "legacy_trajectories",
+          "tableTo": "users",
           "columnsFrom": [
-            "riser_trajectory_id"
+            "lifter_id"
           ],
           "columnsTo": [
             "id"
@@ -2029,7 +1750,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "legacy_trajectories_lifter_id_unique": {
+          "name": "legacy_trajectories_lifter_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "lifter_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -2071,6 +1800,27 @@
         "analytics"
       ]
     },
+    "public.effort_level": {
+      "name": "effort_level",
+      "schema": "public",
+      "values": [
+        "low",
+        "medium",
+        "high",
+        "very_high"
+      ]
+    },
+    "public.milestone_status": {
+      "name": "milestone_status",
+      "schema": "public",
+      "values": [
+        "not_started",
+        "in_progress",
+        "done",
+        "already_known",
+        "not_relevant"
+      ]
+    },
     "public.session_status": {
       "name": "session_status",
       "schema": "public",
@@ -2083,6 +1833,24 @@
         "CANCELLED",
         "EXPIRED",
         "NO_SHOW"
+      ]
+    },
+    "public.skill_status": {
+      "name": "skill_status",
+      "schema": "public",
+      "values": [
+        "pending",
+        "acquired"
+      ]
+    },
+    "public.trajectory_status": {
+      "name": "trajectory_status",
+      "schema": "public",
+      "values": [
+        "generating",
+        "ready",
+        "failed",
+        "archived"
       ]
     },
     "public.user_type": {
@@ -2170,65 +1938,6 @@
         "cancelled",
         "completed",
         "expired"
-      ]
-    },
-    "public.effort_level": {
-      "name": "effort_level",
-      "schema": "public",
-      "values": [
-        "low",
-        "medium",
-        "high",
-        "very_high"
-      ]
-    },
-    "public.milestone_status": {
-      "name": "milestone_status",
-      "schema": "public",
-      "values": [
-        "not_started",
-        "in_progress",
-        "done",
-        "already_known",
-        "not_relevant"
-      ]
-    },
-    "public.skill_status_traj": {
-      "name": "skill_status_traj",
-      "schema": "public",
-      "values": [
-        "pending",
-        "acquired"
-      ]
-    },
-    "public.trajectory_job_kind": {
-      "name": "trajectory_job_kind",
-      "schema": "public",
-      "values": [
-        "generate_paths",
-        "generate_milestones",
-        "refine"
-      ]
-    },
-    "public.trajectory_job_status": {
-      "name": "trajectory_job_status",
-      "schema": "public",
-      "values": [
-        "queued",
-        "processing",
-        "completed",
-        "failed",
-        "escalated"
-      ]
-    },
-    "public.trajectory_status": {
-      "name": "trajectory_status",
-      "schema": "public",
-      "values": [
-        "generating",
-        "ready",
-        "failed",
-        "archived"
       ]
     }
   },

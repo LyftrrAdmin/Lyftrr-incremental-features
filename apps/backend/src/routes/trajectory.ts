@@ -31,7 +31,7 @@ import {
 import { CooldownActiveError } from '../services/trajectory-refinement';
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
-import { riserTrajectories } from '../db/schema';
+import { careerTrajectories } from '../db/schema';
 
 export const trajectoryRouter = Router();
 
@@ -49,7 +49,10 @@ function setupSse(res: Response): void {
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
-  if (typeof (res as Response & { flushHeaders?: () => void }).flushHeaders === 'function') {
+  if (
+    typeof (res as Response & { flushHeaders?: () => void }).flushHeaders ===
+    'function'
+  ) {
     (res as Response & { flushHeaders: () => void }).flushHeaders();
   }
 }
@@ -61,7 +64,8 @@ trajectoryRouter.post('/generate', async (req, res) => {
     res.status(403).json({ error: 'riser_only' });
     return;
   }
-  const correlationId = (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
+  const correlationId =
+    (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
   const result = await postGenerate(ctx.userId, correlationId);
   businessLogger(req)?.info({
     event: 'trajectory.generate_enqueued',
@@ -85,14 +89,14 @@ trajectoryRouter.get('/status', async (req, res) => {
   const db = getDb();
   const [rt] = await db
     .select()
-    .from(riserTrajectories)
-    .where(eq(riserTrajectories.user_id, ctx.userId))
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   if (!rt) {
     res.json({ status: 'generating' });
     return;
   }
-  if (rt.status === 'ready' && rt.selected_path_option_id) {
+  if (rt.status === 'ready' && rt.selected_path_id) {
     res.json({ status: 'complete' });
     return;
   }
@@ -106,7 +110,10 @@ trajectoryRouter.get('/events', async (req, res) => {
     return;
   }
   setupSse(res);
-  businessLogger(req)?.info({ event: 'trajectory.sse.gen_connect', userId: ctx.userId });
+  businessLogger(req)?.info({
+    event: 'trajectory.sse.gen_connect',
+    userId: ctx.userId,
+  });
   const sub = createTrajectoryGenSubscriber();
   const channel = trajectoryGenChannel(ctx.userId);
   await sub.subscribe(channel);
@@ -133,7 +140,10 @@ trajectoryRouter.get('/updates', async (req, res) => {
     return;
   }
   setupSse(res);
-  businessLogger(req)?.info({ event: 'trajectory.sse.upd_connect', userId: ctx.userId });
+  businessLogger(req)?.info({
+    event: 'trajectory.sse.upd_connect',
+    userId: ctx.userId,
+  });
   const sub = createTrajectoryGenSubscriber();
   const channel = trajectoryUpdChannel(ctx.userId);
   await sub.subscribe(channel);
@@ -171,10 +181,16 @@ trajectoryRouter.post('/paths/:pathId/select', async (req, res) => {
   }
   try {
     const out = await selectPath(ctx.userId, req.params['pathId'] ?? '');
-    businessLogger(req)?.info({ event: 'trajectory.path_selected', userId: ctx.userId });
+    businessLogger(req)?.info({
+      event: 'trajectory.path_selected',
+      userId: ctx.userId,
+    });
     res.json(out);
   } catch (e) {
-    if ((e as Error).message === 'invalid_path' || (e as Error).message === 'path_not_found') {
+    if (
+      (e as Error).message === 'invalid_path' ||
+      (e as Error).message === 'path_not_found'
+    ) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
@@ -220,11 +236,18 @@ trajectoryRouter.post('/refine', async (req, res) => {
   try {
     const out = await refineTrajectory(ctx, parsed.data);
     if (out.kind === 'reset') {
-      businessLogger(req)?.info({ event: 'trajectory.refine_reset', userId: ctx.userId });
+      businessLogger(req)?.info({
+        event: 'trajectory.refine_reset',
+        userId: ctx.userId,
+      });
       res.status(200).json({ reset: true, trajectoryId: out.trajectoryId });
       return;
     }
-    businessLogger(req)?.info({ event: 'trajectory.refine_enqueued', userId: ctx.userId, jobId: out.jobId });
+    businessLogger(req)?.info({
+      event: 'trajectory.refine_enqueued',
+      userId: ctx.userId,
+      jobId: out.jobId,
+    });
     res.status(202).json({
       jobId: out.jobId,
       estimatedSeconds: out.estimatedSeconds,
@@ -233,7 +256,9 @@ trajectoryRouter.post('/refine', async (req, res) => {
     });
   } catch (e) {
     if (e instanceof CooldownActiveError) {
-      res.status(429).json({ error: 'COOLDOWN_ACTIVE', nextRefineAt: e.nextRefineAt });
+      res
+        .status(429)
+        .json({ error: 'COOLDOWN_ACTIVE', nextRefineAt: e.nextRefineAt });
       return;
     }
     throw e;
@@ -246,17 +271,25 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
     if (ctx) res.status(403).json({ error: 'riser_only' });
     return;
   }
-  const st = milestoneStatusSchema.safeParse((req.body as { status?: unknown })?.status);
+  const st = milestoneStatusSchema.safeParse(
+    (req.body as { status?: unknown })?.status,
+  );
   if (!st.success) {
     res.status(400).json({ error: 'invalid_status' });
     return;
   }
   try {
     const out = await patchMilestone(ctx, req.params['id'] ?? '', st.data);
-    businessLogger(req)?.info({ event: 'trajectory.milestone_patched', userId: ctx.userId });
+    businessLogger(req)?.info({
+      event: 'trajectory.milestone_patched',
+      userId: ctx.userId,
+    });
     res.json(out);
   } catch (e) {
-    if ((e as Error).message === 'invalid_milestone' || (e as Error).message === 'not_found') {
+    if (
+      (e as Error).message === 'invalid_milestone' ||
+      (e as Error).message === 'not_found'
+    ) {
       res.status(404).json({ error: 'not_found' });
       return;
     }
@@ -270,15 +303,26 @@ trajectoryRouter.patch('/skills', async (req, res) => {
     if (ctx) res.status(403).json({ error: 'riser_only' });
     return;
   }
-  const body = req.body as { stageId?: string; skill?: string; status?: unknown };
+  const body = req.body as {
+    stageId?: string;
+    skill?: string;
+    status?: unknown;
+  };
   const st = skillStatusSchema.safeParse(body.status);
   if (!body.stageId || !body.skill || !st.success) {
     res.status(400).json({ error: 'invalid_body' });
     return;
   }
   try {
-    const out = await patchSkill(ctx, { stageId: body.stageId, skill: body.skill, status: st.data });
-    businessLogger(req)?.info({ event: 'trajectory.skill_patched', userId: ctx.userId });
+    const out = await patchSkill(ctx, {
+      stageId: body.stageId,
+      skill: body.skill,
+      status: st.data,
+    });
+    businessLogger(req)?.info({
+      event: 'trajectory.skill_patched',
+      userId: ctx.userId,
+    });
     res.json(out);
   } catch (e) {
     if ((e as Error).message === 'not_found') {
