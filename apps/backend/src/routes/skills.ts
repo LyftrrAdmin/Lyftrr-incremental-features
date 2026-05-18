@@ -1,13 +1,23 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getRedisClient } from '../lib/redis';
 import { sendValidationError } from '../lib/api-errors';
 import { createRateLimitMiddleware } from '../middleware/rate-limit';
+import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { searchSkillsFromCache } from '../services/skills-catalog.service';
 
 export const skillsRouter = Router();
 
 skillsRouter.use(createRateLimitMiddleware('skills-search'));
+
+async function authOr401(req: Request, res: Response) {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+  return ctx;
+}
 
 const SearchQuerySchema = z.object({
   q: z.string().optional().default(''),
@@ -15,8 +25,12 @@ const SearchQuerySchema = z.object({
 });
 
 // GET /api/skills/search?q=react&limit=12
+// Auth: Authorization: Bearer <clerk_session_token> (or x-clerk-user-id in trusted proxy setups).
 // Read path: Redis catalog only (no DB).
 skillsRouter.get('/search', async (req, res) => {
+  const auth = await authOr401(req, res);
+  if (!auth) return;
+
   const parsed = SearchQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     sendValidationError(res, 'invalid_query', parsed.error.flatten());
