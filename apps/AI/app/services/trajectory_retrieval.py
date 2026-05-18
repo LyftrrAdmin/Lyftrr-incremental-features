@@ -2,22 +2,44 @@
 
 **Retrieval** uses FTS (``search_tsv`` + ``ts_rank_cd``), ILIKE, **pg_trgm** ``%`` word
 similarity, then **rapidfuzz** (WRatio) on ``title``, start/target titles, alias arrays, and
-``key_skills`` in ``document`` (``start_role`` / ``target_role``). No dense ANN on ``embedding``.
+``key_skills`` in ``document`` (``start_role`` / ``target_role``). This module does **not**
+run dense ANN on ``embedding`` — use ``embedding_retrieval.fetch_nearest_trajectory_ids_by_embedding``.
 
 ``embedding_text`` is a RAG excerpt; it is not a query embedding.
+
+**How ``search_tsv`` is populated**
+
+Rows store ``search_tsv = to_tsvector('english', search_blob)``. The blob is built by
+``trajectory_persist.build_search_blob`` (and the seed script imports that function).
+Changing what is indexed requires editing ``build_search_blob`` only.
+
+**See also**
+
+- ``embedding_retrieval.py`` (same directory) — cosine distance ANN on ``embedding`` (HNSW + ``<=>``).
+- ``../../docs/trajectory-lexical-retrieval.md`` — maintained overview (flow, settings, file map).
+- ``query_normalize.py`` (same directory) — ``augment_query_for_retrieval`` (FTS + ILIKE hints).
+- ``rag_execute.py`` (same directory) — ``run_rag_pipeline`` calls this module with
+  ``include_embedding_text=True`` and applies ``trajectory_rag_min_rank``.
+- ``../config.py`` — ``search_candidate_cap``, ``trajectory_rag_min_rank``.
+- ``../../../../infra/sql/002_career_trajectories.sql`` — ``search_tsv`` / GIN DDL; ``005_*`` HNSW on ``embedding``.
 """
 
 import json
+import logging
+import time
 from collections.abc import Mapping
 from typing import Any, Dict, List, Optional, Tuple
 
 import asyncpg
 
 from ..config import get_settings
+from ..observability import emit_json, search_query_shape
 from ..schemas import AlternateTitles, TrajectorySearchItem
 from .fuzzy_rank import trajectory_fuzzy_best_score
 from .pg_schema import career_trajectories_has_is_generated
 from .query_normalize import augment_query_for_retrieval
+
+log = logging.getLogger("app.trajectory_retrieval")
 
 
 def trajectory_item_from_row(
@@ -104,8 +126,17 @@ async def fetch_trajectories_by_ids(
     Load trajectories by id. ``rank`` is nominal for direct lookups (not fuzzy retrieval).
     Missing ids are omitted from the returned map.
     """
+    t0 = time.perf_counter()
     cleaned = [tid.strip() for tid in trajectory_ids if tid and tid.strip()]
     if not cleaned:
+        emit_json(
+            log,
+            logging.INFO,
+            "trajectory.batch_load",
+            requested_count=len(trajectory_ids or []),
+            found_count=0,
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
         return {}
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
@@ -127,6 +158,14 @@ async def fetch_trajectories_by_ids(
         out[str(tid)] = trajectory_item_from_row(
             r, rank=rank, has_is_generated_column=has_ig
         )
+    emit_json(
+        log,
+        logging.INFO,
+        "trajectory.batch_load",
+        requested_count=len(cleaned),
+        found_count=len(out),
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
     return out
 
 
@@ -140,6 +179,7 @@ async def fetch_generated_by_rag_fingerprint(
     """
     if not fingerprint:
         return None
+    t0 = time.perf_counter()
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
     row = await conn.fetchrow(
@@ -159,6 +199,14 @@ async def fetch_generated_by_rag_fingerprint(
         fingerprint,
     )
     if row is None:
+        emit_json(
+            log,
+            logging.INFO,
+            "trajectory.fingerprint_lookup",
+            hit=False,
+            fingerprint_len=len(fingerprint),
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
         return None
     item = trajectory_item_from_row(
         row, rank=0.0, has_is_generated_column=has_ig
@@ -170,6 +218,15 @@ async def fetch_generated_by_rag_fingerprint(
     chunk = et if et else f"{title}. {subt}".strip()
     tid = str(row["trajectory_id"])
     chunks = [f"[{tid}] {chunk}"]
+    emit_json(
+        log,
+        logging.INFO,
+        "trajectory.fingerprint_lookup",
+        hit=True,
+        fingerprint_len=len(fingerprint),
+        trajectory_id=tid,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
     return item, chunks
 
 
@@ -188,6 +245,7 @@ async def fetch_trajectory_search(
     Returns (trimmed_query, items, context_chunks).
     context_chunks align with items when include_embedding_text is True (else empty strings).
     """
+    t0 = time.perf_counter()
     q_trim = (q or "").strip()
     emb_col = ", embedding_text" if include_embedding_text else ""
     has_ig = await career_trajectories_has_is_generated(conn)
@@ -358,5 +416,24 @@ async def fetch_trajectory_search(
             subt = r["subtitle"] or ""
             chunk = et if et else f"{title}. {subt}".strip()
             chunks.append(f"[{r['trajectory_id']}] {chunk}")
+
+    cap = get_settings().search_candidate_cap
+    emit_json(
+        log,
+        logging.INFO,
+        "trajectory.sparse_search",
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        result_count=len(items),
+        include_embedding_text=include_embedding_text,
+        candidate_cap=cap if q_trim else None,
+        **search_query_shape(
+            q_trimmed=q_trim,
+            limit=limit,
+            industry=industry,
+            transition_type=transition_type,
+            career_stage=career_stage,
+            tags=tags,
+        ),
+    )
 
     return q_trim, items, chunks

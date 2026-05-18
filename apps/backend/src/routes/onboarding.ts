@@ -25,6 +25,7 @@ import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { handleOnboardingError } from '../lib/onboarding-errors';
 import { sanitizeDraftSkillFields } from '../services/skills-validation.service';
+import { businessLogger } from '../lib/business-log';
 
 export const onboardingRouter = Router();
 
@@ -42,7 +43,9 @@ function parseDraftFlow(value: string): OnboardingDraftFlow | null {
   return value === 'riser' || value === 'lifter' ? value : null;
 }
 
-async function resolveDbUserIdFromClerkId(clerkUserId: string): Promise<string | null> {
+async function resolveDbUserIdFromClerkId(
+  clerkUserId: string,
+): Promise<string | null> {
   const db = getDb();
   const [userRow] = await db
     .select({ id: schema.users.id })
@@ -71,18 +74,26 @@ async function extractClerkUserId(req: Request): Promise<string | null> {
   }
 }
 
-async function markOnboardingCompleteInClerk(clerkUserId: string): Promise<void> {
+async function markOnboardingCompleteInClerk(
+  clerkUserId: string,
+): Promise<void> {
   try {
     await clerkAdapter.setOnboardingComplete(clerkUserId);
   } catch (err) {
-    console.warn('[onboarding] failed to set onboardingComplete in Clerk metadata', err);
+    console.warn(
+      '[onboarding] failed to set onboardingComplete in Clerk metadata',
+      err,
+    );
   }
 }
 
 // POST /api/onboarding/consent
 onboardingRouter.post('/consent', async (req, res) => {
   try {
-    const { userId, privacyNoticeVersion } = req.body as { userId: string; privacyNoticeVersion?: string };
+    const { userId, privacyNoticeVersion } = req.body as {
+      userId: string;
+      privacyNoticeVersion?: string;
+    };
     if (!userId) {
       res.status(400).json({ success: false, error: 'userId is required' });
       return;
@@ -113,12 +124,14 @@ onboardingRouter.post('/consent', async (req, res) => {
         and(
           eq(consentRecords.user_id, consentDbUserId),
           eq(consentRecords.purpose, 'onboarding'),
-          isNull(consentRecords.withdrawn_at)
-        )
+          isNull(consentRecords.withdrawn_at),
+        ),
       );
 
     if (existing.length > 0) {
-      res.status(409).json({ success: false, error: 'Consent already recorded' });
+      res
+        .status(409)
+        .json({ success: false, error: 'Consent already recorded' });
       return;
     }
 
@@ -160,13 +173,26 @@ async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (!Number.isInteger(currentStep) || currentStep! < 1 || currentStep! > 3) {
-      res.status(400).json({ success: false, error: 'currentStep must be an integer between 1 and 3' });
+    if (
+      !Number.isInteger(currentStep) ||
+      currentStep! < 1 ||
+      currentStep! > 3
+    ) {
+      res.status(400).json({
+        success: false,
+        error: 'currentStep must be an integer between 1 and 3',
+      });
       return;
     }
 
-    if (!fieldValues || typeof fieldValues !== 'object' || Array.isArray(fieldValues)) {
-      res.status(400).json({ success: false, error: 'fieldValues must be an object' });
+    if (
+      !fieldValues ||
+      typeof fieldValues !== 'object' ||
+      Array.isArray(fieldValues)
+    ) {
+      res
+        .status(400)
+        .json({ success: false, error: 'fieldValues must be an object' });
       return;
     }
 
@@ -221,7 +247,8 @@ onboardingRouter.get('/:flow/draft', async (req, res) => {
       return;
     }
 
-    const userId = (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
+    const userId =
+      (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
     if (!userId) {
       res.status(400).json({ success: false, error: 'userId is required' });
       return;
@@ -293,28 +320,77 @@ onboardingRouter.post('/complete', async (req, res) => {
     }
 
     if (path === 'riser') {
-      await completeRiserOnboarding(db, dbUserId, riserData as never ?? {}, adapter);
+      await completeRiserOnboarding(
+        db,
+        dbUserId,
+        (riserData as never) ?? {},
+        adapter,
+      );
       await markOnboardingCompleteInClerk(userId);
+      businessLogger(req)?.info({
+        event: 'onboarding.complete',
+        path: 'riser',
+      });
       res.json({ success: true, redirectTo: '/rise/loading' });
     } else if (path === 'lifter') {
-      if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
-        res.status(400).json({ success: false, error: 'At least one service offering is required' });
+      if (
+        !lifterData?.service_offerings ||
+        (lifterData.service_offerings as unknown[]).length === 0
+      ) {
+        res.status(400).json({
+          success: false,
+          error: 'At least one service offering is required',
+        });
         return;
       }
-      await completeLifterOnboarding(db, dbUserId, lifterData as never, adapter);
+      await completeLifterOnboarding(
+        db,
+        dbUserId,
+        lifterData as never,
+        adapter,
+      );
       await markOnboardingCompleteInClerk(userId);
-      res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
+      businessLogger(req)?.info({
+        event: 'onboarding.complete',
+        path: 'lifter',
+      });
+      res.json({
+        success: true,
+        redirectTo: '/onboarding/verification-pending',
+      });
     } else if (path === 'both_riser_phase') {
-      await completeBothRiserPhase(db, dbUserId, riserData as never ?? {});
+      await completeBothRiserPhase(db, dbUserId, (riserData as never) ?? {});
+      businessLogger(req)?.info({
+        event: 'onboarding.complete',
+        path: 'both_riser_phase',
+      });
       res.json({ success: true, redirectTo: '/onboarding/1' });
     } else if (path === 'both_lifter_phase') {
-      if (!lifterData?.service_offerings || (lifterData.service_offerings as unknown[]).length === 0) {
-        res.status(400).json({ success: false, error: 'At least one service offering is required' });
+      if (
+        !lifterData?.service_offerings ||
+        (lifterData.service_offerings as unknown[]).length === 0
+      ) {
+        res.status(400).json({
+          success: false,
+          error: 'At least one service offering is required',
+        });
         return;
       }
-      await completeLifterOnboarding(db, dbUserId, lifterData as never, adapter);
+      await completeLifterOnboarding(
+        db,
+        dbUserId,
+        lifterData as never,
+        adapter,
+      );
       await markOnboardingCompleteInClerk(userId);
-      res.json({ success: true, redirectTo: '/onboarding/verification-pending' });
+      businessLogger(req)?.info({
+        event: 'onboarding.complete',
+        path: 'both_lifter_phase',
+      });
+      res.json({
+        success: true,
+        redirectTo: '/onboarding/verification-pending',
+      });
     } else {
       res.status(400).json({ success: false, error: 'invalid_path' });
     }
@@ -328,7 +404,8 @@ onboardingRouter.post('/complete', async (req, res) => {
 // GET /api/onboarding/status
 onboardingRouter.get('/status', async (req, res) => {
   try {
-    const userId = (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
+    const userId =
+      (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
     if (!userId) {
       res.status(400).json({ success: false, error: 'userId is required' });
       return;
@@ -343,7 +420,12 @@ onboardingRouter.get('/status', async (req, res) => {
     const consentRows = await db
       .select()
       .from(consentRecords)
-      .where(and(eq(consentRecords.user_id, userId), eq(consentRecords.purpose, 'onboarding')));
+      .where(
+        and(
+          eq(consentRecords.user_id, userId),
+          eq(consentRecords.purpose, 'onboarding'),
+        ),
+      );
 
     const onboardingComplete = consentRows.length > 0;
     const verRow = verRows[0] ?? null;
@@ -375,12 +457,14 @@ onboardingRouter.patch('/consent/withdraw', async (req, res) => {
         and(
           eq(consentRecords.user_id, userId),
           eq(consentRecords.purpose, 'onboarding'),
-          isNull(consentRecords.withdrawn_at)
-        )
+          isNull(consentRecords.withdrawn_at),
+        ),
       );
 
     if (existing.length === 0) {
-      res.status(404).json({ success: false, error: 'consent_record_not_found' });
+      res
+        .status(404)
+        .json({ success: false, error: 'consent_record_not_found' });
       return;
     }
 
@@ -439,7 +523,9 @@ onboardingRouter.post('/parse-resume', async (req, res) => {
               resolve();
               return;
             }
-            res.status(400).json({ success: false, error: uploadError.code.toLowerCase() });
+            res
+              .status(400)
+              .json({ success: false, error: uploadError.code.toLowerCase() });
             resolve();
             return;
           }
@@ -451,7 +537,9 @@ onboardingRouter.post('/parse-resume', async (req, res) => {
           }
 
           if (!req.file) {
-            res.status(400).json({ success: false, error: 'resume_file_required' });
+            res
+              .status(400)
+              .json({ success: false, error: 'resume_file_required' });
             resolve();
             return;
           }
@@ -474,7 +562,11 @@ onboardingRouter.post('/parse-resume', async (req, res) => {
           resolve();
         } catch (error) {
           if (error instanceof ResumeParseInputError) {
-            res.status(422).json({ success: false, error: 'resume_parse_input_error', message: error.message });
+            res.status(422).json({
+              success: false,
+              error: 'resume_parse_input_error',
+              message: error.message,
+            });
             resolve();
             return;
           }
@@ -485,7 +577,11 @@ onboardingRouter.post('/parse-resume', async (req, res) => {
               cause: error.cause,
               details: error.details,
             });
-            res.status(502).json({ success: false, error: 'resume_parse_failed', message: error.message });
+            res.status(502).json({
+              success: false,
+              error: 'resume_parse_failed',
+              message: error.message,
+            });
             resolve();
             return;
           }

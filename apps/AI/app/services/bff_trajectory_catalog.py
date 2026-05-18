@@ -1,0 +1,705 @@
+"""Map ``career_trajectories`` catalog rows to BFF path cards and milestone payloads.
+
+Used by ``/internal/trajectory/*`` only (Node worker). Combines lexical retrieval from
+``fetch_trajectory_search`` with optional dense ANN when embeddings are configured.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from ..config import get_settings
+from ..db import get_pool
+from ..llm.factory import get_embedding_provider
+from ..observability import emit_json, search_query_shape
+from ..schemas import TrajectorySearchItem
+from .embedding_retrieval import fetch_nearest_trajectory_ids_by_embedding
+from .trajectory_retrieval import (
+    fetch_trajectories_by_ids,
+    fetch_trajectory_search,
+)
+
+log = logging.getLogger("app.bff_trajectory_catalog")
+
+MAX_PATH_CARDS = 4
+LEXICAL_FETCH_LIMIT = 16
+DENSE_FETCH_LIMIT = 10
+
+
+@dataclass
+class ProfileFields:
+    current_role: str = ""
+    target_role: str = ""
+    years_experience: int = 0
+    skills: Tuple[str, ...] = ()
+    industry: str = ""
+    career_ambition: Optional[str] = None
+    target_timeline: Optional[str] = None
+
+
+def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
+    sk = profile.get("skills") or []
+    if not isinstance(sk, list):
+        sk = []
+    return ProfileFields(
+        current_role=str(profile.get("current_role") or ""),
+        target_role=str(profile.get("target_role") or ""),
+        years_experience=int(profile.get("years_experience") or 0),
+        skills=tuple(str(s) for s in sk if s),
+        industry=str(profile.get("industry") or ""),
+        career_ambition=profile.get("career_ambition"),
+        target_timeline=profile.get("target_timeline"),
+    )
+
+
+def build_profile_search_query(p: ProfileFields) -> str:
+    parts: List[str] = []
+    if p.current_role.strip():
+        parts.append(p.current_role.strip())
+    if p.target_role.strip():
+        parts.append(p.target_role.strip())
+        parts.append(f"path to {p.target_role.strip()}")
+    if p.career_ambition and str(p.career_ambition).strip():
+        parts.append(str(p.career_ambition).strip())
+    if p.target_timeline and str(p.target_timeline).strip():
+        parts.append(str(p.target_timeline).strip())
+    if p.skills:
+        parts.append("skills " + ", ".join(p.skills[:10]))
+    q = " ".join(parts).strip()
+    return q or "software engineer career progression India"
+
+
+def _coerce_rank_to_score(rank: float) -> float:
+    r = float(rank or 0.0)
+    if r > 100.0:
+        return min(100.0, r / (r + 1.0) * 100.0)
+    return max(0.0, min(100.0, r))
+
+
+def _salary_lpa_from_doc(doc: Dict[str, Any]) -> str:
+    tr = doc.get("target_role")
+    if isinstance(tr, dict):
+        sr = tr.get("salary_range_inr") or {}
+        tier2 = sr.get("tier_2") or sr.get("tier_1") or {}
+        lo = tier2.get("min")
+        hi = tier2.get("max")
+        if lo and hi:
+            return f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}"
+    td = doc.get("total_duration_months_min")
+    tm = doc.get("total_duration_months_max")
+    if td and tm:
+        y0 = max(1, int(td) // 12)
+        y1 = max(1, int(tm) // 12)
+        return f"{min(y0, y1)}-{max(y0, y1)} year path"
+    return "—"
+
+
+def _roi_from_doc(doc: Dict[str, Any]) -> str:
+    roi = doc.get("roi_summary")
+    if isinstance(roi, dict):
+        m = roi.get("salary_growth_multiplier")
+        if m is not None:
+            return f"{float(m):.1f}x"
+    return "—"
+
+
+def _effort_from_doc(doc: Dict[str, Any]) -> str:
+    d = str(doc.get("difficulty") or "").lower()
+    if d in ("very_hard", "expert"):
+        return "very_high"
+    if d in ("challenging", "hard"):
+        return "high"
+    if d in ("moderate", "medium"):
+        return "medium"
+    return "low"
+
+
+def _timeline_from_doc(doc: Dict[str, Any]) -> str:
+    lo = doc.get("total_duration_months_min")
+    hi = doc.get("total_duration_months_max")
+    if lo and hi:
+        return f"{max(1, int(int(lo) // 12))}-{max(1, int(int(hi) // 12))} years"
+    return "2-4 years"
+
+
+def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
+    tr = doc.get("target_role")
+    if not isinstance(tr, dict):
+        return 3
+    ks = tr.get("key_skills")
+    if not isinstance(ks, list):
+        return 3
+    names = {str(x.get("skill", "")).lower() for x in ks if isinstance(x, dict)}
+    have = {s.lower() for s in profile.skills}
+    missing = sum(1 for n in names if n and n not in have)
+    return max(0, min(12, missing or len(names) or 3))
+
+
+def _why_path(item: TrajectorySearchItem, profile: ProfileFields) -> str:
+    sub = (item.subtitle or "").strip()
+    if sub:
+        return sub[:500]
+    start = item.start_title or profile.current_role or "your role"
+    end = item.target_title or profile.target_role or "the target role"
+    return f"Catalog path from {start} toward {end}, ranked for your profile."
+
+
+def _catalog_item_to_path_dict(
+    item: TrajectorySearchItem,
+    *,
+    score: float,
+    is_best: bool,
+    profile: ProfileFields,
+) -> Dict[str, Any]:
+    doc = dict(item.document or {})
+    title = (item.title or "").strip() or f"{item.start_title} to {item.target_title}"
+    match_pct = int(round(max(0.0, min(100.0, score))))
+    return {
+        "pathName": title[:120],
+        "matchScorePct": match_pct,
+        "isBestMatch": is_best,
+        "roiIndicator": _roi_from_doc(doc),
+        "salaryLpa": _salary_lpa_from_doc(doc),
+        "timelineLabel": _timeline_from_doc(doc),
+        "skillGapCount": _skill_gap_count(doc, profile),
+        "effortLevel": _effort_from_doc(doc),
+        "whyThisPath": _why_path(item, profile),
+        "isSelected": False,
+        "catalogTrajectoryId": str(item.trajectory_id),
+    }
+
+
+async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
+    settings = get_settings()
+    if (settings.llm_embedding_provider or "mock").lower() == "mock":
+        return {}
+    if not query_text.strip():
+        return {}
+    try:
+        prov = get_embedding_provider()
+        vec = (await prov.embed([query_text.strip()[:8000]]))[0]
+        rows = await fetch_nearest_trajectory_ids_by_embedding(
+            conn, vec, limit=DENSE_FETCH_LIMIT
+        )
+    except Exception:
+        log.exception("bff_trajectory.dense_embed_failed")
+        emit_json(
+            log,
+            logging.WARNING,
+            "bff.paths.dense_embed_failed",
+            query_len=len(query_text.strip()),
+        )
+        return {}
+    out: Dict[str, float] = {}
+    for row in rows:
+        tid = str(row["trajectory_id"])
+        dist = float(row["cosine_distance"])
+        sim = max(0.0, min(1.0, 1.0 - dist))
+        out[tid] = 100.0 * sim
+    return out
+
+
+async def retrieve_merged_paths(
+    profile: ProfileFields,
+) -> List[Tuple[TrajectorySearchItem, float]]:
+    t0 = time.perf_counter()
+    q = build_profile_search_query(profile)
+    q_trim = (q or "").strip()
+    industry = profile.industry.strip() or None
+    shape = search_query_shape(
+        q_trimmed=q_trim,
+        limit=LEXICAL_FETCH_LIMIT,
+        industry=industry,
+        transition_type=None,
+        career_stage=None,
+        tags=None,
+    )
+    emit_json(log, logging.INFO, "bff.paths.retrieve_started", **shape)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        _trim, lexical, _chunks = await fetch_trajectory_search(
+            conn,
+            q=q,
+            industry=industry,
+            transition_type=None,
+            career_stage=None,
+            tags=None,
+            limit=LEXICAL_FETCH_LIMIT,
+            include_embedding_text=False,
+        )
+        dense = await _dense_id_scores(conn, q)
+        lexical_count = len(lexical)
+        dense_count = len(dense)
+        by_id: Dict[str, Tuple[TrajectorySearchItem, float]] = {}
+        for it in lexical:
+            tid = str(it.trajectory_id)
+            s = _coerce_rank_to_score(float(it.rank or 0.0))
+            if tid in dense:
+                s = max(s, dense[tid])
+            by_id[tid] = (it, s)
+        missing_dense = [tid for tid in dense if tid not in by_id]
+        dense_extra_resolved = 0
+        if missing_dense:
+            extra = await fetch_trajectories_by_ids(conn, missing_dense, rank=40.0)
+            for tid in missing_dense:
+                it = extra.get(tid)
+                if it is None:
+                    continue
+                dense_extra_resolved += 1
+                s = max(dense.get(tid, 0.0), 40.0)
+                by_id[tid] = (it, s)
+        merged = sorted(by_id.values(), key=lambda t: -t[1])
+        out = merged[: max(MAX_PATH_CARDS, 2)]
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.retrieve_merged",
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+            lexical_count=lexical_count,
+            dense_id_count=dense_count,
+            merged_unique_count=len(by_id),
+            dense_only_merged_count=dense_extra_resolved,
+            returned_count=len(out),
+        )
+        return out
+
+
+def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
+    """Last resort when the catalog table is empty or unreadable — no ``catalogTrajectoryId``."""
+    role = profile.target_role.strip() or "Senior IC"
+    cur = profile.current_role.strip() or "your field"
+    return [
+        {
+            "pathName": f"{role} — leadership track",
+            "matchScorePct": 88,
+            "isBestMatch": True,
+            "roiIndicator": "2.8x",
+            "salaryLpa": "35-50",
+            "timelineLabel": "2-3 years",
+            "skillGapCount": 4,
+            "effortLevel": "medium",
+            "whyThisPath": f"Aligns experience in {cur} toward {role} (fallback — seed the catalog).",
+            "isSelected": False,
+        },
+        {
+            "pathName": f"{role} — IC depth track",
+            "matchScorePct": 82,
+            "isBestMatch": False,
+            "roiIndicator": "2.4x",
+            "salaryLpa": "40-60",
+            "timelineLabel": "2-4 years",
+            "skillGapCount": 5,
+            "effortLevel": "high",
+            "whyThisPath": "Technical leadership path with lighter people management.",
+            "isSelected": False,
+        },
+    ]
+
+
+async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> List[Dict[str, Any]]:
+    """When lexical+dense retrieval returns nothing, still return real rows with ``catalogTrajectoryId``."""
+    cap = max(1, min(int(limit), MAX_PATH_CARDS))
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT trajectory_id FROM career_trajectories
+            ORDER BY trajectory_id
+            LIMIT $1
+            """,
+            cap,
+        )
+        if not rows:
+            return []
+        ids = [str(r["trajectory_id"]) for r in rows]
+        by_id = await fetch_trajectories_by_ids(conn, ids, rank=72.0)
+    out: List[Dict[str, Any]] = []
+    for i, tid in enumerate(ids):
+        item = by_id.get(tid)
+        if item is None:
+            continue
+        score = 88.0 - float(i) * 4.0
+        out.append(
+            _catalog_item_to_path_dict(
+                item,
+                score=score,
+                is_best=(i == 0),
+                profile=profile,
+            )
+        )
+    for i, d in enumerate(out):
+        d["isBestMatch"] = i == 0
+    return out
+
+
+async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
+    merged: List[Tuple[TrajectorySearchItem, float]] = []
+    try:
+        merged = await retrieve_merged_paths(profile)
+    except Exception:
+        log.exception("bff_trajectory.retrieve_failed")
+        emit_json(
+            log,
+            logging.WARNING,
+            "bff.paths.retrieve_failed",
+            fallback="catalog_slice_or_stub",
+        )
+
+    if not merged:
+        try:
+            slice_paths = await paths_from_catalog_slice(
+                profile, limit=max(MAX_PATH_CARDS, 2)
+            )
+        except Exception:
+            log.exception("bff_trajectory.catalog_slice_failed")
+            slice_paths = []
+        if slice_paths:
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.catalog_slice_fallback",
+                path_count=len(slice_paths),
+            )
+            return slice_paths
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.stub_fallback",
+            reason="empty_retrieval_and_catalog",
+        )
+        return stub_paths_from_profile(profile)
+    top = merged[:MAX_PATH_CARDS]
+    best_tid = str(top[0][0].trajectory_id)
+    out: List[Dict[str, Any]] = []
+    for item, score in top:
+        out.append(
+            _catalog_item_to_path_dict(
+                item,
+                score=score,
+                is_best=str(item.trajectory_id) == best_tid,
+                profile=profile,
+            )
+        )
+    for i, d in enumerate(out):
+        d["isBestMatch"] = i == 0
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.paths.cards_built",
+        path_count=len(out),
+        from_catalog=True,
+    )
+    return out
+
+
+def _inr_median_to_career_value(salary_block: Any) -> int:
+    if not isinstance(salary_block, dict):
+        return 400_000
+    tier = salary_block.get("tier_2") or salary_block.get("tier_1") or {}
+    med = tier.get("median")
+    if med:
+        return max(100_000, int(int(med) // 10))
+    lo = tier.get("min")
+    hi = tier.get("max")
+    if lo and hi:
+        return max(100_000, int((int(lo) + int(hi)) // 20))
+    return 400_000
+
+
+def _stage_timeline(stage: Dict[str, Any]) -> str:
+    dur = stage.get("duration_months")
+    if isinstance(dur, dict):
+        lo = dur.get("min")
+        hi = dur.get("max")
+        if lo and hi:
+            return f"{int(lo)}–{int(hi)} months"
+    return "6-18 months"
+
+
+def map_catalog_document_to_milestones_payload(
+    doc: Dict[str, Any],
+    profile: ProfileFields,
+) -> Dict[str, Any]:
+    stages_in = doc.get("stages")
+    if not isinstance(stages_in, list) or not stages_in:
+        raise ValueError("document has no stages")
+    profile_skills = {s.lower() for s in profile.skills}
+    stages_out: List[Dict[str, Any]] = []
+    all_skill_names: List[str] = []
+
+    for sn, st in enumerate(stages_in[:6]):
+        if not isinstance(st, dict):
+            continue
+        title = str(st.get("title") or f"Stage {sn + 1}")[:120]
+        timeline = _stage_timeline(st)
+        milestones_raw = st.get("milestones") or []
+        mrows: List[Dict[str, Any]] = []
+        for j, m in enumerate(milestones_raw[:8]):
+            if isinstance(m, dict):
+                name = str(m.get("milestone") or f"Milestone {j + 1}")[:200]
+                ev = str(m.get("evidence") or "")[:500]
+                months = m.get("typical_timeline_months")
+                desc = ev or (f"Typical horizon: ~{months} months" if months else "")
+            else:
+                name = str(m)[:200]
+                desc = ""
+            rationale = str(st.get("objective") or "")[:280]
+            mrows.append(
+                {
+                    "sortOrder": j + 1,
+                    "name": name,
+                    "description": desc or name[:300],
+                    "rationale": rationale,
+                    "recommendedActions": [
+                        str(x.get("how_to_acquire"))[:240]
+                        for x in (st.get("skills_to_acquire") or [])[:2]
+                        if isinstance(x, dict) and x.get("how_to_acquire")
+                    ]
+                    or ["Discuss progress with your manager", "Block focus time weekly"],
+                    "careerValueInr": _inr_median_to_career_value(
+                        (st.get("salary_at_stage_end_inr") or {})
+                    ),
+                }
+            )
+        skills_raw = st.get("skills_to_acquire") or []
+        skills_out: List[Dict[str, str]] = []
+        for x in skills_raw:
+            if isinstance(x, dict):
+                nm = str(x.get("skill_name") or "").strip()
+                if nm:
+                    skills_out.append({"name": nm})
+                    all_skill_names.append(nm)
+        stages_out.append(
+            {
+                "number": int(st.get("stage_number") or sn + 1),
+                "name": title,
+                "timelineLabel": timeline,
+                "milestones": mrows,
+                "skills": skills_out[:8],
+            }
+        )
+
+    tr = doc.get("target_role")
+    skill_gaps: List[Dict[str, str]] = []
+    if isinstance(tr, dict):
+        ks = tr.get("key_skills")
+        if isinstance(ks, list):
+            for x in ks[:8]:
+                if isinstance(x, dict):
+                    nm = str(x.get("skill") or "")
+                    if nm.lower() in profile_skills:
+                        continue
+                    skill_gaps.append(
+                        {
+                            "name": nm,
+                            "criticality": "critical"
+                            if str(x.get("proficiency_level") or "").lower() == "advanced"
+                            else "important",
+                        }
+                    )
+
+    year_rows: List[Dict[str, Any]] = []
+    for i, st in enumerate(stages_in[:4]):
+        if not isinstance(st, dict):
+            continue
+        sar = st.get("salary_at_stage_end_inr")
+        label = f"Stage {int(st.get('stage_number') or i + 1)}"
+        if isinstance(sar, dict):
+            tier = sar.get("tier_2") or sar.get("tier_1") or {}
+            lo = tier.get("min")
+            hi = tier.get("max")
+            if lo and hi:
+                year_rows.append(
+                    {
+                        "label": label,
+                        "salaryLpa": f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}",
+                        "growthPct": min(80, 15 * (i + 1)),
+                    }
+                )
+
+    sp: List[Dict[str, Any]] = []
+    for idx, nm in enumerate(all_skill_names[:6]):
+        seed = sum(ord(c) for c in nm) if nm else idx
+        acquired = 35 + seed % 40
+        sp.append(
+            {
+                "skill": nm,
+                "acquiredPct": acquired,
+                "etaLabel": f"~{3 + seed % 5} months",
+            }
+        )
+
+    tw: List[Dict[str, Any]] = []
+    for s in stages_out[:2]:
+        ms = s.get("milestones") or []
+        if ms:
+            tw.append(
+                {
+                    "action": str(ms[0].get("name") or "Progress milestone")[:200],
+                    "stageName": str(s.get("name") or ""),
+                    "stageNumber": int(s.get("number") or 1),
+                }
+            )
+
+    return {
+        "stages": stages_out,
+        "detailsCache": {
+            "skillGaps": skill_gaps[:6],
+            "yearByYear": year_rows,
+            "skillProgress": sp,
+            "thisWeekActions": tw[:4],
+        },
+    }
+
+
+async def milestones_payload_for_catalog_id(
+    catalog_trajectory_id: str,
+    profile: ProfileFields,
+) -> Optional[Dict[str, Any]]:
+    t0 = time.perf_counter()
+    tid = catalog_trajectory_id.strip()
+    if not tid:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.milestones.load",
+            hit=False,
+            reason="empty_id",
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
+        return None
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        by_id = await fetch_trajectories_by_ids(conn, [tid])
+    item = by_id.get(tid)
+    if item is None:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.milestones.load",
+            hit=False,
+            reason="not_found",
+            catalog_trajectory_id=tid,
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
+        return None
+    doc = dict(item.document or {})
+    try:
+        payload = map_catalog_document_to_milestones_payload(doc, profile)
+    except ValueError as e:
+        emit_json(
+            log,
+            logging.WARNING,
+            "bff.milestones.load",
+            hit=False,
+            reason="invalid_document",
+            catalog_trajectory_id=tid,
+            error=str(e),
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
+        raise
+    stages = payload.get("stages") or []
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.milestones.load",
+        hit=True,
+        catalog_trajectory_id=tid,
+        stage_count=len(stages) if isinstance(stages, list) else 0,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+    return payload
+
+
+def refine_trajectory_milestones(
+    refinement: Dict[str, Any],
+    current: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Deterministic in-place roadmap adjustment for ``POST /internal/trajectory/refine``.
+
+    Returns the same shape as ``generate-milestones``: ``{ stages, detailsCache }``.
+    """
+    stages_in: List[Dict[str, Any]] = copy.deepcopy(current.get("stages") or [])
+    if not isinstance(stages_in, list):
+        stages_in = []
+
+    order = refinement.get("stageOrder")
+    if isinstance(order, list) and order and stages_in:
+        title_to_stage = {
+            str(s.get("name", "")).strip().lower(): s
+            for s in stages_in
+            if isinstance(s, dict)
+        }
+        ordered: List[Dict[str, Any]] = []
+        for title in order:
+            key = str(title).strip().lower()
+            st = title_to_stage.get(key)
+            if st is not None and st not in ordered:
+                ordered.append(st)
+        for s in stages_in:
+            if isinstance(s, dict) and s not in ordered:
+                ordered.append(s)
+        stages_in = ordered
+
+    months = refinement.get("timelineMonths")
+    if isinstance(months, int) and months > 0 and stages_in:
+        n = len(stages_in)
+        per = max(1, months // max(1, n))
+        for st in stages_in:
+            if isinstance(st, dict):
+                st["timelineLabel"] = f"~{per} mo blocks (~{months} mo total)"
+
+    pri = refinement.get("skillPriorities")
+    if isinstance(pri, list) and pri:
+        priority_names = {
+            str(p.get("skill", "")).strip().lower()
+            for p in pri
+            if isinstance(p, dict)
+            and str(p.get("priority", "")).lower() == "priority"
+        }
+
+        def sort_skills(skills: Any) -> List[Dict[str, Any]]:
+            if not isinstance(skills, list):
+                return []
+            out = [x for x in skills if isinstance(x, dict)]
+            out.sort(
+                key=lambda x: (
+                    0
+                    if str(x.get("name", "")).strip().lower() in priority_names
+                    else 1,
+                    str(x.get("name", "")).lower(),
+                )
+            )
+            return out
+
+        for st in stages_in:
+            if isinstance(st, dict):
+                st["skills"] = sort_skills(st.get("skills"))
+
+    details = copy.deepcopy(current.get("detailsCache") or {})
+    if not isinstance(details, dict):
+        details = {}
+
+    ft = refinement.get("freeTextRequest")
+    if isinstance(ft, str) and ft.strip():
+        tw = list(details.get("thisWeekActions") or [])
+        first = stages_in[0] if stages_in else {}
+        sn = str(first.get("name", "")) if isinstance(first, dict) else ""
+        snum = int(first.get("number") or 1) if isinstance(first, dict) else 1
+        tw.insert(
+            0,
+            {"action": ft.strip()[:200], "stageName": sn, "stageNumber": snum},
+        )
+        details["thisWeekActions"] = tw[:8]
+
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.refine.done",
+        stage_count=len(stages_in),
+    )
+    return {"stages": stages_in, "detailsCache": details}

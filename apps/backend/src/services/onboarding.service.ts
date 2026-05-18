@@ -1,6 +1,13 @@
 import { eq } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
-import { profiles, learningPreferences, availabilityPreferences, serviceOfferings, verificationStatus, users } from '../db/schema';
+import {
+  profiles,
+  learningPreferences,
+  availabilityPreferences,
+  serviceOfferings,
+  verificationStatus,
+  users,
+} from '../db/schema';
 import { requireConsent, ConsentRequiredError } from './consent.service';
 import {
   PROFILE_SKILLS_MIN,
@@ -21,7 +28,10 @@ type RiserPersistenceInput = RiserStepData & {
 
 function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  return value.filter(
+    (item): item is string =>
+      typeof item === 'string' && item.trim().length > 0,
+  );
 }
 
 function getRiserSkillsRaw(data: RiserPersistenceInput): string[] {
@@ -166,6 +176,7 @@ export async function completeBothRiserPhase(
           skills: riserSkills,
           riser_draft: null,
           riser_draft_step: null,
+          draft_last_updated: null,
         },
       });
 
@@ -202,12 +213,18 @@ export async function getBothPrefilledData(
   userId: string,
 ): Promise<{ current_role: string | null; current_company: string | null }> {
   const rows = await db
-    .select({ current_role: profiles.current_role, current_company: profiles.current_company })
+    .select({
+      current_role: profiles.current_role,
+      current_company: profiles.current_company,
+    })
     .from(profiles)
     .where(eq(profiles.user_id, userId));
 
   if (rows.length === 0) return { current_role: null, current_company: null };
-  return { current_role: rows[0].current_role ?? null, current_company: rows[0].current_company ?? null };
+  return {
+    current_role: rows[0].current_role ?? null,
+    current_company: rows[0].current_company ?? null,
+  };
 }
 
 // ─── Lifter onboarding ────────────────────────────────────────────────────────
@@ -286,7 +303,7 @@ export async function completeLifterOnboarding(
         price_inr: offering.price_inr,
         description: offering.description,
         delivery_format: offering.delivery_format,
-      }))
+      })),
     );
 
     // Create verification record

@@ -8,8 +8,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .db import close_pool, get_pool
 from .services.rag_job_store import close_store_redis
+from .middleware.correlation import CorrelationContextMiddleware
 from .middleware.request_logging import RequestLoggingMiddleware
-from .routers import health, trajectories
+from .routers import health, internal_trajectory, trajectories
 
 
 def _configure_app_logging() -> None:
@@ -52,6 +53,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(CorrelationContextMiddleware)
 
 app.include_router(health.router)
+app.include_router(internal_trajectory.router)
 app.include_router(trajectories.router)

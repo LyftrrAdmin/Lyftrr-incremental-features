@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 import path from 'path';
 import express from 'express';
 import cors from 'cors';
@@ -16,12 +18,12 @@ import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
 import { usersRouter } from './routes/users';
+import { trajectoryRouter } from './routes/trajectory';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import { schedulePlanSelectionsCleanup } from './workers';
 import { startTrajectoryWorker, getTrajectoryQueue } from './workers/trajectory.worker';
-import { trajectoryRouter } from './routes/trajectory';
 import { skillsRouter } from './routes/skills';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
@@ -30,29 +32,38 @@ import { initResumeSkillLookup } from './services/resume-parser.service';
 
 const app = express();
 
-const ALLOWED_ORIGINS = (config.FRONTEND_URL)
-  .split(',')
-  .map((o) => o.trim());
+const ALLOWED_ORIGINS = config.FRONTEND_URL.split(',').map((o) => o.trim());
 
-// Webhook routes must use raw body BEFORE global express.json()
-// Required for HMAC/Svix signature verification
-app.use('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookRouter);
-app.use('/api/webhooks/razorpay', express.raw({ type: 'application/json' }), razorpayWebhookRouter);
+app.use(
+  '/api/webhooks/clerk',
+  express.raw({ type: 'application/json' }),
+  clerkWebhookRouter,
+);
+app.use(
+  '/api/webhooks/razorpay',
+  express.raw({ type: 'application/json' }),
+  razorpayWebhookRouter,
+);
 
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    callback(new Error(`CORS: origin ${origin} not allowed`));
-  },
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+      callback(new Error(`CORS: origin ${origin} not allowed`));
+    },
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-clerk-user-id',
+      'x-correlation-id',
+      'x-request-id',
+      'x-lyftrr-test-user-id',
+    ],
+  }),
+);
 app.use(express.json());
 
-// Middleware order:
-// 1. Logging — generates reqId on every request (must run first)
-// 2. Health — must not be rate-limited
-// 3. Rate limit — applied to all API routes
 app.use(loggingMiddleware);
 app.use('/health', healthRouter);
 app.use('/api/db-status', dbStatusRouter);
@@ -92,34 +103,51 @@ async function bootstrap() {
 
   schedulePlanSelectionsCleanup(getDb());
 
-  // Start embedded trajectory worker unless TRAJECTORY_WORKER_EMBEDDED=false
-  // (set false when running trajectory-mock.worker.ts as a separate process)
   if (process.env['TRAJECTORY_WORKER_EMBEDDED'] !== 'false') {
     try {
       startTrajectoryWorker();
       console.log('[lyftrr-api] trajectory worker started');
     } catch (err) {
-      console.warn('[lyftrr-api] trajectory worker failed to start (Redis may not be running)', err);
+      console.warn(
+        '[lyftrr-api] trajectory worker failed to start (Redis may not be running)',
+        err,
+      );
     }
   }
 
-  // Bull Board — mounted inside bootstrap so Redis is already initialised by the worker.
-  // GET /admin/queues — protected by HTTP Basic Auth when BULL_BOARD_PASSWORD is set.
   try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
-    createBullBoard({ queues: [new BullMQAdapter(getTrajectoryQueue())], serverAdapter: bullBoardAdapter });
+    createBullBoard({
+      queues: [new BullMQAdapter(getTrajectoryQueue())],
+      serverAdapter: bullBoardAdapter,
+    });
     const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';
     const boardPassword = process.env['BULL_BOARD_PASSWORD'];
-    app.use('/admin/queues', (req, res, next) => {
-      if (!boardPassword) { next(); return; }
-      const auth = req.headers['authorization'];
-      if (auth?.startsWith('Basic ')) {
-        const [u, p] = Buffer.from(auth.slice(6), 'base64').toString().split(':');
-        if (u === boardUser && p === boardPassword) { next(); return; }
-      }
-      res.set('WWW-Authenticate', 'Basic realm="bull-board"').status(401).end();
-    }, bullBoardAdapter.getRouter());
+    app.use(
+      '/admin/queues',
+      (req, res, next) => {
+        if (!boardPassword) {
+          next();
+          return;
+        }
+        const auth = req.headers['authorization'];
+        if (auth?.startsWith('Basic ')) {
+          const [u, p] = Buffer.from(auth.slice(6), 'base64')
+            .toString()
+            .split(':');
+          if (u === boardUser && p === boardPassword) {
+            next();
+            return;
+          }
+        }
+        res
+          .set('WWW-Authenticate', 'Basic realm="bull-board"')
+          .status(401)
+          .end();
+      },
+      bullBoardAdapter.getRouter(),
+    );
     console.log('[lyftrr-api] bull board available at /admin/queues');
   } catch (err) {
     console.warn('[lyftrr-api] bull board failed to start', err);

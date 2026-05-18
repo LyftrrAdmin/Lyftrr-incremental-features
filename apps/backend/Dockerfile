@@ -9,8 +9,10 @@ COPY apps/backend ./apps/backend
 # Install from root — creates node_modules/@lyftrr/* workspace symlinks → libs/*
 RUN npm ci --ignore-scripts
 
-# Build libs first (outputs compiled JS to dist/libs/*)
-RUN npx nx run-many -t build --projects=types,auth,constants --skip-nx-cache
+# Build libs first (outputs compiled JS to dist/libs/*). Nx daemon is unreliable inside Docker.
+ENV NX_DAEMON=false
+RUN npx nx run-many -t build --projects=types,auth,constants --skip-nx-cache \
+  && test -d dist/libs/types && test -d dist/libs/auth && test -d dist/libs/constants
 
 # Build backend (tsc resolves @lyftrr/* via tsconfig paths → libs/*/src/*.ts)
 # tsc does not emit .sql — Drizzle needs migration files at runtime.

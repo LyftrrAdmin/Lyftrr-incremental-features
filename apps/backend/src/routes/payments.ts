@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { getDb } from '../db';
-import { plans, subscriptionRecords, users } from '../db/schema';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
+import { getDb } from '../db';
+import { plans, subscriptionRecords, users } from '../db/schema';
+import { businessLogger } from '../lib/business-log';
 
 export const paymentsRouter = Router();
 
@@ -82,6 +83,13 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
       razorpayKeyId: config.RAZORPAY_KEY_ID,
       planDisplayName: plan[0].display_name,
       priceInr: plan[0].price_inr,
+    });
+    businessLogger(req)?.info({
+      event: 'payments.subscription_intent_created',
+      planSlug,
+      userId,
+      subscriptionId: subscription.id,
+      subscriptionRecordId: record[0].id,
     });
   } catch (err) {
     console.error('[payments] create-subscription error', err);

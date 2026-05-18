@@ -1,175 +1,299 @@
 /**
- * Career Trajectory AI API Contract — Sprint 6
- * Updated 2026-04-20: multi-path comparison (Screen G), tier-based server-side
- * content gating, 7-day refinement cooldown, animated loading screen support.
+ * Career trajectory BFF contract — aligned with `ai-trajectory-contracts.docx` and
+ * `apps/backend/src/contracts/trajectory.ts` (Zod source of truth for runtime validation).
+ *
+ * Display salary is **LPA strings** (e.g. `"35-50"`), not raw INR integers.
+ * US7: ``trajectoryUpdated`` / ``trajectoryUpdateChanges`` + ``PATCH /api/trajectory/dismiss-update`` are implemented; full Pulse notification delivery remains separate from this contract file.
  */
 
 import type { PlanSlug } from './payments-api';
 
-// ─── Trajectory Path Options (Screen G — multi-path comparison) ───────────────
+// ─── Shared enums ─────────────────────────────────────────────────────────────
 
-export type EffortLevel = 'low' | 'medium' | 'high';
+export type EffortLevel = 'low' | 'medium' | 'high' | 'very_high';
 
-/** One of 3–4 path cards shown on Screen G for user selection */
+export type MilestoneStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'done'
+  | 'already_known'
+  | 'not_relevant';
+
+export type SkillTrajectoryStatus = 'pending' | 'acquired';
+
+export type TrajectoryStatus = 'generating' | 'ready' | 'failed' | 'archived';
+
+// ─── Path options (Screen G) ───────────────────────────────────────────────────
+
 export interface TrajectoryPathOption {
   id: string;
-  generationId: string;          // groups all paths from one generation run
-  pathName: string;              // e.g. "Senior Product Manager — Growth Stage"
-  matchScorePct: number;         // 0–100
-  salaryMinInr: number;
-  salaryMaxInr: number;
-  roiIndicator: string;          // e.g. "3.2x ROI"
-  timelineMonths: number;
+  generationId: string;
+  pathName: string;
+  matchScorePct: number;
+  isBestMatch: boolean;
+  roiIndicator: string;
+  /** Display-ready LPA range, e.g. ``35-50``. */
+  salaryLpa: string;
+  timelineLabel: string;
   skillGapCount: number;
   effortLevel: EffortLevel;
   isSelected: boolean;
+  whyThisPath?: string;
+  /** ``career_trajectories.trajectory_id`` when the path came from catalog retrieval. */
+  catalogTrajectoryId?: string;
 }
 
-// GET /api/trajectory/paths — returns current set of path options for Riser
+/** ``GET /api/trajectory/paths`` */
 export interface TrajectoryPathsResponse {
   generationId: string | null;
   paths: TrajectoryPathOption[];
   status: 'generating' | 'ready' | 'failed';
 }
 
-// POST /api/trajectory/paths/:pathId/select — Riser selects a path from Screen G
+/** ``POST /api/trajectory/paths/:pathId/select`` */
 export interface SelectTrajectoryPathResponse {
   selectedPathId: string;
-  trajectoryStatus: 'generating' | 'ready'; // 'generating' while milestones are built
+  trajectoryStatus: 'generating' | 'ready';
 }
 
-// ─── Trajectory Milestone ─────────────────────────────────────────────────────
+/** ``POST /api/trajectory/generate`` — 202 */
+export interface GenerateTrajectoryResponse {
+  jobId: string;
+  generationId: string;
+  estimatedSeconds: number;
+}
 
-/** Full milestone — returned for rise/accelerate plan users */
-export interface TrajectoryMilestoneFull {
+// ─── Stages / milestones / skills (GET /api/trajectory) ────────────────────────
+
+export interface TrajectorySkillRef {
+  name: string;
+  status: string;
+}
+
+export interface TrajectoryMilestoneCard {
   id: string;
-  trajectoryId: string;
-  order: number;                     // 1–6
-  name: string;                      // max 60 chars
-  description: string;               // max 300 chars — GATED for discover tier
-  estimatedMonths: number;
-  skillsToDevelop: string[];         // GATED for discover tier
+  name: string;
+  description: string;
   recommendedActions: string[];
-  rationale: string;                 // max 200 chars — Constitution II
-  completionPercent: number;         // 0–100
-  isUnlocked: boolean;
-}
-
-/** Redacted milestone — returned for discover tier (server-side gating) */
-export interface TrajectoryMilestoneGated {
-  id: string;
-  trajectoryId: string;
-  order: number;
-  name: string;                      // visible
-  estimatedMonths: number;           // visible
+  rationale: string;
+  careerValueInr: number;
+  status: string;
   completionPercent: number;
-  isUnlocked: boolean;
-  isGated: true;                     // discriminator — client renders upgrade CTA
 }
 
-export type TrajectoryMilestone = TrajectoryMilestoneFull | TrajectoryMilestoneGated;
+export interface TrajectoryStageCard {
+  id: string;
+  number: number;
+  name: string;
+  timelineLabel: string;
+  milestoneCount: number;
+  skills: TrajectorySkillRef[];
+  milestones: TrajectoryMilestoneCard[];
+}
 
-// ─── Career Trajectory (Screen G2 — detailed reveal) ─────────────────────────
+export interface TrajectoryStatsBlock {
+  totalSkills: number;
+  skillsAcquired: number;
+  totalMilestones: number;
+  milestonesDone: number;
+  estCompletionMonths: number;
+}
 
-export type TrajectoryStatus = 'generating' | 'ready' | 'failed' | 'archived';
+export interface TrajectoryDetailedInsights {
+  skillGaps: { name: string; criticality: string }[];
+  yearByYear: { label: string; salaryLpa: string; growthPct: number }[];
+}
 
-/** Full trajectory — returned for rise/accelerate plan users */
-export interface CareerTrajectoryFull {
+/** Active riser trajectory payload (``GET /api/trajectory`` when path selected / milestones exist). */
+export interface CareerTrajectoryActive {
   id: string;
   userId: string;
   selectedPathId: string;
-  currentRole: string;
-  goalRole: string;
-  salaryMinInr: number;
-  salaryMaxInr: number;
-  milestones: TrajectoryMilestoneFull[];
-  skillGaps: string[];               // GATED for discover tier
-  yearBySalary: Record<string, number>; // GATED for discover tier — e.g. { "Year 1": 1200000 }
+  pathName: string;
+  matchScorePct: number;
+  roiIndicator: string;
+  salaryLpa: string;
+  timelineLabel: string;
   status: TrajectoryStatus;
   generatedAt: string | null;
   lastRefinedAt: string | null;
-  archivedAt: string | null;
+  stats: TrajectoryStatsBlock;
+  skillProgress: { skill: string; acquiredPct: number; etaLabel: string }[];
+  thisWeekActions: { action: string; stageName: string; stageNumber: number }[];
+  thisWeekActionsRefreshOn: string;
+  stages: TrajectoryStageCard[];
+  /** Omitted when ``isGated`` (Discover) or when empty. */
+  detailedInsights?: TrajectoryDetailedInsights;
+  isGated: boolean;
+  upgradeCtaText: string | null;
+  trajectoryProgressPct: number;
+  /** True after a significant in-place refinement (US7). */
+  trajectoryUpdated: boolean;
+  /** Lines for the “What changed” panel; empty when not updated. */
+  trajectoryUpdateChanges: string[];
+  /** Completed Lifter sessions for this Riser (FR-045b). */
+  sessionsCount: number;
 }
 
-/** Gated trajectory — returned for discover tier (server-side enforced) */
-export interface CareerTrajectoryGated {
-  id: string;
-  userId: string;
-  selectedPathId: string;
-  currentRole: string;
-  goalRole: string;
-  salaryMinInr: number;
-  salaryMaxInr: number;
-  milestones: TrajectoryMilestoneGated[];
-  // skillGaps, yearBySalary intentionally absent — not returned for discover tier
-  status: TrajectoryStatus;
-  generatedAt: string | null;
-  lastRefinedAt: string | null;
-  isGated: true;
-  upgradeCtaText: string;            // e.g. "Upgrade to Rise to unlock full trajectory"
-}
+// ─── Refinement ────────────────────────────────────────────────────────────────
 
-export type CareerTrajectory = CareerTrajectoryFull | CareerTrajectoryGated;
-
-// ─── Refinement ───────────────────────────────────────────────────────────────
-
-export interface RefinementCooldownStatus {
+/** ``GET /api/trajectory/refinement-status`` */
+export interface RefinementStatus {
   canRefine: boolean;
-  cooldownDays: number;              // 7 for rise plan; 0 for accelerate
-  nextRefineAt: string | null;       // ISO-8601; null if canRefine is true
-  isFirstRefinement: boolean;        // true if never refined (no cooldown applies)
+  refinementsRemaining: number;
+  refinementsTotal: number;
+  cooldownDays: number;
+  nextRefineAt: string | null;
+  isFirstRefinement: boolean;
 }
 
-// GET /api/trajectory/refinement-status
-export type RefinementStatusResponse = RefinementCooldownStatus;
-
-// POST /api/trajectory/refine — triggers refinement; returns to multi-path comparison
-// Rate-limited: 7-day cooldown for discover/rise; unlimited for accelerate
+/** ``POST /api/trajectory/refine`` body */
 export interface RefineTrajectoryRequest {
-  targetRole?: string;               // optional overrides
+  freeTextRequest?: string;
   timelineMonths?: number;
-  freeTextRequest?: string;          // max 500 chars — "What would you like to change?"
+  stageOrder?: string[];
+  skillPriorities?: { skill: string; priority: 'priority' | 'normal' }[];
+  resetToOriginal?: boolean;
 }
 
-export interface RefineTrajectoryResponse {
-  generationId: string;              // new generation run ID — frontend navigates to Screen G
-  estimatedSeconds: number;          // 60
-  previousTrajectoryArchived: boolean;
-  cooldownStatus: RefinementCooldownStatus;
+/** ``POST /api/trajectory/refine`` — 202 */
+export interface RefineTrajectoryAccepted {
+  jobId: string;
+  estimatedSeconds: number;
+  nextScreen: 'dashboard' | 'rise';
+  refinementStatus: RefinementStatus;
 }
 
-// ─── GET /api/trajectory — active trajectory for authenticated Riser ──────────
+/** ``POST /api/trajectory/refine`` — 200 (reset only) */
+export interface RefineTrajectoryReset {
+  reset: true;
+  trajectoryId: string;
+}
+
+/** ``POST /api/trajectory/refine`` — 429 */
+export interface RefineCooldownErrorBody {
+  error: 'COOLDOWN_ACTIVE';
+  nextRefineAt: string;
+}
+
+// ─── GET /api/trajectory root ──────────────────────────────────────────────────
 
 export interface TrajectoryResponse {
-  trajectory: CareerTrajectory | null;
-  pathOptions: TrajectoryPathOption[];  // empty if path already selected
-  refinementStatus: RefinementCooldownStatus;
+  trajectory: CareerTrajectoryActive | null;
+  /** Empty after the user has selected a path (options consumed for main doc view). */
+  pathOptions: TrajectoryPathOption[];
+  refinementStatus: RefinementStatus;
   userPlan: PlanSlug;
 }
 
-// ─── Legacy Trajectory (Lifters) ──────────────────────────────────────────────
+// ─── PATCH handlers ────────────────────────────────────────────────────────────
 
-export interface LegacyMilestone {
-  id: string;
-  order: number;
-  name: string;
-  description: string;
-  rationale: string;
-  completionPercent: number;
-  achievedAt: string | null;
+export interface PatchMilestoneBody {
+  status: MilestoneStatus;
 }
 
-export interface LegacyTrajectory {
+export interface PatchMilestoneResponse {
   id: string;
-  lifterId: string;
-  impactGoal: string;
-  milestones: LegacyMilestone[];
-  status: TrajectoryStatus;
-  generatedAt: string | null;
+  status: MilestoneStatus;
+  stageCompletionPct: number;
+  trajectoryProgressPct: number;
+  updatedAt: string;
 }
 
-// GET /api/trajectory/legacy — Lifter-facing legacy trajectory
+export interface PatchSkillBody {
+  stageId: string;
+  skill: string;
+  status: SkillTrajectoryStatus;
+}
+
+export interface PatchSkillResponse {
+  stageId: string;
+  skill: string;
+  status: SkillTrajectoryStatus;
+  updatedAt: string;
+}
+
+// ─── Legacy (Lifter) ───────────────────────────────────────────────────────────
+
 export interface LegacyTrajectoryResponse {
-  trajectory: LegacyTrajectory | null;
+  trajectory: {
+    id: string;
+    lifterId: string;
+    impactGoal: string;
+    stages: unknown[];
+    generatedAt: string | null;
+  } | null;
   status: TrajectoryStatus;
 }
+
+// ─── SSE: generation (``GET /api/trajectory/events``) ──────────────────────────
+// Redis: ``trajectory:events:{internalUserId}``. Payloads are JSON on the wire.
+
+export type TrajectoryGenerationSseEvent =
+  | {
+      type: 'queued';
+      jobId: string;
+      generationId: string;
+      estimatedSeconds: number;
+    }
+  | {
+      type: 'progress';
+      jobId: string;
+      generationId: string;
+      message: string;
+      pct: number;
+    }
+  | {
+      type: 'retrying';
+      jobId: string;
+      generationId: string;
+      message: string;
+    }
+  | {
+      type: 'paths_ready';
+      jobId: string;
+      generationId: string;
+      paths: TrajectoryPathOption[];
+    }
+  | {
+      type: 'complete';
+      jobId: string;
+      generationId: string;
+      trajectoryId: string;
+    }
+  | {
+      type: 'failed';
+      jobId: string;
+      generationId: string;
+      errorCode: string;
+      retryable: boolean;
+    }
+  | {
+      type: 'escalated';
+      jobId: string;
+      generationId: string;
+      message: string;
+    };
+
+// ─── SSE: updates (``GET /api/trajectory/updates``) ───────────────────────────
+// Redis: ``trajectory:updates:{internalUserId}``.
+
+export type TrajectoryUpdatesSseEvent =
+  | {
+      type: 'milestone_updated';
+      milestoneId: string;
+      stageId: string;
+      status: MilestoneStatus;
+      stageCompletionPct: number;
+      trajectoryProgressPct: number;
+    }
+  | {
+      type: 'skill_updated';
+      stageId: string;
+      skill: string;
+      status: SkillTrajectoryStatus;
+    }
+  | {
+      type: 'stats_updated';
+      stats: TrajectoryStatsBlock;
+    };

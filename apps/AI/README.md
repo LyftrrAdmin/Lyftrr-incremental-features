@@ -1,6 +1,6 @@
 # Lyftrr AI service (FastAPI)
 
-Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry).
+Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry). Catalog rows also store **pgvector** embeddings (cosine / HNSW) — see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md) and `scripts/backfill_trajectory_embeddings.py`.
 
 | | |
 |--|--|
@@ -10,13 +10,15 @@ Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **
 
 Configure **`apps/AI/.env`** (see **`.env.example`**): `DATABASE_URL`, `LLM_CHAT_PROVIDER`, Vertex / vLLM / Ollama, embeddings, `CORS_ORIGINS`, and for **background RAG jobs** `REDIS_URL` / `CELERY_*` (see below).
 
-**Docker Compose (AI + jobs + local DB, no Node build):** from the repo root, `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker:
+**Docker Compose (AI + jobs + local DB, no Node build):** `backend` / `frontend` are behind profile `web` so they are not started unless you add `--profile web`. To bring up only Postgres, Redis, the API, and the Celery worker, run **from the repository root**:
 
 ```bash
 docker compose -f infra/docker-compose.yml --profile ai-db --profile ai up -d --build postgres redis ai ai-celery
 ```
 
-Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--seed`).
+If your shell is in **`apps/AI`**, use the compose file path **`../../infra/docker-compose.yml`** (and **`../../infra/local-deploy.sh`** for the helper script).
+
+Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service set; can also `--seed`).
 
 ---
 
@@ -33,7 +35,122 @@ Or use **`./infra/local-deploy.sh --postgres`** (same service set; can also `--s
 | `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
 
-Field-level schemas live in **`app/schemas.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
+### Internal-only (Node BFF / worker)
+
+Requires header **`X-Internal-Api-Key`** matching **`LYFTRR_INTERNAL_API_KEY`** on the AI service. Not for browser clients.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/trajectory/generate-paths` | Path cards from lexical (+ optional dense) catalog retrieval |
+| `POST` | `/internal/trajectory/generate-milestones` | Map catalog `document` → `stages` + `detailsCache` for a selected path |
+| `POST` | `/internal/trajectory/refine` | In-place milestone/detail refinement (same response shape as generate-milestones) |
+
+**Auth:** every internal route requires header **`X-Internal-Api-Key`** equal to **`LYFTRR_INTERNAL_API_KEY`** in `apps/AI/.env` (must match **`AI_INTERNAL_API_KEY`** in `apps/backend/.env` when the Node worker calls here). **Not for browsers.**
+
+| HTTP | Meaning |
+|------|---------|
+| `401` | Missing or wrong `X-Internal-Api-Key` |
+| `503` | `LYFTRR_INTERNAL_API_KEY` unset on the AI service |
+| `404` | `POST .../generate-milestones` — unknown `catalogTrajectoryId` |
+
+Request bodies use **snake_case** for `profile` (as the worker sends). **`catalogTrajectoryId`** accepts camelCase (Pydantic alias on generate-milestones).
+
+Replace `BASE` and `KEY` for your environment (local default **`BASE=http://127.0.0.1:8000`**).
+
+```bash
+export BASE=http://127.0.0.1:8000
+export KEY='your-lyftrr-internal-api-key'
+```
+
+### `POST /internal/trajectory/generate-paths`
+
+Returns `{ "paths": [ ... ] }` — BFF path cards (names, match %, salary LPA string, etc.). Catalog + retrieval must be configured; otherwise behavior depends on data/LLM settings.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python", "system design"],
+      "industry": "Information Technology",
+      "career_ambition": "People leadership",
+      "target_timeline": "24 months"
+    }
+  }' | jq .
+```
+
+### `POST /internal/trajectory/generate-milestones`
+
+Body: **`catalogTrajectoryId`** (UUID string stored as `career_trajectories.trajectory_id`) + **`profile`**. Response: **`stages`** (UI roadmap tree) and **`detailsCache`** (insights / this-week actions, etc.). Use an id from **`GET /trajectories/search`** or **`GET /trajectories/{trajectory_id}`**.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-milestones" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "REPLACE_WITH_REAL_TRAJECTORY_ID",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python"],
+      "industry": "Information Technology"
+    }
+  }' | jq .
+```
+
+### `POST /internal/trajectory/refine`
+
+In-place adjustment only (no new path cards). Body: **`profile`** (same shape), **`refinementRequest`** (optional fields: `freeTextRequest`, `timelineMonths`, `stageOrder`, `skillPriorities`), **`currentTrajectory`** — object with at least **`stages`** (and usually **`detailsCache`**), matching the generate-milestones output shape. Response matches generate-milestones: **`stages`** + **`detailsCache`**.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/refine" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python"],
+      "industry": "Information Technology"
+    },
+    "refinementRequest": {
+      "freeTextRequest": "Prioritize stakeholder communication this month",
+      "timelineMonths": 18,
+      "stageOrder": ["Foundation", "Growth"],
+      "skillPriorities": [{ "skill": "Communication", "priority": "priority" }]
+    },
+    "currentTrajectory": {
+      "catalogTrajectoryId": "optional-echo-id",
+      "stages": [
+        {
+          "number": 1,
+          "name": "Growth",
+          "timelineLabel": "6m",
+          "milestones": [],
+          "skills": []
+        },
+        {
+          "number": 2,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [],
+          "skills": []
+        }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+Optional: pass **`X-Correlation-Id`** (same as the Node worker) for log correlation.
+
+Field-level schemas for **public** `/trajectories/*` live in **`app/schemas.py`**. Public examples below are **illustrative** (your DB and LLM output will vary).
 
 ---
 
@@ -59,6 +176,8 @@ curl -s http://127.0.0.1:8000/health | jq .
 ## `GET /trajectories/search`
 
 Lexical / fuzzy search over the trajectory catalog.
+
+**Architecture (indexing, SQL, caps, RAG relationship):** see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
 
 **Query parameters** (all optional except using at least `q` for meaningful results): `q`, `industry`, `transition_type`, `career_stage`, `tags` (repeatable / array per client), `limit` (1–50, default 20).
 
@@ -102,6 +221,17 @@ Lexical / fuzzy search over the trajectory catalog.
 
 ```bash
 curl -s "http://127.0.0.1:8000/trajectories/search?q=engineering%20manager&limit=2" | jq .
+```
+
+Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value).
+
+```bash
+curl -sG "http://127.0.0.1:8000/trajectories/search" \
+  --data-urlencode "q=product manager" \
+  --data-urlencode "industry=fintech" \
+  --data-urlencode "limit=5" \
+  --data-urlencode "tags=management-track" \
+  --data-urlencode "tags=leadership" | jq .
 ```
 
 ---
@@ -159,6 +289,8 @@ curl -s -X POST http://127.0.0.1:8000/trajectories/batch \
 ## `POST /trajectories/rag`
 
 Synchronous RAG: retrieve → optional generated trajectory row → LLM answer in **one** request.
+
+Retrieval uses the same lexical pipeline as `/search`; see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
 
 **Request body — `TrajectoryRAGRequest`**
 

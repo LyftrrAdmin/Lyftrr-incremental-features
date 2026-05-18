@@ -1,4 +1,9 @@
-"""Normalize career search queries so abbreviations match catalog text (SDE-1 vs sde1, etc.)."""
+"""Normalize career search queries so abbreviations match catalog text (SDE-1 vs sde1, etc.).
+
+Used at query time by ``trajectory_retrieval.fetch_trajectory_search`` (FTS string + ILIKE
+patterns). Indexing of catalog text is ``trajectory_persist.build_search_blob`` —
+see ``../../docs/trajectory-lexical-retrieval.md``.
+"""
 
 from __future__ import annotations
 

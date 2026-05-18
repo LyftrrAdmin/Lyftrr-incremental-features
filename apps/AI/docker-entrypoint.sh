@@ -37,7 +37,8 @@ for f in \
   bootstrap-pgvector.sql \
   002_career_trajectories.sql \
   003_career_trajectories_title_trgm.sql \
-  004_career_trajectories_is_generated.sql
+  004_career_trajectories_is_generated.sql \
+  005_career_trajectories_embedding_hnsw.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then

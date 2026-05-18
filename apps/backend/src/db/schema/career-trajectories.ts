@@ -1,4 +1,12 @@
-import { pgTable, uuid, text, integer, boolean, jsonb, timestamp } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  boolean,
+  jsonb,
+  timestamp,
+} from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { trajectoryStatusEnum } from './enums';
 
@@ -8,7 +16,10 @@ import { trajectoryStatusEnum } from './enums';
 //                      status='generating' (on enqueue), trajectory_updated=false (on dismiss).
 export const careerTrajectories = pgTable('user_trajectories', {
   id: uuid('id').primaryKey().defaultRandom(),
-  user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
+  user_id: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' })
+    .unique(),
 
   // Set by backend on enqueue; updated by worker on each generation run
   generation_id: text('generation_id'),
@@ -25,17 +36,38 @@ export const careerTrajectories = pgTable('user_trajectories', {
   // Refinement tracking — backend writes on POST /api/trajectory/refine
   refinement_count: integer('refinement_count').notNull().default(0),
   last_refined_at: timestamp('last_refined_at', { withTimezone: true }),
-  is_first_refinement_used: boolean('is_first_refinement_used').notNull().default(false),
+  is_first_refinement_used: boolean('is_first_refinement_used')
+    .notNull()
+    .default(false),
   previous_snapshot: jsonb('previous_snapshot'),
 
   // Set by worker when trajectory changes significantly; cleared by backend on user dismiss
   trajectory_updated: boolean('trajectory_updated').notNull().default(false),
+  /** Human-readable lines for "What changed" (US7). */
+  trajectory_update_changes: jsonb('trajectory_update_changes').$type<
+    string[] | null
+  >(),
+
+  /** Completed Lifter sessions count for this Riser (FR-045b). Incremented when a session is marked COMPLETED. */
+  sessions_count: integer('sessions_count').notNull().default(0),
 
   // Written by worker; refreshed weekly
-  this_week_actions: jsonb('this_week_actions').$type<Array<{ action: string; stageName: string; stageNumber: number }>>(),
-  this_week_actions_refresh_on: timestamp('this_week_actions_refresh_on', { withTimezone: true }),
+  this_week_actions:
+    jsonb('this_week_actions').$type<
+      Array<{ action: string; stageName: string; stageNumber: number }>
+    >(),
+  this_week_actions_refresh_on: timestamp('this_week_actions_refresh_on', {
+    withTimezone: true,
+  }),
+
+  /** Optional cache for detailedInsights rows (worker). */
+  details_cache: jsonb('details_cache').$type<Record<string, unknown>>(),
 
   generated_at: timestamp('generated_at', { withTimezone: true }),
-  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  created_at: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });

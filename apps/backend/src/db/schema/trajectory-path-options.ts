@@ -1,4 +1,11 @@
-import { pgTable, uuid, text, integer, boolean, timestamp } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  boolean,
+  timestamp,
+} from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { effortLevelEnum } from './enums';
 
@@ -7,7 +14,9 @@ import { effortLevelEnum } from './enums';
 // Backend also writes: is_selected=true (on POST /api/trajectory/paths/:pathId/select).
 export const trajectoryPathOptions = pgTable('trajectory_path_options', {
   id: uuid('id').primaryKey().defaultRandom(),
-  user_id: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  user_id: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
 
   // Groups the 3-4 options from a single generation run
   generation_id: text('generation_id').notNull(),
@@ -25,5 +34,10 @@ export const trajectoryPathOptions = pgTable('trajectory_path_options', {
   // Set by backend on POST /api/trajectory/paths/:pathId/select
   is_selected: boolean('is_selected').notNull().default(false),
 
-  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** AI catalog row id when paths came from retrieval service. */
+  catalog_trajectory_id: text('catalog_trajectory_id'),
+
+  created_at: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });
