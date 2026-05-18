@@ -6,7 +6,7 @@
   "tags": ["type:app", "scope:backend"],
   "targets": {
     "dev": {
-      "command": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts",
+      "command": "ts-node-dev -r dotenv/config -r tsconfig-paths/register --respawn --transpile-only src/index.ts",
       "options": {
         "cwd": "apps/backend"
       }

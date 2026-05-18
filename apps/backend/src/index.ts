@@ -25,8 +25,11 @@ import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import { schedulePlanSelectionsCleanup } from './workers';
 import { getTrajectoryQueue } from './workers/trajectory.queue';
+import { skillsRouter } from './routes/skills';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
-import { closeRedisClient } from './lib/redis';
+import { closeRedisClient, getRedisClient } from './lib/redis';
+import { warmRedisCatalog } from './services/skills-catalog.service';
+import { initResumeSkillLookup } from './services/resume-parser.service';
 
 const app = express();
 
@@ -76,6 +79,7 @@ app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
+app.use('/api/skills', skillsRouter);
 
 let server: ReturnType<typeof app.listen>;
 
@@ -85,6 +89,19 @@ async function bootstrap() {
   });
   await ensureAuditTrigger(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
+
+  if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
+    try {
+      const { version, count, catalog } = await warmRedisCatalog(getDb(), getRedisClient());
+      initResumeSkillLookup(catalog);
+      console.log(`[lyftrr-api] skills catalog warmed v${version} (${count} skills)`);
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] skills catalog warm failed — run seed-skills.ts after migrate',
+        err,
+      );
+    }
+  }
 
   schedulePlanSelectionsCleanup(getDb());
 

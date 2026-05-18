@@ -4,6 +4,10 @@ import { PDFParse } from 'pdf-parse';
 import { VertexAI, SchemaType, type ResponseSchema } from '@google-cloud/vertexai';
 import { SKILLS } from '@lyftrr/constants';
 import { z } from 'zod';
+import {
+  buildSkillLookupFromCatalog,
+  type CatalogSkill,
+} from './skills-catalog.service';
 
 type ResumeFormat = 'pdf' | 'docx';
 
@@ -113,55 +117,25 @@ let cachedVertexModel:
   | ReturnType<VertexAI['getGenerativeModel']>
   | null = null;
 
-const SKILL_LOOKUP = buildSkillLookup();
+let catalogSkillLookup: Map<string, string> | null = null;
 
-function buildSkillLookup(): Map<string, string> {
-  const lookup = new Map<string, string>();
+/** Call after skills catalog is warmed (API boot or seed). */
+export function initResumeSkillLookup(catalog: CatalogSkill[]): void {
+  catalogSkillLookup = buildSkillLookupFromCatalog(catalog);
+}
 
-  function add(alias: string, skillKey: string) {
-    const normalized = normalizeToken(alias);
-    if (normalized) lookup.set(normalized, skillKey);
-  }
+function buildConstantsFallbackCatalog(): CatalogSkill[] {
+  return Object.entries(SKILLS).map(([key, meta]) => ({
+    key,
+    label: meta.label,
+    category: meta.category,
+    aliases: [] as string[],
+  }));
+}
 
-  for (const [skillKey, meta] of Object.entries(SKILLS)) {
-    add(skillKey, skillKey);
-    add(skillKey.replace(/_/g, ' '), skillKey);
-    add(meta.label, skillKey);
-  }
-
-  add('node', 'nodejs');
-  add('node js', 'nodejs');
-  add('node.js', 'nodejs');
-  add('reactjs', 'react');
-  add('react.js', 'react');
-  add('ts', 'typescript');
-  add('js', 'javascript');
-  add('go', 'golang');
-  add('golang', 'golang');
-  add('gcp', 'cloud_gcp');
-  add('google cloud', 'cloud_gcp');
-  add('google cloud platform', 'cloud_gcp');
-  add('aws', 'cloud_aws');
-  add('amazon web services', 'cloud_aws');
-  add('machine learning', 'machine_learning');
-  add('ml', 'machine_learning');
-  add('data analytics', 'data_analysis');
-  add('analytics', 'data_analysis');
-  add('problem solving', 'problem_solving');
-  add('critical thinking', 'critical_thinking');
-  add('stakeholder management', 'stakeholder_mgmt');
-  add('product manager', 'product_management');
-  add('project manager', 'project_management');
-  add('team management', 'team_leadership');
-  add('leadership', 'team_leadership');
-  add('saas', 'saas');
-  add('e commerce', 'ecommerce');
-  add('e-commerce', 'ecommerce');
-  add('business development', 'business_dev');
-  add('digital marketing', 'marketing');
-  add('analytical thinking', 'analytics_thinking');
-
-  return lookup;
+function getSkillLookup(): Map<string, string> {
+  if (catalogSkillLookup) return catalogSkillLookup;
+  return buildSkillLookupFromCatalog(buildConstantsFallbackCatalog());
 }
 
 function normalizeToken(value: string): string {
@@ -233,7 +207,7 @@ function normalizeSkillKeys(skills: Array<string | number>): string[] {
   for (const skill of skills) {
     const skillLabel = String(skill).trim();
     if (!skillLabel) continue;
-    const skillKey = SKILL_LOOKUP.get(normalizeToken(skillLabel));
+    const skillKey = getSkillLookup().get(normalizeToken(skillLabel));
     if (skillKey) {
       deduped.add(skillKey);
     }
@@ -473,4 +447,6 @@ export const __resumeParserInternals = {
   extractJsonPayload,
   normalizeStructuredResumeData,
   hasMeaningfulParsedData,
+  initResumeSkillLookup,
+  getSkillLookup,
 };
