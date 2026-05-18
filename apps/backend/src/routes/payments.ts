@@ -6,6 +6,7 @@ import { plans, promoCodes, subscriptionRecords, users } from '../db/schema';
 import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
+import { requireAdmin } from '../lib/require-admin';
 
 export const paymentsRouter = Router();
 
@@ -372,31 +373,6 @@ paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
 // Admin endpoints — protected by Clerk JWT with privateMetadata.role === 'admin'
 // Set role via Clerk dashboard: User → privateMetadata → { "role": "admin" }
 // ---------------------------------------------------------------------------
-
-async function requireAdmin(
-  req: import('express').Request,
-  res: import('express').Response,
-): Promise<boolean> {
-  const authHeader = req.headers['authorization'];
-  if (!authHeader?.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'unauthorized' });
-    return false;
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  try {
-    const { verifyToken } = await import('@clerk/backend');
-    const payload = await verifyToken(token, { secretKey: process.env['CLERK_SECRET_KEY'] });
-    const meta = payload?.privateMetadata as Record<string, unknown> | undefined;
-    if (meta?.['role'] !== 'admin') {
-      res.status(403).json({ error: 'forbidden' });
-      return false;
-    }
-    return true;
-  } catch {
-    res.status(401).json({ error: 'invalid_token' });
-    return false;
-  }
-}
 
 // POST /api/payments/admin/promo-codes
 // Creates a new promo code. At least one discount field is required.
