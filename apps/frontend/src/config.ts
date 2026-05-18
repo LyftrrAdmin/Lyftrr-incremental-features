@@ -6,6 +6,7 @@ const FrontendConfigSchema = z.object({
   NEXT_PUBLIC_CLERK_SIGN_UP_URL:      z.string().default('/sign-up'),
   NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: z.string().default('/dashboard'),
   NEXT_PUBLIC_API_URL:                z.string().url().default('http://localhost:3001'),
+  NEXT_PUBLIC_RAZORPAY_KEY_ID:        z.string().optional(),
   NODE_ENV:                           z.enum(['development', 'test', 'production']).default('development'),
   // Server-side only — never exposed to the client bundle (no NEXT_PUBLIC_ prefix).
   // Optional so client-side imports of config.ts don't fail validation.
@@ -20,6 +21,7 @@ export const config = FrontendConfigSchema.parse({
   NEXT_PUBLIC_CLERK_SIGN_UP_URL:       process.env.NEXT_PUBLIC_CLERK_SIGN_UP_URL,
   NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: process.env.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL,
   NEXT_PUBLIC_API_URL:                 process.env.NEXT_PUBLIC_API_URL,
+  NEXT_PUBLIC_RAZORPAY_KEY_ID:         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
   NODE_ENV:                            process.env.NODE_ENV,
   CLERK_SECRET_KEY:                    process.env.CLERK_SECRET_KEY,
 });

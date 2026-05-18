@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth, useUser } from "@clerk/nextjs";
+import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from "../../config/pricing";
 import { AnimateIn } from "../ui/AnimateIn";
 import { createSubscription, openSubscriptionCheckout, validatePromoCode, waitForSubscriptionActivation } from "../../lib/razorpay-checkout";
@@ -26,7 +27,7 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
   const [isPriceLoading, setIsPriceLoading] = useState(true);
 
   useEffect(() => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+    const apiUrl = config.NEXT_PUBLIC_API_URL;
     fetch(`${apiUrl}/api/payments/plans`)
       .then((r) => r.ok ? r.json() as Promise<{ plans: LivePlan[] }> : Promise.reject())
       .then(({ plans }) => {

@@ -34,6 +34,8 @@ export interface CheckoutOptions {
   onDismiss: () => void;
 }
 
+import { config } from '@/config';
+
 function loadRazorpayScript(): Promise<void> {
   return new Promise((resolve, reject) => {
     if (typeof window.Razorpay !== 'undefined') {
@@ -51,7 +53,7 @@ function loadRazorpayScript(): Promise<void> {
 export async function openSubscriptionCheckout(opts: CheckoutOptions): Promise<void> {
   await loadRazorpayScript();
 
-  const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  const keyId = config.NEXT_PUBLIC_RAZORPAY_KEY_ID;
   if (!keyId) throw new Error('NEXT_PUBLIC_RAZORPAY_KEY_ID is not set');
 
   const rzp = new window.Razorpay({
@@ -72,7 +74,7 @@ export async function validatePromoCode(
   code: string,
   planSlug: string,
 ): Promise<{ valid: boolean; discountInr?: number; discountPct?: number; finalPriceInr?: number; description?: string; error?: string }> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
   const res = await fetch(
     `${apiUrl}/api/payments/validate-promo?code=${encodeURIComponent(code)}&planSlug=${encodeURIComponent(planSlug)}`,
   );
@@ -85,7 +87,7 @@ export async function createSubscription(
   sessionToken?: string,
   promoCode?: string,
 ): Promise<{ subscriptionId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number; discountAppliedInr?: number }> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
 
@@ -110,7 +112,7 @@ export async function waitForSubscriptionActivation(
   maxWaitMs = 10_000,
   intervalMs = 1_000,
 ): Promise<boolean> {
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
   const deadline = Date.now() + maxWaitMs;
 
   while (Date.now() < deadline) {
