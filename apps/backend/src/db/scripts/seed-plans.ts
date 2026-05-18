@@ -2,17 +2,25 @@
  * Seed the plans table with all Lyftrr tiers.
  * Idempotent: INSERT ... ON CONFLICT DO UPDATE (safe to re-run)
  * Run: npx ts-node -r tsconfig-paths/register apps/backend/src/db/scripts/seed-plans.ts
+ *
+ * Requires env vars: RAZORPAY_PLAN_ID_RISE_MONTHLY, RAZORPAY_PLAN_ID_RISE_YEARLY,
+ *                    RAZORPAY_PLAN_ID_ACCELERATE_MONTHLY, RAZORPAY_PLAN_ID_ACCELERATE_YEARLY
  */
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { plans } from '../schema/plans';
+// Feature highlights are canonical in apps/frontend/src/config/pricing.ts — keep in sync manually
+// until a shared @lyftrr/config package is extracted (tracked in ssot-gaps.md S3/S4).
 
-// Razorpay plan IDs (test mode) — update with live IDs before production
+// Razorpay plan IDs — set these env vars before running the seed.
+// Test mode: rzp_test_* keys → use test dashboard plan IDs.
+// Live mode:  rzp_live_* keys → use live dashboard plan IDs.
+// See .env.example for required variable names.
 const RAZORPAY_PLAN_IDS = {
-  'rise-monthly':       'plan_ShJvtEwHovCfjt',
-  'rise-yearly':        'plan_ShJvR4moGsc5iF',
-  'accelerate-monthly': 'plan_ShJxb6k5iJ4ia4',
-  'accelerate-yearly':  'plan_ShJy3RG62KqqMd',
+  'rise-monthly':       process.env['RAZORPAY_PLAN_ID_RISE_MONTHLY']       ?? '',
+  'rise-yearly':        process.env['RAZORPAY_PLAN_ID_RISE_YEARLY']        ?? '',
+  'accelerate-monthly': process.env['RAZORPAY_PLAN_ID_ACCELERATE_MONTHLY'] ?? '',
+  'accelerate-yearly':  process.env['RAZORPAY_PLAN_ID_ACCELERATE_YEARLY']  ?? '',
 };
 
 const PLAN_ROWS: (typeof plans.$inferInsert)[] = [

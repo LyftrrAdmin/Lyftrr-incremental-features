@@ -1,6 +1,6 @@
 // FR-002: Pricing tier values must come from config — never hardcoded in markup.
-// Note: wireframe (screen-0-landing.png) shows Rise=₹599. CSV is source of truth for business logic;
-// UI uses wireframe values until final pricing is confirmed by product.
+// Prices for paid tiers are null here — they are fetched live from Razorpay via GET /api/payments/plans.
+// The UI shows a skeleton loader until the fetch resolves. Discover (₹0) is always free.
 
 export interface PricingTier {
   id: 'discover' | 'rise' | 'accelerate';
@@ -36,8 +36,8 @@ export const PRICING_TIERS: PricingTier[] = [
   {
     id: 'rise',
     name: 'Rise',
-    priceMonthly: 499,
-    priceAnnual: 3588,
+    priceMonthly: null,
+    priceAnnual: null,
     currency: 'INR',
     tagline: 'Everything you need to act on your trajectory with confidence.',
     highlights: [
@@ -54,8 +54,8 @@ export const PRICING_TIERS: PricingTier[] = [
   {
     id: 'accelerate',
     name: 'Accelerate',
-    priceMonthly: 999,
-    priceAnnual: 5994,
+    priceMonthly: null,
+    priceAnnual: null,
     currency: 'INR',
     tagline: 'For serious career leaps. Unlimited refinements and premium Lifter access.',
     highlights: [

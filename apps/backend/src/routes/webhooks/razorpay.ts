@@ -56,6 +56,13 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
   const razorpaySubscriptionId = subscriptionData['id'] as string;
   const db = getDb();
 
+  // Strip billing-period suffix so users.plan always stores the base tier
+  // ('rise-monthly' → 'rise', 'accelerate-yearly' → 'accelerate', 'discover' → 'discover').
+  // subscription_records.plan_slug retains the full slug for billing context.
+  function toBaseTier(slug: string): string {
+    return slug.replace(/-monthly$|-yearly$/, '');
+  }
+
   try {
     switch (eventType) {
       case 'subscription.activated':
@@ -79,10 +86,10 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
             })
             .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
 
-          // Sync plan to users table
+          // Sync plan to users table — store base tier only
           await db
             .update(users)
-            .set({ plan: planSlug, updated_at: new Date() })
+            .set({ plan: toBaseTier(planSlug), updated_at: new Date() })
             .where(eq(users.id, existing[0].user_id));
         }
         break;

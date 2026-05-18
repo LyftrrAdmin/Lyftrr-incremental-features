@@ -64,6 +64,13 @@
       "when": 1778600000000,
       "tag": "0007_trajectory_us7",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1779111557287,
+      "tag": "0009_omniscient_scarecrow",
+      "breakpoints": true
     }
   ]
 }
