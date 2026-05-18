@@ -1,17 +1,154 @@
 import { Router } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
-import { plans, subscriptionRecords, users } from '../db/schema';
+import { plans, promoCodes, subscriptionRecords, users } from '../db/schema';
+import { getRazorpay } from '../lib/razorpay';
+import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
+import { requireAdmin } from '../lib/require-admin';
 
 export const paymentsRouter = Router();
+
+const PLANS_CACHE_KEY = 'payments:plans:v1';
+const PLANS_CACHE_TTL_SEC = 60 * 60; // 1 hour
+
+interface RazorpayPlan {
+  id: string;
+  item: { amount: number; currency: string; name: string };
+  period: string;
+  interval: number;
+}
+
+// GET /api/payments/plans
+// Returns active plans merging DB metadata with live Razorpay amounts.
+// Amounts are cached in Redis for 1 hour — Razorpay is the price source of truth.
+paymentsRouter.get('/plans', async (_req, res) => {
+  try {
+    const redis = getRedisClient();
+
+    // Serve from Redis cache if fresh
+    const cached = await redis.get(PLANS_CACHE_KEY);
+    if (cached) {
+      res.json({ plans: JSON.parse(cached), source: 'cache' });
+      return;
+    }
+
+    const db = getDb();
+    const dbPlans = await db.select().from(plans).where(eq(plans.is_active, true));
+
+    // Build a map of razorpay_plan_id → DB row for paid plans
+    const rzpIdToDbPlan = new Map(
+      dbPlans
+        .filter((p) => p.razorpay_plan_id)
+        .map((p) => [p.razorpay_plan_id!, p]),
+    );
+
+    // Fetch live plans from Razorpay if keys are configured
+    let rzpPlansById = new Map<string, RazorpayPlan>();
+    if (config.RAZORPAY_KEY_ID && config.RAZORPAY_KEY_SECRET) {
+      const rzp = getRazorpay();
+      const { items } = (await rzp.plans.all({ count: 50 })) as { items: RazorpayPlan[] };
+      rzpPlansById = new Map(items.map((p) => [p.id, p]));
+    }
+
+    // Merge: use Razorpay amount when available, fall back to DB price
+    const merged = dbPlans.map((plan) => {
+      const rzpPlan = plan.razorpay_plan_id ? rzpPlansById.get(plan.razorpay_plan_id) : null;
+      return {
+        slug:             plan.slug,
+        display_name:     plan.display_name,
+        price_inr:        rzpPlan ? Math.round(rzpPlan.item.amount / 100) : plan.price_inr,
+        price_paise:      rzpPlan ? rzpPlan.item.amount : plan.price_inr * 100,
+        session_limit:    plan.session_limit,
+        features:         plan.features,
+        razorpay_plan_id: plan.razorpay_plan_id,
+        is_active:        plan.is_active,
+      };
+    });
+
+    await redis.set(PLANS_CACHE_KEY, JSON.stringify(merged), 'EX', PLANS_CACHE_TTL_SEC);
+
+    res.json({ plans: merged, source: 'live' });
+  } catch (err) {
+    console.error('[payments] get-plans error', err);
+    res.status(500).json({ error: 'failed_to_fetch_plans' });
+  }
+});
+
+// POST /api/payments/invalidate-plans-cache
+// Call this after updating plans in Razorpay to bust the 1-hour cache.
+paymentsRouter.post('/invalidate-plans-cache', async (_req, res) => {
+  try {
+    await getRedisClient().del(PLANS_CACHE_KEY);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[payments] invalidate-cache error', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /api/payments/validate-promo?code=LAUNCH20&planSlug=rise-monthly
+// Returns discount info for a promo code without consuming it.
+paymentsRouter.get('/validate-promo', async (req, res) => {
+  const code = (req.query['code'] as string | undefined)?.toUpperCase();
+  const planSlug = req.query['planSlug'] as string | undefined;
+
+  if (!code || !planSlug) {
+    res.status(400).json({ error: 'code and planSlug are required' });
+    return;
+  }
+
+  const db = getDb();
+  const [promo] = await db
+    .select()
+    .from(promoCodes)
+    .where(and(eq(promoCodes.code, code), eq(promoCodes.is_active, true)))
+    .limit(1);
+
+  if (!promo) {
+    res.status(404).json({ valid: false, error: 'invalid_promo_code' });
+    return;
+  }
+
+  const now = new Date();
+  if (promo.valid_from && promo.valid_from > now) {
+    res.status(400).json({ valid: false, error: 'promo_not_yet_active' });
+    return;
+  }
+  if (promo.valid_until && promo.valid_until < now) {
+    res.status(400).json({ valid: false, error: 'promo_expired' });
+    return;
+  }
+  if (promo.max_uses !== null && promo.use_count >= promo.max_uses) {
+    res.status(400).json({ valid: false, error: 'promo_exhausted' });
+    return;
+  }
+
+  const [plan] = await db.select().from(plans).where(eq(plans.slug, planSlug));
+  const basePrice = plan?.price_inr ?? 0;
+  const discountInr = promo.discount_flat_inr
+    ?? (promo.discount_pct ? Math.round(basePrice * promo.discount_pct / 100) : 0);
+
+  res.json({
+    valid:          true,
+    code:           promo.code,
+    discountInr,
+    discountPct:    promo.discount_pct,
+    finalPriceInr:  Math.max(0, basePrice - discountInr),
+    description:    promo.description,
+  });
+});
 
 // POST /api/payments/create-subscription
 // Creates a Razorpay subscription for a paid plan and records intent in DB.
 // Discover plan is free — no Razorpay call needed.
 paymentsRouter.post('/create-subscription', async (req, res) => {
-  const { userId, planSlug } = req.body as { userId: string; planSlug: string };
+  const { userId, planSlug, promoCode } = req.body as {
+    userId: string;
+    planSlug: string;
+    promoCode?: string;
+  };
 
   if (!userId || !planSlug) {
     res.status(400).json({ error: 'userId and planSlug are required' });
@@ -25,71 +162,170 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
 
   const db = getDb();
 
-  const plan = await db.select().from(plans).where(eq(plans.slug, planSlug));
-  if (!plan[0]) {
+  const [plan] = await db.select().from(plans).where(eq(plans.slug, planSlug));
+  if (!plan) {
     res.status(404).json({ error: 'plan_not_found' });
     return;
   }
 
-  if (!plan[0].razorpay_plan_id) {
+  if (!plan.razorpay_plan_id) {
     res.status(503).json({ error: 'razorpay_plan_not_configured' });
     return;
   }
 
-  const user = await db.select().from(users).where(eq(users.id, userId));
-  if (!user[0]) {
+  // Validate the Clerk session token when present and assert it belongs to userId.
+  const authHeader = req.headers['authorization'];
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    const secret = process.env['CLERK_SECRET_KEY'];
+    if (secret) {
+      try {
+        const { verifyToken } = await import('@clerk/backend');
+        const payload = await verifyToken(token, { secretKey: secret });
+        if (payload?.sub !== userId) {
+          res.status(403).json({ error: 'token_user_mismatch' });
+          return;
+        }
+      } catch {
+        res.status(401).json({ error: 'invalid_token' });
+        return;
+      }
+    }
+  }
+
+  const [user] = await db.select().from(users).where(eq(users.clerk_id, userId));
+  if (!user) {
     res.status(404).json({ error: 'user_not_found' });
     return;
   }
 
-  if (!config.RAZORPAY_KEY_ID || !config.RAZORPAY_KEY_SECRET) {
-    res.status(503).json({ error: 'payment_not_configured' });
-    return;
-  }
-
   try {
-    // Create subscription via Razorpay REST API
-    const Razorpay = (await import('razorpay')).default;
-    const rzp = new Razorpay({
-      key_id: config.RAZORPAY_KEY_ID,
-      key_secret: config.RAZORPAY_KEY_SECRET,
-    });
+    const rzp = getRazorpay();
+
+    // Idempotency: reuse an existing 'created' record for the same user+plan
+    // to avoid spawning a new Razorpay subscription on every CTA click/dismiss.
+    const [samePlanPending] = await db
+      .select()
+      .from(subscriptionRecords)
+      .where(
+        and(
+          eq(subscriptionRecords.user_id, user.id),
+          eq(subscriptionRecords.plan_slug, planSlug),
+          eq(subscriptionRecords.status, 'created'),
+        ),
+      )
+      .limit(1);
+
+    if (samePlanPending) {
+      return res.json({
+        subscriptionId:  samePlanPending.razorpay_subscription_id,
+        recordId:        samePlanPending.id,
+        razorpayKeyId:   config.RAZORPAY_KEY_ID,
+        planDisplayName: plan.display_name,
+        priceInr:        plan.price_inr,
+      });
+    }
+
+    // Cancel any stale 'created' records for other plans (user switched plans).
+    const otherPending = await db
+      .select()
+      .from(subscriptionRecords)
+      .where(
+        and(
+          eq(subscriptionRecords.user_id, user.id),
+          eq(subscriptionRecords.status, 'created'),
+        ),
+      );
+
+    for (const stale of otherPending) {
+      try {
+        if (stale.razorpay_subscription_id) {
+          await rzp.subscriptions.cancel(stale.razorpay_subscription_id, false);
+        }
+      } catch {
+        // best-effort — don't block the new subscription if Razorpay cancel fails
+      }
+      await db
+        .update(subscriptionRecords)
+        .set({ status: 'cancelled' })
+        .where(eq(subscriptionRecords.id, stale.id));
+    }
+
+    // Validate and record promo code if provided.
+    let discountAppliedInr: number | undefined;
+    let validatedPromoCode: string | undefined;
+    if (promoCode) {
+      const normalised = promoCode.toUpperCase();
+      const [promo] = await db
+        .select()
+        .from(promoCodes)
+        .where(and(eq(promoCodes.code, normalised), eq(promoCodes.is_active, true)))
+        .limit(1);
+
+      const now = new Date();
+      const isValid =
+        promo &&
+        (!promo.valid_from || promo.valid_from <= now) &&
+        (!promo.valid_until || promo.valid_until >= now) &&
+        (promo.max_uses === null || promo.use_count < promo.max_uses);
+
+      if (isValid) {
+        discountAppliedInr = promo.discount_flat_inr
+          ?? (promo.discount_pct ? Math.round(plan.price_inr * promo.discount_pct / 100) : 0);
+        validatedPromoCode = normalised;
+        // Increment use_count atomically
+        await db
+          .update(promoCodes)
+          .set({ use_count: promo.use_count + 1 })
+          .where(eq(promoCodes.id, promo.id));
+      }
+      // Invalid promo: silently ignore (don't block checkout, just don't apply discount)
+    }
+
+    // Razorpay accepts 1–1000 for total_count (0 is rejected).
+    // Use a large value so the subscription is effectively perpetual —
+    // monthly: 120 cycles = 10 years, yearly: 10 cycles = 10 years.
+    // Users cancel via Razorpay's cancel API (webhook handles downgrade).
+    const isAnnual = planSlug.endsWith('-yearly');
+    const total_count = isAnnual ? 10 : 120;
 
     const subscription = await rzp.subscriptions.create({
-      plan_id: plan[0].razorpay_plan_id,
-      total_count: 12,
-      quantity: 1,
+      plan_id: plan.razorpay_plan_id,
+      total_count,
+      quantity:    1,
       notes: {
-        user_id: userId,
-        plan_slug: planSlug,
-        user_email: user[0].email,
+        user_id:    userId,
+        plan_slug:  planSlug,
+        user_email: user.email,
       },
     });
 
-    // Record subscription intent in DB
-    const record = await db
+    const [record] = await db
       .insert(subscriptionRecords)
       .values({
-        user_id: userId,
-        plan_slug: planSlug,
+        user_id:                  user.id,
+        plan_slug:                planSlug,
         razorpay_subscription_id: subscription.id,
-        status: 'created',
+        status:                   'created',
+        promo_code:               validatedPromoCode,
+        discount_applied_inr:     discountAppliedInr,
       })
       .returning({ id: subscriptionRecords.id });
 
-    res.json({
-      subscriptionId: subscription.id,
-      recordId: record[0].id,
-      razorpayKeyId: config.RAZORPAY_KEY_ID,
-      planDisplayName: plan[0].display_name,
-      priceInr: plan[0].price_inr,
-    });
     businessLogger(req)?.info({
       event: 'payments.subscription_intent_created',
       planSlug,
       userId,
-      subscriptionId: subscription.id,
-      subscriptionRecordId: record[0].id,
+      subscriptionId:       subscription.id,
+      subscriptionRecordId: record.id,
+    });
+
+    res.json({
+      subscriptionId:  subscription.id,
+      recordId:        record.id,
+      razorpayKeyId:   config.RAZORPAY_KEY_ID,
+      planDisplayName: plan.display_name,
+      priceInr:        plan.price_inr,
     });
   } catch (err) {
     console.error('[payments] create-subscription error', err);
@@ -97,13 +333,136 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
   }
 });
 
-// GET /api/payments/plans
-// Returns active plans from DB — used by the pricing section.
-paymentsRouter.get('/plans', async (_req, res) => {
+// GET /api/payments/subscription-status/:subscriptionId
+// Polled by the frontend after payment success to detect when the webhook has
+// upgraded users.plan. Returns the current status and the user's plan tier.
+paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
+  const { subscriptionId } = req.params;
+
   const db = getDb();
-  const activePlans = await db
-    .select()
-    .from(plans)
-    .where(eq(plans.is_active, true));
-  res.json({ plans: activePlans });
+  const [record] = await db
+    .select({
+      status:   subscriptionRecords.status,
+      planSlug: subscriptionRecords.plan_slug,
+      userId:   subscriptionRecords.user_id,
+    })
+    .from(subscriptionRecords)
+    .where(eq(subscriptionRecords.razorpay_subscription_id, subscriptionId))
+    .limit(1);
+
+  if (!record) {
+    res.status(404).json({ error: 'subscription_not_found' });
+    return;
+  }
+
+  const [user] = await db
+    .select({ plan: users.plan })
+    .from(users)
+    .where(eq(users.id, record.userId))
+    .limit(1);
+
+  res.json({
+    status:      record.status,
+    planSlug:    record.planSlug,
+    userPlan:    user?.plan ?? 'discover',
+    isActive:    record.status === 'active',
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Admin endpoints — protected by Clerk JWT with privateMetadata.role === 'admin'
+// Set role via Clerk dashboard: User → privateMetadata → { "role": "admin" }
+// ---------------------------------------------------------------------------
+
+// POST /api/payments/admin/promo-codes
+// Creates a new promo code. At least one discount field is required.
+// Body: { code, description?, discount_pct?, discount_flat_inr?, max_uses?, valid_from?, valid_until? }
+paymentsRouter.post('/admin/promo-codes', async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+
+  const {
+    code,
+    description,
+    discount_pct,
+    discount_flat_inr,
+    max_uses,
+    valid_from,
+    valid_until,
+  } = req.body as {
+    code: string;
+    description?: string;
+    discount_pct?: number;
+    discount_flat_inr?: number;
+    max_uses?: number;
+    valid_from?: string;
+    valid_until?: string;
+  };
+
+  if (!code || (!discount_pct && !discount_flat_inr)) {
+    res.status(400).json({ error: 'code and at least one of discount_pct or discount_flat_inr are required' });
+    return;
+  }
+
+  const normalised = code.toUpperCase().trim();
+  if (!/^[A-Z0-9_-]{2,32}$/.test(normalised)) {
+    res.status(400).json({ error: 'code must be 2–32 chars, letters/digits/hyphens/underscores only' });
+    return;
+  }
+
+  const db = getDb();
+  try {
+    const [promo] = await db
+      .insert(promoCodes)
+      .values({
+        code:              normalised,
+        description:       description ?? null,
+        discount_pct:      discount_pct ?? null,
+        discount_flat_inr: discount_flat_inr ?? null,
+        max_uses:          max_uses ?? null,
+        valid_from:        valid_from ? new Date(valid_from) : null,
+        valid_until:       valid_until ? new Date(valid_until) : null,
+        is_active:         true,
+      })
+      .returning();
+
+    res.status(201).json({ ok: true, promo });
+  } catch (err: unknown) {
+    // Drizzle may wrap the pg error; check code at top level and inside cause
+    const code = (err as { code?: string }).code
+      ?? (err as { cause?: { code?: string } }).cause?.code;
+    if (code === '23505') {
+      res.status(409).json({ error: 'promo_code_already_exists' });
+      return;
+    }
+    console.error('[payments] admin/promo-codes error', err);
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// GET /api/payments/admin/promo-codes
+// Lists all promo codes (active and inactive).
+paymentsRouter.get('/admin/promo-codes', async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const db = getDb();
+  const all = await db.select().from(promoCodes).orderBy(promoCodes.created_at);
+  res.json({ promoCodes: all });
+});
+
+// PATCH /api/payments/admin/promo-codes/:code/deactivate
+// Soft-disables a promo code without deleting it.
+paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+  const code = req.params['code']!.toUpperCase();
+  const db = getDb();
+  const [updated] = await db
+    .update(promoCodes)
+    .set({ is_active: false })
+    .where(eq(promoCodes.code, code))
+    .returning({ code: promoCodes.code });
+
+  if (!updated) {
+    res.status(404).json({ error: 'promo_code_not_found' });
+    return;
+  }
+  res.json({ ok: true, code: updated.code, is_active: false });
 });

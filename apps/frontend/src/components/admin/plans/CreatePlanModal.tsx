@@ -1,0 +1,333 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useForm, useFieldArray } from 'react-hook-form';
+import { Dialog, Transition, TransitionChild } from '@headlessui/react';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
+import { config } from '@/config';
+import { Button } from '@/components/ui/Button';
+import type { Plan } from '@/app/admin/plans/page';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  prefill?: Plan | null;
+  onSuccess: () => Promise<void>;
+}
+
+interface FormValues {
+  slug: string;
+  display_name: string;
+  description: string;
+  amount: number;
+  billing_period: 'monthly' | 'yearly';
+  unlimited_sessions: boolean;
+  session_limit: number;
+  features: { value: string }[];
+}
+
+const INPUT_CLASS =
+  'w-full bg-elevated text-text-primary rounded-md px-3 py-2 text-sm border border-elevated focus:outline-none focus:ring-1 focus:ring-accent-cyan placeholder:text-text-muted disabled:opacity-60 disabled:cursor-not-allowed';
+const LABEL_CLASS = 'block text-sm text-text-secondary mb-1';
+
+export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
+  const { getToken } = useAuth();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    control,
+    reset,
+    watch,
+    formState: { errors, isSubmitting },
+  } = useForm<FormValues>({
+    defaultValues: {
+      slug: '',
+      display_name: '',
+      description: '',
+      amount: 0,
+      billing_period: 'monthly',
+      unlimited_sessions: false,
+      session_limit: 1,
+      features: [],
+    },
+  });
+
+  const { fields, append, remove } = useFieldArray({ control, name: 'features' });
+  const unlimitedSessions = watch('unlimited_sessions');
+
+  // Sync form when prefill changes
+  useEffect(() => {
+    if (open) {
+      reset({
+        slug: prefill?.slug ?? '',
+        display_name: prefill?.display_name ?? '',
+        description: '',
+        amount: prefill?.price_inr ?? 0,
+        billing_period:
+          prefill?.billing_period === 'yearly' ? 'yearly' : 'monthly',
+        unlimited_sessions: prefill?.session_limit === null,
+        session_limit: prefill?.session_limit ?? 1,
+        features: (prefill?.features ?? []).map((f) => ({ value: f })),
+      });
+      setSubmitError(null);
+      setSuccessMsg(false);
+    }
+  }, [open, prefill, reset]);
+
+  async function onSubmit(data: FormValues) {
+    setSubmitError(null);
+    try {
+      const token = await getToken();
+      const body = {
+        slug: data.slug,
+        name: data.display_name,
+        description: data.description || undefined,
+        amount_inr: data.amount,
+        period: data.billing_period,
+        session_limit: data.unlimited_sessions ? null : data.session_limit,
+        features: data.features.map((f) => f.value).filter(Boolean),
+      };
+
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/admin/plans`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error ?? `Request failed (${res.status})`);
+      }
+
+      setSuccessMsg(true);
+      setTimeout(() => setSuccessMsg(false), 2000);
+      await onSuccess();
+      onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Something went wrong.');
+    }
+  }
+
+  return (
+    <Transition show={open} as="div">
+      <Dialog onClose={onClose} className="relative z-50">
+        {/* Backdrop */}
+        <TransitionChild
+          enter="transition ease-out duration-200"
+          enterFrom="opacity-0"
+          enterTo="opacity-100"
+          leave="transition ease-in duration-150"
+          leaveFrom="opacity-100"
+          leaveTo="opacity-0"
+        >
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
+        </TransitionChild>
+
+        {/* Panel */}
+        <div className="fixed inset-0 flex items-center justify-center p-4">
+          <TransitionChild
+            enter="transition ease-out duration-200"
+            enterFrom="opacity-0 scale-95"
+            enterTo="opacity-100 scale-100"
+            leave="transition ease-in duration-150"
+            leaveFrom="opacity-100 scale-100"
+            leaveTo="opacity-0 scale-95"
+          >
+            <Dialog.Panel className="bg-card rounded-lg p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
+              <Dialog.Title className="text-base font-semibold text-text-primary mb-5">
+                {prefill ? `New Version of "${prefill.display_name}"` : 'Create Plan'}
+              </Dialog.Title>
+
+              {/* Success toast */}
+              {successMsg && (
+                <div className="mb-4 rounded-md bg-accent-green/10 border border-accent-green/30 px-3 py-2 text-sm text-accent-green">
+                  Plan created successfully!
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate>
+                <div className="space-y-4">
+                  {/* Slug */}
+                  <div>
+                    <label htmlFor="slug" className={LABEL_CLASS}>
+                      Slug <span className="text-accent-red">*</span>
+                    </label>
+                    <input
+                      id="slug"
+                      type="text"
+                      disabled={!!prefill}
+                      placeholder="e.g. pro-monthly-v2"
+                      className={INPUT_CLASS}
+                      {...register('slug', { required: 'Slug is required' })}
+                    />
+                    {errors.slug && (
+                      <p className="mt-1 text-xs text-accent-red">{errors.slug.message}</p>
+                    )}
+                  </div>
+
+                  {/* Plan Name */}
+                  <div>
+                    <label htmlFor="display_name" className={LABEL_CLASS}>
+                      Plan Name <span className="text-accent-red">*</span>
+                    </label>
+                    <input
+                      id="display_name"
+                      type="text"
+                      placeholder="e.g. Pro Monthly"
+                      className={INPUT_CLASS}
+                      {...register('display_name', { required: 'Plan name is required' })}
+                    />
+                    {errors.display_name && (
+                      <p className="mt-1 text-xs text-accent-red">{errors.display_name.message}</p>
+                    )}
+                  </div>
+
+                  {/* Description */}
+                  <div>
+                    <label htmlFor="description" className={LABEL_CLASS}>
+                      Description
+                    </label>
+                    <input
+                      id="description"
+                      type="text"
+                      placeholder="Optional short description"
+                      className={INPUT_CLASS}
+                      {...register('description')}
+                    />
+                  </div>
+
+                  {/* Amount + Billing Period row */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="amount" className={LABEL_CLASS}>
+                        Amount (₹) <span className="text-accent-red">*</span>
+                      </label>
+                      <input
+                        id="amount"
+                        type="number"
+                        min={0}
+                        className={INPUT_CLASS}
+                        {...register('amount', {
+                          required: 'Amount is required',
+                          min: { value: 0, message: 'Must be 0 or more' },
+                          valueAsNumber: true,
+                        })}
+                      />
+                      {errors.amount && (
+                        <p className="mt-1 text-xs text-accent-red">{errors.amount.message}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="billing_period" className={LABEL_CLASS}>
+                        Billing Period
+                      </label>
+                      <select
+                        id="billing_period"
+                        className={INPUT_CLASS}
+                        {...register('billing_period')}
+                      >
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Session Limit */}
+                  <div>
+                    <label className={LABEL_CLASS}>Session Limit</label>
+                    <div className="flex items-center gap-3 mb-2">
+                      <input
+                        id="unlimited_sessions"
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-elevated accent-accent-cyan"
+                        {...register('unlimited_sessions')}
+                      />
+                      <label
+                        htmlFor="unlimited_sessions"
+                        className="text-sm text-text-secondary cursor-pointer"
+                      >
+                        Unlimited
+                      </label>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      disabled={unlimitedSessions}
+                      placeholder="Number of sessions"
+                      className={INPUT_CLASS}
+                      {...register('session_limit', {
+                        valueAsNumber: true,
+                        min: { value: 1, message: 'Must be at least 1' },
+                      })}
+                    />
+                    {errors.session_limit && (
+                      <p className="mt-1 text-xs text-accent-red">
+                        {errors.session_limit.message}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Features */}
+                  <div>
+                    <label className={LABEL_CLASS}>Features</label>
+                    <div className="space-y-2">
+                      {fields.map((field, index) => (
+                        <div key={field.id} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder={`Feature ${index + 1}`}
+                            className={INPUT_CLASS}
+                            {...register(`features.${index}.value`)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => remove(index)}
+                            className="shrink-0 text-text-muted hover:text-accent-red transition-colors text-lg leading-none"
+                            aria-label="Remove feature"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => append({ value: '' })}
+                      className="mt-2 text-sm text-accent-cyan hover:opacity-80 transition-opacity"
+                    >
+                      + Add feature
+                    </button>
+                  </div>
+                </div>
+
+                {/* Submit error */}
+                {submitError && (
+                  <div className="mt-4 rounded-md bg-accent-red/10 border border-accent-red/30 px-3 py-2 text-sm text-accent-red">
+                    {submitError}
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="mt-6 flex items-center justify-end gap-3">
+                  <Button type="button" variant="ghost" size="md" onClick={onClose}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant="primary" size="md" loading={isSubmitting}>
+                    {prefill ? 'Create New Version' : 'Create Plan'}
+                  </Button>
+                </div>
+              </form>
+            </Dialog.Panel>
+          </TransitionChild>
+        </div>
+      </Dialog>
+    </Transition>
+  );
+}

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import type { ServiceOfferingInput } from '@lyftrr/types';
+import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
@@ -94,7 +95,7 @@ export default function LifterStep2Page() {
   }
 
   function handleContinue() {
-    if (!store || expertise.length < MIN_EXPERTISE) return;
+    if (!store || !userId || expertise.length < MIN_EXPERTISE) return;
     const validOfferings = offerings.filter((o) => o.title.trim() && o.description.trim() && o.price_inr);
     if (validOfferings.length === 0) return;
 
@@ -112,6 +113,10 @@ export default function LifterStep2Page() {
       service_offerings: serviceOfferings,
       days_of_week: Array.from(new Set(validOfferings.flatMap((o) => o.days_of_week))),
     } as Parameters<typeof store.updateLifterData>[0]);
+    saveDraft(userId, 'lifter', 2, {
+      ...store.getState().lifterData,
+      _resumeStep: '/onboarding/lifter/verification',
+    }).catch(() => {});
 
     router.push('/onboarding/lifter/verification');
   }

@@ -10,6 +10,7 @@ import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
+import { adminPlansRouter } from './routes/admin/plans';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { callbackRouter } from './routes/auth/callback';
@@ -23,7 +24,7 @@ import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import { schedulePlanSelectionsCleanup } from './workers';
-import { startTrajectoryWorker, getTrajectoryQueue } from './workers/trajectory.worker';
+import { getTrajectoryQueue } from './workers/trajectory.queue';
 import { skillsRouter } from './routes/skills';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
@@ -70,6 +71,7 @@ app.use('/api/db-status', dbStatusRouter);
 app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
+app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
@@ -102,18 +104,6 @@ async function bootstrap() {
   }
 
   schedulePlanSelectionsCleanup(getDb());
-
-  if (process.env['TRAJECTORY_WORKER_EMBEDDED'] !== 'false') {
-    try {
-      startTrajectoryWorker();
-      console.log('[lyftrr-api] trajectory worker started');
-    } catch (err) {
-      console.warn(
-        '[lyftrr-api] trajectory worker failed to start (Redis may not be running)',
-        err,
-      );
-    }
-  }
 
   try {
     const bullBoardAdapter = new ExpressAdapter();

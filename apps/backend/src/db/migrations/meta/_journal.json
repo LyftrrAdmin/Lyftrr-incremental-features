@@ -71,6 +71,13 @@
       "when": 1778600000000,
       "tag": "0008_skills_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1779111557287,
+      "tag": "0009_omniscient_scarecrow",
+      "breakpoints": true
     }
   ]
 }

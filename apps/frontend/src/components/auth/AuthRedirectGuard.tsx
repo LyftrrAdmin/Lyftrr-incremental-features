@@ -14,7 +14,11 @@ export function AuthRedirectGuard() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const onboardingComplete = user?.publicMetadata?.onboardingComplete;
-    router.replace(onboardingComplete ? "/home" : "/onboarding");
+    if (sessionStorage.getItem('lyftrr_pending_plan')) {
+      router.replace('/#pricing');
+    } else {
+      router.replace(onboardingComplete ? "/home" : "/onboarding");
+    }
   }, [isLoaded, isSignedIn, user, router]);
 
   return null;

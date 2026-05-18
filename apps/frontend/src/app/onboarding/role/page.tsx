@@ -7,6 +7,7 @@ import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { config } from '@/config';
+import { getDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
 import type { OnboardingPath, PlanTier } from '@lyftrr/types';
 
 const ROLE_ENUM_MAP: Record<string, 'RISER' | 'LIFTER' | 'BOTH'> = {
@@ -64,6 +65,11 @@ export default function RolePage() {
   const router = useRouter();
   const [isPersisting, setIsPersisting] = useState(false);
   const [persistError, setPersistError] = useState<string | null>(null);
+  const [resumePrompt, setResumePrompt] = useState<{
+    draft: OnboardingDraft;
+    href: string;
+    draftFlow: DraftFlow;
+  } | null>(null);
   const planTier = useSyncExternalStore(
     () => () => {},
     () => {
@@ -108,7 +114,16 @@ export default function RolePage() {
 
       store!.setPath(path);
       store!.setConsentGiven(true);
-      router.push(role.href);
+
+      const draftFlow: DraftFlow = path === 'lifter' ? 'lifter' : 'riser';
+      const draft = await getDraft(userId!, draftFlow);
+      const resumeUrl = draft?.fieldValues?._resumeStep;
+
+      if (draft && typeof resumeUrl === 'string') {
+        setResumePrompt({ draft, href: role.href, draftFlow });
+      } else {
+        router.push(role.href);
+      }
     } catch (err) {
       setPersistError('Failed to save your role. Please try again.');
       console.error('[RolePage] role persist failed:', err);
@@ -117,9 +132,52 @@ export default function RolePage() {
     }
   }
 
+  function handleResume() {
+    if (!resumePrompt) return;
+    const { _resumeStep, ...formData } = resumePrompt.draft.fieldValues;
+    if (resumePrompt.draftFlow === 'riser') {
+      store!.updateRiserData(formData as Parameters<NonNullable<typeof store>['updateRiserData']>[0]);
+    } else {
+      store!.updateLifterData(formData as Parameters<NonNullable<typeof store>['updateLifterData']>[0]);
+    }
+    router.push(_resumeStep as string);
+    setResumePrompt(null);
+  }
+
+  function handleStartFresh() {
+    if (!resumePrompt) return;
+    router.push(resumePrompt.href);
+    setResumePrompt(null);
+  }
+
   const firstName = state.path ? '' : '';
 
   return (
+    <>
+    {resumePrompt && (
+      <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 px-4">
+        <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-8 max-w-md w-full">
+          <h2 className="text-xl font-bold text-white mb-2">Resume your progress?</h2>
+          <p className="text-sm text-zinc-400 mb-6">
+            You have unfinished onboarding. Pick up where you left off or start fresh.
+          </p>
+          <div className="flex gap-3">
+            <button
+              onClick={handleResume}
+              className="flex-1 bg-accent-cyan text-zinc-950 font-bold py-3 rounded-xl hover:opacity-90 transition-opacity text-sm"
+            >
+              Continue
+            </button>
+            <button
+              onClick={handleStartFresh}
+              className="flex-1 bg-zinc-800 text-white font-semibold py-3 rounded-xl hover:bg-zinc-700 transition-colors text-sm"
+            >
+              Start fresh
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     <div className="flex-1 flex items-center justify-center px-6 py-12">
     <div className="flex flex-col items-center w-full max-w-4xl">
       {planTier && (
@@ -159,5 +217,6 @@ export default function RolePage() {
       </div>
     </div>
     </div>
+    </>
   );
 }

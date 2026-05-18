@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
@@ -58,7 +59,7 @@ export default function LifterStep1Page() {
   }
 
   function onSubmit(data: Step1Form) {
-    if (!store) return;
+    if (!store || !userId) return;
     store.updateLifterData({
       current_role: data.current_role,
       current_company: data.current_company || undefined,
@@ -66,6 +67,10 @@ export default function LifterStep1Page() {
       key_achievements: data.key_achievements,
       certifications: certs.map((name) => ({ name })),
     } as Parameters<typeof store.updateLifterData>[0]);
+    saveDraft(userId, 'lifter', 1, {
+      ...store.getState().lifterData,
+      _resumeStep: '/onboarding/lifter/step-2',
+    }).catch(() => {});
     router.push('/onboarding/lifter/step-2');
   }
 

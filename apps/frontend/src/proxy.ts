@@ -39,6 +39,10 @@ export default clerkMiddleware(async (auth, request) => {
       const clerkAdmin = createClerkClient({ secretKey: appConfig.CLERK_SECRET_KEY });
       const user = await clerkAdmin.users.getUser(userId);
       onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
+      // Admins bypass onboarding — they never go through the user onboarding flow
+      if ((user.privateMetadata as Record<string, unknown>)?.role === 'admin') {
+        return NextResponse.next();
+      }
     } catch {
       // If the API call fails, fall through to the redirect
     }

@@ -5,6 +5,7 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { config } from '@/config';
+import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
@@ -69,7 +70,7 @@ export default function RiserStep1Page() {
   }
 
   function onSubmit(data: Step1Form) {
-    if (!store) return;
+    if (!store || !userId) return;
     store.updateRiserData({
       current_role: exploring ? 'Exploring' : data.current_role,
       target_role: exploring ? 'Exploring' : data.target_role,
@@ -77,6 +78,10 @@ export default function RiserStep1Page() {
       years_experience_label: selectedExp,
       target_timeline: selectedTimeline,
     } as Parameters<typeof store.updateRiserData>[0]);
+    saveDraft(userId, 'riser', 1, {
+      ...store.getState().riserData,
+      _resumeStep: '/onboarding/riser/step-2',
+    }).catch(() => {});
     router.push('/onboarding/riser/step-2');
   }
 

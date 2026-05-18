@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { SKILLS } from '@lyftrr/constants';
+import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
@@ -53,12 +54,16 @@ export default function RiserStep2Page() {
   }
 
   function handleContinue() {
-    if (!store || skills.length < MIN_SKILLS) return;
+    if (!store || !userId || skills.length < MIN_SKILLS) return;
     store.updateRiserData({
       skills: skills.map((s) => s.key),
       industry,
       professional_function: fn,
     } as Parameters<typeof store.updateRiserData>[0]);
+    saveDraft(userId, 'riser', 2, {
+      ...store.getState().riserData,
+      _resumeStep: '/onboarding/riser/review',
+    }).catch(() => {});
     router.push('/onboarding/riser/review');
   }
 

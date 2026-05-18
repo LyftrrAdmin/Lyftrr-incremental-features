@@ -1,17 +1,209 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { PRICING_TIERS } from "../../config/pricing";
+import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
+import { PRICING_TIERS, PricingTier } from "../../config/pricing";
 import { AnimateIn } from "../ui/AnimateIn";
+import { createSubscription, openSubscriptionCheckout, validatePromoCode, waitForSubscriptionActivation } from "../../lib/razorpay-checkout";
+
+// Maps pricing tier id + billing period to the DB plan slug
+function toPlanSlug(tierId: string, isAnnual: boolean): string {
+  if (tierId === "discover") return "discover";
+  return isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
+}
+
+interface LivePlan {
+  slug: string;
+  price_inr: number;
+  price_paise: number;
+}
+
+// Fetches live Razorpay prices on mount. Prices are null until the fetch resolves —
+// the UI renders a skeleton so stale hardcoded values never appear.
+function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
+  const [tiers, setTiers] = useState<PricingTier[]>(PRICING_TIERS);
+  const [isPriceLoading, setIsPriceLoading] = useState(true);
+
+  useEffect(() => {
+    const apiUrl = config.NEXT_PUBLIC_API_URL;
+    fetch(`${apiUrl}/api/payments/plans`)
+      .then((r) => r.ok ? r.json() as Promise<{ plans: LivePlan[] }> : Promise.reject())
+      .then(({ plans }) => {
+        const priceMap = new Map(plans.map((p) => [p.slug, p]));
+        setTiers(PRICING_TIERS.map((tier) => ({
+          ...tier,
+          priceMonthly: priceMap.get(`${tier.id}-monthly`)?.price_inr ?? tier.priceMonthly,
+          priceAnnual:  priceMap.get(`${tier.id}-yearly`)?.price_inr  ?? tier.priceAnnual,
+        })));
+      })
+      .catch(() => { /* prices stay null — skeleton remains until page reload */ })
+      .finally(() => setIsPriceLoading(false));
+  }, []);
+
+  return { tiers, isPriceLoading };
+}
 
 export function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(false);
-  const router = useRouter();
+  const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const [activatingSubscriptionId, setActivatingSubscriptionId] = useState<string | null>(null);
+  const [consentPending, setConsentPending] = useState<{ tierId: string; isAnnual: boolean } | null>(null);
+  const [promoInput, setPromoInput] = useState("");
+  const [promoState, setPromoState] = useState<{ valid: boolean; discountInr: number; label: string } | null>(null);
+  const [promoChecking, setPromoChecking] = useState(false);
+  const { tiers: liveTiers, isPriceLoading } = useLivePricing();
 
-  function handleCta(tierId: string) {
-    const url = tierId === "discover" ? "/auth" : `/auth?plan=${tierId}`;
-    router.push(url);
+  function switchBilling(annual: boolean) {
+    setIsAnnual(annual);
+    // Switching billing period while a modal is open is ambiguous — reset so
+    // the user can click the correct plan CTA for the newly selected period.
+    setLoadingTier(null);
+  }
+  const router = useRouter();
+  const { isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
+  const autoTriggered = useRef(false);
+
+  async function handlePromoCheck() {
+    if (!promoInput.trim() || !consentPending) return;
+    const planSlug = toPlanSlug(consentPending.tierId, consentPending.isAnnual);
+    setPromoChecking(true);
+    const result = await validatePromoCode(promoInput.trim(), planSlug);
+    setPromoChecking(false);
+    if (result.valid && result.discountInr !== undefined) {
+      setPromoState({ valid: true, discountInr: result.discountInr, label: `–₹${result.discountInr} off` });
+    } else {
+      setPromoState({ valid: false, discountInr: 0, label: "Invalid or expired code" });
+    }
+  }
+
+  function handleConsentAccepted() {
+    if (!consentPending) return;
+    const { tierId, isAnnual: annual } = consentPending;
+    const appliedPromo = promoState?.valid ? promoInput.trim().toUpperCase() : undefined;
+    setConsentPending(null);
+    setPromoInput("");
+    setPromoState(null);
+    // Pass forceAnnual explicitly so handleCta skips the consent gate
+    handleCtaWithPromo(tierId, annual, appliedPromo);
+  }
+
+  async function handleCtaWithPromo(tierId: string, forceAnnual: boolean, promoCode?: string) {
+    if (!isSignedIn || !user) return;
+    const planSlug = toPlanSlug(tierId, forceAnnual);
+    setLoadingTier(tierId);
+    const timeoutId = setTimeout(() => setLoadingTier(null), 5 * 60 * 1000);
+    try {
+      const sessionToken = await getToken();
+      const { subscriptionId, planDisplayName } = await createSubscription(
+        planSlug,
+        user.id,
+        sessionToken ?? undefined,
+        promoCode,
+      );
+      await openSubscriptionCheckout({
+        subscriptionId,
+        planDisplayName,
+        userName:  user.fullName ?? "",
+        userEmail: user.primaryEmailAddress?.emailAddress ?? "",
+        onSuccess: async () => {
+          clearTimeout(timeoutId);
+          setActivatingSubscriptionId(subscriptionId);
+          await waitForSubscriptionActivation(subscriptionId);
+          setActivatingSubscriptionId(null);
+          const onboarded = user?.publicMetadata?.onboardingComplete;
+          router.push(onboarded ? "/home?subscribed=true" : "/onboarding?subscribed=true");
+        },
+        onDismiss: () => {
+          clearTimeout(timeoutId);
+          setLoadingTier(null);
+        },
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      console.error("[PricingSection] checkout error", err);
+      setLoadingTier(null);
+    }
+  }
+
+  // Auto-trigger checkout when redirected back from auth with a pending plan
+  useEffect(() => {
+    if (!isSignedIn || !user || autoTriggered.current) return;
+    const pendingSlug = sessionStorage.getItem('lyftrr_pending_plan');
+    if (!pendingSlug) return;
+    autoTriggered.current = true;
+    sessionStorage.removeItem('lyftrr_pending_plan');
+    const tier = pendingSlug.replace(/-monthly$|-yearly$/, '');
+    handleCta(tier, pendingSlug.endsWith('-yearly'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSignedIn, user]);
+
+  async function handleCta(tierId: string, forceAnnual?: boolean) {
+    const billingIsAnnual = forceAnnual ?? isAnnual;
+    if (tierId === "discover") {
+      router.push("/auth");
+      return;
+    }
+
+    const planSlug = toPlanSlug(tierId, billingIsAnnual);
+
+    // Not logged in — store full slug for post-auth pickup, redirect with tier only
+    if (!isSignedIn) {
+      sessionStorage.setItem('lyftrr_pending_plan', planSlug);
+      router.push(`/auth?plan=${tierId}`);
+      return;
+    }
+
+    // DPDPA: show consent gate before opening the Razorpay modal.
+    // Auto-trigger (post-auth redirect) skips this because consent was already
+    // shown in the pre-auth flow (forceAnnual is only set from autoTriggered).
+    if (forceAnnual === undefined) {
+      setConsentPending({ tierId, isAnnual: billingIsAnnual });
+      return;
+    }
+
+    setLoadingTier(tierId);
+
+    // Safety timeout: if the Razorpay SDK never fires ondismiss (e.g. route
+    // change, HMR, test teardown), reset the button after 5 minutes.
+    const timeoutId = setTimeout(() => setLoadingTier(null), 5 * 60 * 1000);
+
+    try {
+      const sessionToken = await getToken();
+      const { subscriptionId, planDisplayName } = await createSubscription(
+        planSlug,
+        user.id,
+        sessionToken ?? undefined,
+      );
+
+      await openSubscriptionCheckout({
+        subscriptionId,
+        planDisplayName,
+        userName:  user.fullName ?? "",
+        userEmail: user.primaryEmailAddress?.emailAddress ?? "",
+        onSuccess: async () => {
+          clearTimeout(timeoutId);
+          setActivatingSubscriptionId(subscriptionId);
+          // Poll until the webhook upgrades users.plan (max 10s).
+          // Without this, users land on /home with Discover-tier features
+          // because the webhook may not have fired yet.
+          await waitForSubscriptionActivation(subscriptionId);
+          setActivatingSubscriptionId(null);
+          const onboarded = user?.publicMetadata?.onboardingComplete;
+          router.push(onboarded ? "/home?subscribed=true" : "/onboarding?subscribed=true");
+        },
+        onDismiss: () => {
+          clearTimeout(timeoutId);
+          setLoadingTier(null);
+        },
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      console.error("[PricingSection] checkout error", err);
+      setLoadingTier(null);
+    }
   }
 
   return (
@@ -33,7 +225,7 @@ export function PricingSection() {
         {/* Billing toggle */}
         <div className="mb-10 flex items-center justify-center gap-4">
           <button
-            onClick={() => setIsAnnual(false)}
+            onClick={() => switchBilling(false)}
             className={[
               "text-sm font-semibold transition-colors",
               !isAnnual ? "text-white" : "text-[var(--color-text-muted)] hover:text-white",
@@ -42,7 +234,7 @@ export function PricingSection() {
             Monthly
           </button>
           <button
-            onClick={() => setIsAnnual(!isAnnual)}
+            onClick={() => switchBilling(!isAnnual)}
             className={[
               "relative h-6 w-11 overflow-hidden rounded-full transition-colors",
               isAnnual ? "bg-[var(--color-accent-cyan)]" : "bg-[var(--color-elevated)]",
@@ -58,7 +250,7 @@ export function PricingSection() {
             />
           </button>
           <button
-            onClick={() => setIsAnnual(true)}
+            onClick={() => switchBilling(true)}
             className={[
               "flex items-center gap-2 text-sm font-semibold transition-colors",
               isAnnual ? "text-white" : "text-[var(--color-text-muted)] hover:text-white",
@@ -73,10 +265,12 @@ export function PricingSection() {
 
         {/* Pricing cards */}
         <div className="grid gap-6 sm:grid-cols-3 items-start">
-          {PRICING_TIERS.map((tier, i) => {
+          {liveTiers.map((tier, i) => {
             const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
             const monthlyEquiv = isAnnual && tier.priceAnnual ? Math.round(tier.priceAnnual / 12) : price;
-            const isFree = price === 0;
+            const isFree = tier.id === 'discover';
+            const priceReady = !isPriceLoading && price !== null;
+            const isLoading = loadingTier === tier.id;
 
             return (
               <AnimateIn key={tier.id} delay={i * 120}>
@@ -113,7 +307,7 @@ export function PricingSection() {
                       <span className="text-4xl font-extrabold text-white">₹0</span>
                       <span className="ml-2 text-sm text-[var(--color-text-muted)]">/ Forever</span>
                     </div>
-                  ) : (
+                  ) : priceReady ? (
                     <div>
                       {isAnnual && (
                         <p className="mb-1 text-xs text-[var(--color-text-muted)] line-through">
@@ -132,6 +326,11 @@ export function PricingSection() {
                         </p>
                       )}
                     </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="h-10 w-28 animate-pulse rounded-lg bg-white/10" />
+                      <div className="h-3 w-20 animate-pulse rounded bg-white/10" />
+                    </div>
                   )}
                 </div>
 
@@ -148,8 +347,9 @@ export function PricingSection() {
                 {/* CTA */}
                 <button
                   onClick={() => handleCta(tier.id)}
+                  disabled={isLoading || (!isFree && !priceReady)}
                   className={[
-                    "w-full rounded-xl py-3 text-sm font-bold transition-all",
+                    "w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-60 disabled:cursor-not-allowed",
                     tier.ctaVariant === "brand"
                       ? "bg-[var(--color-accent-cyan)] text-zinc-900 hover:opacity-90"
                       : tier.ctaVariant === "gold"
@@ -157,7 +357,11 @@ export function PricingSection() {
                       : "border border-white/20 bg-transparent text-white hover:bg-white/5",
                   ].join(" ")}
                 >
-                  {tier.ctaLabel}
+                  {activatingSubscriptionId
+                    ? "Activating…"
+                    : isLoading
+                    ? "Processing…"
+                    : tier.ctaLabel}
                 </button>
               </div>
               </AnimateIn>
@@ -169,6 +373,66 @@ export function PricingSection() {
           All prices in INR · Inclusive of GST · Cancel anytime
         </p>
       </div>
+
+      {/* DPDPA Consent Modal — shown before the Razorpay checkout opens */}
+      {consentPending && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[var(--color-card)] p-8 shadow-2xl">
+            <h3 className="mb-3 text-lg font-bold text-white">Before you continue</h3>
+            <p className="mb-5 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+              By proceeding, you agree to LYFTRR&apos;s{" "}
+              <a href="#" className="text-[var(--color-accent-cyan)] underline">Terms of Service</a>{" "}
+              and{" "}
+              <a href="#" className="text-[var(--color-accent-cyan)] underline">Privacy Policy</a>.
+              Your personal data will be processed in accordance with India&apos;s{" "}
+              <strong className="text-white">Digital Personal Data Protection Act (DPDPA) 2023</strong>.
+              You consent to the processing of your data for subscription and platform services.
+            </p>
+            {/* Promo code input */}
+            <div className="mb-5">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                Promo code (optional)
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoState(null); }}
+                  placeholder="e.g. LAUNCH20"
+                  className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[var(--color-accent-cyan)] focus:outline-none"
+                />
+                <button
+                  onClick={handlePromoCheck}
+                  disabled={promoChecking || !promoInput.trim()}
+                  className="rounded-lg border border-white/20 px-4 py-2 text-xs font-semibold text-white hover:bg-white/5 disabled:opacity-40"
+                >
+                  {promoChecking ? "…" : "Apply"}
+                </button>
+              </div>
+              {promoState && (
+                <p className={`mt-1.5 text-xs font-medium ${promoState.valid ? "text-[var(--color-accent-cyan)]" : "text-red-400"}`}>
+                  {promoState.label}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row-reverse">
+              <button
+                onClick={handleConsentAccepted}
+                className="w-full rounded-xl bg-[var(--color-accent-cyan)] py-3 text-sm font-bold text-zinc-900 hover:opacity-90 sm:w-auto sm:px-6"
+              >
+                I agree — Continue to payment
+              </button>
+              <button
+                onClick={() => { setConsentPending(null); setPromoInput(""); setPromoState(null); }}
+                className="w-full rounded-xl border border-white/20 py-3 text-sm font-semibold text-white hover:bg-white/5 sm:w-auto sm:px-6"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

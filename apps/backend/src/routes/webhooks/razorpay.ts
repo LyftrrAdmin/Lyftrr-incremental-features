@@ -14,17 +14,26 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
   const signature = req.headers['x-razorpay-signature'] as string;
   const webhookSecret = config.RAZORPAY_WEBHOOK_SECRET;
 
-  if (webhookSecret && signature) {
-    const body = req.body as Buffer;
-    const expectedSig = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(body)
-      .digest('hex');
+  if (!webhookSecret) {
+    console.error('[razorpay-webhook] RAZORPAY_WEBHOOK_SECRET is not set — rejecting request');
+    res.status(500).json({ error: 'webhook_not_configured' });
+    return;
+  }
 
-    if (signature !== expectedSig) {
-      res.status(400).json({ error: 'invalid_signature' });
-      return;
-    }
+  if (!signature) {
+    res.status(400).json({ error: 'missing_signature' });
+    return;
+  }
+
+  const body = req.body as Buffer;
+  const expectedSig = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(body)
+    .digest('hex');
+
+  if (signature !== expectedSig) {
+    res.status(400).json({ error: 'invalid_signature' });
+    return;
   }
 
   let event: Record<string, unknown>;
@@ -46,6 +55,13 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
 
   const razorpaySubscriptionId = subscriptionData['id'] as string;
   const db = getDb();
+
+  // Strip billing-period suffix so users.plan always stores the base tier
+  // ('rise-monthly' → 'rise', 'accelerate-yearly' → 'accelerate', 'discover' → 'discover').
+  // subscription_records.plan_slug retains the full slug for billing context.
+  function toBaseTier(slug: string): string {
+    return slug.replace(/-monthly$|-yearly$/, '');
+  }
 
   try {
     switch (eventType) {
@@ -70,10 +86,10 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
             })
             .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
 
-          // Sync plan to users table
+          // Sync plan to users table — store base tier only
           await db
             .update(users)
-            .set({ plan: planSlug, updated_at: new Date() })
+            .set({ plan: toBaseTier(planSlug), updated_at: new Date() })
             .where(eq(users.id, existing[0].user_id));
         }
         break;
