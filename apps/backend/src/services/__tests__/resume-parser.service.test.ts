@@ -28,6 +28,19 @@ describe('resume-parser.service internals', () => {
     ).toEqual(['typescript', 'react', 'nodejs']);
   });
 
+  it('uses warmed catalog skills beyond constants fallback', () => {
+    __resumeParserInternals.initResumeSkillLookup([
+      { key: 'typescript', label: 'TypeScript', category: 'technical', aliases: [] },
+      { key: 'react', label: 'React', category: 'technical', aliases: [] },
+      { key: 'nodejs', label: 'Node.js', category: 'technical', aliases: [] },
+      { key: 'kubernetes', label: 'Kubernetes', category: 'technical', aliases: ['k8s'] },
+    ]);
+
+    expect(
+      __resumeParserInternals.normalizeSkillKeys(['Kubernetes', 'k8s', 'Unknown Skill']),
+    ).toEqual(['kubernetes']);
+  });
+
   it('extracts JSON objects from mixed model output', () => {
     const payload = __resumeParserInternals.extractJsonPayload(
       'Here is the parsed output:\n```json\n{"current_role":"Engineer"}\n```'

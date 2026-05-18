@@ -11,6 +11,7 @@ import { SKILLS } from '@lyftrr/constants';
 import Redis from 'ioredis';
 import { skills, skillsCatalogMeta } from '../schema/skills';
 import { warmRedisCatalog } from '../../services/skills-catalog.service';
+import { initResumeSkillLookup } from '../../services/resume-parser.service';
 
 async function main() {
   const databaseUrl = process.env['DATABASE_URL'];
@@ -65,7 +66,8 @@ async function main() {
     const redis = new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1 });
     try {
       await redis.connect();
-      const { version, count } = await warmRedisCatalog(db, redis);
+      const { version, count, catalog } = await warmRedisCatalog(db, redis);
+      initResumeSkillLookup(catalog);
       console.log(`[seed-skills] Redis catalog warmed v${version} (${count} skills)`);
     } catch (err) {
       console.warn('[seed-skills] Redis warm skipped — start Redis and re-run seed or restart API', err);

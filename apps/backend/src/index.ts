@@ -26,6 +26,7 @@ import { skillsRouter } from './routes/skills';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
+import { initResumeSkillLookup } from './services/resume-parser.service';
 
 const app = express();
 
@@ -78,7 +79,8 @@ async function bootstrap() {
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
     try {
-      const { version, count } = await warmRedisCatalog(getDb(), getRedisClient());
+      const { version, count, catalog } = await warmRedisCatalog(getDb(), getRedisClient());
+      initResumeSkillLookup(catalog);
       console.log(`[lyftrr-api] skills catalog warmed v${version} (${count} skills)`);
     } catch (err) {
       console.warn(

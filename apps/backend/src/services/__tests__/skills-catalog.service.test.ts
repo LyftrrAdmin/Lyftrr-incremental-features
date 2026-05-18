@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { searchCatalog, type CatalogSkill } from '../skills-catalog.service';
+import {
+  buildSkillLookupFromCatalog,
+  searchCatalog,
+  type CatalogSkill,
+} from '../skills-catalog.service';
 
 const SAMPLE: CatalogSkill[] = [
   { key: 'react', label: 'React', category: 'technical', aliases: ['reactjs'] },
@@ -7,6 +11,21 @@ const SAMPLE: CatalogSkill[] = [
   { key: 'typescript', label: 'TypeScript', category: 'technical', aliases: ['ts'] },
   { key: 'team_leadership', label: 'Team Leadership', category: 'leadership', aliases: ['leadership'] },
 ];
+
+describe('buildSkillLookupFromCatalog', () => {
+  it('maps labels, keys, aliases, and global aliases to skill keys', () => {
+    const catalog: CatalogSkill[] = [
+      { key: 'kubernetes', label: 'Kubernetes', category: 'technical', aliases: ['k8s'] },
+      { key: 'react', label: 'React', category: 'technical', aliases: [] },
+    ];
+    const lookup = buildSkillLookupFromCatalog(catalog);
+
+    expect(lookup.get('kubernetes')).toBe('kubernetes');
+    expect(lookup.get('k8s')).toBe('kubernetes');
+    expect(lookup.get('reactjs')).toBe('react');
+    expect(lookup.get('nodejs')).toBe('nodejs');
+  });
+});
 
 describe('searchCatalog', () => {
   it('returns prefix matches ranked above substring matches', () => {

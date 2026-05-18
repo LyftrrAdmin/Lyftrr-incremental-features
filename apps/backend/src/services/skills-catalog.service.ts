@@ -31,6 +31,68 @@ function normalizeQuery(q: string): string {
   return q.trim().toLowerCase();
 }
 
+function normalizeLookupToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+/** Extra aliases not stored per skill row (resume + search normalization). */
+const GLOBAL_SKILL_ALIASES: ReadonlyArray<readonly [string, string]> = [
+  ['node', 'nodejs'],
+  ['node js', 'nodejs'],
+  ['node.js', 'nodejs'],
+  ['reactjs', 'react'],
+  ['react.js', 'react'],
+  ['ts', 'typescript'],
+  ['js', 'javascript'],
+  ['go', 'golang'],
+  ['gcp', 'cloud_gcp'],
+  ['google cloud', 'cloud_gcp'],
+  ['google cloud platform', 'cloud_gcp'],
+  ['aws', 'cloud_aws'],
+  ['amazon web services', 'cloud_aws'],
+  ['machine learning', 'machine_learning'],
+  ['ml', 'machine_learning'],
+  ['data analytics', 'data_analysis'],
+  ['analytics', 'data_analysis'],
+  ['problem solving', 'problem_solving'],
+  ['critical thinking', 'critical_thinking'],
+  ['stakeholder management', 'stakeholder_mgmt'],
+  ['product manager', 'product_management'],
+  ['project manager', 'project_management'],
+  ['team management', 'team_leadership'],
+  ['leadership', 'team_leadership'],
+  ['e commerce', 'ecommerce'],
+  ['e-commerce', 'ecommerce'],
+  ['business development', 'business_dev'],
+  ['digital marketing', 'marketing'],
+  ['analytical thinking', 'analytics_thinking'],
+];
+
+/** Shared alias → key map for resume parsing and other normalizers. */
+export function buildSkillLookupFromCatalog(catalog: CatalogSkill[]): Map<string, string> {
+  const lookup = new Map<string, string>();
+
+  function add(alias: string, skillKey: string): void {
+    const normalized = normalizeLookupToken(alias);
+    if (normalized) lookup.set(normalized, skillKey);
+  }
+
+  for (const skill of catalog) {
+    add(skill.key, skill.key);
+    add(skill.key.replace(/_/g, ' '), skill.key);
+    add(skill.label, skill.key);
+    for (const alias of skill.aliases) {
+      add(alias, skill.key);
+    }
+  }
+
+  for (const [alias, skillKey] of GLOBAL_SKILL_ALIASES) {
+    add(alias, skillKey);
+  }
+
+  return lookup;
+}
+
 export function searchCatalog(
   catalog: CatalogSkill[],
   q: string,
@@ -121,6 +183,7 @@ export async function getCatalogVersion(db: DrizzleDB): Promise<number> {
 export async function warmRedisCatalog(db: DrizzleDB, redis: Redis): Promise<{
   version: number;
   count: number;
+  catalog: CatalogSkill[];
 }> {
   const [catalog, version] = await Promise.all([
     loadCatalogFromDb(db),
@@ -132,7 +195,7 @@ export async function warmRedisCatalog(db: DrizzleDB, redis: Redis): Promise<{
 
   l1Cache = { version, catalog };
 
-  return { version, count: catalog.length };
+  return { version, count: catalog.length, catalog };
 }
 
 export function clearCatalogL1Cache(): void {
