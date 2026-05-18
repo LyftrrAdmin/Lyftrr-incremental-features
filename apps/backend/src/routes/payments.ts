@@ -369,27 +369,40 @@ paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Admin endpoints — protected by ADMIN_API_SECRET bearer token
+// Admin endpoints — protected by Clerk JWT with privateMetadata.role === 'admin'
+// Set role via Clerk dashboard: User → privateMetadata → { "role": "admin" }
 // ---------------------------------------------------------------------------
 
-function requireAdmin(req: import('express').Request, res: import('express').Response): boolean {
-  const secret = process.env['ADMIN_API_SECRET'];
-  if (!secret) {
-    res.status(500).json({ error: 'admin_not_configured' });
+async function requireAdmin(
+  req: import('express').Request,
+  res: import('express').Response,
+): Promise<boolean> {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'unauthorized' });
     return false;
   }
-  if (req.headers['authorization'] !== `Bearer ${secret}`) {
-    res.status(403).json({ error: 'forbidden' });
+  const token = authHeader.slice('Bearer '.length).trim();
+  try {
+    const { verifyToken } = await import('@clerk/backend');
+    const payload = await verifyToken(token, { secretKey: process.env['CLERK_SECRET_KEY'] });
+    const meta = payload?.privateMetadata as Record<string, unknown> | undefined;
+    if (meta?.['role'] !== 'admin') {
+      res.status(403).json({ error: 'forbidden' });
+      return false;
+    }
+    return true;
+  } catch {
+    res.status(401).json({ error: 'invalid_token' });
     return false;
   }
-  return true;
 }
 
 // POST /api/payments/admin/promo-codes
 // Creates a new promo code. At least one discount field is required.
 // Body: { code, description?, discount_pct?, discount_flat_inr?, max_uses?, valid_from?, valid_until? }
 paymentsRouter.post('/admin/promo-codes', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!await requireAdmin(req, res)) return;
 
   const {
     code,
@@ -453,7 +466,7 @@ paymentsRouter.post('/admin/promo-codes', async (req, res) => {
 // GET /api/payments/admin/promo-codes
 // Lists all promo codes (active and inactive).
 paymentsRouter.get('/admin/promo-codes', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!await requireAdmin(req, res)) return;
   const db = getDb();
   const all = await db.select().from(promoCodes).orderBy(promoCodes.created_at);
   res.json({ promoCodes: all });
@@ -462,7 +475,7 @@ paymentsRouter.get('/admin/promo-codes', async (req, res) => {
 // PATCH /api/payments/admin/promo-codes/:code/deactivate
 // Soft-disables a promo code without deleting it.
 paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
+  if (!await requireAdmin(req, res)) return;
   const code = req.params['code']!.toUpperCase();
   const db = getDb();
   const [updated] = await db
