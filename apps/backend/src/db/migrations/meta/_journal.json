@@ -43,6 +43,13 @@
       "when": 1778495293545,
       "tag": "0005_outgoing_kid_colt",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1778600000000,
+      "tag": "0006_skills_catalog",
+      "breakpoints": true
     }
   ]
 }

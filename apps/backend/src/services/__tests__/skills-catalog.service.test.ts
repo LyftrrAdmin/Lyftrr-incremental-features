@@ -1,0 +1,37 @@
+import { describe, it, expect } from 'vitest';
+import { searchCatalog, type CatalogSkill } from '../skills-catalog.service';
+
+const SAMPLE: CatalogSkill[] = [
+  { key: 'react', label: 'React', category: 'technical', aliases: ['reactjs'] },
+  { key: 'python', label: 'Python', category: 'technical', aliases: [] },
+  { key: 'typescript', label: 'TypeScript', category: 'technical', aliases: ['ts'] },
+  { key: 'team_leadership', label: 'Team Leadership', category: 'leadership', aliases: ['leadership'] },
+];
+
+describe('searchCatalog', () => {
+  it('returns prefix matches ranked above substring matches', () => {
+    const results = searchCatalog(SAMPLE, 're', 10);
+    expect(results[0]?.key).toBe('react');
+  });
+
+  it('matches aliases', () => {
+    const results = searchCatalog(SAMPLE, 'ts', 10);
+    expect(results.some((r) => r.key === 'typescript')).toBe(true);
+  });
+
+  it('returns alphabetical slice when query is empty', () => {
+    const results = searchCatalog(SAMPLE, '', 2);
+    expect(results).toHaveLength(2);
+    expect(results[0]!.label <= results[1]!.label).toBe(true);
+  });
+
+  it('respects limit', () => {
+    const results = searchCatalog(SAMPLE, '', 1);
+    expect(results).toHaveLength(1);
+  });
+
+  it('returns empty for unknown query', () => {
+    const results = searchCatalog(SAMPLE, 'zzzzunknown', 10);
+    expect(results).toHaveLength(0);
+  });
+});

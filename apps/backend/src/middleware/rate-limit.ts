@@ -10,6 +10,8 @@ const limiters = {
   booking:        new RateLimiterMemory({ points: 20,  duration: 60 }),
   'general-auth': new RateLimiterMemory({ points: 100, duration: 60 }),
   'general-unauth': new RateLimiterMemory({ points: 20, duration: 60 }),
+  /** Autocomplete — stricter than general API (per IP / user). */
+  'skills-search': new RateLimiterMemory({ points: 40, duration: 60 }),
 } as const;
 
 export type RateLimitCategory = keyof typeof limiters;

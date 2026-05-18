@@ -1,4 +1,9 @@
+import path from 'path';
+import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
+
+// apps/backend/.env (works from src/ in dev and dist/ in production)
+loadDotenv({ path: path.resolve(__dirname, '..', '.env') });
 
 const BackendConfigSchema = z.object({
   DATABASE_URL:              z.string().url(),

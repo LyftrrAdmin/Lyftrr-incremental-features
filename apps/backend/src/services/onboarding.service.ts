@@ -2,6 +2,10 @@ import { eq } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
 import { profiles, learningPreferences, availabilityPreferences, serviceOfferings, verificationStatus, users } from '../db/schema';
 import { requireConsent, ConsentRequiredError } from './consent.service';
+import {
+  PROFILE_SKILLS_MIN,
+  validateProfileSkillKeys,
+} from './skills-validation.service';
 import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
@@ -20,10 +24,31 @@ function normalizeStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
 }
 
-function getRiserSkills(data: RiserPersistenceInput): string[] {
+function getRiserSkillsRaw(data: RiserPersistenceInput): string[] {
   const currentSkills = normalizeStringArray(data.current_skills);
   if (currentSkills.length > 0) return currentSkills;
   return normalizeStringArray(data.skills);
+}
+
+async function getValidatedRiserSkills(
+  db: DrizzleDB,
+  data: RiserPersistenceInput,
+): Promise<string[]> {
+  return validateProfileSkillKeys(db, getRiserSkillsRaw(data), {
+    minCount: PROFILE_SKILLS_MIN,
+  });
+}
+
+async function getValidatedExpertiseAreas(
+  db: DrizzleDB,
+  areas: unknown,
+): Promise<string[]> {
+  if (!Array.isArray(areas) || areas.length === 0) return [];
+  return validateProfileSkillKeys(
+    db,
+    areas.filter((a): a is string => typeof a === 'string'),
+    { minCount: 0 },
+  );
 }
 
 function getResumeParsedFlag(data: RiserPersistenceInput): boolean {
@@ -39,7 +64,7 @@ export async function completeRiserOnboarding(
   adapter: AuthAdapter,
 ): Promise<void> {
   await requireConsent(db, userId, 'onboarding');
-  const riserSkills = getRiserSkills(data);
+  const riserSkills = await getValidatedRiserSkills(db, data);
   const resumeParsed = getResumeParsedFlag(data);
 
   await db.transaction(async (tx) => {
@@ -107,7 +132,7 @@ export async function completeBothRiserPhase(
   data: RiserPersistenceInput,
 ): Promise<void> {
   await requireConsent(db, userId, 'onboarding');
-  const riserSkills = getRiserSkills(data);
+  const riserSkills = await getValidatedRiserSkills(db, data);
   const resumeParsed = getResumeParsedFlag(data);
 
   await db.transaction(async (tx) => {
@@ -199,6 +224,8 @@ export async function completeLifterOnboarding(
     throw new Error('At least one service offering is required');
   }
 
+  const expertiseAreas = await getValidatedExpertiseAreas(db, data.expertise_areas);
+
   await db.transaction(async (tx) => {
     await tx
       .insert(profiles)
@@ -209,7 +236,7 @@ export async function completeLifterOnboarding(
         years_experience: data.years_experience ?? null,
         bio: data.bio ?? null,
         linkedin_url: data.linkedin_url ?? null,
-        expertise_areas: data.expertise_areas ?? [],
+        expertise_areas: expertiseAreas,
         key_achievements: data.key_achievements ?? null,
         certifications: data.certifications ?? [],
       })
@@ -221,7 +248,7 @@ export async function completeLifterOnboarding(
           years_experience: data.years_experience ?? null,
           bio: data.bio ?? null,
           linkedin_url: data.linkedin_url ?? null,
-          expertise_areas: data.expertise_areas ?? [],
+          expertise_areas: expertiseAreas,
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
           lifter_draft: null,

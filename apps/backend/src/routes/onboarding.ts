@@ -23,6 +23,8 @@ import {
 } from '../services/resume-parser.service';
 import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
+import { handleOnboardingError } from '../lib/onboarding-errors';
+import { sanitizeDraftSkillFields } from '../services/skills-validation.service';
 
 export const onboardingRouter = Router();
 
@@ -177,7 +179,18 @@ async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const draft = await upsertOnboardingDraft(getDb(), dbUserId, flow, normalizedCurrentStep, normalizedFieldValues);
+    const sanitizedFieldValues = await sanitizeDraftSkillFields(
+      getDb(),
+      normalizedFieldValues,
+    );
+
+    const draft = await upsertOnboardingDraft(
+      getDb(),
+      dbUserId,
+      flow,
+      normalizedCurrentStep,
+      sanitizedFieldValues,
+    );
 
     res.status(req.method === 'POST' ? 201 : 200).json({
       success: true,
@@ -189,6 +202,7 @@ async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
       },
     });
   } catch (err) {
+    if (handleOnboardingError(res, err)) return;
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });
   }
@@ -305,6 +319,7 @@ onboardingRouter.post('/complete', async (req, res) => {
       res.status(400).json({ success: false, error: 'invalid_path' });
     }
   } catch (err) {
+    if (handleOnboardingError(res, err)) return;
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });
   }

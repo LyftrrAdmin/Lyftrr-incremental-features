@@ -1,6 +1,18 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { completeRiserOnboarding } from '../../services/onboarding.service';
 import type { RiserStepData } from '@lyftrr/types';
+
+const { mockValidateProfileSkillKeys } = vi.hoisted(() => ({
+  mockValidateProfileSkillKeys: vi.fn(),
+}));
+
+vi.mock('../../services/skills-validation.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/skills-validation.service')>();
+  return {
+    ...actual,
+    validateProfileSkillKeys: mockValidateProfileSkillKeys,
+  };
+});
 
 const riserData: RiserStepData = {
   current_role: 'Software Engineer',
@@ -10,7 +22,7 @@ const riserData: RiserStepData = {
   career_ambition: 'Lead large-scale distributed systems at a growing tech company',
   industry: 'Technology',
   professional_function: 'Engineering',
-  current_skills: ['TypeScript', 'React'],
+  current_skills: ['typescript', 'react', 'python'],
   session_style: 'structured',
   frequency: 'once_a_week',
 };
@@ -49,6 +61,10 @@ function makeMockDb(hasConsent = true) {
 }
 
 describe('completeRiserOnboarding()', () => {
+  beforeEach(() => {
+    mockValidateProfileSkillKeys.mockImplementation(async (_db, keys: string[]) => keys);
+  });
+
   it('requires active consent — rejects when no consent record exists', async () => {
     const db = makeMockDb(false);
     const adapter = { setOnboardingComplete: vi.fn(), logAuthEvent: vi.fn() };
