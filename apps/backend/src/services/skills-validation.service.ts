@@ -1,8 +1,11 @@
-import { eq } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
-import { skills } from '../db/schema/skills';
 import { getRedisClient } from '../lib/redis';
-import { getCatalogFromRedis } from './skills-catalog.service';
+import {
+  buildSkillLookupFromCatalog,
+  getCatalogFromRedis,
+  loadCatalogFromDb,
+  normalizeLookupToken,
+} from './skills-catalog.service';
 
 export const PROFILE_SKILLS_MIN = 3;
 export const PROFILE_SKILLS_MAX = 15;
@@ -31,29 +34,73 @@ export class ProfileSkillValidationError extends Error {
   }
 }
 
-export async function getActiveSkillKeySet(db: DrizzleDB): Promise<Set<string>> {
+/**
+ * Active catalog keys plus an alias/label → key lookup. The lookup is the SAME
+ * one the resume parser uses (``buildSkillLookupFromCatalog`` + global aliases),
+ * so "Node.js" / "TypeScript" / "node" resolve identically on every path.
+ */
+export interface SkillResolver {
+  activeKeys: Set<string>;
+  lookup: Map<string, string>;
+}
+
+export async function getSkillResolver(db: DrizzleDB): Promise<SkillResolver> {
   try {
     const loaded = await getCatalogFromRedis(getRedisClient());
     if (loaded?.catalog.length) {
-      return new Set(loaded.catalog.map((s) => s.key));
+      return {
+        activeKeys: new Set(loaded.catalog.map((s) => s.key)),
+        lookup: buildSkillLookupFromCatalog(loaded.catalog),
+      };
     }
   } catch {
     // fall through to DB for write-time validation only
   }
 
-  const rows = await db
-    .select({ key: skills.key })
-    .from(skills)
-    .where(eq(skills.is_active, true));
-
-  if (rows.length === 0) {
+  const catalog = await loadCatalogFromDb(db);
+  if (catalog.length === 0) {
     throw new ProfileSkillValidationError(
       'skills_catalog_unavailable',
       'Skills catalog is not available',
     );
   }
 
-  return new Set(rows.map((r) => r.key));
+  return {
+    activeKeys: new Set(catalog.map((s) => s.key)),
+    lookup: buildSkillLookupFromCatalog(catalog),
+  };
+}
+
+export async function getActiveSkillKeySet(db: DrizzleDB): Promise<Set<string>> {
+  return (await getSkillResolver(db)).activeKeys;
+}
+
+/**
+ * Maps each raw input to a canonical catalog key via the shared lookup
+ * (exact key, case-insensitive label, alias, or global alias). Unresolved
+ * inputs are returned unchanged so downstream validation can flag them as
+ * ``invalid_skill_keys`` with the original text.
+ */
+export function resolveSkillInputsToKeys(
+  rawInputs: string[],
+  resolver: SkillResolver,
+): string[] {
+  const out: string[] = [];
+  for (const raw of rawInputs) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    const lowered = trimmed.toLowerCase();
+    if (resolver.activeKeys.has(lowered)) {
+      out.push(lowered);
+      continue;
+    }
+
+    const resolved = resolver.lookup.get(normalizeLookupToken(trimmed));
+    out.push(resolved ?? trimmed);
+  }
+  return out;
 }
 
 export function validateProfileSkillKeysAgainstSet(
@@ -118,8 +165,13 @@ export async function validateProfileSkillKeys(
   rawKeys: string[],
   options: { minCount?: number; maxCount?: number } = {},
 ): Promise<string[]> {
-  const activeKeys = await getActiveSkillKeySet(db);
-  return validateProfileSkillKeysAgainstSet(rawKeys, activeKeys, options);
+  const resolver = await getSkillResolver(db);
+  const resolved = resolveSkillInputsToKeys(rawKeys, resolver);
+  return validateProfileSkillKeysAgainstSet(
+    resolved,
+    resolver.activeKeys,
+    options,
+  );
 }
 
 const DRAFT_SKILL_FIELDS = ['skills', 'current_skills', 'expertise_areas'] as const;
@@ -151,9 +203,9 @@ export async function sanitizeDraftSkillFields(
   db: DrizzleDB,
   fieldValues: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  let activeKeys: Set<string>;
+  let resolver: SkillResolver;
   try {
-    activeKeys = await getActiveSkillKeySet(db);
+    resolver = await getSkillResolver(db);
   } catch {
     return fieldValues;
   }
@@ -164,10 +216,11 @@ export async function sanitizeDraftSkillFields(
     const value = next[field];
     if (!Array.isArray(value)) continue;
 
-    next[field] = filterToActiveSkillKeys(
+    const resolved = resolveSkillInputsToKeys(
       value.filter((v): v is string => typeof v === 'string'),
-      activeKeys,
+      resolver,
     );
+    next[field] = filterToActiveSkillKeys(resolved, resolver.activeKeys);
   }
 
   return next;

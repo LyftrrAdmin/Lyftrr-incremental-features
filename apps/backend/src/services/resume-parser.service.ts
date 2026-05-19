@@ -6,6 +6,7 @@ import { SKILLS } from '@lyftrr/constants';
 import { z } from 'zod';
 import {
   buildSkillLookupFromCatalog,
+  normalizeLookupToken,
   type CatalogSkill,
 } from './skills-catalog.service';
 
@@ -138,10 +139,6 @@ function getSkillLookup(): Map<string, string> {
   return buildSkillLookupFromCatalog(buildConstantsFallbackCatalog());
 }
 
-function normalizeToken(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
-}
-
 function detectResumeFormat(filename = 'resume', mimeType?: string): ResumeFormat | null {
   const extension = path.extname(filename).toLowerCase();
 
@@ -207,7 +204,7 @@ function normalizeSkillKeys(skills: Array<string | number>): string[] {
   for (const skill of skills) {
     const skillLabel = String(skill).trim();
     if (!skillLabel) continue;
-    const skillKey = getSkillLookup().get(normalizeToken(skillLabel));
+    const skillKey = getSkillLookup().get(normalizeLookupToken(skillLabel));
     if (skillKey) {
       deduped.add(skillKey);
     }
