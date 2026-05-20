@@ -17,6 +17,7 @@ function productionContentSecurityPolicy(): string {
     "https://challenges.cloudflare.com",
     "https://js.clerk.com",
     "https://clerk.com",
+    "https://checkout.razorpay.com",
   ].join(" ");
   const connectParts = [
     "'self'",
@@ -24,6 +25,9 @@ function productionContentSecurityPolicy(): string {
     "https://*.clerk.accounts.dev",
     "https://*.clerk.dev",
     "https://challenges.cloudflare.com",
+    "https://clerk-telemetry.com",
+    "https://api.razorpay.com",
+    "https://lumberjack.razorpay.com",
     apiOrigin,
   ].filter(Boolean);
   return [
@@ -33,7 +37,7 @@ function productionContentSecurityPolicy(): string {
     "img-src 'self' data: blob: https: https://img.clerk.com",
     "font-src 'self' data:",
     `connect-src ${connectParts.join(" ")}`,
-    "frame-src 'self' https://*.clerk.com https://*.clerk.accounts.dev https://challenges.cloudflare.com",
+    "frame-src 'self' https://*.clerk.com https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.razorpay.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

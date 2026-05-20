@@ -62,6 +62,26 @@ const PLAN_FEATURES: Record<string, string[]> = {
   ],
 };
 
+// Fallback: plans created before the notes.slug convention map by display name.
+// Keys are lowercase Razorpay item.name values; values are our canonical slugs.
+const NAME_TO_SLUG: Record<string, string> = {
+  'rise monthly':        'rise-monthly',
+  'rise monthly plan':   'rise-monthly',
+  'rise yearly':         'rise-yearly',
+  'rise yearly plan':    'rise-yearly',
+  'accelerate monthly':  'accelerate-monthly',
+  'accelerate yearly':   'accelerate-yearly',
+};
+
+// Session limits for plans that predate the notes.session_limit convention.
+const SLUG_SESSION_LIMIT: Record<string, number | null> = {
+  'discover':            1,
+  'rise-monthly':        4,
+  'rise-yearly':         4,
+  'accelerate-monthly':  null, // unlimited
+  'accelerate-yearly':   null, // unlimited
+};
+
 interface RazorpayPlan {
   id:         string;
   item:       { name: string; amount: number; currency: string };
@@ -71,10 +91,13 @@ interface RazorpayPlan {
   notes?:     Record<string, string>;
 }
 
-function parseSessionLimit(value: string | undefined): number | null {
-  if (!value || value === 'unlimited') return null;
-  const n = parseInt(value, 10);
-  return isNaN(n) ? null : n;
+function parseSessionLimit(value: string | undefined, slug: string): number | null {
+  if (value && value !== 'unlimited') {
+    const n = parseInt(value, 10);
+    if (!isNaN(n)) return n;
+  }
+  // Fall back to hardcoded limit for plans that predate the notes convention
+  return slug in SLUG_SESSION_LIMIT ? SLUG_SESSION_LIMIT[slug]! : null;
 }
 
 async function main() {
@@ -114,11 +137,16 @@ async function main() {
   });
   console.log('[seed-plans] upserted: discover');
 
-  // Group plans by slug — only plans provisioned with notes.slug are synced
+  // Group plans by slug.
+  // Primary source: notes.slug (set by admin UI / provision scripts).
+  // Fallback: NAME_TO_SLUG map for plans created before the notes convention.
   const bySlug = new Map<string, RazorpayPlan[]>();
   for (const plan of items) {
-    const slug = plan.notes?.['slug'];
-    if (!slug) continue; // not provisioned by us — skip
+    const slug = plan.notes?.['slug'] ?? NAME_TO_SLUG[plan.item.name.toLowerCase()];
+    if (!slug) {
+      console.warn(`[seed-plans] skipping "${plan.item.name}" (${plan.id}) — no slug mapping`);
+      continue;
+    }
     if (!PLAN_FEATURES[slug]) {
       console.warn(`[seed-plans] skipping "${plan.item.name}" (${plan.id}) — no feature config for slug "${slug}"`);
       continue;
