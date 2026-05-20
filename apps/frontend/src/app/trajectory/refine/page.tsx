@@ -186,7 +186,7 @@ export default function TrajectoryRefinePage() {
 
   if (!isLoaded || loading) {
     return (
-      <div className="min-h-screen bg-base flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-sm text-zinc-400">Loading…</p>
       </div>
     );
@@ -194,7 +194,7 @@ export default function TrajectoryRefinePage() {
 
   if (error || !trajectory) {
     return (
-      <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
+      <div className="flex-1 flex flex-col items-center justify-center px-6">
         <p className="text-sm text-red-400 mb-4">{error ?? 'No trajectory found.'}</p>
         <button
           onClick={() => router.push('/trajectory/options')}
@@ -212,7 +212,7 @@ export default function TrajectoryRefinePage() {
   const nextRefineAt = refinementStatus?.nextRefineAt;
 
   return (
-    <div className="min-h-screen bg-base px-6 py-10">
+    <div className="px-6 py-10">
       <div className="mx-auto max-w-5xl">
         {toast && (
           <div className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg ${toast.type === 'success' ? 'bg-green-900/80 text-green-300 border border-green-700' : 'bg-red-900/80 text-red-300 border border-red-700'}`}>
@@ -355,7 +355,7 @@ export default function TrajectoryRefinePage() {
           </div>
 
           <div className="lg:w-1/3">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 sticky top-6">
+            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 sticky top-[4.5rem]">
               <h2 className="text-sm font-bold text-white mb-4">Live Preview</h2>
               <div className="mb-4">
                 <p className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">Current Trajectory</p>

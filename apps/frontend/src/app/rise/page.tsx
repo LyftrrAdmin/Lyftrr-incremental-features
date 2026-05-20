@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-// eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
+
+type Stage = { name: string; milestoneCount: number };
 
 type TrajectoryPayload = {
   trajectory: {
@@ -12,12 +14,13 @@ type TrajectoryPayload = {
     trajectoryUpdated: boolean;
     trajectoryUpdateChanges: string[];
     sessionsCount: number;
-    stages: { name: string; milestoneCount: number }[];
+    stages: Stage[];
   } | null;
 };
 
 export default function RisePage() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { user } = useUser();
   const [data, setData] = useState<TrajectoryPayload | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,17 +29,10 @@ export default function RisePage() {
     const token = await getToken();
     if (!token) return;
     const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) {
-      const j = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(j.error ?? `Request failed (${res.status})`);
-      return;
-    }
+    if (!res.ok) return;
     setData((await res.json()) as TrajectoryPayload);
-    setError(null);
   }, [getToken]);
 
   useEffect(() => {
@@ -46,13 +42,10 @@ export default function RisePage() {
       try {
         const token = await getToken();
         if (!token || ac.signal.aborted) return;
-        const res = await fetch(
-          `${config.NEXT_PUBLIC_API_URL}/api/trajectory`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: ac.signal,
-          },
-        );
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ac.signal,
+        });
         if (ac.signal.aborted) return;
         if (!res.ok) {
           const j = (await res.json().catch(() => ({}))) as { error?: string };
@@ -60,11 +53,8 @@ export default function RisePage() {
           return;
         }
         setData((await res.json()) as TrajectoryPayload);
-        setError(null);
       } catch {
-        if (!ac.signal.aborted) {
-          setError('Could not load trajectory.');
-        }
+        if (!ac.signal.aborted) setError('Could not load trajectory.');
       }
     })();
     return () => ac.abort();
@@ -73,13 +63,10 @@ export default function RisePage() {
   async function dismissUpdate() {
     const token = await getToken();
     if (!token) return;
-    const res = await fetch(
-      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/dismiss-update`,
-      {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    );
+    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/dismiss-update`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+    });
     if (res.status === 204) {
       setPanelOpen(false);
       await refreshTrajectory();
@@ -88,127 +75,236 @@ export default function RisePage() {
 
   if (!isLoaded) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-base px-6">
-        <p className="text-sm text-zinc-400">Loading…</p>
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-sm text-zinc-500">Loading…</p>
       </div>
     );
   }
 
   if (!isSignedIn) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-base px-6">
-        <p className="text-sm text-zinc-400">
-          Sign in to view your Rise trajectory.
-        </p>
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-sm text-zinc-400">Sign in to view your Rise trajectory.</p>
       </div>
     );
   }
 
   const tr = data?.trajectory;
-  const showBadge =
-    Boolean(tr?.trajectoryUpdated) &&
-    (tr?.trajectoryUpdateChanges?.length ?? 0) > 0;
+  const firstName = user?.firstName ?? null;
+  const totalMilestones = tr?.stages.reduce((sum, s) => sum + s.milestoneCount, 0) ?? 0;
+  const showUpdateBanner = Boolean(tr?.trajectoryUpdated) && (tr?.trajectoryUpdateChanges?.length ?? 0) > 0;
 
   return (
-    <div className="min-h-screen bg-base px-6 py-10">
-      <div className="mx-auto max-w-2xl">
-        <h1 className="text-2xl font-bold text-white mb-2">Rise</h1>
-        <p className="text-sm text-zinc-400 mb-8">
-          Your career trajectory and milestones.
-        </p>
+    <div className="px-6 py-10">
+      <div className="mx-auto max-w-3xl space-y-8">
+
+        {/* Greeting */}
+        <div>
+          <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Dashboard</p>
+          <h1 className="text-2xl font-bold text-white">
+            Hey{firstName ? `, ${firstName}` : ''} 👋
+          </h1>
+          <p className="text-sm text-zinc-500 mt-0.5">Here&apos;s where you stand today.</p>
+        </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
             {error}
           </div>
         )}
 
-        {!tr && !error && (
-          <p className="text-zinc-400 text-sm">
-            No trajectory yet. Complete onboarding or open trajectory
-            generation.
-          </p>
-        )}
-
-        {tr && (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-              <div>
-                <h2 className="text-lg font-semibold text-white">
-                  {tr.pathName}
-                </h2>
-                <p className="text-sm text-zinc-500 mt-1">
-                  Overall progress: {tr.trajectoryProgressPct}%
-                </p>
-                <p className="text-sm text-zinc-500">
-                  Completed sessions: {tr.sessionsCount}
-                </p>
-              </div>
-              {showBadge && (
-                <button
-                  type="button"
-                  onClick={() => setPanelOpen(true)}
-                  className="shrink-0 rounded-full bg-cyan-500/15 px-3 py-1 text-xs font-medium text-cyan-400 ring-1 ring-cyan-500/40"
-                >
-                  Trajectory updated
-                </button>
+        {/* Active trajectory */}
+        {tr ? (
+          <>
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+              {/* Update banner */}
+              {showUpdateBanner && (
+                <div className="bg-accent-cyan/10 border-b border-accent-cyan/20 px-5 py-3 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-2 h-2 rounded-full bg-accent-cyan animate-pulse shrink-0" />
+                    <p className="text-sm text-accent-cyan font-medium">Your trajectory has been updated</p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      onClick={() => setPanelOpen(v => !v)}
+                      className="text-xs text-accent-cyan underline-offset-2 hover:underline"
+                    >
+                      {panelOpen ? 'Hide' : 'What changed?'}
+                    </button>
+                    <button
+                      onClick={() => void dismissUpdate()}
+                      className="text-xs text-zinc-500 hover:text-white"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
               )}
-            </div>
 
-            <ul className="space-y-2">
-              {tr.stages.map((s) => (
-                <li
-                  key={s.name}
-                  className="flex justify-between text-sm text-zinc-300 border-b border-zinc-800/80 pb-2"
-                >
-                  <span>{s.name}</span>
-                  <span className="text-zinc-500">
-                    {s.milestoneCount} milestones
+              {panelOpen && tr.trajectoryUpdateChanges.length > 0 && (
+                <div className="border-b border-zinc-800 bg-zinc-950 px-5 py-4">
+                  <ul className="space-y-1">
+                    {tr.trajectoryUpdateChanges.map((c, i) => (
+                      <li key={i} className="text-xs text-zinc-400 flex items-start gap-2">
+                        <span className="text-accent-cyan mt-0.5">•</span>
+                        <span>{c}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Trajectory hero */}
+              <div className="px-6 pt-5 pb-4">
+                <div className="flex items-start justify-between gap-4 mb-4">
+                  <div>
+                    <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Active Trajectory</p>
+                    <h2 className="text-lg font-bold text-white leading-snug">{tr.pathName}</h2>
+                  </div>
+                  <Link
+                    href="/trajectory/summary"
+                    className="shrink-0 text-xs font-semibold text-accent-cyan hover:opacity-80 transition-opacity pt-0.5"
+                  >
+                    View details →
+                  </Link>
+                </div>
+
+                <div className="flex justify-between text-xs text-zinc-500 mb-1.5">
+                  <span>Overall progress</span>
+                  <span className={tr.trajectoryProgressPct > 0 ? 'text-accent-cyan font-semibold' : 'text-zinc-600'}>
+                    {tr.trajectoryProgressPct}%
                   </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+                </div>
+                <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-accent-cyan to-accent-purple transition-all duration-500"
+                    style={{ width: `${Math.max(tr.trajectoryProgressPct, tr.trajectoryProgressPct > 0 ? 4 : 0)}%` }}
+                  />
+                </div>
+              </div>
 
-        {panelOpen && tr && (
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="what-changed-title"
-          >
-            <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-xl">
-              <h3
-                id="what-changed-title"
-                className="text-lg font-semibold text-white mb-3"
-              >
-                What changed
-              </h3>
-              <ul className="list-disc pl-5 space-y-2 text-sm text-zinc-300 mb-6">
-                {tr.trajectoryUpdateChanges.map((line) => (
-                  <li key={line}>{line}</li>
+              {/* Stats row */}
+              <div className="grid grid-cols-3 divide-x divide-zinc-800 border-t border-zinc-800">
+                {[
+                  { label: 'Sessions', value: tr.sessionsCount },
+                  { label: 'Stages', value: tr.stages.length },
+                  { label: 'Milestones', value: totalMilestones },
+                ].map((stat) => (
+                  <div key={stat.label} className="px-5 py-4 text-center">
+                    <p className="text-xl font-bold text-white">{stat.value}</p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">{stat.label}</p>
+                  </div>
                 ))}
-              </ul>
-              <div className="flex gap-3 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setPanelOpen(false)}
-                  className="text-sm text-zinc-400 hover:text-white"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void dismissUpdate()}
-                  className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-medium text-white hover:bg-cyan-500"
-                >
-                  Dismiss
-                </button>
               </div>
             </div>
+
+            {/* Stages */}
+            {tr.stages.length > 0 && (
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-bold text-white">Trajectory Stages</h2>
+                  <Link
+                    href="/trajectory/refine"
+                    className="text-xs text-zinc-500 hover:text-accent-cyan transition-colors"
+                  >
+                    Refine →
+                  </Link>
+                </div>
+                <div className="space-y-2">
+                  {tr.stages.map((stage, i) => (
+                    <div
+                      key={i}
+                      className="bg-zinc-900 border border-zinc-800 rounded-xl px-5 py-4 flex items-center gap-4"
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0">
+                        <span className="text-xs font-bold text-zinc-400">{i + 1}</span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-white truncate">{stage.name}</p>
+                        <p className="text-xs text-zinc-500 mt-0.5">
+                          {stage.milestoneCount} milestone{stage.milestoneCount !== 1 ? 's' : ''}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-widest text-zinc-700 shrink-0">
+                        Not started
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Quick actions */}
+            <div>
+              <h2 className="text-sm font-bold text-white mb-3">Quick Actions</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Link
+                  href="/trajectory/summary"
+                  className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 rounded-xl px-5 py-4 flex items-center gap-3 transition-colors group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-accent-cyan/10 flex items-center justify-center shrink-0">
+                    <svg className="w-4 h-4 text-accent-cyan" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-white">Full Trajectory</p>
+                    <p className="text-xs text-zinc-500">Stages + insights</p>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/connect"
+                  className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 rounded-xl px-5 py-4 flex items-center gap-3 transition-colors group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-accent-purple/10 flex items-center justify-center shrink-0">
+                    <svg className="w-4 h-4 text-accent-purple" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-white">Find a Lifter</p>
+                    <p className="text-xs text-zinc-500">Expert mentors</p>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/sessions"
+                  className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 rounded-xl px-5 py-4 flex items-center gap-3 transition-colors group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-amber-400/10 flex items-center justify-center shrink-0">
+                    <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-white">Book Session</p>
+                    <p className="text-xs text-zinc-500">With your Lifter</p>
+                  </div>
+                </Link>
+              </div>
+            </div>
+          </>
+        ) : !error ? (
+          /* Empty state */
+          <div className="text-center py-20">
+            <div className="w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto mb-5">
+              <svg className="w-7 h-7 text-zinc-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+            </div>
+            <h2 className="text-base font-semibold text-white mb-2">No trajectory yet</h2>
+            <p className="text-sm text-zinc-500 mb-6 max-w-xs mx-auto">
+              Complete your profile to generate a personalised career trajectory.
+            </p>
+            <Link
+              href="/trajectory/generating"
+              className="inline-block px-6 py-2.5 bg-accent-cyan text-black font-semibold rounded-xl text-sm hover:opacity-90 transition-opacity"
+            >
+              Generate Trajectory
+            </Link>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

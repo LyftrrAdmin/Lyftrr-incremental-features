@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
+import { fetchSse } from '@/lib/fetch-sse';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -33,7 +34,7 @@ export default function TrajectoryGeneratingPage() {
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
 
-  const sourceRef = useRef<EventSource | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const startedAt = useRef<number>(0);
 
   useEffect(() => {
@@ -45,59 +46,15 @@ export default function TrajectoryGeneratingPage() {
 
     const timeoutTimer = setTimeout(() => {
       setTimedOut(true);
-      sourceRef.current?.close();
+      abortRef.current?.abort();
     }, 60_000);
-
-    const source = new EventSource(
-      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`
-    );
-    sourceRef.current = source;
-
-    source.onmessage = (e: MessageEvent) => {
-      let msg: Record<string, unknown>;
-      try { msg = JSON.parse(e.data as string) as Record<string, unknown>; }
-      catch { return; }
-
-      const type = msg['type'] as string;
-
-      if (type === 'queued') {
-        setStatusMsg('Queued — starting generation…');
-        setProgressPct(5);
-      }
-
-      if (type === 'progress') {
-        const pct = msg['pct'] as number | undefined;
-        const message = msg['message'] as string | undefined;
-        if (pct != null) setProgressPct(Math.min(95, pct));
-        if (message) setStatusMsg(message);
-      }
-
-      if (type === 'retrying') {
-        const message = msg['message'] as string | undefined;
-        if (message) setStatusMsg(message);
-      }
-
-      if (type === 'paths_ready') {
-        setProgressPct(100);
-        clearTimeout(timeoutTimer);
-        source.close();
-        router.push('/trajectory/options');
-      }
-
-      if (type === 'complete') {
-        setProgressPct(100);
-        setPhase('done');
-        source.close();
-        clearTimeout(timeoutTimer);
-        setTimeout(() => router.push('/rise'), 400);
-      }
-    };
-
-    source.onerror = () => {};
 
     void (async () => {
       try {
         const token = await getToken();
+        if (!token) return;
+
+        // POST generate first
         const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
           headers: {
@@ -108,12 +65,60 @@ export default function TrajectoryGeneratingPage() {
         });
         if (!res.ok) {
           const data = await res.json() as { error?: string };
-          if (data.error === 'generation_in_progress') {
+          if (data.error !== 'generation_in_progress') {
+            setError(`Generation failed: ${data.error ?? 'unknown error'}`);
             return;
           }
-          setError(`Generation failed: ${data.error ?? 'unknown error'}`);
         }
-      } catch {
+
+        // Open SSE stream with auth via fetch
+        const ac = new AbortController();
+        abortRef.current = ac;
+
+        const handleMessage = (raw: string) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(raw) as Record<string, unknown>; }
+          catch { return; }
+
+          const type = msg['type'] as string;
+
+          if (type === 'queued') {
+            setStatusMsg('Queued — starting generation…');
+            setProgressPct(5);
+          }
+          if (type === 'progress') {
+            const pct = msg['pct'] as number | undefined;
+            const message = msg['message'] as string | undefined;
+            if (pct != null) setProgressPct(Math.min(95, pct));
+            if (message) setStatusMsg(message);
+          }
+          if (type === 'retrying') {
+            const message = msg['message'] as string | undefined;
+            if (message) setStatusMsg(message);
+          }
+          if (type === 'paths_ready') {
+            setProgressPct(100);
+            clearTimeout(timeoutTimer);
+            ac.abort();
+            router.push('/trajectory/options');
+          }
+          if (type === 'complete') {
+            setProgressPct(100);
+            setPhase('done');
+            clearTimeout(timeoutTimer);
+            ac.abort();
+            setTimeout(() => router.push('/rise'), 400);
+          }
+        };
+
+        await fetchSse(
+          `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`,
+          token,
+          handleMessage,
+          ac.signal,
+        );
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         setError('Could not reach the server. Please check your connection.');
       }
     })();
@@ -121,12 +126,12 @@ export default function TrajectoryGeneratingPage() {
     return () => {
       clearInterval(factTimer);
       clearTimeout(timeoutTimer);
-      source.close();
+      abortRef.current?.abort();
     };
   }, [userId, router, getToken]);
 
   return (
-    <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
+    <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
       <div className="relative w-48 h-48 mb-8">
         <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="88" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />

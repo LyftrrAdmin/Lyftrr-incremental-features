@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
+import { fetchSse } from '@/lib/fetch-sse';
 
 interface PathOption {
   id: string;
@@ -51,7 +52,7 @@ export default function TrajectoryOptionsPage() {
   const [timedOut, setTimedOut] = useState(false);
   const [buildMsg, setBuildMsg] = useState('Building your personalised roadmap…');
 
-  const sourceRef = useRef<EventSource | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -112,41 +113,42 @@ export default function TrajectoryOptionsPage() {
       return;
     }
 
+    const token = await getToken();
+    if (!token) return;
+
+    const ac = new AbortController();
+    abortRef.current = ac;
+
     timeoutRef.current = setTimeout(() => {
       setTimedOut(true);
-      sourceRef.current?.close();
+      ac.abort();
     }, 60_000);
 
-    const source = new EventSource(
-      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`
+    void fetchSse(
+      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`,
+      token,
+      (raw) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(raw) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (type === 'progress') {
+          const message = msg['message'] as string | undefined;
+          if (message) setBuildMsg(message);
+        }
+        if (type === 'complete') {
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          ac.abort();
+          router.push('/trajectory/summary');
+        }
+      },
+      ac.signal,
     );
-    sourceRef.current = source;
-
-    source.onmessage = (e: MessageEvent) => {
-      let msg: Record<string, unknown>;
-      try { msg = JSON.parse(e.data as string) as Record<string, unknown>; }
-      catch { return; }
-      const type = msg['type'] as string;
-      if (type === 'progress') {
-        const message = msg['message'] as string | undefined;
-        if (message) setBuildMsg(message);
-      }
-      if (type === 'complete') {
-        source.close();
-        if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        router.push('/trajectory/summary');
-      }
-    };
-
-    return () => {
-      source.close();
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
   }
 
   if (selecting) {
     return (
-      <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
         <div className="relative w-40 h-40 mb-8">
           <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 160 160">
             <circle cx="80" cy="80" r="72" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />
@@ -190,7 +192,7 @@ export default function TrajectoryOptionsPage() {
           <div className="mt-6 text-center">
             <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
             <button
-              onClick={() => { setTimedOut(false); window.location.reload(); }}
+              onClick={() => { abortRef.current?.abort(); setTimedOut(false); window.location.reload(); }}
               className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90"
             >
               Retry
@@ -205,7 +207,7 @@ export default function TrajectoryOptionsPage() {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen bg-base flex items-center justify-center">
+      <div className="flex-1 flex items-center justify-center">
         <p className="text-sm text-zinc-400">Loading trajectories…</p>
       </div>
     );
@@ -213,7 +215,7 @@ export default function TrajectoryOptionsPage() {
 
   if (status === 'generating') {
     return (
-      <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
         <div className="w-8 h-8 border-2 border-accent-cyan border-t-transparent rounded-full animate-spin mb-4" />
         <p className="text-sm text-zinc-400">Your trajectories are still being generated…</p>
         <p className="text-xs text-zinc-600 mt-1">This usually takes under 60 seconds. Refresh when ready.</p>
@@ -223,7 +225,7 @@ export default function TrajectoryOptionsPage() {
 
   if (status === 'error') {
     return (
-      <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
+      <div className="flex-1 flex flex-col items-center justify-center px-6">
         <p className="text-sm text-red-400 mb-4">{error ?? 'Something went wrong.'}</p>
         <button
           onClick={() => window.location.reload()}
@@ -236,7 +238,7 @@ export default function TrajectoryOptionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-base px-6 py-12">
+    <div className="px-6 py-12">
       <div className="mx-auto max-w-3xl">
         <div className="mb-8 text-center">
           <h1 className="text-2xl font-bold text-white mb-2">Your Career Trajectories</h1>
