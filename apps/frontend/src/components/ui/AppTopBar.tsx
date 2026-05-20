@@ -27,7 +27,7 @@ export function AppTopBar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 w-full h-14 bg-[#0d0d0d]/95 backdrop-blur-md border-b border-white/[0.06] flex items-center">
+    <header className="sticky top-0 z-40 w-full h-14 bg-zinc-950/95 backdrop-blur-md border-b border-white/[0.06] flex items-center">
       <div className="w-full max-w-7xl mx-auto px-6 flex items-center justify-between gap-6">
         <Link href="/rise" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
           LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>

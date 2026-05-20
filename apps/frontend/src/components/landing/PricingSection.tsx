@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
@@ -45,7 +45,7 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
   return { tiers, isPriceLoading };
 }
 
-export function PricingSection() {
+function PricingSectionInner() {
   const searchParams = useSearchParams();
   const rawReturnTo = searchParams.get('returnTo') ?? '';
   const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '';
@@ -438,5 +438,13 @@ export function PricingSection() {
         </div>
       )}
     </section>
+  );
+}
+
+export function PricingSection() {
+  return (
+    <Suspense fallback={null}>
+      <PricingSectionInner />
+    </Suspense>
   );
 }

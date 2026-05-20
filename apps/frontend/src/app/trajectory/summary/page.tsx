@@ -70,13 +70,6 @@ interface TrajectoryResponse {
   userPlan: string;
 }
 
-const STAGE_COLORS = [
-  'text-accent-cyan border-accent-cyan/30 bg-accent-cyan/10',
-  'text-accent-purple border-accent-purple/30 bg-accent-purple/10',
-  'text-amber-400 border-amber-400/30 bg-amber-400/10',
-  'text-green-400 border-green-400/30 bg-green-400/10',
-];
-
 const STAGE_LABEL_COLORS = ['text-accent-cyan', 'text-accent-purple', 'text-amber-400', 'text-green-400'];
 
 const CRITICALITY_COLORS: Record<string, string> = {
