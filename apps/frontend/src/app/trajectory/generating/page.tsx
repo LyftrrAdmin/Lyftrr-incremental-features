@@ -1,10 +1,5 @@
 'use client';
 
-/**
- * Backlog: migrate from ``GET /api/trajectory/status`` polling to ``EventSource`` on
- * ``/api/trajectory/events`` (and ``/updates`` after milestone changes) per product contract.
- */
-
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
@@ -25,27 +20,7 @@ const DID_YOU_KNOW = [
   'Skills from multiple sources produce trajectories with 40% higher confidence scores.',
 ];
 
-type Phase = 'loading' | 'paths' | 'selecting' | 'done';
-
-interface PathOption {
-  id: string;
-  pathName: string;
-  matchScorePct: number;
-  isBestMatch: boolean;
-  roiIndicator: string;
-  salaryLpa: string;
-  timelineLabel: string;
-  skillGapCount: number;
-  effortLevel: string;
-  whyThisPath: string;
-}
-
-const EFFORT_LABEL: Record<string, string> = {
-  low: 'Low effort',
-  medium: 'Medium effort',
-  high: 'High effort',
-  very_high: 'Very high effort',
-};
+type Phase = 'loading' | 'selecting' | 'done';
 
 export default function TrajectoryGeneratingPage() {
   const router = useRouter();
@@ -55,8 +30,6 @@ export default function TrajectoryGeneratingPage() {
   const [progressPct, setProgressPct] = useState(5);
   const [statusMsg, setStatusMsg] = useState(PROGRESS_MESSAGES[0]);
   const [factIndex, setFactIndex] = useState(0);
-  const [paths, setPaths] = useState<PathOption[]>([]);
-  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
 
@@ -66,18 +39,15 @@ export default function TrajectoryGeneratingPage() {
   useEffect(() => {
     if (!userId) return;
 
-    // Rotate "did you know" facts every 10 seconds
     const factTimer = setInterval(() => {
       setFactIndex(i => (i + 1) % DID_YOU_KNOW.length);
     }, 10_000);
 
-    // Timeout guard — 60 seconds
     const timeoutTimer = setTimeout(() => {
       setTimedOut(true);
       sourceRef.current?.close();
     }, 60_000);
 
-    // Open SSE stream first, then call generate
     const source = new EventSource(
       `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`
     );
@@ -105,15 +75,13 @@ export default function TrajectoryGeneratingPage() {
       if (type === 'retrying') {
         const message = msg['message'] as string | undefined;
         if (message) setStatusMsg(message);
-        // Do not show error — worker is still processing
       }
 
       if (type === 'paths_ready') {
-        const rawPaths = (msg['paths'] as PathOption[]) ?? [];
-        setPaths(rawPaths);
         setProgressPct(100);
-        setPhase('paths');
         clearTimeout(timeoutTimer);
+        source.close();
+        router.push('/trajectory/options');
       }
 
       if (type === 'complete') {
@@ -125,11 +93,8 @@ export default function TrajectoryGeneratingPage() {
       }
     };
 
-    source.onerror = () => {
-      // EventSource auto-reconnects; only show error if we've fully timed out
-    };
+    source.onerror = () => {};
 
-    // Call generate after the SSE connection is ready
     void (async () => {
       try {
         const token = await getToken();
@@ -144,7 +109,6 @@ export default function TrajectoryGeneratingPage() {
         if (!res.ok) {
           const data = await res.json() as { error?: string };
           if (data.error === 'generation_in_progress') {
-            // Already generating — SSE stream will fire events
             return;
           }
           setError(`Generation failed: ${data.error ?? 'unknown error'}`);
@@ -161,119 +125,8 @@ export default function TrajectoryGeneratingPage() {
     };
   }, [userId, router, getToken]);
 
-  async function handleSelectPath(pathId: string) {
-    if (!userId || selectedPathId) return;
-    setSelectedPathId(pathId);
-    setPhase('selecting');
-    setProgressPct(10);
-    setStatusMsg('Building your personalised roadmap…');
-
-    try {
-      const token = await getToken();
-      const res = await fetch(
-        `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(pathId)}/select`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-          body: JSON.stringify({}),
-        }
-      );
-      if (!res.ok) {
-        const data = await res.json() as { error?: string };
-        setError(`Path selection failed: ${data.error ?? 'unknown error'}`);
-        setPhase('paths');
-        setSelectedPathId(null);
-      }
-      // SSE stream will fire progress + complete
-    } catch {
-      setError('Could not reach the server. Please try again.');
-      setPhase('paths');
-      setSelectedPathId(null);
-    }
-  }
-
-  // ── Path selection screen ──────────────────────────────────────────────────
-  if (phase === 'paths') {
-    return (
-      <div className="min-h-screen bg-base flex flex-col items-center px-6 py-12">
-        <div className="w-full max-w-2xl">
-          <div className="mb-8 text-center">
-            <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-2">Step 4 of 4</p>
-            <h1 className="text-2xl font-bold text-white mb-2">Choose your trajectory</h1>
-            <p className="text-sm text-zinc-400">Our AI found {paths.length} paths. Pick the one that fits your ambition.</p>
-          </div>
-
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3">
-              <p className="text-sm text-red-400">{error}</p>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-4">
-            {paths.map(path => (
-              <button
-                key={path.id}
-                onClick={() => void handleSelectPath(path.id)}
-                className={[
-                  'text-left w-full bg-zinc-900 border rounded-xl p-5 transition-all hover:border-accent-cyan/60 hover:bg-zinc-800/60 active:scale-[0.99]',
-                  path.isBestMatch ? 'border-accent-cyan/40' : 'border-zinc-800',
-                ].join(' ')}
-              >
-                <div className="flex items-start justify-between gap-4 mb-3">
-                  <div>
-                    {path.isBestMatch && (
-                      <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5 mb-2">
-                        Best Match
-                      </span>
-                    )}
-                    <h2 className="text-base font-bold text-white">{path.pathName}</h2>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-2xl font-bold text-accent-cyan">{path.matchScorePct}%</p>
-                    <p className="text-[10px] text-zinc-500">match</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-3">
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Salary</p>
-                    <p className="text-white font-medium">₹{path.salaryLpa} LPA</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Timeline</p>
-                    <p className="text-white font-medium">{path.timelineLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">ROI</p>
-                    <p className="text-white font-medium">{path.roiIndicator}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Effort</p>
-                    <p className="text-white font-medium">{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</p>
-                  </div>
-                </div>
-
-                <p className="text-xs text-zinc-400 leading-relaxed">{path.whyThisPath}</p>
-
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-xs text-zinc-600">{path.skillGapCount} skill gaps to close</span>
-                  <span className="text-xs font-semibold text-accent-cyan">Choose this path →</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Loading / selecting screen (spinner) ──────────────────────────────────
   return (
     <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
-      {/* Concentric circle spinner */}
       <div className="relative w-48 h-48 mb-8">
         <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="88" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />
@@ -313,7 +166,6 @@ export default function TrajectoryGeneratingPage() {
         </div>
       </div>
 
-      {/* Progress bar */}
       <div className="w-full max-w-sm h-1.5 bg-zinc-800 rounded-sm mb-5 overflow-hidden">
         <div
           className="h-full rounded-sm transition-all duration-700"
