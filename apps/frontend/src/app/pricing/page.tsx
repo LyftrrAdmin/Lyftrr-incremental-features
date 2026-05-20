@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
@@ -36,23 +36,27 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
   return { tiers, isPriceLoading };
 }
 
-export default function PricingPage() {
+function PricingPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isSignedIn } = useAuth();
   const [isAnnual, setIsAnnual] = useState(false);
   const { tiers, isPriceLoading } = useLivePricing();
 
+  const returnTo = searchParams.get('returnTo') ?? '';
+
   function handleCta(tierId: string) {
     if (tierId === 'discover') {
-      router.push('/rise');
+      router.push(returnTo || '/rise');
       return;
     }
     const slug = isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
+    const returnParam = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : '';
     if (!isSignedIn) {
-      router.push(`/sign-in?redirect=/checkout?plan=${slug}`);
+      router.push(`/sign-in?redirect=/checkout?plan=${slug}${returnParam}`);
       return;
     }
-    router.push(`/checkout?plan=${slug}`);
+    router.push(`/checkout?plan=${slug}${returnParam}`);
   }
 
   return (
@@ -217,5 +221,13 @@ export default function PricingPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function PricingPage() {
+  return (
+    <Suspense>
+      <PricingPageInner />
+    </Suspense>
   );
 }

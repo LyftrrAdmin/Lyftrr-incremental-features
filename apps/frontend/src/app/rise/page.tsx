@@ -89,8 +89,38 @@ export default function RisePage() {
     );
   }
 
-  const tr = data?.trajectory;
+  const userType = (user?.publicMetadata?.userType as 'riser' | 'lifter' | 'both' | undefined) ?? 'riser';
   const firstName = user?.firstName ?? null;
+
+  if (userType === 'lifter') {
+    return (
+      <div className="px-6 py-10">
+        <div className="mx-auto max-w-3xl space-y-8">
+          <div>
+            <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-1">Dashboard</p>
+            <h1 className="text-2xl font-bold text-white">Hey{firstName ? `, ${firstName}` : ''} 👋</h1>
+            <p className="text-sm text-zinc-500 mt-0.5">Welcome to your Lifter dashboard.</p>
+          </div>
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-accent-purple/10 border border-accent-purple/20 flex items-center justify-center mx-auto mb-5">
+              <svg className="w-6 h-6 text-accent-purple" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+              </svg>
+            </div>
+            <h2 className="text-base font-semibold text-white mb-2">Lifter Dashboard</h2>
+            <p className="text-sm text-zinc-500 max-w-xs mx-auto mb-4">
+              Your impact goal tracker, mentee pipeline, and session management are coming in the next sprint.
+            </p>
+            <span className="inline-block text-xs font-semibold text-accent-purple bg-accent-purple/10 border border-accent-purple/20 rounded-lg px-3 py-1.5">
+              Coming Soon — Sprint 4
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const tr = data?.trajectory;
   const totalMilestones = tr?.stages.reduce((sum, s) => sum + s.milestoneCount, 0) ?? 0;
   const showUpdateBanner = Boolean(tr?.trajectoryUpdated) && (tr?.trajectoryUpdateChanges?.length ?? 0) > 0;
 
@@ -105,6 +135,11 @@ export default function RisePage() {
             Hey{firstName ? `, ${firstName}` : ''} 👋
           </h1>
           <p className="text-sm text-zinc-500 mt-0.5">Here&apos;s where you stand today.</p>
+          {userType === 'both' && (
+            <span className="inline-block mt-2 text-xs font-semibold text-accent-purple bg-accent-purple/10 border border-accent-purple/20 rounded-lg px-2.5 py-1">
+              Lifter dashboard coming soon
+            </span>
+          )}
         </div>
 
         {error && (

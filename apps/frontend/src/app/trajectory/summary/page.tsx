@@ -347,7 +347,7 @@ export default function TrajectorySummaryPage() {
                   Skill gap analysis, year-by-year ROI, and more.
                 </p>
                 <button
-                  onClick={() => router.push('/pricing?from=summary')}
+                  onClick={() => router.push('/pricing?returnTo=/trajectory/summary')}
                   className="px-5 py-2 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm"
                 >
                   View Plans
@@ -360,7 +360,7 @@ export default function TrajectorySummaryPage() {
         {/* Bottom CTAs */}
         <div className="border-t border-zinc-800 pt-6 flex flex-col sm:flex-row gap-3">
           <button
-            onClick={() => router.push('/pricing?from=summary')}
+            onClick={() => router.push('/pricing?returnTo=/trajectory/summary')}
             className="flex-1 py-3 bg-accent-cyan text-black font-bold rounded-xl hover:opacity-90 text-sm transition-opacity"
           >
             View Plans

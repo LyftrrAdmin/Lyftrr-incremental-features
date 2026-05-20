@@ -29,6 +29,8 @@ function CheckoutInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const planSlug = searchParams.get('plan') ?? 'rise-monthly';
+  const rawReturnTo = searchParams.get('returnTo') ?? '';
+  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '/rise';
 
   const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const { user } = useUser();
@@ -99,7 +101,7 @@ function CheckoutInner() {
           setActivating(true);
           await waitForSubscriptionActivation(subscriptionId);
           setActivating(false);
-          router.push('/rise');
+          router.push(returnTo);
         },
         onDismiss: () => {
           setPaying(false);
