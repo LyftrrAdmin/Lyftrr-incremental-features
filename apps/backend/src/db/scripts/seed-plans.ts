@@ -166,7 +166,7 @@ async function main() {
       const isActive = i === 0; // only the newest version is active
       const priceInr = Math.round(plan.item.amount / 100);
       const features = PLAN_FEATURES[slug]!;
-      const sessionLimit = parseSessionLimit(plan.notes?.['session_limit']);
+      const sessionLimit = parseSessionLimit(plan.notes?.['session_limit'], slug);
 
       await db.insert(plans).values({
         slug,
