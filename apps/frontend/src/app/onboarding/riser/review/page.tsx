@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
-import { useSession } from '@clerk/nextjs';
+import { useAuth, useSession } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
@@ -15,6 +15,7 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 export default function RiserReviewPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const { session } = useSession();
+  const { getToken } = useAuth();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,9 +43,19 @@ export default function RiserReviewPage() {
     setSubmitting(true);
     setError(null);
     try {
+      const token = await getToken();
+      const authHeader = { Authorization: `Bearer ${token}` };
+
+      // Record consent before completing onboarding (required by backend)
+      await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader },
+        body: JSON.stringify({ userId }),
+      });
+
       const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeader },
         body: JSON.stringify({ path: path ?? 'riser', userId, riserData }),
       });
       if (!res.ok) throw new Error('Submission failed');
