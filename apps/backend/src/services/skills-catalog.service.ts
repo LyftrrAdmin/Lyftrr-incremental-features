@@ -31,7 +31,8 @@ function normalizeQuery(q: string): string {
   return q.trim().toLowerCase();
 }
 
-function normalizeLookupToken(value: string): string {
+/** Canonical token used for alias/label → key resolution (resume + onboarding). */
+export function normalizeLookupToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 

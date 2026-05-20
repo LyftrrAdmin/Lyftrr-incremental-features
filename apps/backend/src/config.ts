@@ -28,6 +28,12 @@ const BackendConfigSchema = z.object({
   AI_INTERNAL_API_KEY: z.string().optional(),
   /** Idle ping interval for trajectory SSE endpoints (milliseconds). */
   TRAJECTORY_SSE_PING_MS: z.coerce.number().int().positive().default(15_000),
+  /** Hard deadline for a single trajectory job (AI fetch + persist), milliseconds. */
+  TRAJECTORY_JOB_DEADLINE_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60_000),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;
