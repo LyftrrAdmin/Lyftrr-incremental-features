@@ -1,5 +1,6 @@
 import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp } from 'drizzle-orm/pg-core';
 import { users } from './users';
+import { experienceBandEnum } from './enums';
 
 export type CertificationEntry = {
   name: string;
@@ -15,7 +16,7 @@ export const profiles = pgTable('profiles', {
   linkedin_url:          text('linkedin_url'),
   current_role:          text('current_role'),
   current_company:       text('current_company'),
-  years_experience:      integer('years_experience'),
+  years_experience:      experienceBandEnum('years_experience'),
   skills:                json('skills').$type<string[]>().default([]),
   goals:                 json('goals').$type<string[]>().default([]),
   // Sprint 2 additions

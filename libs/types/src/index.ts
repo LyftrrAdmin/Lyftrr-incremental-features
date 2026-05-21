@@ -17,6 +17,24 @@ export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
 export const VerificationStatusSchema = z.enum(['pending', 'approved', 'rejected']);
 export type VerificationStatusState = z.infer<typeof VerificationStatusSchema>;
 
+// ─── Experience Band ───────────────────────────────────────────────────────────
+// Canonical experience representation across frontend/backend/DB. The AI contract
+// stays numeric — bands are converted to a representative int only at the BFF
+// boundary (see EXPERIENCE_BAND_YEARS + trajectory.service loadProfileSnapshot).
+
+export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
+export const ExperienceBandSchema = z.enum(EXPERIENCE_BANDS);
+export type ExperienceBand = z.infer<typeof ExperienceBandSchema>;
+
+/** Band → representative integer years, used only at the BFF→AI boundary. */
+export const EXPERIENCE_BAND_YEARS: Record<ExperienceBand, number> = {
+  '0-2': 1,
+  '3-5': 4,
+  '6-10': 8,
+  '10-15': 12,
+  '15+': 17,
+};
+
 // ─── User ────────────────────────────────────────────────────────────────────
 
 export const UserSchema = z.object({
@@ -41,7 +59,7 @@ export const ProfileSchema = z.object({
   linkedinUrl:     z.string().url().nullable(),
   currentRole:     z.string().nullable(),
   currentCompany:  z.string().nullable(),
-  yearsExperience: z.number().int().nonnegative().nullable(),
+  yearsExperience: ExperienceBandSchema.nullable(),
   industry:        z.string().nullable(),
   skills:          z.array(z.string()).default([]),
   goals:           z.array(z.string()).default([]),
@@ -136,6 +154,7 @@ export type ServiceOfferingsPayload = z.infer<typeof ServiceOfferingsPayloadSche
 export const RiserStepDataSchema = z.object({
   current_role:          z.string().optional(),
   current_company:       z.string().optional(),
+  years_experience:      ExperienceBandSchema.optional(),
   resume_url:            z.string().url().optional(),
   target_role:           z.string().optional(),
   target_timeline:       z.string().optional(),
@@ -161,7 +180,7 @@ export type CertificationEntry = z.infer<typeof CertificationEntrySchema>;
 export const LifterStepDataSchema = z.object({
   current_role:          z.string().optional(),
   current_company:       z.string().optional(),
-  years_experience:      z.number().int().min(0).optional(),
+  years_experience:      ExperienceBandSchema.optional(),
   key_achievements:      z.string().max(1000).optional(),
   accomplishment_tags:   z.array(z.string()).optional(),
   certifications:        z.array(CertificationEntrySchema).optional(),

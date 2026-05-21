@@ -134,7 +134,7 @@ export default function RiserReviewPage() {
                   </div>
                   <div>
                     <p className="text-[11px] text-zinc-600 uppercase tracking-wider mb-0.5">Experience</p>
-                    <p className="text-white font-medium">{(riserData.years_experience_label as string) ?? '—'} yrs</p>
+                    <p className="text-white font-medium">{(riserData.years_experience as string) ?? '—'} yrs</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-zinc-600 uppercase tracking-wider mb-0.5">Target Role</p>

@@ -14,7 +14,7 @@ const offering: ServiceOfferingInput = {
 const lifterData: LifterStepData & { service_offerings: ServiceOfferingInput[] } = {
   current_role: 'Staff Engineer',
   current_company: 'BigCo',
-  years_experience: 8,
+  years_experience: '6-10',
   bio: 'I help early-career engineers grow into senior roles.',
   linkedin_url: 'https://linkedin.com/in/testuser',
   expertise_areas: ['system_design', 'team_leadership'],

@@ -13,14 +13,14 @@ import {
   PROFILE_SKILLS_MIN,
   validateProfileSkillKeys,
 } from './skills-validation.service';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
+import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
 export { ConsentRequiredError };
 export { requireConsent };
 
 type RiserPersistenceInput = RiserStepData & {
-  years_experience?: number;
+  years_experience?: ExperienceBand;
   resume_parsed?: boolean;
   skills?: string[];
   current_skills?: string[];

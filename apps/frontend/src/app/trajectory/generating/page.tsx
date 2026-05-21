@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
 
 const PROGRESS_MESSAGES = [
@@ -60,7 +61,7 @@ export default function TrajectoryGeneratingPage() {
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
 
-  const sourceRef = useRef<EventSource | null>(null);
+  const ctrlRef = useRef<AbortController | null>(null);
   const startedAt = useRef<number>(0);
 
   useEffect(() => {
@@ -71,21 +72,18 @@ export default function TrajectoryGeneratingPage() {
       setFactIndex(i => (i + 1) % DID_YOU_KNOW.length);
     }, 10_000);
 
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+
     // Timeout guard — 60 seconds
     const timeoutTimer = setTimeout(() => {
       setTimedOut(true);
-      sourceRef.current?.close();
+      ctrl.abort();
     }, 60_000);
 
-    // Open SSE stream first, then call generate
-    const source = new EventSource(
-      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`
-    );
-    sourceRef.current = source;
-
-    source.onmessage = (e: MessageEvent) => {
+    function handleData(raw: string) {
       let msg: Record<string, unknown>;
-      try { msg = JSON.parse(e.data as string) as Record<string, unknown>; }
+      try { msg = JSON.parse(raw) as Record<string, unknown>; }
       catch { return; }
 
       const type = msg['type'] as string;
@@ -119,20 +117,32 @@ export default function TrajectoryGeneratingPage() {
       if (type === 'complete') {
         setProgressPct(100);
         setPhase('done');
-        source.close();
+        ctrl.abort();
         clearTimeout(timeoutTimer);
         setTimeout(() => router.push('/rise'), 400);
       }
-    };
+    }
 
-    source.onerror = () => {
-      // EventSource auto-reconnects; only show error if we've fully timed out
-    };
-
-    // Call generate after the SSE connection is ready
     void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* handled below */ }
+
+      // Open the authenticated stream first (don't await — it resolves on close).
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => handleData(ev.data),
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff;
+          // a hard failure is surfaced by the 60s timeout guard.
+        },
+      }).catch(() => { /* aborted or fatal — UI handles via timeout */ });
+
+      // Kick off generation now that the stream is opening.
       try {
-        const token = await getToken();
         const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
           headers: {
@@ -157,7 +167,7 @@ export default function TrajectoryGeneratingPage() {
     return () => {
       clearInterval(factTimer);
       clearTimeout(timeoutTimer);
-      source.close();
+      ctrl.abort();
     };
   }, [userId, router, getToken]);
 

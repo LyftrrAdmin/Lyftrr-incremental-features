@@ -76,10 +76,10 @@ describe('onboarding store', () => {
     const { createOnboardingStore } = await getStore();
     const store = createOnboardingStore('user_test_5');
     store.updateLifterData({ bio: 'I am a mentor' });
-    store.updateLifterData({ years_experience: 5 });
+    store.updateLifterData({ years_experience: '3-5' });
     const state = store.getState();
     expect(state.lifterData?.bio).toBe('I am a mentor');
-    expect(state.lifterData?.years_experience).toBe(5);
+    expect(state.lifterData?.years_experience).toBe('3-5');
   });
 
   it('clearStorage removes the onboarding_userId key from localStorage', async () => {

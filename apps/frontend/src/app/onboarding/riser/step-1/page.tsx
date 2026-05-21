@@ -6,12 +6,13 @@ import { useSyncExternalStore, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { EXPERIENCE_BANDS, type ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const EXP_OPTIONS = ['0–2', '3–5', '6–10', '10–15', '15+'] as const;
+const EXP_OPTIONS = EXPERIENCE_BANDS;
 const TIMELINE_OPTIONS = ['1–3 years', '3–5 years', '5+ years'] as const;
 
 interface Step1Form {
@@ -37,8 +38,8 @@ export default function RiserStep1Page() {
     },
   });
 
-  const [selectedExp, setSelectedExp] = useState<string>(
-    (state.riserData?.years_experience_label as string) ?? '6–10',
+  const [selectedExp, setSelectedExp] = useState<ExperienceBand>(
+    (state.riserData?.years_experience as ExperienceBand) ?? '6-10',
   );
   const [selectedTimeline, setSelectedTimeline] = useState<string>(
     (state.riserData?.target_timeline as string) ?? '1–3 years',
@@ -75,7 +76,7 @@ export default function RiserStep1Page() {
       current_role: exploring ? 'Exploring' : data.current_role,
       target_role: exploring ? 'Exploring' : data.target_role,
       career_ambition: data.career_ambition,
-      years_experience_label: selectedExp,
+      years_experience: selectedExp,
       target_timeline: selectedTimeline,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 1, {
