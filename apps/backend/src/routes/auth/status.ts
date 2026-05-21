@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../../db';
+import { verifiedClerkUserId } from '../../lib/clerk-auth';
 import type { AuthStatusResponse } from '@lyftrr/types';
 
 export const statusRouter = Router();
@@ -8,7 +9,7 @@ export const statusRouter = Router();
 // GET /api/auth/status — returns current auth state for the landing page
 // Used to conditionally show "Sign In" vs "Go to App"
 statusRouter.get('/', async (req, res): Promise<void> => {
-  const clerkUserId = req.headers['x-clerk-user-id'] as string | undefined;
+  const clerkUserId = await verifiedClerkUserId(req);
 
   if (!clerkUserId) {
     const response: AuthStatusResponse = { authenticated: false };

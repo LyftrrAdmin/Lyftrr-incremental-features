@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../../db';
+import { verifiedClerkUserId } from '../../lib/clerk-auth';
 import { REDIRECT_PATHS } from '@lyftrr/constants';
 
 export const signOutRouter = Router();
@@ -8,7 +9,7 @@ export const signOutRouter = Router();
 // POST /api/auth/sign-out
 // Writes sign_out audit log and redirects to landing page
 signOutRouter.post('/', async (req, res): Promise<void> => {
-  const clerkUserId = req.headers['x-clerk-user-id'] as string | undefined;
+  const clerkUserId = await verifiedClerkUserId(req);
 
   if (clerkUserId) {
     const db = getDb();

@@ -9,6 +9,9 @@ const mockDb = {
   select: vi.fn(),
 };
 
+const { mockVerifyToken } = vi.hoisted(() => ({ mockVerifyToken: vi.fn() }));
+vi.mock('@clerk/backend', () => ({ verifyToken: mockVerifyToken }));
+
 vi.mock('../../db', () => ({
   getDb: () => mockDb,
   schema: {
@@ -49,6 +52,7 @@ describe('GET /api/auth/status', () => {
   });
 
   it('authenticated riser with completed onboarding returns correct shape', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_1' });
     mockDb.select
       .mockReturnValueOnce(selectOnce([{ id: 'u1', user_type: 'riser', clerk_id: 'clerk_1' }]))
       .mockReturnValueOnce(selectOnce([{ id: 'consent-1' }]));
@@ -56,7 +60,7 @@ describe('GET /api/auth/status', () => {
     const app = buildApp();
     const res = await supertest(app)
       .get('/api/auth/status')
-      .set('x-clerk-user-id', 'clerk_1');
+      .set('Authorization', 'Bearer tok_1');
 
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(true);
@@ -65,6 +69,7 @@ describe('GET /api/auth/status', () => {
   });
 
   it('authenticated lifter returns userType: lifter', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_2' });
     mockDb.select
       .mockReturnValueOnce(selectOnce([{ id: 'u2', user_type: 'lifter', clerk_id: 'clerk_2' }]))
       .mockReturnValueOnce(selectOnce([]));
@@ -72,12 +77,13 @@ describe('GET /api/auth/status', () => {
     const app = buildApp();
     const res = await supertest(app)
       .get('/api/auth/status')
-      .set('x-clerk-user-id', 'clerk_2');
+      .set('Authorization', 'Bearer tok_2');
 
     expect(res.body.userType).toBe('lifter');
   });
 
   it('authenticated user with both roles returns userType: both', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_3' });
     mockDb.select
       .mockReturnValueOnce(selectOnce([{ id: 'u3', user_type: 'both', clerk_id: 'clerk_3' }]))
       .mockReturnValueOnce(selectOnce([]));
@@ -85,7 +91,7 @@ describe('GET /api/auth/status', () => {
     const app = buildApp();
     const res = await supertest(app)
       .get('/api/auth/status')
-      .set('x-clerk-user-id', 'clerk_3');
+      .set('Authorization', 'Bearer tok_3');
 
     expect(res.body.userType).toBe('both');
   });
