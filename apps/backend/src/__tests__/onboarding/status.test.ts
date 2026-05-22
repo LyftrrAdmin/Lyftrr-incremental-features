@@ -37,7 +37,7 @@ describe('GET /api/onboarding/status', () => {
     const app = buildApp();
     const res = await request(app)
       .get('/api/onboarding/status')
-      .query({ userId: 'user-new' });
+      .set('x-lyftrr-test-user-id', 'user-new');
     expect(res.status).toBe(200);
     expect(res.body.onboardingComplete).toBe(false);
   });
@@ -50,7 +50,7 @@ describe('GET /api/onboarding/status', () => {
     const app = buildApp();
     const res = await request(app)
       .get('/api/onboarding/status')
-      .query({ userId: 'user-riser' });
+      .set('x-lyftrr-test-user-id', 'user-riser');
     expect(res.body.onboardingComplete).toBe(true);
     expect(res.body.verificationStatus).toBeNull();
   });
@@ -63,7 +63,7 @@ describe('GET /api/onboarding/status', () => {
     const app = buildApp();
     const res = await request(app)
       .get('/api/onboarding/status')
-      .query({ userId: 'user-lifter' });
+      .set('x-lyftrr-test-user-id', 'user-lifter');
     expect(res.body.onboardingComplete).toBe(true);
     expect(res.body.verificationStatus).toBe('pending');
   });

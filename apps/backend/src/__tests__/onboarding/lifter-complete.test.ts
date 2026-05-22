@@ -115,18 +115,14 @@ describe('completeLifterOnboarding()', () => {
     expect(db._tx.insert).toHaveBeenCalled();
   });
 
-  it('clears lifter draft fields when onboarding completes', async () => {
+  it('retains lifter draft fields on completion (kept for future reference)', async () => {
     const db = makeMockDb(true);
     const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
     await completeLifterOnboarding(db as never, 'user-1', lifterData, adapter as never);
 
-    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
-      target: expect.anything(),
-      set: expect.objectContaining({
-        lifter_draft: null,
-        lifter_draft_step: null,
-        draft_last_updated: null,
-      }),
-    });
+    const setArg = db._profileOnConflictDoUpdate.mock.calls[0][0].set;
+    expect(setArg).not.toHaveProperty('lifter_draft');
+    expect(setArg).not.toHaveProperty('lifter_draft_step');
+    expect(setArg).not.toHaveProperty('draft_last_updated');
   });
 });

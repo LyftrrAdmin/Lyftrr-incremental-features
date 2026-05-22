@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '../../../config';
+import { authedFetch } from '@/lib/authed-fetch';
 
 interface ConsentStepProps {
   userId: string;
@@ -28,9 +29,11 @@ export function ConsentStep({ userId, onComplete }: ConsentStepProps) {
     setIsSubmitting(true);
     setError(null);
     try {
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // userId is sent for backward-compat only; the server ignores it and
+        // derives identity from the verified Bearer token.
         body: JSON.stringify({ userId, privacyNoticeVersion: PRIVACY_NOTICE_VERSION }),
       });
       if (!res.ok && res.status !== 409) {

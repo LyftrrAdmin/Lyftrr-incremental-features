@@ -6,6 +6,7 @@ import { useSession } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 import { SKILLS } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => {};
@@ -42,10 +43,10 @@ export default function RiserReviewPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: path ?? 'riser', userId, riserData }),
+        body: JSON.stringify({ path: path ?? 'riser', riserData }),
       });
       if (!res.ok) throw new Error('Submission failed');
       // Reload Clerk session so the updated onboardingComplete=true public

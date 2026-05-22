@@ -6,6 +6,7 @@ import { useSyncExternalStore, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { authedFetch } from '@/lib/authed-fetch';
 import { EXPERIENCE_BANDS, type ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
@@ -59,7 +60,10 @@ export default function RiserStep1Page() {
     const formData = new FormData();
     formData.append('resume', file);
     try {
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, { method: 'POST', body: formData });
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, {
+        method: 'POST',
+        body: formData,
+      });
       if (!res.ok) throw new Error('parse_failed');
       const data = await res.json() as { role?: string };
       if (data.role) { setValue('current_role', data.role); setFromLinkedIn(false); }

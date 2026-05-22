@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useEffect, useState } from 'react';
 import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown>, path: undefined as string | undefined };
@@ -54,10 +55,10 @@ export default function LifterVerificationPage() {
 
     async function submit() {
       try {
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: path ?? 'lifter', userId, lifterData }),
+          body: JSON.stringify({ path: path ?? 'lifter', lifterData }),
         });
         if (!res.ok) throw new Error('Submission failed');
         store!.clearStorage();

@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -179,15 +180,11 @@ export default function TrajectoryGeneratingPage() {
     setStatusMsg('Building your personalised roadmap…');
 
     try {
-      const token = await getToken();
-      const res = await fetch(
+      const res = await authedFetch(
         `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(pathId)}/select`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
         }
       );

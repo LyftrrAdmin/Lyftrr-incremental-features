@@ -26,8 +26,18 @@ import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { handleOnboardingError } from '../lib/onboarding-errors';
 import { sanitizeDraftSkillFields } from '../services/skills-validation.service';
 import { businessLogger } from '../lib/business-log';
+import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { config } from '../config';
 
 export const onboardingRouter = Router();
+
+/** Identity resolved from the verified Clerk JWT — never from client input. */
+type OnboardingAuth = { clerkUserId: string; dbUserId: string };
+type AuthedRequest = Request & { auth: OnboardingAuth };
+
+function getAuth(req: Request): OnboardingAuth {
+  return (req as AuthedRequest).auth;
+}
 
 const adapter = new StubAuthAdapter();
 const clerkAdapter = new ClerkAuthAdapter();
@@ -56,22 +66,45 @@ async function resolveDbUserIdFromClerkId(
   return userRow?.id ?? null;
 }
 
-async function extractClerkUserId(req: Request): Promise<string | null> {
-  const authHeader = req.headers['authorization'];
-  if (!authHeader?.startsWith('Bearer ')) return null;
-
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) return null;
-
-  try {
-    const { verifyToken } = await import('@clerk/backend');
-    const payload = await verifyToken(token, {
-      secretKey: process.env['CLERK_SECRET_KEY'],
-    });
-    return payload?.sub ?? null;
-  } catch {
-    return null;
+/**
+ * Auth gate for every onboarding route. Identity is taken from the
+ * cryptographically verified Clerk JWT (``Authorization: Bearer <token>``) and
+ * resolved to the internal user — a client-supplied ``userId`` in the body,
+ * query, or URL is never trusted (that would let any caller act as any user).
+ *
+ * Tests/dev: ``x-lyftrr-test-user-id`` = the caller's Clerk id, only when
+ * ``NODE_ENV === 'test'``.
+ */
+async function requireOnboardingAuth(
+  req: Request,
+  res: Response,
+  next: () => void,
+): Promise<void> {
+  // Tests/dev only: x-lyftrr-test-user-id is taken as the caller's id directly,
+  // bypassing JWT verification and the DB lookup.
+  if (config.NODE_ENV === 'test') {
+    const testUid = req.headers['x-lyftrr-test-user-id'];
+    if (typeof testUid === 'string' && testUid) {
+      (req as AuthedRequest).auth = { clerkUserId: testUid, dbUserId: testUid };
+      next();
+      return;
+    }
   }
+
+  const clerkUserId = await verifiedClerkUserId(req);
+  if (!clerkUserId) {
+    res.status(401).json({ success: false, error: 'unauthorized' });
+    return;
+  }
+
+  const dbUserId = await resolveDbUserIdFromClerkId(clerkUserId);
+  if (!dbUserId) {
+    res.status(404).json({ success: false, error: 'user_not_found' });
+    return;
+  }
+
+  (req as AuthedRequest).auth = { clerkUserId, dbUserId };
+  next();
 }
 
 async function markOnboardingCompleteInClerk(
@@ -87,34 +120,19 @@ async function markOnboardingCompleteInClerk(
   }
 }
 
+// Every onboarding route requires a verified Clerk session.
+onboardingRouter.use(requireOnboardingAuth);
+
 // POST /api/onboarding/consent
 onboardingRouter.post('/consent', async (req, res) => {
   try {
-    const { userId, privacyNoticeVersion } = req.body as {
-      userId: string;
+    const { privacyNoticeVersion } = req.body as {
       privacyNoticeVersion?: string;
     };
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'userId is required' });
-      return;
-    }
+    const { dbUserId: consentDbUserId } = getAuth(req);
 
     const db = getDb();
     const version = privacyNoticeVersion ?? PRIVACY_NOTICE_VERSION;
-
-    // userId from frontend is the Clerk ID — resolve to DB UUID
-    const [consentUserRow] = await db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.clerk_id, userId))
-      .limit(1);
-
-    if (!consentUserRow) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
-
-    const consentDbUserId = consentUserRow.id;
 
     // Check if already consented
     const existing = await db
@@ -162,16 +180,10 @@ async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const { userId, currentStep, fieldValues } = req.body as {
-      userId?: string;
+    const { currentStep, fieldValues } = req.body as {
       currentStep?: number;
       fieldValues?: Record<string, unknown>;
     };
-
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'userId is required' });
-      return;
-    }
 
     if (
       !Number.isInteger(currentStep) ||
@@ -199,11 +211,7 @@ async function handleUpsertDraft(req: Request, res: Response): Promise<void> {
     const normalizedCurrentStep = currentStep as number;
     const normalizedFieldValues = fieldValues as Record<string, unknown>;
 
-    const dbUserId = await resolveDbUserIdFromClerkId(userId);
-    if (!dbUserId) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
+    const { dbUserId } = getAuth(req);
 
     const sanitizedFieldValues = await sanitizeDraftSkillFields(
       getDb(),
@@ -247,18 +255,7 @@ onboardingRouter.get('/:flow/draft', async (req, res) => {
       return;
     }
 
-    const userId =
-      (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'userId is required' });
-      return;
-    }
-
-    const dbUserId = await resolveDbUserIdFromClerkId(userId);
-    if (!dbUserId) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
+    const { dbUserId } = getAuth(req);
 
     const draft = await getOnboardingDraft(getDb(), dbUserId, flow);
     res.json({
@@ -281,33 +278,14 @@ onboardingRouter.get('/:flow/draft', async (req, res) => {
 // POST /api/onboarding/complete
 onboardingRouter.post('/complete', async (req, res) => {
   try {
-    const { path, userId, riserData, lifterData } = req.body as {
+    const { path, riserData, lifterData } = req.body as {
       path: string;
-      userId: string;
       riserData?: Record<string, unknown>;
       lifterData?: Record<string, unknown>;
     };
 
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'userId is required' });
-      return;
-    }
-
+    const { dbUserId, clerkUserId: userId } = getAuth(req);
     const db = getDb();
-
-    // userId from frontend is the Clerk ID — resolve to DB UUID
-    const [userRow] = await db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.clerk_id, userId))
-      .limit(1);
-
-    if (!userRow) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
-
-    const dbUserId = userRow.id;
 
     try {
       await requireConsent(db, dbUserId, 'onboarding');
@@ -404,18 +382,7 @@ onboardingRouter.post('/complete', async (req, res) => {
 // GET /api/onboarding/status
 onboardingRouter.get('/status', async (req, res) => {
   try {
-    const userId =
-      (req.query['userId'] as string) ?? (req.headers['x-user-id'] as string);
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'userId is required' });
-      return;
-    }
-
-    const dbUserId = await resolveDbUserIdFromClerkId(userId);
-    if (!dbUserId) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
+    const { dbUserId } = getAuth(req);
 
     const db = getDb();
     const verRows = await db
@@ -449,17 +416,7 @@ onboardingRouter.get('/status', async (req, res) => {
 // PATCH /api/consent/withdraw
 onboardingRouter.patch('/consent/withdraw', async (req, res) => {
   try {
-    const { userId } = req.body as { userId: string };
-    if (!userId) {
-      res.status(401).json({ success: false, error: 'unauthorized' });
-      return;
-    }
-
-    const dbUserId = await resolveDbUserIdFromClerkId(userId);
-    if (!dbUserId) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
+    const { dbUserId, clerkUserId: userId } = getAuth(req);
 
     const db = getDb();
     const existing = await db
@@ -504,17 +461,7 @@ onboardingRouter.patch('/consent/withdraw', async (req, res) => {
 // POST /api/onboarding/parse-resume
 onboardingRouter.post('/parse-resume', async (req, res) => {
   try {
-    const clerkUserId = await extractClerkUserId(req);
-    if (!clerkUserId) {
-      res.status(401).json({ success: false, error: 'unauthorized' });
-      return;
-    }
-
-    const dbUserId = await resolveDbUserIdFromClerkId(clerkUserId);
-    if (!dbUserId) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
+    const { dbUserId } = getAuth(req);
 
     try {
       await requireConsent(getDb(), dbUserId, 'onboarding');
