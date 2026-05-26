@@ -1,225 +1,375 @@
-import Link from "next/link";
+'use client';
 
-type StageAccent = "cyan" | "purple" | "orange" | "green";
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
+import { config } from '@/config';
 
-type TrajectoryStage = {
-  stage: number;
-  accent: StageAccent;
-  title: string;
-  range: string;
-  description: string;
-  milestones: number;
-};
-
-const STAGES: TrajectoryStage[] = [
-  {
-    stage: 1,
-    accent: "cyan",
-    title: "Foundation",
-    range: "0-6 months",
-    description:
-      "Build leadership fundamentals, take on tech lead responsibilities",
-    milestones: 3,
-  },
-  {
-    stage: 2,
-    accent: "purple",
-    title: "Growth",
-    range: "6-12 months",
-    description: "Lead a small team, ship a major project, develop people management",
-    milestones: 4,
-  },
-  {
-    stage: 3,
-    accent: "orange",
-    title: "Acceleration",
-    range: "12-20 months",
-    description: "Scale team to 8+, own product roadmap, cross-functional leadership",
-    milestones: 3,
-  },
-  {
-    stage: 4,
-    accent: "green",
-    title: "Arrival",
-    range: "20-30 months",
-    description: "Transition to EM title, establish management style, build hiring",
-    milestones: 2,
-  },
-];
-
-function stageAccentClasses(accent: StageAccent): { topBar: string; label: string } {
-  switch (accent) {
-    case "cyan":
-      return { topBar: "bg-[#4ECDC4]", label: "text-[#4ECDC4]" };
-    case "purple":
-      return { topBar: "bg-[#a855f7]", label: "text-[#a855f7]" };
-    case "orange":
-      return { topBar: "bg-orange-400", label: "text-orange-400" };
-    case "green":
-      return { topBar: "bg-[#22c55e]", label: "text-[#22c55e]" };
-    default:
-      return { topBar: "bg-[#4ECDC4]", label: "text-[#4ECDC4]" };
-  }
+interface SkillRef {
+  name: string;
+  status: string;
 }
 
-function StageCard({ item }: { item: TrajectoryStage }) {
-  const { topBar, label } = stageAccentClasses(item.accent);
+interface Milestone {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+}
+
+interface Stage {
+  id: string;
+  number: number;
+  name: string;
+  timelineLabel: string;
+  milestoneCount: number;
+  skills: SkillRef[];
+  milestones: Milestone[];
+}
+
+interface SkillGap {
+  name: string;
+  criticality: string;
+}
+
+interface YearProjection {
+  label: string;
+  salaryLpa: number;
+  growthPct: number;
+}
+
+interface TrajectoryStats {
+  totalSkills: number;
+  skillsAcquired: number;
+  totalMilestones: number;
+  milestonesDone: number;
+  estCompletionMonths: number;
+}
+
+interface Trajectory {
+  id: string;
+  pathName: string;
+  matchScorePct: number;
+  roiIndicator: string;
+  salaryLpa: string;
+  timelineLabel: string;
+  stats: TrajectoryStats;
+  stages: Stage[];
+  detailedInsights?: {
+    skillGaps: SkillGap[];
+    yearByYear: YearProjection[];
+  };
+  isGated: boolean;
+  upgradeCtaText: string;
+}
+
+interface TrajectoryResponse {
+  trajectory: Trajectory;
+  refinementStatus: unknown;
+  userPlan: string;
+}
+
+const STAGE_LABEL_COLORS = ['text-accent-cyan', 'text-accent-purple', 'text-amber-400', 'text-green-400'];
+
+const CRITICALITY_COLORS: Record<string, string> = {
+  critical: 'text-red-400',
+  important: 'text-amber-400',
+  nice_to_have: 'text-zinc-400',
+  'nice to have': 'text-zinc-400',
+};
+
+function criticalityLabel(c: string): string {
+  if (c === 'critical') return 'Critical';
+  if (c === 'important') return 'Important';
+  return 'Nice to have';
+}
+
+function SkeletonCard() {
   return (
-    <div className="box-border w-[316px] max-w-full shrink-0">
-      <div
-        className={`h-[3px] w-full opacity-100 ${topBar}`}
-        role="presentation"
-        aria-hidden
-      />
-      <article className="box-border flex h-[160px] w-full flex-col overflow-hidden rounded-[12px] border border-white/10 bg-[#2D2D30] px-4 pb-3 pt-4">
-        <p
-          className={`m-0 box-border flex h-[13px] w-[45px] shrink-0 items-center whitespace-nowrap font-[family-name:var(--font-body)] text-[11px] font-bold leading-[100%] tracking-normal opacity-100 ${label}`}
-        >
-          STAGE {item.stage}
-        </p>
-        <h3 className="m-0 mt-1.5 box-border flex h-[17px] max-w-full shrink-0 items-center overflow-hidden font-[family-name:var(--font-body)] text-[14px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100">
-          {item.title}
-        </h3>
-        <p className="m-0 mt-1 box-border flex h-[15px] max-w-full shrink-0 items-center font-[family-name:var(--font-body)] text-[12px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-          {item.range}
-        </p>
-        <p className="mt-1.5 line-clamp-2 min-h-0 flex-1 font-[family-name:var(--font-body)] text-[12px] leading-snug text-[#AAAAAA]">
-          {item.description}
-        </p>
-        <p className="mt-auto pt-1 font-[family-name:var(--font-body)] text-[11px] text-[#888888]">
-          {item.milestones} milestones
-        </p>
-      </article>
+    <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 animate-pulse">
+      <div className="h-4 bg-zinc-700 rounded w-2/3 mb-3" />
+      <div className="h-3 bg-zinc-700 rounded w-1/2 mb-2" />
+      <div className="h-3 bg-zinc-700 rounded w-3/4" />
     </div>
   );
 }
 
 export default function TrajectorySummaryPage() {
-  return (
-    <div className="min-h-screen bg-base px-4 pb-6 pt-6 font-[family-name:var(--font-body)] sm:px-6 md:px-[48px] md:pt-[76px]">
-      <div className="relative mx-auto w-full max-w-[1344px] space-y-4">
-        <section
-          aria-labelledby="trajectory-summary-heading"
-          className="box-border flex h-[100px] w-full max-w-[1344px] flex-row items-center gap-4 overflow-hidden rounded-[12px] border border-solid border-[#4ECDC4] bg-[#2D2D30] px-4 opacity-100 sm:gap-8 sm:pr-6 md:pl-6 md:pr-8"
+  const router = useRouter();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
+
+  const [trajectory, setTrajectory] = useState<Trajectory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+
+    void (async () => {
+      try {
+        const token = await getToken();
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ac.signal,
+        });
+        if (ac.signal.aborted) return;
+        if (!res.ok) {
+          const j = (await res.json().catch(() => ({}))) as { error?: string };
+          setError(j.error ?? `Request failed (${res.status})`);
+          setLoading(false);
+          return;
+        }
+        const data = (await res.json()) as TrajectoryResponse;
+        setTrajectory(data.trajectory);
+        setLoading(false);
+      } catch {
+        if (!ac.signal.aborted) {
+          setError('Could not load trajectory.');
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, getToken]);
+
+  if (!isLoaded || loading) {
+    return (
+      <div className="flex-1 px-6 py-10">
+        <div className="mx-auto max-w-3xl space-y-4">
+          <div className="h-8 bg-zinc-800 rounded w-1/2 animate-pulse mb-6" />
+          <SkeletonCard />
+          <div className="grid grid-cols-2 gap-4">
+            <SkeletonCard />
+            <SkeletonCard />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !trajectory) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-6">
+        <p className="text-sm text-red-400 mb-4">{error ?? 'No trajectory found.'}</p>
+        <button
+          onClick={() => router.push('/trajectory/options')}
+          className="px-6 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500"
         >
-          <div className="flex shrink-0 flex-col justify-center leading-none">
-            <p className="m-0 box-border flex h-[58px] w-[106px] shrink-0 items-center overflow-hidden font-[family-name:var(--font-body)] text-[48px] font-bold leading-[100%] tracking-normal text-[#4ECDC4] opacity-100">
-              94%
-            </p>
-            <p className="-mt-1 m-0 box-border flex h-[13px] w-[33px] shrink-0 items-center overflow-hidden font-[family-name:var(--font-body)] text-[11px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-              Match
-            </p>
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
-            <h1
-              id="trajectory-summary-heading"
-              className="truncate px-3 py-0.5 font-[family-name:var(--font-body)] text-[20px] font-bold leading-[100%] tracking-normal text-[#FFFFFF]"
-            >
-              Engineering Manager (Product)
-            </h1>
-            <div className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 font-[family-name:var(--font-body)] text-[13px] font-normal leading-[100%] tracking-normal text-[#888888]">
-              <span className="shrink-0">
-                ROI: <span className="font-semibold text-accent-cyan">3.2x</span>
-              </span>
-              <span className="shrink-0">Salary: Rs 35-50 LPA</span>
-              <span className="shrink-0">Timeline: 2-3 years</span>
-              <span className="shrink-0">Skill gaps: 4</span>
-            </div>
-          </div>
-        </section>
+          Choose a Trajectory
+        </button>
+      </div>
+    );
+  }
 
-        <section aria-labelledby="trajectory-stages-heading" className="pt-3 md:pt-4">
-          <h2
-            id="trajectory-stages-heading"
-            className="m-0 mb-1 box-border flex h-[22px] w-[155px] max-w-full shrink-0 items-center overflow-hidden font-[family-name:var(--font-body)] text-[18px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100 md:mb-1.5"
-          >
-            Trajectory Stages
-          </h2>
-          <div className="flex flex-wrap gap-4">
-            {STAGES.map((s) => (
-              <StageCard key={s.stage} item={s} />
-            ))}
-          </div>
-        </section>
+  const tr = trajectory;
+  const isGated = tr.isGated;
+  const skillGapCount = tr.stats.totalSkills - tr.stats.skillsAcquired;
 
-        <section aria-labelledby="detailed-insights-heading" className="pt-2 pb-0 md:pt-3">
-          <h2
-            id="detailed-insights-heading"
-            className="m-0 mb-3 box-border flex h-[22px] w-[147px] max-w-full shrink-0 items-center overflow-hidden font-[family-name:var(--font-body)] text-[18px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100 md:mb-4"
-          >
-            Detailed Insights
-          </h2>
-          <div className="relative min-h-[180px] w-full max-w-[1344px] pt-0 pb-0">
-            <div
-              className="pointer-events-none absolute left-4 top-4 z-0 box-border flex h-[130px] w-[calc(50%-1.5rem)] flex-col overflow-hidden rounded-[12px] border border-white/10 bg-[#2D2D30] px-4 pb-4 pt-4 opacity-50 max-[639px]:inset-x-4 max-[639px]:w-auto"
-              aria-hidden
-            >
-              <p className="mb-2 font-[family-name:var(--font-body)] text-[15px] font-semibold text-[#FFFFFF]">
-                Skill Gap Analysis
-              </p>
-              <ul className="space-y-0.5 font-[family-name:var(--font-body)] text-[13px] leading-snug text-[#AAAAAA]">
-                <li>People Management - Critical</li>
-                <li>Product Thinking - Important</li>
-                <li>Stakeholder Communication - Important</li>
-                <li>Budgeting and Planning - Nice to have</li>
-              </ul>
+  return (
+    <div className="px-6 py-10">
+      <div className="mx-auto max-w-3xl space-y-6">
+
+        {/* Hero card */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+          <div className="px-6 py-5">
+            <div className="flex items-start justify-between gap-4 mb-5">
+              <div>
+                <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-1.5">Selected Trajectory</p>
+                <h1 className="text-2xl font-bold text-white leading-tight">{tr.pathName}</h1>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-4xl font-bold text-accent-cyan leading-none">{tr.matchScorePct}%</p>
+                <p className="text-[10px] text-zinc-500 mt-1">match score</p>
+              </div>
             </div>
-            <div
-              className="pointer-events-none absolute right-4 top-4 z-0 box-border flex h-[130px] w-[calc(50%-1.5rem)] flex-col overflow-hidden rounded-[12px] border border-white/10 bg-[#2D2D30] px-4 pb-4 pt-4 opacity-50 max-[639px]:inset-x-4 max-[639px]:top-[146px] max-[639px]:w-auto"
-              aria-hidden
-            >
-              <p className="mb-2 font-[family-name:var(--font-body)] text-[15px] font-semibold text-[#FFFFFF]">
-                Year-by-Year ROI
-              </p>
-              <ul className="space-y-0.5 font-[family-name:var(--font-body)] text-[13px] leading-snug text-[#AAAAAA]">
-                <li>Year 1: Rs 22-28 LPA (+15%)</li>
-                <li>Year 2: Rs 30-40 LPA (+40%)</li>
-                <li>Year 3: Rs 40-55 LPA (+80%)</li>
-              </ul>
-            </div>
-            <div
-              className="z-10 flex min-h-[160px] flex-col items-center justify-center gap-5 rounded-[12px] bg-[#2D2D30] px-6 pb-4 pt-10 text-center opacity-50 backdrop-blur-[0.9px]"
-              role="region"
-              aria-label="Premium content locked"
-            >
-              <p
-                className="m-0 box-border flex h-8 w-8 shrink-0 items-center justify-center font-[family-name:var(--font-body)] text-[32px] font-normal leading-[100%] tracking-normal text-[#F59E0B] opacity-100"
-                aria-hidden
-              >
-                🔒
-              </p>
-              <p className="m-0 box-border flex min-h-[17px] w-full max-w-[1344px] items-center justify-center px-4 text-center font-[family-name:var(--font-body)] text-[14px] font-semibold leading-[100%] tracking-normal text-[#CCCCCC] opacity-100">
-                Upgrade to unlock detailed skill gaps and ROI projections
-              </p>
+
+            {/* Key metrics */}
+            <div className="grid grid-cols-4 gap-3">
+              {[
+                { label: 'ROI', value: tr.roiIndicator },
+                { label: 'Salary', value: `₹${tr.salaryLpa} LPA` },
+                { label: 'Timeline', value: tr.timelineLabel },
+                { label: 'Skill Gaps', value: String(skillGapCount) },
+              ].map(m => (
+                <div key={m.label} className="bg-zinc-800/60 rounded-xl px-3 py-2.5 text-center">
+                  <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-1">{m.label}</p>
+                  <p className="text-sm font-bold text-white">{m.value}</p>
+                </div>
+              ))}
             </div>
           </div>
-        </section>
 
-        <div className="mt-3 flex flex-col items-center justify-center gap-2 sm:mt-6 sm:flex-row sm:flex-wrap">
-          <Link
-            href="/upgrade"
-            className="inline-flex box-border h-[40px] w-[180px] shrink-0 items-center justify-center rounded-[8px] bg-[#4ECDC4] opacity-100 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4ECDC4]/60"
+          {/* Progress row */}
+          {tr.stats.totalMilestones > 0 && (
+            <div className="border-t border-zinc-800 px-6 py-3 flex items-center gap-6">
+              <div className="flex-1">
+                <div className="flex justify-between text-[10px] text-zinc-600 mb-1">
+                  <span>Milestones</span>
+                  <span>{tr.stats.milestonesDone}/{tr.stats.totalMilestones}</span>
+                </div>
+                <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-accent-cyan rounded-full"
+                    style={{ width: `${(tr.stats.milestonesDone / tr.stats.totalMilestones) * 100}%` }}
+                  />
+                </div>
+              </div>
+              {tr.stats.totalSkills > 0 && (
+                <div className="flex-1">
+                  <div className="flex justify-between text-[10px] text-zinc-600 mb-1">
+                    <span>Skills</span>
+                    <span>{tr.stats.skillsAcquired}/{tr.stats.totalSkills}</span>
+                  </div>
+                  <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-accent-purple rounded-full"
+                      style={{ width: `${(tr.stats.skillsAcquired / tr.stats.totalSkills) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {tr.stats.estCompletionMonths > 0 && (
+                <p className="text-[10px] text-zinc-600 shrink-0">
+                  ~{tr.stats.estCompletionMonths} mo to complete
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Stages */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-white">Trajectory Stages</h2>
+            <button
+              onClick={() => router.push('/trajectory/refine')}
+              className="text-xs text-zinc-500 hover:text-accent-cyan transition-colors"
+            >
+              Refine Trajectory →
+            </button>
+          </div>
+          <div className="space-y-2">
+            {tr.stages.map((stage, i) => {
+              const labelColor = STAGE_LABEL_COLORS[i % STAGE_LABEL_COLORS.length] ?? STAGE_LABEL_COLORS[0];
+              const borderColor = ['border-accent-cyan/25', 'border-accent-purple/25', 'border-amber-400/25', 'border-green-400/25'][i % 4];
+              return (
+                <div
+                  key={stage.id}
+                  className={`bg-zinc-900 border ${borderColor} rounded-xl px-5 py-4 flex items-center gap-4`}
+                >
+                  <div className={`text-[10px] font-bold uppercase tracking-widest ${labelColor} w-14 shrink-0`}>
+                    Stage {stage.number}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-sm font-semibold text-white truncate">{stage.name}</h3>
+                    <div className="flex items-center gap-3 mt-0.5">
+                      {stage.timelineLabel && (
+                        <span className="text-[11px] text-zinc-500">{stage.timelineLabel}</span>
+                      )}
+                      <span className="text-[11px] text-zinc-600">
+                        {stage.milestoneCount} milestone{stage.milestoneCount !== 1 ? 's' : ''}
+                      </span>
+                      {stage.skills.length > 0 && (
+                        <span className="text-[11px] text-zinc-600">{stage.skills.length} skills</span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-zinc-700 shrink-0">
+                    Not started
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Detailed Insights */}
+        <div>
+          <h2 className="text-sm font-bold text-white mb-3">Detailed Insights</h2>
+          <div className="relative">
+            <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${isGated ? 'blur-sm pointer-events-none select-none' : ''}`}>
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+                <h3 className="text-sm font-bold text-white mb-3">Skill Gap Analysis</h3>
+                {tr.detailedInsights?.skillGaps.length ? (
+                  <ul className="space-y-2">
+                    {tr.detailedInsights.skillGaps.map((gap, i) => (
+                      <li key={i} className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-300">{gap.name}</span>
+                        <span className={CRITICALITY_COLORS[gap.criticality.toLowerCase()] ?? 'text-zinc-400'}>
+                          {criticalityLabel(gap.criticality.toLowerCase())}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-zinc-500">No skill gap data available.</p>
+                )}
+              </div>
+              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
+                <h3 className="text-sm font-bold text-white mb-3">Year-by-Year ROI</h3>
+                {tr.detailedInsights?.yearByYear.length ? (
+                  <ul className="space-y-2">
+                    {tr.detailedInsights.yearByYear.map((yr, i) => (
+                      <li key={i} className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-400">{yr.label}</span>
+                        <span className="text-white font-medium">₹{yr.salaryLpa} LPA</span>
+                        <span className="text-green-400">+{yr.growthPct}%</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-zinc-500">No projection data available.</p>
+                )}
+              </div>
+            </div>
+
+            {isGated && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/70 rounded-xl backdrop-blur-[2px]">
+                <div className="w-10 h-10 rounded-xl bg-zinc-800 border border-zinc-700 flex items-center justify-center mb-3">
+                  <svg className="w-5 h-5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                </div>
+                <p className="text-sm font-semibold text-white text-center px-6 mb-1">
+                  {tr.upgradeCtaText || 'Upgrade to Rise for full insights'}
+                </p>
+                <p className="text-xs text-zinc-500 text-center px-6 mb-4">
+                  Skill gap analysis, year-by-year ROI, and more.
+                </p>
+                <button
+                  onClick={() => router.push('/pricing?returnTo=/trajectory/summary')}
+                  className="px-5 py-2 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm"
+                >
+                  View Plans
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom CTAs */}
+        <div className="border-t border-zinc-800 pt-6 flex flex-col sm:flex-row gap-3">
+          <button
+            onClick={() => router.push('/pricing?returnTo=/trajectory/summary')}
+            className="flex-1 py-3 bg-accent-cyan text-black font-bold rounded-xl hover:opacity-90 text-sm transition-opacity"
           >
-            <span className="-ml-4 box-border flex h-4 w-[69px] items-center justify-center font-[family-name:var(--font-body)] text-[13px] font-semibold leading-[100%] tracking-normal text-[#1C1C1E]">
-              View Plans
-            </span>
-          </Link>
-          <Link
-            href="/"
-            className="inline-flex box-border h-[40px] w-[220px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[#3A3A3D] bg-[#1C1C1E] opacity-100 transition hover:bg-[#252528] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
+            View Plans
+          </button>
+          <button
+            onClick={() => router.push('/rise')}
+            className="flex-1 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500 hover:text-white text-sm transition-colors"
           >
-            <span className="-ml-6 box-border flex h-4 w-[147px] items-center justify-center whitespace-nowrap font-[family-name:var(--font-body)] text-[13px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF]">
-              Continue with Discover
-            </span>
-          </Link>
-          <Link
-            href="/trajectory/options"
-            className="inline-flex box-border h-[40px] w-[220px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[#3A3A3D] bg-[#1C1C1E] opacity-100 transition hover:bg-[#252528] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
+            Continue with Discover
+          </button>
+          <button
+            onClick={() => router.push('/trajectory/options')}
+            className="flex-1 py-3 border border-zinc-700 text-zinc-400 rounded-xl hover:border-zinc-500 hover:text-white text-sm transition-colors"
           >
-            <span className="-ml-8 box-border flex h-4 w-[175px] items-center  whitespace-nowrap font-[family-name:var(--font-body)] text-[13px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF]">
-              Choose Different Trajectory
-            </span>
-          </Link>
+            Choose Different Trajectory
+          </button>
         </div>
       </div>
     </div>

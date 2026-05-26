@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from "../../config/pricing";
@@ -45,7 +45,11 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
   return { tiers, isPriceLoading };
 }
 
-export function PricingSection() {
+function PricingSectionInner() {
+  const searchParams = useSearchParams();
+  const rawReturnTo = searchParams.get('returnTo') ?? '';
+  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '';
+
   const [isAnnual, setIsAnnual] = useState(false);
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [activatingSubscriptionId, setActivatingSubscriptionId] = useState<string | null>(null);
@@ -114,7 +118,7 @@ export function PricingSection() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(onboarded ? "/home?subscribed=true" : "/onboarding?subscribed=true");
+          router.push(returnTo || (onboarded ? "/rise?subscribed=true" : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -192,7 +196,7 @@ export function PricingSection() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(onboarded ? "/home?subscribed=true" : "/onboarding?subscribed=true");
+          router.push(returnTo || (onboarded ? "/rise?subscribed=true" : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -434,5 +438,13 @@ export function PricingSection() {
         </div>
       )}
     </section>
+  );
+}
+
+export function PricingSection() {
+  return (
+    <Suspense fallback={null}>
+      <PricingSectionInner />
+    </Suspense>
   );
 }

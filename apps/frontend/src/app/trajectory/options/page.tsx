@@ -1,14 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
-
-const STORAGE_KEY = 'lyftrr_trajectory_paths';
-
-type Accent = 'cyan' | 'purple' | 'orange' | 'blue';
+import { fetchSse } from '@/lib/fetch-sse';
 
 interface PathOption {
   id: string;
@@ -23,59 +20,11 @@ interface PathOption {
   whyThisPath: string;
 }
 
-const ACCENTS: Accent[] = ['cyan', 'purple', 'orange', 'blue'];
-
-/** Demo paths for UI preview — use /trajectory/options?preview=1 */
-const DEMO_PATHS: PathOption[] = [
-  {
-    id: 'demo-engineering-manager',
-    pathName: 'Engineering Manager (Product)',
-    matchScorePct: 94,
-    isBestMatch: true,
-    roiIndicator: '3.2x',
-    salaryLpa: '35-50',
-    timelineLabel: '2-3 years',
-    skillGapCount: 4,
-    effortLevel: 'medium',
-    whyThisPath: 'Strong alignment with your leadership trajectory and product engineering background.',
-  },
-  {
-    id: 'demo-staff-engineer',
-    pathName: 'Staff Engineer (IC Track)',
-    matchScorePct: 87,
-    isBestMatch: false,
-    roiIndicator: '2.8x',
-    salaryLpa: '40-60',
-    timelineLabel: '2-4 years',
-    skillGapCount: 6,
-    effortLevel: 'high',
-    whyThisPath: 'Deep technical path with high compensation upside on the IC ladder.',
-  },
-  {
-    id: 'demo-tpm',
-    pathName: 'Technical Program Manager',
-    matchScorePct: 82,
-    isBestMatch: false,
-    roiIndicator: '2.5x',
-    salaryLpa: '30-45',
-    timelineLabel: '1-2 years',
-    skillGapCount: 2,
-    effortLevel: 'low',
-    whyThisPath: 'Faster transition with fewer skill gaps based on your coordination experience.',
-  },
-  {
-    id: 'demo-founding-engineer',
-    pathName: 'Founding Engineer (Startup)',
-    matchScorePct: 78,
-    isBestMatch: false,
-    roiIndicator: '4.0x',
-    salaryLpa: '25-80',
-    timelineLabel: '3-5 years',
-    skillGapCount: 8,
-    effortLevel: 'very_high',
-    whyThisPath: 'Highest upside potential with broader scope and equity participation.',
-  },
-];
+interface PathsResponse {
+  generationId: string;
+  status: 'ready' | 'generating';
+  paths: PathOption[];
+}
 
 const EFFORT_LABEL: Record<string, string> = {
   low: 'Low effort',
@@ -84,235 +33,61 @@ const EFFORT_LABEL: Record<string, string> = {
   very_high: 'Very high effort',
 };
 
-/** Bar fill % — fewer skill gaps = higher fill (2 → high, 8 → low). */
-const SKILL_GAP_BAR_MIN = 2;
-const SKILL_GAP_BAR_MAX = 8;
-const SKILL_GAP_BAR_PCT_HIGH = 88;
-const SKILL_GAP_BAR_PCT_LOW = 28;
-
-function skillGapBarPct(count: number): number {
-  const clamped = Math.min(Math.max(count, SKILL_GAP_BAR_MIN), SKILL_GAP_BAR_MAX);
-  const range = SKILL_GAP_BAR_MAX - SKILL_GAP_BAR_MIN;
-  const ratio = range === 0 ? 0 : (clamped - SKILL_GAP_BAR_MIN) / range;
-  return Math.round(SKILL_GAP_BAR_PCT_HIGH - ratio * (SKILL_GAP_BAR_PCT_HIGH - SKILL_GAP_BAR_PCT_LOW));
-}
-
-function accentTextClass(accent: Accent): string {
-  switch (accent) {
-    case 'cyan':
-      return 'text-accent-cyan';
-    case 'purple':
-      return 'text-accent-purple';
-    case 'orange':
-      return 'text-orange-400';
-    case 'blue':
-      return 'text-blue-400';
-    default:
-      return 'text-accent-cyan';
-  }
-}
-
-function skillGapCountColor(count: number): string {
-  if (count === 6) return 'text-[#F59E0B]';
-  if (count === 8) return 'text-[#EF4444]';
-  if (count <= 2) return 'text-accent-green';
-  return 'text-[#EF4444]';
-}
-
-function skillGapCountWidth(count: number): string {
-  return count >= 8 ? 'w-[16px]' : 'w-[8px]';
-}
-
-function accentBarClass(accent: Accent): string {
-  switch (accent) {
-    case 'cyan':
-      return 'bg-[#4ECDC4]';
-    case 'purple':
-      return 'bg-accent-purple';
-    case 'orange':
-      return 'bg-orange-400';
-    case 'blue':
-      return 'bg-blue-400';
-    default:
-      return 'bg-accent-cyan';
-  }
-}
-
-function TrajectoryCard({
-  path,
-  accent,
-  selecting,
-  onSelect,
-}: {
-  path: PathOption;
-  accent: Accent;
-  selecting: boolean;
-  onSelect: () => void;
-}) {
-  const isBest = path.isBestMatch;
-  const surfaceClass = isBest
-    ? 'border-2 border-solid border-[#4ECDC4] bg-[#2D2D30]'
-    : 'border border-solid border-white/15 bg-[#2D2D30]';
-  const effortLabel = EFFORT_LABEL[path.effortLevel] ?? path.effortLevel;
-  const skillGapFillPct = skillGapBarPct(path.skillGapCount);
-
-  return (
-    <article
-      className={`relative box-border flex h-[220px] w-full max-w-[640px] flex-col overflow-hidden rounded-[16px] bg-[#2D2D30] p-4 pl-6 opacity-100 sm:w-[640px] ${surfaceClass}`}
-    >
-      {isBest ? (
-        <span className="absolute top-[12px] right-8 z-10 box-border flex h-[20px] w-[96px] items-center justify-center rounded-[6px] bg-[#4ECDC4] opacity-100 sm:left-[520px] sm:right-auto">
-          <span className="-ml-2 box-border flex h-[12px] w-[56px] items-center justify-start overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-body)] text-[10px] font-bold leading-[100%] tracking-normal text-[#1C1C1E] opacity-100">
-            Best Match
-          </span>
-        </span>
-      ) : null}
-
-      <div className="flex items-start justify-between gap-3 pr-24">
-        <p
-          className={`box-border flex h-[44px] w-[80px] shrink-0 items-center font-[family-name:var(--font-body)] text-[36px] font-bold leading-[100%] tracking-normal tabular-nums opacity-100 ${
-            accent === 'cyan' ? 'text-[#4ECDC4]' : accentTextClass(accent)
-          }`}
-        >
-          {path.matchScorePct}%
-        </p>
-      </div>
-
-      <h2 className="mb-[11px] box-border flex h-[19px] w-[243px] max-w-full shrink-0 items-center overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-body)] text-[16px] font-semibold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100">
-        {path.pathName}
-      </h2>
-
-      <dl className="mb-[15px] flex flex-wrap gap-x-10 gap-y-1">
-        <div className="flex items-baseline gap-1.5">
-          <dt className="sr-only">ROI</dt>
-          <dd className="flex items-baseline gap-1.5 font-[family-name:var(--font-body)] text-[12px] leading-[100%] tracking-normal">
-            <span className="box-border flex h-[15px] w-[24px] shrink-0 items-center font-[family-name:var(--font-body)] text-[12px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-              ROI:
-            </span>
-            <span
-              className={`box-border flex h-[15px] w-[26px] shrink-0 items-center font-[family-name:var(--font-body)] text-[12px] font-bold leading-[100%] tracking-normal opacity-100 ${
-                accent === 'cyan' ? 'text-[#4ECDC4]' : accentTextClass(accent)
-              }`}
-            >
-              {path.roiIndicator}
-            </span>
-          </dd>
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <dt className="sr-only">Salary</dt>
-          <dd className="ml-1 box-border flex h-[15px] min-w-[78px] shrink-0 items-center overflow-hidden text-ellipsis whitespace-nowrap pl-0.5 font-[family-name:var(--font-body)] text-[12px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-            Rs {path.salaryLpa} LPA
-          </dd>
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <dt className="sr-only">Timeline</dt>
-          <dd className="ml-1 box-border flex h-[15px] shrink-0 items-center pl-0.5 font-[family-name:var(--font-body)] text-[12px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-            {path.timelineLabel}
-          </dd>
-        </div>
-      </dl>
-
-      <div className="mb-6 min-h-0 flex-1">
-        <div className="mb-2 flex w-full min-h-[15px] items-start">
-          <span className="flex shrink-0 items-baseline gap-[18px] font-[family-name:var(--font-body)] text-[12px] leading-[100%] tracking-normal">
-            <span className="box-border flex h-[15px] w-[58px] shrink-0 items-center font-[family-name:var(--font-body)] text-[12px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-              Skill gaps:
-            </span>
-            <span
-              className={`box-border flex h-[15px] ${skillGapCountWidth(path.skillGapCount)} shrink-0 items-center justify-center font-[family-name:var(--font-body)] text-[12px] font-bold leading-[100%] tracking-normal tabular-nums opacity-100 ${skillGapCountColor(path.skillGapCount)}`}
-            >
-              {path.skillGapCount}
-            </span>
-          </span>
-          <div
-            className="ml-[11px] mt-1 box-border h-[4px] w-[360px] shrink-0 overflow-hidden rounded-[2px] bg-[#3A3A3D] opacity-100"
-            role="presentation"
-          >
-            <div
-              className={`h-[4px] rounded-[2px] transition-[width] ${accentBarClass(accent)}`}
-              style={{ width: `${skillGapFillPct}%` }}
-              role="progressbar"
-              aria-valuenow={skillGapFillPct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={`Skill gap readiness for ${path.pathName}`}
-            />
-          </div>
-          <span className="-mt-[2px] ml-auto mr-6 box-border flex h-[13px] w-[74px] shrink-0 items-center justify-start overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-body)] text-[11px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-            {effortLabel}
-          </span>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        disabled={selecting}
-        onClick={onSelect}
-        className={
-          isBest
-            ? 'mt-auto box-border flex h-[36px] w-[140px] shrink-0 items-center justify-center self-start rounded-[8px] bg-[#4ECDC4] px-2 opacity-100 transition hover:opacity-90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4ECDC4]/60 mb-[18px]'
-            : 'mt-auto box-border flex h-[36px] w-[140px] shrink-0 items-center justify-center self-start rounded-[8px] border border-solid border-[#3A3A3D] bg-[#1C1C1E] px-2 opacity-100 transition hover:bg-[#252528] disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/20 mb-[18px]'
-        }
-      >
-        <span
-          className={`box-border flex h-[16px] w-[102px] items-center justify-center font-[family-name:var(--font-body)] text-[13px] font-semibold leading-[100%] tracking-normal opacity-100 ${
-            isBest ? 'text-[#1C1C1E]' : 'text-[#FFFFFF]'
-          }`}
-        >
-          {selecting ? 'Selecting…' : 'Select This Path'}
-        </span>
-      </button>
-    </article>
-  );
+function matchColor(pct: number): string {
+  if (pct >= 90) return 'text-accent-cyan';
+  if (pct >= 80) return 'text-accent-purple';
+  if (pct >= 75) return 'text-amber-400';
+  return 'text-blue-400';
 }
 
 export default function TrajectoryOptionsPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const isPreview = searchParams.get('preview') === '1';
   const { userId, getToken } = useAuth();
+
   const [paths, setPaths] = useState<PathOption[]>([]);
-  const [usingDemoData, setUsingDemoData] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'generating' | 'ready' | 'error'>('loading');
+  const [selecting, setSelecting] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
+  const [buildMsg, setBuildMsg] = useState('Building your personalised roadmap…');
+
+  const abortRef = useRef<AbortController | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (isPreview) {
-      setPaths(DEMO_PATHS);
-      setUsingDemoData(true);
-      setReady(true);
-      return;
-    }
+    if (!userId) return;
 
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        setPaths(DEMO_PATHS);
-        setUsingDemoData(true);
-        return;
+    void (async () => {
+      try {
+        const token = await getToken();
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+          setStatus('error');
+          setError('Could not load trajectory paths.');
+          return;
+        }
+        const data = (await res.json()) as PathsResponse;
+        if (data.status === 'generating') {
+          setStatus('generating');
+        } else {
+          setPaths(data.paths);
+          setStatus('ready');
+        }
+      } catch {
+        setStatus('error');
+        setError('Could not reach the server.');
       }
-      const parsed = JSON.parse(raw) as PathOption[];
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setPaths(DEMO_PATHS);
-        setUsingDemoData(true);
-        return;
-      }
-      setPaths(parsed);
-      setUsingDemoData(false);
-    } catch {
-      setPaths(DEMO_PATHS);
-      setUsingDemoData(true);
-    } finally {
-      setReady(true);
-    }
-  }, [isPreview]);
+    })();
+  }, [userId, getToken]);
 
   async function handleSelectPath(pathId: string) {
-    if (usingDemoData) return;
-    if (!userId || selectedId) return;
+    if (!userId || selecting) return;
     setSelectedId(pathId);
-    setError(null);
+    setSelecting(true);
+    setBuildMsg('Building your personalised roadmap…');
 
     try {
       const token = await getToken();
@@ -320,65 +95,244 @@ export default function TrajectoryOptionsPage() {
         `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(pathId)}/select`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({}),
-        },
+        }
       );
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? 'Path selection failed');
+        const data = (await res.json()) as { error?: string };
+        setError(`Path selection failed: ${data.error ?? 'unknown error'}`);
+        setSelecting(false);
+        setSelectedId(null);
+        return;
       }
-      router.push('/trajectory/generating?selecting=1');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not select path');
+    } catch {
+      setError('Could not reach the server. Please try again.');
+      setSelecting(false);
       setSelectedId(null);
+      return;
     }
+
+    const token = await getToken();
+    if (!token) return;
+
+    const ac = new AbortController();
+    abortRef.current = ac;
+
+    timeoutRef.current = setTimeout(() => {
+      setTimedOut(true);
+      ac.abort();
+    }, 60_000);
+
+    void fetchSse(
+      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`,
+      token,
+      (raw) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(raw) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (type === 'progress') {
+          const message = msg['message'] as string | undefined;
+          if (message) setBuildMsg(message);
+        }
+        if (type === 'complete') {
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          ac.abort();
+          router.push('/trajectory/summary');
+        }
+      },
+      ac.signal,
+    );
   }
 
-  if (!ready || paths.length === 0) {
+  if (selecting) {
     return (
-      <div className="min-h-screen bg-base flex items-center justify-center">
-        <p className="text-sm text-zinc-400">Loading trajectory options…</p>
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+        <div className="relative w-40 h-40 mb-8">
+          <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="72" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />
+            <circle cx="80" cy="80" r="72" fill="none" stroke="url(#g-outer)" strokeWidth="1.5" strokeDasharray="100 352" strokeLinecap="round" />
+            <defs>
+              <linearGradient id="g-outer" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#06b6d4" />
+                <stop offset="100%" stopColor="#a855f7" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <svg className="absolute inset-0 w-full h-full" style={{ animation: 'spin 5s linear infinite reverse' }} viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="50" fill="none" stroke="#222" strokeWidth="1.5" />
+            <circle cx="80" cy="80" r="50" fill="none" stroke="url(#g-mid)" strokeWidth="1.5" strokeDasharray="65 254" strokeLinecap="round" />
+            <defs>
+              <linearGradient id="g-mid" x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#a855f7" />
+                <stop offset="100%" stopColor="#06b6d4" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '3s' }} viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="30" fill="none" stroke="#1a1a1a" strokeWidth="1.5" />
+            <circle cx="80" cy="80" r="30" fill="none" stroke="url(#g-inner)" strokeWidth="2" strokeDasharray="30 159" strokeLinecap="round" />
+            <defs>
+              <linearGradient id="g-inner" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#06b6d4" />
+                <stop offset="100%" stopColor="#7c3aed" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-full" style={{ background: 'radial-gradient(circle at 40% 40%, #a855f7, #06b6d4 60%, #1a1a1a)' }} />
+          </div>
+        </div>
+
+        <p className="text-base font-medium text-accent-cyan mb-1">{buildMsg}</p>
+        <p className="text-xs text-zinc-600 mb-6">~10 seconds remaining</p>
+
+        {timedOut && (
+          <div className="mt-6 text-center">
+            <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
+            <button
+              onClick={() => { abortRef.current?.abort(); setTimedOut(false); window.location.reload(); }}
+              className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
+
+  if (status === 'loading') {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-sm text-zinc-400">Loading trajectories…</p>
+      </div>
+    );
+  }
+
+  if (status === 'generating') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+        <div className="w-8 h-8 border-2 border-accent-cyan border-t-transparent rounded-full animate-spin mb-4" />
+        <p className="text-sm text-zinc-400">Your trajectories are still being generated…</p>
+        <p className="text-xs text-zinc-600 mt-1">This usually takes under 60 seconds. Refresh when ready.</p>
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-6">
+        <p className="text-sm text-red-400 mb-4">{error ?? 'Something went wrong.'}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90"
+        >
+          Retry
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-base px-4 pb-10 pt-[80px] font-[family-name:var(--font-body)] sm:px-6 md:px-[70px]">
-      <div className="mx-auto w-full max-w-[1440px]">
-        <header className="relative mb-3 text-center">
-          <h1 className="mx-auto box-border flex h-[31px] w-full max-w-[1440px] items-center justify-center text-center font-[family-name:var(--font-body)] text-[26px] font-bold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100">
-            Your Career Trajectories
-          </h1>
-          <p className="mx-auto mt-[5px] min-h-[17px] w-full max-w-[1440px] text-center font-[family-name:var(--font-body)] text-[14px] font-normal leading-[100%] tracking-normal text-[#AAAAAA]">
-            We generated {paths.length} personalized path{paths.length === 1 ? '' : 's'} based on your profile. Select one to explore.
+    <div className="px-6 py-12">
+      <div className="mx-auto max-w-3xl">
+        <div className="mb-8 text-center">
+          <h1 className="text-2xl font-bold text-white mb-2">Your Career Trajectories</h1>
+          <p className="text-sm text-zinc-400">
+            We generated {paths.length} personalized paths based on your profile. Select one to explore.
           </p>
-        </header>
+        </div>
 
         {error && (
-          <div className="mx-auto mb-6 max-w-lg rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3">
-            <p className="text-center text-sm text-red-400">{error}</p>
+          <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3">
+            <p className="text-sm text-red-400">{error}</p>
           </div>
         )}
 
-        <div className="mx-auto mt-[15px] grid w-full max-w-[1310px] grid-cols-1 justify-items-stretch gap-5 md:grid-cols-2">
-          {paths.map((path, index) => (
-            <TrajectoryCard
-              key={path.id}
-              path={path}
-              accent={ACCENTS[index % ACCENTS.length]}
-              selecting={selectedId === path.id}
-              onSelect={() => void handleSelectPath(path.id)}
-            />
-          ))}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {paths.map((path) => {
+            const isBest = path.isBestMatch;
+            const mColor = matchColor(path.matchScorePct);
+            const gapWidth = Math.min(100, (path.skillGapCount / 10) * 100);
+
+            return (
+              <div
+                key={path.id}
+                className={[
+                  'bg-zinc-900 border rounded-xl p-5 flex flex-col',
+                  isBest ? 'border-accent-cyan/40' : 'border-zinc-800',
+                ].join(' ')}
+              >
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div>
+                    <p className={`text-2xl font-bold ${mColor}`}>{path.matchScorePct}%</p>
+                    <p className="text-[10px] text-zinc-500 mb-1">match</p>
+                    <h2 className="text-sm font-bold text-white">{path.pathName}</h2>
+                  </div>
+                  {isBest && (
+                    <span className="shrink-0 inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5">
+                      Best Match
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-4">
+                  <span className="text-zinc-400">
+                    <span className={`font-semibold ${matchColor(path.matchScorePct)}`}>{path.roiIndicator}</span>
+                    {' '}ROI
+                  </span>
+                  <span className="text-zinc-400">
+                    <span className="text-white font-semibold">₹{path.salaryLpa} LPA</span>
+                  </span>
+                  <span className="text-zinc-400">
+                    <span className="text-white font-semibold">{path.timelineLabel}</span>
+                  </span>
+                </div>
+
+                <div className="mb-4">
+                  <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
+                    <span>Skill gaps: {path.skillGapCount}</span>
+                    <span>{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</span>
+                  </div>
+                  <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${isBest ? 'bg-accent-cyan' : 'bg-zinc-500'}`}
+                      style={{ width: `${gapWidth}%` }}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-xs text-zinc-500 leading-relaxed mb-4 flex-1">{path.whyThisPath}</p>
+
+                <button
+                  onClick={() => void handleSelectPath(path.id)}
+                  disabled={!!selectedId}
+                  className={[
+                    'w-full py-2.5 text-sm font-semibold rounded-xl transition-all disabled:opacity-50',
+                    isBest
+                      ? 'bg-accent-cyan text-black hover:opacity-90'
+                      : 'border border-zinc-700 text-zinc-300 hover:border-zinc-500',
+                  ].join(' ')}
+                >
+                  Select This Path
+                </button>
+              </div>
+            );
+          })}
         </div>
 
-        <p className="mx-auto mt-[51px] box-border flex h-[16px] w-full max-w-[1440px] items-center justify-center text-center font-[family-name:var(--font-body)] text-[13px] font-normal leading-[100%] tracking-normal text-[#888888] opacity-100">
-          Not what you expected? Tell us what you&apos;re looking for
-        </p>
+        <div className="mt-8 text-center">
+          <button
+            onClick={() => router.push('/trajectory/refine')}
+            className="text-sm text-zinc-500 hover:text-accent-cyan transition-colors"
+          >
+            Not what you expected? Tell us what you&apos;re looking for
+          </button>
+        </div>
       </div>
     </div>
   );
