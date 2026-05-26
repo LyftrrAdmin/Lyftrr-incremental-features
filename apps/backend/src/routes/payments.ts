@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
@@ -7,6 +8,10 @@ import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
 import { requireAdmin } from '../lib/require-admin';
+
+function toBaseTier(slug: string): string {
+  return slug.replace(/-monthly$|-yearly$/, '');
+}
 
 export const paymentsRouter = Router();
 
@@ -202,31 +207,8 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
   try {
     const rzp = getRazorpay();
 
-    // Idempotency: reuse an existing 'created' record for the same user+plan
-    // to avoid spawning a new Razorpay subscription on every CTA click/dismiss.
-    const [samePlanPending] = await db
-      .select()
-      .from(subscriptionRecords)
-      .where(
-        and(
-          eq(subscriptionRecords.user_id, user.id),
-          eq(subscriptionRecords.plan_slug, planSlug),
-          eq(subscriptionRecords.status, 'created'),
-        ),
-      )
-      .limit(1);
-
-    if (samePlanPending) {
-      return res.json({
-        subscriptionId:  samePlanPending.razorpay_subscription_id,
-        recordId:        samePlanPending.id,
-        razorpayKeyId:   config.RAZORPAY_KEY_ID,
-        planDisplayName: plan.display_name,
-        priceInr:        plan.price_inr,
-      });
-    }
-
-    // Cancel any stale 'created' records for other plans (user switched plans).
+    // Cancel all stale 'created' subscriptions (same plan or other plans) and
+    // always create a fresh one so auth_amount is always current.
     const otherPending = await db
       .select()
       .from(subscriptionRecords)
@@ -290,7 +272,7 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
     const total_count = isAnnual ? 10 : 120;
 
     const subscription = await rzp.subscriptions.create({
-      plan_id: plan.razorpay_plan_id,
+      plan_id:     plan.razorpay_plan_id,
       total_count,
       quantity:    1,
       notes: {
@@ -367,6 +349,185 @@ paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
     userPlan:    user?.plan ?? 'discover',
     isActive:    record.status === 'active',
   });
+});
+
+// POST /api/payments/create-order
+// Creates a Razorpay Order (one-time, prepaid). User is charged the full plan
+// amount upfront — no UPI mandate / ₹5 auth charge.
+paymentsRouter.post('/create-order', async (req, res) => {
+  const { userId, planSlug, promoCode } = req.body as {
+    userId: string;
+    planSlug: string;
+    promoCode?: string;
+  };
+
+  if (!userId || !planSlug) {
+    res.status(400).json({ error: 'userId and planSlug are required' });
+    return;
+  }
+  if (planSlug === 'discover') {
+    res.status(400).json({ error: 'Discover plan is free — no order needed' });
+    return;
+  }
+
+  const db = getDb();
+  const [plan] = await db.select().from(plans).where(eq(plans.slug, planSlug));
+  if (!plan) { res.status(404).json({ error: 'plan_not_found' }); return; }
+  if (!plan.razorpay_plan_id) { res.status(503).json({ error: 'plan_not_configured' }); return; }
+
+  const authHeader = req.headers['authorization'];
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    const secret = process.env['CLERK_SECRET_KEY'];
+    if (secret) {
+      try {
+        const { verifyToken } = await import('@clerk/backend');
+        const payload = await verifyToken(token, { secretKey: secret });
+        if (payload?.sub !== userId) { res.status(403).json({ error: 'token_user_mismatch' }); return; }
+      } catch {
+        res.status(401).json({ error: 'invalid_token' }); return;
+      }
+    }
+  }
+
+  const [user] = await db.select().from(users).where(eq(users.clerk_id, userId));
+  if (!user) { res.status(404).json({ error: 'user_not_found' }); return; }
+
+  try {
+    const rzp = getRazorpay();
+
+    // Apply promo if provided
+    let discountAppliedInr: number | undefined;
+    let validatedPromoCode: string | undefined;
+    let finalAmountInr = plan.price_inr;
+
+    if (promoCode) {
+      const normalised = promoCode.toUpperCase();
+      const [promo] = await db
+        .select().from(promoCodes)
+        .where(and(eq(promoCodes.code, normalised), eq(promoCodes.is_active, true)))
+        .limit(1);
+
+      const now = new Date();
+      const isValid = promo &&
+        (!promo.valid_from || promo.valid_from <= now) &&
+        (!promo.valid_until || promo.valid_until >= now) &&
+        (promo.max_uses === null || promo.use_count < promo.max_uses);
+
+      if (isValid) {
+        discountAppliedInr = promo.discount_flat_inr
+          ?? (promo.discount_pct ? Math.round(plan.price_inr * promo.discount_pct / 100) : 0);
+        finalAmountInr = Math.max(0, plan.price_inr - discountAppliedInr);
+        validatedPromoCode = normalised;
+        await db.update(promoCodes)
+          .set({ use_count: promo.use_count + 1 })
+          .where(eq(promoCodes.id, promo.id));
+      }
+    }
+
+    const periodDays = planSlug.endsWith('-yearly') ? 365 : 30;
+    const now = new Date();
+    const periodEnd = new Date(now.getTime() + periodDays * 24 * 60 * 60 * 1000);
+
+    const order = await rzp.orders.create({
+      amount:   finalAmountInr * 100,
+      currency: 'INR',
+      receipt:  `order_${user.id.slice(0, 8)}_${Date.now()}`,
+      notes:    { user_id: userId, plan_slug: planSlug, user_email: user.email },
+    });
+
+    const [record] = await db.insert(subscriptionRecords).values({
+      user_id:                  user.id,
+      plan_slug:                planSlug,
+      razorpay_subscription_id: order.id,
+      status:                   'created',
+      promo_code:               validatedPromoCode,
+      discount_applied_inr:     discountAppliedInr,
+      guarantee_start_at:       now,
+      current_period_start:     now,
+      current_period_end:       periodEnd,
+    }).returning({ id: subscriptionRecords.id });
+
+    businessLogger(req)?.info({
+      event: 'payments.order_intent_created',
+      planSlug, userId, orderId: order.id, recordId: record.id,
+    });
+
+    res.json({
+      orderId:         order.id,
+      razorpayKeyId:   config.RAZORPAY_KEY_ID,
+      planDisplayName: plan.display_name,
+      priceInr:        finalAmountInr,
+    });
+  } catch (err) {
+    console.error('[payments] create-order error', err);
+    res.status(500).json({ error: 'order_creation_failed' });
+  }
+});
+
+// POST /api/payments/verify-payment
+// Called by frontend after Razorpay order payment success.
+// Verifies HMAC signature, activates the plan, and updates the DB.
+paymentsRouter.post('/verify-payment', async (req, res) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  };
+
+  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    res.status(400).json({ error: 'missing_payment_fields' });
+    return;
+  }
+
+  const keySecret = config.RAZORPAY_KEY_SECRET;
+  if (!keySecret) {
+    res.status(500).json({ error: 'razorpay_not_configured' });
+    return;
+  }
+
+  const expectedSig = crypto
+    .createHmac('sha256', keySecret)
+    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+    .digest('hex');
+
+  if (expectedSig !== razorpay_signature) {
+    res.status(400).json({ error: 'invalid_signature' });
+    return;
+  }
+
+  const db = getDb();
+  const [record] = await db
+    .select()
+    .from(subscriptionRecords)
+    .where(eq(subscriptionRecords.razorpay_subscription_id, razorpay_order_id))
+    .limit(1);
+
+  if (!record) {
+    res.status(404).json({ error: 'order_record_not_found' });
+    return;
+  }
+
+  try {
+    await db.update(subscriptionRecords)
+      .set({ status: 'active', updated_at: new Date() })
+      .where(eq(subscriptionRecords.id, record.id));
+
+    await db.update(users)
+      .set({ plan: toBaseTier(record.plan_slug), updated_at: new Date() })
+      .where(eq(users.id, record.user_id));
+
+    businessLogger(req)?.info({
+      event: 'payments.order_verified',
+      orderId: razorpay_order_id, paymentId: razorpay_payment_id,
+      planSlug: record.plan_slug, userId: record.user_id,
+    });
+
+    res.json({ ok: true, planSlug: record.plan_slug });
+  } catch (err) {
+    console.error('[payments] verify-payment error', err);
+    res.status(500).json({ error: 'verification_failed' });
+  }
 });
 
 // ---------------------------------------------------------------------------
