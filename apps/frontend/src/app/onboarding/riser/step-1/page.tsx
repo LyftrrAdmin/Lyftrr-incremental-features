@@ -1,9 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useRef, useState } from 'react';
+import { useSyncExternalStore, useRef, useState, useEffect, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
+import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 
@@ -14,14 +17,64 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 const EXP_OPTIONS = ['0–2', '3–5', '6–10', '10–15', '15+'] as const;
 const TIMELINE_OPTIONS = ['1–3 years', '3–5 years', '5+ years'] as const;
 
+type ParseResumeResponse = {
+  success?: boolean;
+  error?: string;
+  message?: string;
+  current_role?: string;
+  role?: string;
+  current_company?: string;
+  company?: string;
+  years_experience?: number | null;
+  current_skills?: string[];
+  skills?: string[];
+  industry?: string | null;
+  professional_function?: string | null;
+};
+
+function mapYearsToExpLabel(years: number): (typeof EXP_OPTIONS)[number] | null {
+  if (years <= 2) return '0–2';
+  if (years <= 5) return '3–5';
+  if (years <= 10) return '6–10';
+  if (years <= 15) return '10–15';
+  return '15+';
+}
+
+function parseResumeErrorMessage(status: number, body: ParseResumeResponse): string {
+  switch (body.error) {
+    case 'unauthorized':
+      return 'Please sign in again to upload a resume.';
+    case 'consent_required':
+      return 'Please accept the privacy notice before uploading a resume.';
+    case 'user_not_found':
+      return 'Account not found. Try signing out and back in.';
+    case 'file_too_large':
+      return 'Resume file is too large.';
+    case 'resume_file_required':
+      return 'Please choose a PDF or DOCX file.';
+    case 'resume_parse_input_error':
+      return body.message ?? 'Could not read that resume. Try another file or fill in manually.';
+    case 'resume_parse_failed':
+      return 'Resume parsing is temporarily unavailable. Please fill in manually.';
+    default:
+      break;
+  }
+  if (body.message) return body.message;
+  return status === 401
+    ? 'Please sign in to upload a resume.'
+    : 'Could not parse resume. Please fill in manually.';
+}
+
 interface Step1Form {
   current_role: string;
+  current_company: string;
   target_role: string;
   career_ambition: string;
 }
 
 export default function RiserStep1Page() {
   const { store, userId } = useHydrateOnboardingStore();
+  const { getToken } = useAuth();
   const router = useRouter();
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
@@ -29,13 +82,17 @@ export default function RiserStep1Page() {
     EMPTY_STATE_FN,
   );
 
-  const { register, handleSubmit, watch, setValue } = useForm<Step1Form>({
+  const { register, handleSubmit, watch, setValue, reset, getValues } = useForm<Step1Form>({
     defaultValues: {
       current_role: (state.riserData?.current_role as string) ?? '',
+      current_company: (state.riserData?.current_company as string) ?? '',
       target_role: (state.riserData?.target_role as string) ?? '',
       career_ambition: (state.riserData?.career_ambition as string) ?? '',
     },
   });
+
+  const currentRoleValue = watch('current_role');
+  const currentCompanyValue = watch('current_company');
 
   const [selectedExp, setSelectedExp] = useState<string>(
     (state.riserData?.years_experience_label as string) ?? '6–10',
@@ -50,29 +107,134 @@ export default function RiserStep1Page() {
   const ambition = watch('career_ambition') ?? '';
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const applyParsedResume = useCallback(
+    (data: ParseResumeResponse) => {
+      const role = data.current_role ?? data.role;
+      const company = data.current_company ?? data.company;
+      const parsedSkills = data.current_skills ?? data.skills;
+
+      if (role || company) {
+        reset({
+          ...getValues(),
+          ...(role ? { current_role: role } : {}),
+          ...(company ? { current_company: company } : {}),
+        });
+        setFromLinkedIn(false);
+      }
+
+      if (data.years_experience != null && Number.isFinite(data.years_experience)) {
+        const expLabel = mapYearsToExpLabel(Number(data.years_experience));
+        if (expLabel) setSelectedExp(expLabel);
+      }
+
+      const updatedData: Record<string, unknown> = {};
+      if (role) updatedData.current_role = role;
+      if (company) updatedData.current_company = company;
+      if (parsedSkills?.length) {
+        updatedData.skills = parsedSkills;
+        updatedData.current_skills = parsedSkills;
+        updatedData.skills_from_resume = true;
+      }
+      if (data.industry) updatedData.industry = data.industry;
+      if (data.professional_function) {
+        updatedData.professional_function = data.professional_function;
+      }
+      if (data.years_experience != null && Number.isFinite(data.years_experience)) {
+        const expLabel = mapYearsToExpLabel(Number(data.years_experience));
+        if (expLabel) updatedData.years_experience_label = expLabel;
+      }
+
+      if (store && Object.keys(updatedData).length > 0) {
+        store.updateRiserData(
+          updatedData as Parameters<typeof store.updateRiserData>[0],
+        );
+        store.setConsentGiven(true);
+      }
+    },
+    [getValues, reset, store],
+  );
+
+  async function requestResumeParse(file: File, token: string) {
+    const formData = new FormData();
+    formData.append('resume', file);
+    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const data = (await res.json().catch(() => ({}))) as ParseResumeResponse;
+    return { res, data };
+  }
+
+  async function ensureOnboardingConsent(clerkUserId: string): Promise<boolean> {
+    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: clerkUserId,
+        privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+      }),
+    });
+    return res.ok || res.status === 409;
+  }
+
   async function handleResumeUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     setUploadError(null);
-    const formData = new FormData();
-    formData.append('resume', file);
     try {
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, { method: 'POST', body: formData });
-      if (!res.ok) throw new Error('parse_failed');
-      const data = await res.json() as { role?: string };
-      if (data.role) { setValue('current_role', data.role); setFromLinkedIn(false); }
-    } catch {
-      setUploadError('Could not parse resume. Please fill in manually.');
+      const token = await getToken();
+      if (!token) {
+        setUploadError('Please sign in to upload a resume.');
+        return;
+      }
+
+      let { res, data } = await requestResumeParse(file, token);
+
+      if (res.status === 403 && data.error === 'consent_required' && userId) {
+        const consented = await ensureOnboardingConsent(userId);
+        if (consented) {
+          ({ res, data } = await requestResumeParse(file, token));
+        }
+      }
+
+      if (!res.ok) {
+        throw new Error(parseResumeErrorMessage(res.status, data));
+      }
+
+      applyParsedResume(data);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not parse resume. Please fill in manually.',
+      );
     } finally {
       setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
     }
   }
+
+  // Re-sync form when persisted store hydrates from localStorage
+  useEffect(() => {
+    const role = state.riserData?.current_role as string | undefined;
+    const company = state.riserData?.current_company as string | undefined;
+    if (role && !getValues('current_role')) {
+      setValue('current_role', role);
+    }
+    if (company && !getValues('current_company')) {
+      setValue('current_company', company);
+    }
+    const exp = state.riserData?.years_experience_label as string | undefined;
+    if (exp && EXP_OPTIONS.includes(exp as (typeof EXP_OPTIONS)[number])) {
+      setSelectedExp(exp);
+    }
+  }, [state.riserData, getValues, setValue]);
 
   function onSubmit(data: Step1Form) {
     if (!store || !userId) return;
     store.updateRiserData({
       current_role: exploring ? 'Exploring' : data.current_role,
+      current_company: exploring ? undefined : data.current_company.trim() || undefined,
       target_role: exploring ? 'Exploring' : data.target_role,
       career_ambition: data.career_ambition,
       years_experience_label: selectedExp,
@@ -151,7 +313,7 @@ export default function RiserStep1Page() {
                     {uploading ? 'Parsing your resume…' : 'Import from resume'}
                   </p>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    {uploadError ?? 'PDF or DOCX · Auto-fills current role and skills'}
+                    {uploadError ?? 'PDF or DOCX · Auto-fills role, company, and skills'}
                   </p>
                 </div>
                 <span className="text-xs font-semibold text-accent-cyan shrink-0">Browse</span>
@@ -170,16 +332,35 @@ export default function RiserStep1Page() {
                 <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Current Role *</label>
                 <input
                   {...register('current_role', { required: !exploring })}
+                  value={currentRoleValue ?? ''}
+                  onChange={(e) =>
+                    setValue('current_role', e.target.value, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    })
+                  }
                   disabled={exploring}
-                  placeholder="e.g., Senior Software Engineer at Infosys"
+                  placeholder="e.g., Senior Software Engineer"
                   className="bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600 disabled:opacity-40"
                 />
-                {/* {fromLinkedIn && !exploring && (
-                  <span className="inline-flex items-center gap-1 w-fit rounded-md bg-green-500/10 border border-green-500/20 px-2 py-0.5 text-[11px] font-semibold text-green-400">
-                    <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>
-                    Pre-filled from LinkedIn
-                  </span>
-                )} */}
+              </div>
+
+              {/* Current Company */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Current Company</label>
+                <input
+                  {...register('current_company')}
+                  value={currentCompanyValue ?? ''}
+                  onChange={(e) =>
+                    setValue('current_company', e.target.value, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    })
+                  }
+                  disabled={exploring}
+                  placeholder="e.g., Infosys"
+                  className="bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600 disabled:opacity-40"
+                />
               </div>
 
               {/* Years of Experience */}
