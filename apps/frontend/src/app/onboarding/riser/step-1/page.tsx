@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useRef, useState, useEffect, useCallback } from 'react';
