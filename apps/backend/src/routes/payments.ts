@@ -1,5 +1,11 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
+}
 import { and, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
@@ -95,7 +101,7 @@ paymentsRouter.post('/invalidate-plans-cache', async (_req, res) => {
 
 // GET /api/payments/validate-promo?code=LAUNCH20&planSlug=rise-monthly
 // Returns discount info for a promo code without consuming it.
-paymentsRouter.get('/validate-promo', async (req, res) => {
+paymentsRouter.get('/validate-promo', asyncRoute(async (req, res) => {
   const code = (req.query['code'] as string | undefined)?.toUpperCase();
   const planSlug = req.query['planSlug'] as string | undefined;
 
@@ -143,12 +149,12 @@ paymentsRouter.get('/validate-promo', async (req, res) => {
     finalPriceInr:  Math.max(0, basePrice - discountInr),
     description:    promo.description,
   });
-});
+}));
 
 // POST /api/payments/create-subscription
 // Creates a Razorpay subscription for a paid plan and records intent in DB.
 // Discover plan is free — no Razorpay call needed.
-paymentsRouter.post('/create-subscription', async (req, res) => {
+paymentsRouter.post('/create-subscription', asyncRoute(async (req, res) => {
   const { userId, planSlug, promoCode } = req.body as {
     userId: string;
     planSlug: string;
@@ -313,13 +319,13 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
     console.error('[payments] create-subscription error', err);
     res.status(500).json({ error: 'subscription_creation_failed' });
   }
-});
+}));
 
 // GET /api/payments/subscription-status/:subscriptionId
 // Polled by the frontend after payment success to detect when the webhook has
 // upgraded users.plan. Returns the current status and the user's plan tier.
-paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
-  const { subscriptionId } = req.params;
+paymentsRouter.get('/subscription-status/:subscriptionId', asyncRoute(async (req, res) => {
+  const subscriptionId = req.params['subscriptionId'] as string;
 
   const db = getDb();
   const [record] = await db
@@ -349,12 +355,12 @@ paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
     userPlan:    user?.plan ?? 'discover',
     isActive:    record.status === 'active',
   });
-});
+}));
 
 // POST /api/payments/create-order
 // Creates a Razorpay Order (one-time, prepaid). User is charged the full plan
 // amount upfront — no UPI mandate / ₹5 auth charge.
-paymentsRouter.post('/create-order', async (req, res) => {
+paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
   const { userId, planSlug, promoCode } = req.body as {
     userId: string;
     planSlug: string;
@@ -494,12 +500,12 @@ paymentsRouter.post('/create-order', async (req, res) => {
     console.error('[payments] create-order error', err);
     res.status(500).json({ error: 'order_creation_failed' });
   }
-});
+}));
 
 // POST /api/payments/verify-payment
 // Called by frontend after Razorpay order payment success.
 // Verifies HMAC signature, activates the plan, and updates the DB.
-paymentsRouter.post('/verify-payment', async (req, res) => {
+paymentsRouter.post('/verify-payment', asyncRoute(async (req, res) => {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as {
     razorpay_order_id: string;
     razorpay_payment_id: string;
@@ -574,12 +580,12 @@ paymentsRouter.post('/verify-payment', async (req, res) => {
     console.error('[payments] verify-payment error', err);
     res.status(500).json({ error: 'verification_failed' });
   }
-});
+}));
 
 // GET /api/payments/my-plan-status
 // Returns the authenticated user's current active plan and any queued (stacked) plan.
 // Used by pricing page to show plan state and stack info.
-paymentsRouter.get('/my-plan-status', async (req, res) => {
+paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
   const authHeader = req.headers['authorization'];
   if (!authHeader?.startsWith('Bearer ')) {
     res.status(401).json({ error: 'unauthorized' });
@@ -637,7 +643,7 @@ paymentsRouter.get('/my-plan-status', async (req, res) => {
       periodEnd:   queuedRecord.current_period_end,
     } : null,
   });
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Admin endpoints — protected by Clerk JWT with privateMetadata.role === 'admin'
@@ -647,7 +653,7 @@ paymentsRouter.get('/my-plan-status', async (req, res) => {
 // POST /api/payments/admin/promo-codes
 // Creates a new promo code. At least one discount field is required.
 // Body: { code, description?, discount_pct?, discount_flat_inr?, max_uses?, valid_from?, valid_until? }
-paymentsRouter.post('/admin/promo-codes', async (req, res) => {
+paymentsRouter.post('/admin/promo-codes', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
 
   const {
@@ -707,22 +713,22 @@ paymentsRouter.post('/admin/promo-codes', async (req, res) => {
     console.error('[payments] admin/promo-codes error', err);
     res.status(500).json({ error: 'internal_error' });
   }
-});
+}));
 
 // GET /api/payments/admin/promo-codes
 // Lists all promo codes (active and inactive).
-paymentsRouter.get('/admin/promo-codes', async (req, res) => {
+paymentsRouter.get('/admin/promo-codes', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
   const db = getDb();
   const all = await db.select().from(promoCodes).orderBy(promoCodes.created_at);
   res.json({ promoCodes: all });
-});
+}));
 
 // PATCH /api/payments/admin/promo-codes/:code/deactivate
 // Soft-disables a promo code without deleting it.
-paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => {
+paymentsRouter.patch('/admin/promo-codes/:code/deactivate', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
-  const code = req.params['code']!.toUpperCase();
+  const code = (req.params['code'] as string).toUpperCase();
   const db = getDb();
   const [updated] = await db
     .update(promoCodes)
@@ -735,4 +741,4 @@ paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => 
     return;
   }
   res.json({ ok: true, code: updated.code, is_active: false });
-});
+}));

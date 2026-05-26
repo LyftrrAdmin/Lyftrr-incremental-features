@@ -82,6 +82,16 @@ app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/skills', skillsRouter);
 
+// Catch-all for async route errors that call next(err) or bubble up unhandled.
+// Must be defined with 4 args so Express recognises it as an error handler.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[lyftrr-api] unhandled route error:', err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'internal_server_error' });
+  }
+});
+
 let server: ReturnType<typeof app.listen>;
 
 async function bootstrap() {
@@ -177,3 +187,9 @@ function shutdown(signal: string) {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Prevent unhandled async rejections from crashing the process.
+// Routes should call next(err) — this is the last-resort safety net.
+process.on('unhandledRejection', (reason) => {
+  console.error('[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):', reason);
+});
