@@ -6,12 +6,15 @@ declare global {
 
 interface RazorpayOptions {
   key: string;
-  subscription_id: string;
+  subscription_id?: string;
+  order_id?: string;
+  amount?: number;
+  currency?: string;
   name: string;
   description: string;
   prefill: { name: string; email: string };
   theme: { color: string };
-  handler: (response: RazorpaySuccessResponse) => void;
+  handler: (response: RazorpayPaymentResponse) => void;
   modal: { ondismiss: () => void };
 }
 
@@ -19,18 +22,31 @@ interface RazorpayInstance {
   open(): void;
 }
 
-interface RazorpaySuccessResponse {
+interface RazorpayPaymentResponse {
   razorpay_payment_id: string;
-  razorpay_subscription_id: string;
+  razorpay_subscription_id?: string;
+  razorpay_order_id?: string;
   razorpay_signature: string;
 }
 
+// Legacy subscription checkout types
 export interface CheckoutOptions {
   subscriptionId: string;
   userName: string;
   userEmail: string;
   planDisplayName: string;
-  onSuccess: (response: RazorpaySuccessResponse) => void;
+  onSuccess: (response: RazorpayPaymentResponse) => void;
+  onDismiss: () => void;
+}
+
+// Order (prepaid) checkout types
+export interface OrderCheckoutOptions {
+  orderId: string;
+  amountPaise: number;
+  userName: string;
+  userEmail: string;
+  planDisplayName: string;
+  onSuccess: (response: RazorpayPaymentResponse) => void;
   onDismiss: () => void;
 }
 
@@ -103,6 +119,72 @@ export async function createSubscription(
   }
 
   return res.json() as Promise<{ subscriptionId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }>;
+}
+
+export async function createOrder(
+  planSlug: string,
+  userId: string,
+  sessionToken?: string,
+  promoCode?: string,
+): Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }> {
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+
+  const res = await fetch(`${apiUrl}/api/payments/create-order`, {
+    method:  'POST',
+    headers,
+    body:    JSON.stringify({ userId, planSlug, promoCode }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({})) as { error?: string };
+    throw new Error(err.error ?? 'order_creation_failed');
+  }
+
+  return res.json() as Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }>;
+}
+
+export async function openOrderCheckout(opts: OrderCheckoutOptions): Promise<void> {
+  await loadRazorpayScript();
+
+  const keyId = config.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+  if (!keyId) throw new Error('NEXT_PUBLIC_RAZORPAY_KEY_ID is not set');
+
+  const rzp = new window.Razorpay({
+    key:         keyId,
+    order_id:    opts.orderId,
+    amount:      opts.amountPaise,
+    currency:    'INR',
+    name:        'LYFTRR',
+    description: opts.planDisplayName,
+    prefill:     { name: opts.userName, email: opts.userEmail },
+    theme:       { color: '#4ECDC4' },
+    handler:     opts.onSuccess,
+    modal:       { ondismiss: opts.onDismiss },
+  });
+
+  rzp.open();
+}
+
+export async function verifyPayment(
+  razorpay_order_id: string,
+  razorpay_payment_id: string,
+  razorpay_signature: string,
+): Promise<{ ok: boolean; planSlug: string }> {
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
+  const res = await fetch(`${apiUrl}/api/payments/verify-payment`, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ razorpay_order_id, razorpay_payment_id, razorpay_signature }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({})) as { error?: string };
+    throw new Error(err.error ?? 'verification_failed');
+  }
+
+  return res.json() as Promise<{ ok: boolean; planSlug: string }>;
 }
 
 // Polls until the webhook has upgraded users.plan (status = 'active').

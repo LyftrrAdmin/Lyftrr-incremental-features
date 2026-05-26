@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from rapidfuzz import fuzz
+
 from ..config import get_settings
 from ..db import get_pool
 from ..llm.factory import get_embedding_provider
@@ -58,11 +60,14 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
 
 def build_profile_search_query(p: ProfileFields) -> str:
     parts: List[str] = []
-    if p.current_role.strip():
-        parts.append(p.current_role.strip())
-    if p.target_role.strip():
-        parts.append(p.target_role.strip())
-        parts.append(f"path to {p.target_role.strip()}")
+    current = p.current_role.strip()
+    target = p.target_role.strip()
+    if current:
+        parts.append(current)
+    if target:
+        parts.append(target)
+        if current:
+            parts.append(f"{current} to {target}")
     if p.career_ambition and str(p.career_ambition).strip():
         parts.append(str(p.career_ambition).strip())
     if p.target_timeline and str(p.target_timeline).strip():
@@ -71,6 +76,119 @@ def build_profile_search_query(p: ProfileFields) -> str:
         parts.append("skills " + ", ".join(p.skills[:10]))
     q = " ".join(parts).strip()
     return q or "software engineer career progression India"
+
+
+# Catalog-driven role synonyms for BFF profile ILIKE patterns only.
+_ROLE_SYNONYM_TRIGGERS: List[Tuple[str, List[str]]] = [
+    ("architect", ["Technical Architect", "Solution Architect", "Staff Engineer"]),
+    ("system architect", ["Technical Architect"]),
+    ("software engineer", ["Software Developer", "SDE"]),
+    ("software developer", ["Software Engineer", "SDE"]),
+    ("frontend developer", ["Frontend Engineer"]),
+    ("frontend engineer", ["Frontend Developer"]),
+    ("full stack developer", ["Full Stack Engineer", "Full Stack Developer"]),
+    ("full stack engineer", ["Full Stack Developer"]),
+    ("backend engineer", ["Backend Developer", "Software Engineer"]),
+    ("systems engineer", ["Systems Engineer", "Software Engineer"]),
+]
+
+
+def profile_role_like_patterns(profile: ProfileFields) -> List[str]:
+    """ILIKE patterns from profile roles plus small catalog-driven synonyms."""
+    patterns: List[str] = []
+    seen: set[str] = set()
+
+    def add(text: str) -> None:
+        t = text.strip()
+        if not t:
+            return
+        pat = f"%{t}%"
+        if pat in seen:
+            return
+        seen.add(pat)
+        patterns.append(pat)
+
+    for role in (profile.current_role, profile.target_role):
+        add(role)
+
+    combined = f"{profile.current_role} {profile.target_role}".lower()
+    for trigger, synonyms in _ROLE_SYNONYM_TRIGGERS:
+        if trigger in combined:
+            for syn in synonyms:
+                add(syn)
+
+    return patterns
+
+
+def _best_wratio(query: str, candidates: List[str]) -> float:
+    q = (query or "").strip().lower()
+    if not q:
+        return 0.0
+    best = 0.0
+    for raw in candidates:
+        if not raw or not str(raw).strip():
+            continue
+        score = float(fuzz.WRatio(q, str(raw).strip().lower()))
+        if score > best:
+            best = score
+    return best
+
+
+def _target_skill_strings(document: dict[str, Any]) -> List[str]:
+    tr = document.get("target_role")
+    if not isinstance(tr, dict):
+        return []
+    out: List[str] = []
+    for item in tr.get("key_skills") or []:
+        if isinstance(item, dict) and item.get("skill"):
+            out.append(str(item["skill"]))
+    return out
+
+
+def score_trajectory_for_profile(
+    profile: ProfileFields,
+    item: TrajectorySearchItem,
+) -> float:
+    """Profile-fit score (0–100) for BFF path ranking; separate start vs target role fit."""
+    start_fields = [
+        item.start_title or "",
+        item.title or "",
+        *list(item.alternate_titles.start or []),
+    ]
+    target_fields = [
+        item.target_title or "",
+        item.title or "",
+        *list(item.alternate_titles.target or []),
+        *_target_skill_strings(item.document or {}),
+    ]
+
+    current = profile.current_role.strip()
+    target = profile.target_role.strip()
+    if current and target:
+        base = (_best_wratio(current, start_fields) + _best_wratio(target, target_fields)) / 2.0
+    elif current:
+        base = _best_wratio(current, start_fields)
+    elif target:
+        base = _best_wratio(target, target_fields)
+    else:
+        base = 0.0
+
+    boost = 0.0
+    pi = profile.industry.strip().lower()
+    ci = (item.industry or "").lower()
+    if pi and ci and (pi in ci or ci in pi):
+        boost = 5.0
+
+    return min(100.0, base + boost)
+
+
+def _merged_sort_key(
+    profile: ProfileFields,
+    item: TrajectorySearchItem,
+    retrieval_score: float,
+) -> Tuple[float, float, str]:
+    fit = score_trajectory_for_profile(profile, item)
+    return (-fit, -retrieval_score, item.title or "")
 
 
 def _coerce_rank_to_score(rank: float) -> float:
@@ -210,6 +328,7 @@ async def retrieve_merged_paths(
     q = build_profile_search_query(profile)
     q_trim = (q or "").strip()
     industry = profile.industry.strip() or None
+    role_patterns = profile_role_like_patterns(profile)
     shape = search_query_shape(
         q_trimmed=q_trim,
         limit=LEXICAL_FETCH_LIMIT,
@@ -230,6 +349,7 @@ async def retrieve_merged_paths(
             tags=None,
             limit=LEXICAL_FETCH_LIMIT,
             include_embedding_text=False,
+            extra_like_patterns=role_patterns or None,
         )
         dense = await _dense_id_scores(conn, q)
         lexical_count = len(lexical)
@@ -252,8 +372,15 @@ async def retrieve_merged_paths(
                 dense_extra_resolved += 1
                 s = max(dense.get(tid, 0.0), 40.0)
                 by_id[tid] = (it, s)
-        merged = sorted(by_id.values(), key=lambda t: -t[1])
-        out = merged[: max(MAX_PATH_CARDS, 2)]
+        merged = sorted(
+            by_id.values(),
+            key=lambda t: _merged_sort_key(profile, t[0], t[1]),
+        )
+        top = merged[: max(MAX_PATH_CARDS, 2)]
+        out = [
+            (item, score_trajectory_for_profile(profile, item))
+            for item, _retrieval in top
+        ]
         emit_json(
             log,
             logging.INFO,
@@ -301,28 +428,53 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
 
 
 async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> List[Dict[str, Any]]:
-    """When lexical+dense retrieval returns nothing, still return real rows with ``catalogTrajectoryId``."""
+    """When lexical+dense retrieval returns nothing, return profile-ranked catalog rows."""
     cap = max(1, min(int(limit), MAX_PATH_CARDS))
+    industry = profile.industry.strip() or None
     pool = await get_pool()
     async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT trajectory_id FROM career_trajectories
-            ORDER BY trajectory_id
-            LIMIT $1
-            """,
-            cap,
+        _trim, items, _chunks = await fetch_trajectory_search(
+            conn,
+            q=None,
+            industry=industry,
+            transition_type=None,
+            career_stage=None,
+            tags=None,
+            limit=LEXICAL_FETCH_LIMIT,
+            include_embedding_text=False,
         )
-        if not rows:
+        if not items and industry:
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.catalog_slice_unfiltered_fallback",
+                industry=industry,
+            )
+            _trim, items, _chunks = await fetch_trajectory_search(
+                conn,
+                q=None,
+                industry=None,
+                transition_type=None,
+                career_stage=None,
+                tags=None,
+                limit=LEXICAL_FETCH_LIMIT,
+                include_embedding_text=False,
+            )
+        if not items:
             return []
-        ids = [str(r["trajectory_id"]) for r in rows]
-        by_id = await fetch_trajectories_by_ids(conn, ids, rank=72.0)
+
+        ranked = sorted(
+            items,
+            key=lambda it: (
+                -score_trajectory_for_profile(profile, it),
+                -(float(it.rank or 0.0)),
+                it.title or "",
+            ),
+        )[:cap]
+
     out: List[Dict[str, Any]] = []
-    for i, tid in enumerate(ids):
-        item = by_id.get(tid)
-        if item is None:
-            continue
-        score = 88.0 - float(i) * 4.0
+    for i, item in enumerate(ranked):
+        score = score_trajectory_for_profile(profile, item)
         out.append(
             _catalog_item_to_path_dict(
                 item,

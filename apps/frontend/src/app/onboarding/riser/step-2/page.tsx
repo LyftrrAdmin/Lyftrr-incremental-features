@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
@@ -77,7 +78,7 @@ export default function RiserStep2Page() {
     if (nextFn) setFn(nextFn);
   }, [state.riserData?.industry, state.riserData?.professional_function]);
   const [search, setSearch] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<{ key: string; name: string; label: string }[]>([]);
   const [loadingSkills, setLoadingSkills] = useState(false);
   
   const inputRef = useRef<HTMLInputElement>(null);

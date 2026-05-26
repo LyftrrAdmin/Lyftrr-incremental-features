@@ -3,9 +3,14 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
+import { useAuth, useUser } from '@clerk/nextjs';
 import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from '@/config/pricing';
+import {
+  createOrder,
+  openOrderCheckout,
+  verifyPayment,
+} from '@/lib/razorpay-checkout';
 
 interface LivePlan {
   slug: string;
@@ -39,24 +44,63 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
 function PricingPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, getToken, userId } = useAuth();
+  const { user } = useUser();
   const [isAnnual, setIsAnnual] = useState(false);
   const { tiers, isPriceLoading } = useLivePricing();
+  const [payingTier, setPayingTier] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
 
   const returnTo = searchParams.get('returnTo') ?? '';
 
-  function handleCta(tierId: string) {
+  async function handleCta(tierId: string) {
     if (tierId === 'discover') {
       router.push(returnTo || '/rise');
       return;
     }
     const slug = isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
-    const returnParam = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : '';
     if (!isSignedIn) {
-      router.push(`/sign-in?redirect=/checkout?plan=${slug}${returnParam}`);
+      router.push(`/sign-in?redirect=/pricing${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`);
       return;
     }
-    router.push(`/checkout?plan=${slug}${returnParam}`);
+    if (!user || !userId) return;
+    setPayingTier(tierId);
+    setPayError(null);
+    try {
+      const token = await getToken();
+      const { orderId, planDisplayName, priceInr } = await createOrder(
+        slug,
+        userId,
+        token ?? undefined,
+      );
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
+        planDisplayName,
+        userName: user.fullName ?? '',
+        userEmail: user.primaryEmailAddress?.emailAddress ?? '',
+        onSuccess: async (response) => {
+          try {
+            await verifyPayment(
+              response.razorpay_order_id!,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            router.push(returnTo || '/rise');
+          } catch {
+            setPayError('Payment succeeded but activation failed. Please contact support.');
+            setPayingTier(null);
+          }
+        },
+        onDismiss: () => {
+          setPayingTier(null);
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Payment failed. Please try again.';
+      setPayError(msg);
+      setPayingTier(null);
+    }
   }
 
   return (
@@ -189,8 +233,8 @@ function PricingPageInner() {
                 </ul>
 
                 <button
-                  onClick={() => handleCta(tier.id)}
-                  disabled={!isFree && !priceReady}
+                  onClick={() => void handleCta(tier.id)}
+                  disabled={!isFree && (!priceReady || payingTier === tier.id)}
                   className={[
                     'w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed',
                     tier.ctaVariant === 'brand'
@@ -200,12 +244,18 @@ function PricingPageInner() {
                       : 'border border-zinc-700 text-white hover:border-zinc-500',
                   ].join(' ')}
                 >
-                  {tier.ctaLabel}
+                  {payingTier === tier.id ? 'Opening payment…' : tier.ctaLabel}
                 </button>
               </div>
             );
           })}
         </div>
+
+        {payError && (
+          <div className="mt-6 mx-auto max-w-md rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-center">
+            <p className="text-xs text-red-400">{payError}</p>
+          </div>
+        )}
 
         <div className="mt-8 flex flex-col items-center gap-2">
           <p className="text-xs text-zinc-500 flex items-center gap-2">
