@@ -55,6 +55,8 @@ export default function TrajectoryRefinePage() {
   const [stages, setStages] = useState<StageItem[]>([]);
   const [skillPriorities, setSkillPriorities] = useState<SkillPriority[]>([]);
   const [diff, setDiff] = useState<{ added: string[]; removed: string[] } | null>(null);
+  // Snapshot of stages at page load — used for diff so user edits don't pollute the comparison
+  const originalStageNames = useRef<string[]>([]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -81,6 +83,7 @@ export default function TrajectoryRefinePage() {
           setUserPlan(data.userPlan ?? 'discover');
           const initialStages = data.trajectory.stages ?? [];
           setStages(initialStages);
+          originalStageNames.current = initialStages.map(s => s.name);
           const allSkills: SkillPriority[] = [];
           for (const s of initialStages) {
             for (const sk of s.skills ?? []) {
@@ -221,7 +224,7 @@ export default function TrajectoryRefinePage() {
       const body: Record<string, unknown> = {
         freeTextRequest: freeText.trim() || undefined,
         timelineMonths,
-        stageOrder: stages.map(s => s.id),
+        stageOrder: stages.map(s => s.name),
         skillPriorities,
         resetToOriginal: false,
       };
@@ -254,10 +257,10 @@ export default function TrajectoryRefinePage() {
         });
         if (newRes.ok) {
           const newData = (await newRes.json()) as TrajectoryResponse;
-          const oldNames = new Set(stages.map(s => s.name));
+          const oldNames = new Set(originalStageNames.current);
           const newNames = new Set(newData.trajectory.stages.map(s => s.name));
           const added = newData.trajectory.stages.map(s => s.name).filter(n => !oldNames.has(n));
-          const removed = stages.map(s => s.name).filter(n => !newNames.has(n));
+          const removed = originalStageNames.current.filter(n => !newNames.has(n));
           if (added.length > 0 || removed.length > 0) {
             setDiff({ added, removed });
             setSubmitting(false);
