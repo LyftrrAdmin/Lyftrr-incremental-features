@@ -42,6 +42,11 @@ from .query_normalize import augment_query_for_retrieval
 log = logging.getLogger("app.trajectory_retrieval")
 
 
+def _industry_ilike_pattern(industry: str) -> str:
+    """Case-insensitive substring match for optional industry filter."""
+    return f"%{industry.strip()}%"
+
+
 def trajectory_item_from_row(
     r: Any,
     *,
@@ -230,6 +235,22 @@ async def fetch_generated_by_rag_fingerprint(
     return item, chunks
 
 
+def _merge_like_patterns(
+    base_patterns: List[str],
+    extra_like_patterns: Optional[List[str]] = None,
+) -> List[str]:
+    seen: set[str] = set()
+    merged: List[str] = []
+    for pat in list(base_patterns) + list(extra_like_patterns or []):
+        if not pat or not str(pat).strip():
+            continue
+        if pat in seen:
+            continue
+        seen.add(pat)
+        merged.append(pat)
+    return merged
+
+
 async def fetch_trajectory_search(
     conn: asyncpg.Connection,
     *,
@@ -240,6 +261,7 @@ async def fetch_trajectory_search(
     tags: Optional[List[str]],
     limit: int,
     include_embedding_text: bool,
+    extra_like_patterns: Optional[List[str]] = None,
 ) -> Tuple[str, List[TrajectorySearchItem], List[str]]:
     """
     Returns (trimmed_query, items, context_chunks).
@@ -255,6 +277,7 @@ async def fetch_trajectory_search(
 
     if q_trim:
         fts_query, like_patterns = augment_query_for_retrieval(q_trim)
+        like_patterns = _merge_like_patterns(like_patterns, extra_like_patterns)
         rank_fts = "ts_rank_cd(search_tsv, websearch_to_tsquery('english', $1))"
         sql = f"""
                 SELECT trajectory_id, title, subtitle, start_title, target_title,
@@ -294,8 +317,8 @@ async def fetch_trajectory_search(
         extra_idx = 4
         extras: List[str] = []
         if industry:
-            extras.append(f"AND industry = ${extra_idx}")
-            base_params.append(industry)
+            extras.append(f"AND industry ILIKE ${extra_idx}")
+            base_params.append(_industry_ilike_pattern(industry))
             extra_idx += 1
         if transition_type:
             extras.append(f"AND transition_type = ${extra_idx}")
@@ -340,8 +363,8 @@ async def fetch_trajectory_search(
         bp: List[Any] = []
         n = 1
         if industry:
-            extras.append(f"AND industry = ${n}")
-            bp.append(industry)
+            extras.append(f"AND industry ILIKE ${n}")
+            bp.append(_industry_ilike_pattern(industry))
             n += 1
         if transition_type:
             extras.append(f"AND transition_type = ${n}")

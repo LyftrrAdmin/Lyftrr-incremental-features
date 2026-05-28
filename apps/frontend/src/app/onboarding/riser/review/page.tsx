@@ -2,12 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
-import { useSession } from '@clerk/nextjs';
+import { useAuth, useSession } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { SKILLS } from '@lyftrr/constants';
+import { PRIVACY_NOTICE_VERSION, SKILLS } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown>, path: undefined as string | undefined };
@@ -16,6 +16,7 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 export default function RiserReviewPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const { session } = useSession();
+  const { getToken } = useAuth();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +44,12 @@ export default function RiserReviewPage() {
     setSubmitting(true);
     setError(null);
     try {
+      await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({privacyNoticeVersion: PRIVACY_NOTICE_VERSION,}),
+      });
+
       const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

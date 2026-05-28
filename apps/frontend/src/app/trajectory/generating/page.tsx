@@ -1,10 +1,5 @@
 'use client';
 
-/**
- * Backlog: migrate from ``GET /api/trajectory/status`` polling to ``EventSource`` on
- * ``/api/trajectory/events`` (and ``/updates`` after milestone changes) per product contract.
- */
-
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
@@ -27,26 +22,25 @@ const DID_YOU_KNOW = [
   'Skills from multiple sources produce trajectories with 40% higher confidence scores.',
 ];
 
-type Phase = 'loading' | 'paths' | 'selecting' | 'done';
+type Phase = 'loading' | 'selecting' | 'paths' | 'done';
 
 interface PathOption {
   id: string;
   pathName: string;
-  matchScorePct: number;
-  isBestMatch: boolean;
-  roiIndicator: string;
-  salaryLpa: string;
+  salaryLpa: number;
   timelineLabel: string;
-  skillGapCount: number;
+  roiIndicator: string;
   effortLevel: string;
   whyThisPath: string;
+  skillGapCount: number;
+  matchScorePct: number;
+  isBestMatch: boolean;
 }
 
 const EFFORT_LABEL: Record<string, string> = {
-  low: 'Low effort',
-  medium: 'Medium effort',
-  high: 'High effort',
-  very_high: 'Very high effort',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
 };
 
 export default function TrajectoryGeneratingPage() {
@@ -57,24 +51,23 @@ export default function TrajectoryGeneratingPage() {
   const [progressPct, setProgressPct] = useState(5);
   const [statusMsg, setStatusMsg] = useState(PROGRESS_MESSAGES[0]);
   const [factIndex, setFactIndex] = useState(0);
-  const [paths, setPaths] = useState<PathOption[]>([]);
-  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
+  const [paths, setPaths] = useState<PathOption[]>([]);
+  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
 
-  const ctrlRef = useRef<AbortController | null>(null);
+  // const abortRef = useRef<AbortController | null>(null);
   const startedAt = useRef<number>(0);
 
   useEffect(() => {
     if (!userId) return;
 
-    // Rotate "did you know" facts every 10 seconds
     const factTimer = setInterval(() => {
       setFactIndex(i => (i + 1) % DID_YOU_KNOW.length);
     }, 10_000);
 
     const ctrl = new AbortController();
-    ctrlRef.current = ctrl;
+    // abortRef.current = ctrl;
 
     // Timeout guard — 60 seconds
     const timeoutTimer = setTimeout(() => {
@@ -144,23 +137,22 @@ export default function TrajectoryGeneratingPage() {
 
       // Kick off generation now that the stream is opening.
       try {
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
           },
           body: JSON.stringify({}),
         });
         if (!res.ok) {
           const data = await res.json() as { error?: string };
-          if (data.error === 'generation_in_progress') {
-            // Already generating — SSE stream will fire events
+          if (data.error !== 'generation_in_progress') {
+            setError(`Generation failed: ${data.error ?? 'unknown error'}`);
             return;
           }
-          setError(`Generation failed: ${data.error ?? 'unknown error'}`);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         setError('Could not reach the server. Please check your connection.');
       }
     })();
@@ -279,8 +271,7 @@ export default function TrajectoryGeneratingPage() {
 
   // ── Loading / selecting screen (spinner) ──────────────────────────────────
   return (
-    <div className="min-h-screen bg-base flex flex-col items-center justify-center px-6">
-      {/* Concentric circle spinner */}
+    <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
       <div className="relative w-48 h-48 mb-8">
         <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '8s' }} viewBox="0 0 192 192">
           <circle cx="96" cy="96" r="88" fill="none" stroke="#2a2a2a" strokeWidth="1.5" />
@@ -320,7 +311,6 @@ export default function TrajectoryGeneratingPage() {
         </div>
       </div>
 
-      {/* Progress bar */}
       <div className="w-full max-w-sm h-1.5 bg-zinc-800 rounded-sm mb-5 overflow-hidden">
         <div
           className="h-full rounded-sm transition-all duration-700"

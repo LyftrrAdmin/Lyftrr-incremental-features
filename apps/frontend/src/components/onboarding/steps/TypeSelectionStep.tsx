@@ -87,9 +87,7 @@ export function TypeSelectionStep({ userId, onComplete }: TypeSelectionStepProps
       const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // userId is sent for backward-compat only; the server ignores it and
-        // derives identity from the verified Bearer token.
-        body: JSON.stringify({ userId, privacyNoticeVersion: PRIVACY_NOTICE_VERSION }),
+        body: JSON.stringify({privacyNoticeVersion: PRIVACY_NOTICE_VERSION,}),
       });
       if (!res.ok && res.status !== 409) {
         setApiError('Could not record consent. Please try again.');

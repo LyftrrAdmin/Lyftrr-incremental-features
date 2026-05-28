@@ -3,7 +3,7 @@ import { users } from './users';
 import { plans } from './plans';
 
 export const subscriptionStatusEnum = pgEnum('subscription_status', [
-  'created', 'authenticated', 'active', 'pending', 'halted', 'cancelled', 'completed', 'expired',
+  'created', 'authenticated', 'active', 'pending', 'halted', 'cancelled', 'completed', 'expired', 'queued',
 ]);
 
 export const subscriptionRecords = pgTable('subscription_records', {

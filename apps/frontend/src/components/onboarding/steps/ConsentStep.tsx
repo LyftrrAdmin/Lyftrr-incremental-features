@@ -34,7 +34,7 @@ export function ConsentStep({ userId, onComplete }: ConsentStepProps) {
         headers: { 'Content-Type': 'application/json' },
         // userId is sent for backward-compat only; the server ignores it and
         // derives identity from the verified Bearer token.
-        body: JSON.stringify({ userId, privacyNoticeVersion: PRIVACY_NOTICE_VERSION }),
+        body: JSON.stringify({ privacyNoticeVersion: PRIVACY_NOTICE_VERSION }),
       });
       if (!res.ok && res.status !== 409) {
         setError('Failed to record consent. Please try again.');

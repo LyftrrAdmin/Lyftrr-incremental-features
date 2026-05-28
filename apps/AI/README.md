@@ -223,7 +223,7 @@ Lexical / fuzzy search over the trajectory catalog.
 curl -s "http://127.0.0.1:8000/trajectories/search?q=engineering%20manager&limit=2" | jq .
 ```
 
-Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value).
+Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value). **`industry`** uses case-insensitive substring matching (`ILIKE '%value%'`), so onboarding values such as `Technology` match catalog rows labeled `Information Technology`.
 
 ```bash
 curl -sG "http://127.0.0.1:8000/trajectories/search" \
