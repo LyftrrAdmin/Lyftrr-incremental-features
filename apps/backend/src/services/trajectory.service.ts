@@ -544,12 +544,18 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
           },
-          skillProgress: skillProgress.slice(0, 3),
-          thisWeekActions: thisWeekActions.slice(0, 3),
+          skillProgress: isGated ? [] : skillProgress.slice(0, 3),
+          thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
-          stages: stageDtos.map(({ _stagePct: _a, ...rest }) => rest),
+          // Discover (free) gets stage shells only — name, timeline, milestone
+          // count — so W11 renders. Milestone/skill details are the paid
+          // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
+          // arrays.
+          stages: stageDtos.map(({ _stagePct: _a, ...rest }) =>
+            isGated ? { ...rest, milestones: [], skills: [] } : rest,
+          ),
           detailedInsights:
             isGated || (skillGaps.length === 0 && yearByYear.length === 0)
               ? undefined
