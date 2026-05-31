@@ -31,6 +31,7 @@ describe('trajectory contract Zod — SSE wire payloads', () => {
       retryable: true,
     });
     expect(failed.type).toBe('failed');
+    if (failed.type !== 'failed') throw new Error('unreachable');
     expect(failed.errorCode).toBe('GEMINI_TIMEOUT');
 
     const pathsReady = trajectoryGenerationSseSchema.parse({
@@ -54,6 +55,7 @@ describe('trajectory contract Zod — SSE wire payloads', () => {
       ],
     });
     expect(pathsReady.type).toBe('paths_ready');
+    if (pathsReady.type !== 'paths_ready') throw new Error('unreachable');
     expect(pathsReady.paths).toHaveLength(1);
   });
 
@@ -80,6 +82,7 @@ describe('trajectory contract Zod — SSE wire payloads', () => {
       ],
     });
     expect(pathsReady.type).toBe('paths_ready');
+    if (pathsReady.type !== 'paths_ready') throw new Error('unreachable');
     expect(pathsReady.paths[0]?.catalogTrajectoryId).toBe('traj_seed_eng_mgr');
   });
 
