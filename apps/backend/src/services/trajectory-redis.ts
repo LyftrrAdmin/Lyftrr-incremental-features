@@ -45,6 +45,11 @@ export function getTrajectoryRedisPublisher(): Redis {
       db: o.db ?? 0,
       maxRetriesPerRequest: null,
     });
+    // ioredis emits 'error' events; without a listener Node treats them as
+    // unhandled and crashes the process. Log instead.
+    publisher.on('error', (err: Error) => {
+      console.warn('[trajectory-redis] publisher error:', err.message);
+    });
   }
   return publisher;
 }
@@ -67,11 +72,19 @@ export async function publishTrajectoryUpd(
 
 export function createTrajectoryGenSubscriber(): Redis {
   const o = parseRedisUrl(config.REDIS_URL);
-  return new Redis({
+  const sub = new Redis({
     host: o.host,
     port: o.port,
     password: o.password,
     db: o.db ?? 0,
     maxRetriesPerRequest: null,
   });
+  // SSE subscribers are disconnected when the client closes the stream, which
+  // makes ioredis emit a benign "Connection is closed." error. Without an
+  // 'error' listener Node treats it as unhandled and crashes the process —
+  // so attach one to swallow/log it.
+  sub.on('error', (err: Error) => {
+    console.warn('[trajectory-sse] subscriber error:', err.message);
+  });
+  return sub;
 }

@@ -78,6 +78,13 @@
       "when": 1779111557287,
       "tag": "0009_omniscient_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1779200000000,
+      "tag": "0010_experience_band",
+      "breakpoints": true
     }
   ]
 }

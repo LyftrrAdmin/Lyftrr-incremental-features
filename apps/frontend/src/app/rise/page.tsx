@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 
 type StageSkill = { name: string; status: string };
 
@@ -68,7 +69,7 @@ type TrajectoryPayload = {
 };
 
 export default function RisePage() {
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const [data, setData] = useState<TrajectoryPayload | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -84,24 +85,22 @@ export default function RisePage() {
   }
 
   const refreshTrajectory = useCallback(async () => {
-    const token = await getToken();
-    if (!token) return;
-    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
+    const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`);
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(j.error ?? `Request failed (${res.status})`);
+      return;
+    }
     setData((await res.json()) as TrajectoryPayload);
-  }, [getToken]);
+    setError(null);
+  }, []);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
     void (async () => {
       try {
-        const token = await getToken();
-        if (!token || ac.signal.aborted) return;
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
           signal: ac.signal,
         });
         if (ac.signal.aborted) return;
@@ -116,15 +115,13 @@ export default function RisePage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, getToken]);
+  }, [isLoaded, isSignedIn]);
 
   async function dismissUpdate() {
-    const token = await getToken();
-    if (!token) return;
-    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/dismiss-update`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await authedFetch(
+      `${config.NEXT_PUBLIC_API_URL}/api/trajectory/dismiss-update`,
+      { method: 'PATCH' },
+    );
     if (res.status === 204) {
       setPanelOpen(false);
       await refreshTrajectory();

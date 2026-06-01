@@ -32,6 +32,16 @@ import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
 
+// Safety net: Node >=15 terminates the process on an unhandled promise
+// rejection. A stray rejection (e.g. a fire-and-forget Redis/DB call that
+// fails) should be logged loudly, not take the whole API down. We log and keep
+// serving — the underlying cause should still be fixed when one shows up.
+// (uncaughtException is intentionally NOT swallowed: continuing after a true
+// uncaught exception risks an undefined process state.)
+process.on('unhandledRejection', (reason) => {
+  console.error('[lyftrr-api] unhandledRejection (server kept alive):', reason);
+});
+
 const app = express();
 
 const ALLOWED_ORIGINS = config.FRONTEND_URL.split(',').map((o) => o.trim());

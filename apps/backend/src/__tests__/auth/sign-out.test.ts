@@ -4,6 +4,9 @@ import supertest from 'supertest';
 
 // T051: Tests for POST /api/auth/sign-out
 
+const { mockVerifyToken } = vi.hoisted(() => ({ mockVerifyToken: vi.fn() }));
+vi.mock('@clerk/backend', () => ({ verifyToken: mockVerifyToken }));
+
 vi.mock('../../db', () => ({
   getDb: () => ({
     select: vi.fn().mockReturnValue({
@@ -34,10 +37,11 @@ function buildApp() {
 
 describe('POST /api/auth/sign-out', () => {
   it('redirects to / on sign-out', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_123' });
     const app = buildApp();
     const res = await supertest(app)
       .post('/api/auth/sign-out')
-      .set('x-clerk-user-id', 'clerk_123');
+      .set('Authorization', 'Bearer tok_123');
 
     expect(res.status).toBe(302);
     expect(res.headers['location']).toBe('/');

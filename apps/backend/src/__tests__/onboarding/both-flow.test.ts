@@ -70,18 +70,14 @@ describe('completeBothRiserPhase()', () => {
     expect(true).toBe(true);
   });
 
-  it('clears riser draft fields after the riser phase completes', async () => {
+  it('retains riser draft fields after the riser phase completes (kept for future reference)', async () => {
     const db = makeMockDb(true);
     await completeBothRiserPhase(db as never, 'user-1', riserData);
 
-    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
-      target: expect.anything(),
-      set: expect.objectContaining({
-        riser_draft: null,
-        riser_draft_step: null,
-        draft_last_updated: null,
-      }),
-    });
+    const setArg = db._profileOnConflictDoUpdate.mock.calls[0][0].set;
+    expect(setArg).not.toHaveProperty('riser_draft');
+    expect(setArg).not.toHaveProperty('riser_draft_step');
+    expect(setArg).not.toHaveProperty('draft_last_updated');
   });
 });
 

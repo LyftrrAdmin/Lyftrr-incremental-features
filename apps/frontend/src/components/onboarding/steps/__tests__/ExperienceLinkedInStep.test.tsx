@@ -29,9 +29,11 @@ describe('ExperienceLinkedInStep', () => {
     ));
   });
 
-  it('years_experience input has min=0 attribute (prevents negative via HTML)', () => {
+  it('years_experience is a select offering the canonical experience bands', () => {
     render(<ExperienceLinkedInStep onComplete={vi.fn()} onBack={vi.fn()} />);
-    const yearsInput = screen.getByLabelText(/years.*experience/i) as HTMLInputElement;
-    expect(yearsInput.min).toBe('0');
+    const select = screen.getByLabelText(/years.*experience/i) as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    const optionValues = Array.from(select.options).map((o) => o.value);
+    expect(optionValues).toEqual(['0-2', '3-5', '6-10', '10-15', '15+']);
   });
 });

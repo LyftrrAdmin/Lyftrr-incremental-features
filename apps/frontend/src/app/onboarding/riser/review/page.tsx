@@ -6,7 +6,8 @@ import { useAuth, useSession } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
-import { SKILLS } from '@lyftrr/constants';
+import { authedFetch } from '@/lib/authed-fetch';
+import { PRIVACY_NOTICE_VERSION, SKILLS } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown>, path: undefined as string | undefined };
@@ -43,20 +44,16 @@ export default function RiserReviewPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const token = await getToken();
-      const authHeader = { Authorization: `Bearer ${token}` };
-
-      // Record consent before completing onboarding (required by backend)
-      await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+      await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-        body: JSON.stringify({ userId }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({privacyNoticeVersion: PRIVACY_NOTICE_VERSION,}),
       });
 
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-        body: JSON.stringify({ path: path ?? 'riser', userId, riserData }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: path ?? 'riser', riserData }),
       });
       if (!res.ok) throw new Error('Submission failed');
       // Reload Clerk session so the updated onboardingComplete=true public
@@ -145,7 +142,7 @@ export default function RiserReviewPage() {
                   </div>
                   <div>
                     <p className="text-[11px] text-zinc-600 uppercase tracking-wider mb-0.5">Experience</p>
-                    <p className="text-white font-medium">{(riserData.years_experience_label as string) ?? '—'} yrs</p>
+                    <p className="text-white font-medium">{(riserData.years_experience as string) ?? '—'} yrs</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-zinc-600 uppercase tracking-wider mb-0.5">Target Role</p>
