@@ -9,12 +9,14 @@ import { useForm } from 'react-hook-form';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { authedFetch } from '@/lib/authed-fetch';
+import { EXPERIENCE_BANDS, type ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const EXP_OPTIONS = ['0–2', '3–5', '6–10', '10–15', '15+'] as const;
+const EXP_OPTIONS = EXPERIENCE_BANDS;
 const TIMELINE_OPTIONS = ['1–3 years', '3–5 years', '5+ years'] as const;
 
 type ParseResumeResponse = {
@@ -33,10 +35,10 @@ type ParseResumeResponse = {
 };
 
 function mapYearsToExpLabel(years: number): (typeof EXP_OPTIONS)[number] | null {
-  if (years <= 2) return '0–2';
-  if (years <= 5) return '3–5';
-  if (years <= 10) return '6–10';
-  if (years <= 15) return '10–15';
+  if (years <= 2) return '0-2';
+  if (years <= 5) return '3-5';
+  if (years <= 10) return '6-10';
+  if (years <= 15) return '10-15';
   return '15+';
 }
 
@@ -91,11 +93,12 @@ export default function RiserStep1Page() {
     },
   });
 
+
   const currentRoleValue = watch('current_role');
   const currentCompanyValue = watch('current_company');
 
-  const [selectedExp, setSelectedExp] = useState<string>(
-    (state.riserData?.years_experience_label as string) ?? '6–10',
+  const [selectedExp, setSelectedExp] = useState<ExperienceBand>(
+    (state.riserData?.years_experience as ExperienceBand) ?? '6-10',
   );
   const [selectedTimeline, setSelectedTimeline] = useState<string>(
     (state.riserData?.target_timeline as string) ?? '1–3 years',
@@ -154,24 +157,23 @@ export default function RiserStep1Page() {
     [getValues, reset, store],
   );
 
-  async function requestResumeParse(file: File, token: string) {
+  async function requestResumeParse(file: File) {
     const formData = new FormData();
     formData.append('resume', file);
-    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, {
+    const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {},
       body: formData,
     });
     const data = (await res.json().catch(() => ({}))) as ParseResumeResponse;
     return { res, data };
   }
 
-  async function ensureOnboardingConsent(clerkUserId: string): Promise<boolean> {
-    const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+  async function ensureOnboardingConsent(): Promise<boolean> {
+    const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        userId: clerkUserId,
         privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
       }),
     });
@@ -190,12 +192,12 @@ export default function RiserStep1Page() {
         return;
       }
 
-      let { res, data } = await requestResumeParse(file, token);
+      let { res, data } = await requestResumeParse(file);
 
       if (res.status === 403 && data.error === 'consent_required' && userId) {
-        const consented = await ensureOnboardingConsent(userId);
+        const consented = await ensureOnboardingConsent();
         if (consented) {
-          ({ res, data } = await requestResumeParse(file, token));
+          ({ res, data } = await requestResumeParse(file));
         }
       }
 
@@ -224,9 +226,9 @@ export default function RiserStep1Page() {
     if (company && !getValues('current_company')) {
       setValue('current_company', company);
     }
-    const exp = state.riserData?.years_experience_label as string | undefined;
+    const exp = state.riserData?.years_experience as string | undefined;
     if (exp && EXP_OPTIONS.includes(exp as (typeof EXP_OPTIONS)[number])) {
-      setSelectedExp(exp);
+      setSelectedExp(exp as ExperienceBand);
     }
   }, [state.riserData, getValues, setValue]);
 
@@ -237,7 +239,7 @@ export default function RiserStep1Page() {
       current_company: exploring ? undefined : data.current_company.trim() || undefined,
       target_role: exploring ? 'Exploring' : data.target_role,
       career_ambition: data.career_ambition,
-      years_experience_label: selectedExp,
+      years_experience: selectedExp,
       target_timeline: selectedTimeline,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 1, {

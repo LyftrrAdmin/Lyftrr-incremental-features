@@ -2,6 +2,14 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
+export const experienceBandEnum = pgEnum('experience_band', [
+  '0-2',
+  '3-5',
+  '6-10',
+  '10-15',
+  '15+',
+]);
+
 export const sessionStatusEnum = pgEnum('session_status', [
   'PENDING',
   'ACCEPTED',

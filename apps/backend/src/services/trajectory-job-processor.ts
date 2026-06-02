@@ -281,6 +281,25 @@ async function fetchRefinedTrajectoryFromAi(
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
   if (!base || !key) return null;
+
+  // Inject custom stage names (present in stageOrder but not in DB) as stub stages
+  // so the AI's title_to_stage lookup finds them without requiring AI-layer changes.
+  const existingNames = new Set(
+    current.stages.map((s) => s.name.trim().toLowerCase()),
+  );
+  const augmentedStages: AiStageRow[] = [...current.stages];
+  for (const stageName of refinement?.stageOrder ?? []) {
+    if (stageName && !existingNames.has(stageName.trim().toLowerCase())) {
+      augmentedStages.push({
+        number: augmentedStages.length + 1,
+        name: stageName.trim(),
+        timelineLabel: '',
+        milestones: [],
+        skills: [],
+      });
+    }
+  }
+
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
   try {
@@ -298,7 +317,7 @@ async function fetchRefinedTrajectoryFromAi(
         currentTrajectory: {
           catalogTrajectoryId: current.catalogTrajectoryId,
           detailsCache: current.detailsCache,
-          stages: current.stages,
+          stages: augmentedStages,
         },
       }),
       signal: ctrl.signal,

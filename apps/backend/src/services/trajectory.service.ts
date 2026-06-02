@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { EXPERIENCE_BAND_YEARS, type ExperienceBand } from '@lyftrr/types';
 import { getDb } from '../db';
 import {
   legacyTrajectories,
@@ -69,10 +70,13 @@ export async function loadProfileSnapshot(userId: string) {
     };
   }
   const sk = (p.skills as string[] | null) ?? [];
+  // AI contract is numeric: convert the canonical band → representative int here,
+  // at the BFF boundary, so the worker/Python payload stays unchanged.
+  const band = p.years_experience as ExperienceBand | null;
   return {
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
-    years_experience: p.years_experience ?? 0,
+    years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
@@ -540,12 +544,18 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
           },
-          skillProgress: skillProgress.slice(0, 3),
-          thisWeekActions: thisWeekActions.slice(0, 3),
+          skillProgress: isGated ? [] : skillProgress.slice(0, 3),
+          thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
-          stages: stageDtos.map(({ _stagePct: _a, ...rest }) => rest),
+          // Discover (free) gets stage shells only — name, timeline, milestone
+          // count — so W11 renders. Milestone/skill details are the paid
+          // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
+          // arrays.
+          stages: stageDtos.map(({ _stagePct: _a, ...rest }) =>
+            isGated ? { ...rest, milestones: [], skills: [] } : rest,
+          ),
           detailedInsights:
             isGated || (skillGaps.length === 0 && yearByYear.length === 0)
               ? undefined

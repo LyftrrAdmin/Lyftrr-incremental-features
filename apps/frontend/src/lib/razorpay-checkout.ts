@@ -121,12 +121,27 @@ export async function createSubscription(
   return res.json() as Promise<{ subscriptionId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }>;
 }
 
+export interface PlanStatus {
+  plan: string;
+  active: { planSlug: string; periodStart: string; periodEnd: string } | null;
+  queued: { planSlug: string; periodStart: string; periodEnd: string } | null;
+}
+
+export async function fetchMyPlanStatus(sessionToken: string): Promise<PlanStatus> {
+  const apiUrl = config.NEXT_PUBLIC_API_URL;
+  const res = await fetch(`${apiUrl}/api/payments/my-plan-status`, {
+    headers: { Authorization: `Bearer ${sessionToken}` },
+  });
+  if (!res.ok) throw new Error('failed_to_fetch_plan_status');
+  return res.json() as Promise<PlanStatus>;
+}
+
 export async function createOrder(
   planSlug: string,
   userId: string,
   sessionToken?: string,
   promoCode?: string,
-): Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }> {
+): Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number; isStacked: boolean; activeUntil: string | null; stackedPeriodStart: string | null; stackedPeriodEnd: string | null }> {
   const apiUrl = config.NEXT_PUBLIC_API_URL;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
@@ -142,7 +157,7 @@ export async function createOrder(
     throw new Error(err.error ?? 'order_creation_failed');
   }
 
-  return res.json() as Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number }>;
+  return res.json() as Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number; isStacked: boolean; activeUntil: string | null; stackedPeriodStart: string | null; stackedPeriodEnd: string | null }>;
 }
 
 export async function openOrderCheckout(opts: OrderCheckoutOptions): Promise<void> {
@@ -171,7 +186,7 @@ export async function verifyPayment(
   razorpay_order_id: string,
   razorpay_payment_id: string,
   razorpay_signature: string,
-): Promise<{ ok: boolean; planSlug: string }> {
+): Promise<{ ok: boolean; planSlug: string; isStacked: boolean; activeUntil: string | null; stackedPeriodStart: string | null; stackedPeriodEnd: string | null }> {
   const apiUrl = config.NEXT_PUBLIC_API_URL;
   const res = await fetch(`${apiUrl}/api/payments/verify-payment`, {
     method:  'POST',
@@ -184,7 +199,7 @@ export async function verifyPayment(
     throw new Error(err.error ?? 'verification_failed');
   }
 
-  return res.json() as Promise<{ ok: boolean; planSlug: string }>;
+  return res.json() as Promise<{ ok: boolean; planSlug: string; isStacked: boolean; activeUntil: string | null; stackedPeriodStart: string | null; stackedPeriodEnd: string | null }>;
 }
 
 // Polls until the webhook has upgraded users.plan (status = 'active').

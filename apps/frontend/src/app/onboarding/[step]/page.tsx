@@ -19,6 +19,7 @@ import { BioStep } from '@/components/onboarding/steps/BioStep';
 import { SummaryStep } from '@/components/onboarding/steps/SummaryStep';
 import type { RiserStepData, LifterStepData, ServiceOfferingInput, OnboardingPath } from '@lyftrr/types';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { authedFetch } from '@/lib/authed-fetch';
 
 function draftStep(step: number): 1 | 2 | 3 {
   if (step <= 3) return 1;
@@ -143,7 +144,7 @@ export default function OnboardingStepPage() {
             lifterData={lifterData}
             onBack={() => goBack(5)}
             onConfirm={async () => {
-              const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+              const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path, userId, ...riserData }),
@@ -257,7 +258,7 @@ export default function OnboardingStepPage() {
             lifterData={lifterData}
             onBack={() => goBack(8)}
             onConfirm={async () => {
-              const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+              const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path, userId, ...lifterData }),

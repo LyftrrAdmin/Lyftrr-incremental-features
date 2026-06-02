@@ -5,13 +5,14 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import type { ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const EXP_OPTIONS = ['3-5', '6-10', '10-15', '15+'] as const;
-const YOE_MAP: Record<string, number> = { '3-5': 4, '6-10': 8, '10-15': 12, '15+': 15 };
+// Lifters require min. 3 years — intentionally omits the '0-2' canonical band.
+const EXP_OPTIONS = ['3-5', '6-10', '10-15', '15+'] as const satisfies readonly ExperienceBand[];
 const PRESET_CERTS = ['PMP', 'AWS', 'CKA'] as const;
 
 interface Step1Form {
@@ -39,7 +40,7 @@ export default function LifterStep1Page() {
     },
   });
 
-  const [selectedExp, setSelectedExp] = useState<string>('10-15');
+  const [selectedExp, setSelectedExp] = useState<ExperienceBand>('10-15');
   const [certs, setCerts] = useState<string[]>([]);
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
@@ -63,7 +64,7 @@ export default function LifterStep1Page() {
     store.updateLifterData({
       current_role: data.current_role,
       current_company: data.current_company || undefined,
-      years_experience: YOE_MAP[selectedExp],
+      years_experience: selectedExp,
       key_achievements: data.key_achievements,
       certifications: certs.map((name) => ({ name })),
     } as Parameters<typeof store.updateLifterData>[0]);

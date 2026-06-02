@@ -3,11 +3,12 @@
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 // eslint-disable-next-line no-restricted-imports
-import { useAuth, useUser } from '@clerk/nextjs';
+import { useUser } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { config } from '@/config';
 import { getDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
+import { authedFetch } from '@/lib/authed-fetch';
 import type { OnboardingPath, PlanTier } from '@lyftrr/types';
 
 const ROLE_ENUM_MAP: Record<string, 'RISER' | 'LIFTER' | 'BOTH'> = {
@@ -61,7 +62,6 @@ const ROLES = [
 
 export default function RolePage() {
   const { store, userId } = useHydrateOnboardingStore();
-  const { getToken } = useAuth();
   const { user } = useUser();
   const router = useRouter();
   const [isPersisting, setIsPersisting] = useState(false);
@@ -105,15 +105,9 @@ export default function RolePage() {
     const path: OnboardingPath = role.id === 'both' ? 'both_riser_phase' : role.id;
 
     try {
-      const token = await getToken();
-      if (!token) throw new Error('No auth token available');
-
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/users/${userId}/role`, {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/role`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: ROLE_ENUM_MAP[path] }),
       });
 

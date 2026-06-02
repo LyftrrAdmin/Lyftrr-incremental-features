@@ -1,6 +1,12 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
-import { and, eq } from 'drizzle-orm';
+
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
+}
+import { and, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
 import { plans, promoCodes, subscriptionRecords, users } from '../db/schema';
@@ -95,7 +101,7 @@ paymentsRouter.post('/invalidate-plans-cache', async (_req, res) => {
 
 // GET /api/payments/validate-promo?code=LAUNCH20&planSlug=rise-monthly
 // Returns discount info for a promo code without consuming it.
-paymentsRouter.get('/validate-promo', async (req, res) => {
+paymentsRouter.get('/validate-promo', asyncRoute(async (req, res) => {
   const code = (req.query['code'] as string | undefined)?.toUpperCase();
   const planSlug = req.query['planSlug'] as string | undefined;
 
@@ -143,12 +149,12 @@ paymentsRouter.get('/validate-promo', async (req, res) => {
     finalPriceInr:  Math.max(0, basePrice - discountInr),
     description:    promo.description,
   });
-});
+}));
 
 // POST /api/payments/create-subscription
 // Creates a Razorpay subscription for a paid plan and records intent in DB.
 // Discover plan is free — no Razorpay call needed.
-paymentsRouter.post('/create-subscription', async (req, res) => {
+paymentsRouter.post('/create-subscription', asyncRoute(async (req, res) => {
   const { userId, planSlug, promoCode } = req.body as {
     userId: string;
     planSlug: string;
@@ -313,13 +319,13 @@ paymentsRouter.post('/create-subscription', async (req, res) => {
     console.error('[payments] create-subscription error', err);
     res.status(500).json({ error: 'subscription_creation_failed' });
   }
-});
+}));
 
 // GET /api/payments/subscription-status/:subscriptionId
 // Polled by the frontend after payment success to detect when the webhook has
 // upgraded users.plan. Returns the current status and the user's plan tier.
-paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
-  const { subscriptionId } = req.params;
+paymentsRouter.get('/subscription-status/:subscriptionId', asyncRoute(async (req, res) => {
+  const subscriptionId = req.params['subscriptionId'] as string;
 
   const db = getDb();
   const [record] = await db
@@ -349,12 +355,12 @@ paymentsRouter.get('/subscription-status/:subscriptionId', async (req, res) => {
     userPlan:    user?.plan ?? 'discover',
     isActive:    record.status === 'active',
   });
-});
+}));
 
 // POST /api/payments/create-order
 // Creates a Razorpay Order (one-time, prepaid). User is charged the full plan
 // amount upfront — no UPI mandate / ₹5 auth charge.
-paymentsRouter.post('/create-order', async (req, res) => {
+paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
   const { userId, planSlug, promoCode } = req.body as {
     userId: string;
     planSlug: string;
@@ -395,6 +401,38 @@ paymentsRouter.post('/create-order', async (req, res) => {
 
   try {
     const rzp = getRazorpay();
+    const now = new Date();
+
+    // Cancel all stale 'created' orders so only one pending order exists at a time.
+    const pendingOrders = await db
+      .select()
+      .from(subscriptionRecords)
+      .where(and(eq(subscriptionRecords.user_id, user.id), eq(subscriptionRecords.status, 'created')));
+
+    for (const stale of pendingOrders) {
+      await db
+        .update(subscriptionRecords)
+        .set({ status: 'cancelled', updated_at: now })
+        .where(eq(subscriptionRecords.id, stale.id));
+    }
+
+    // Detect an active period — if one exists, stack the new order after it.
+    const [activeRecord] = await db
+      .select()
+      .from(subscriptionRecords)
+      .where(
+        and(
+          eq(subscriptionRecords.user_id, user.id),
+          eq(subscriptionRecords.status, 'active'),
+          gt(subscriptionRecords.current_period_end, now),
+        ),
+      )
+      .limit(1);
+
+    const isStacked = !!activeRecord;
+    const periodDays = planSlug.endsWith('-yearly') ? 365 : 30;
+    const periodStart = isStacked ? activeRecord.current_period_end! : now;
+    const periodEnd = new Date(periodStart.getTime() + periodDays * 24 * 60 * 60 * 1000);
 
     // Apply promo if provided
     let discountAppliedInr: number | undefined;
@@ -408,7 +446,6 @@ paymentsRouter.post('/create-order', async (req, res) => {
         .where(and(eq(promoCodes.code, normalised), eq(promoCodes.is_active, true)))
         .limit(1);
 
-      const now = new Date();
       const isValid = promo &&
         (!promo.valid_from || promo.valid_from <= now) &&
         (!promo.valid_until || promo.valid_until >= now) &&
@@ -425,10 +462,6 @@ paymentsRouter.post('/create-order', async (req, res) => {
       }
     }
 
-    const periodDays = planSlug.endsWith('-yearly') ? 365 : 30;
-    const now = new Date();
-    const periodEnd = new Date(now.getTime() + periodDays * 24 * 60 * 60 * 1000);
-
     const order = await rzp.orders.create({
       amount:   finalAmountInr * 100,
       currency: 'INR',
@@ -443,32 +476,36 @@ paymentsRouter.post('/create-order', async (req, res) => {
       status:                   'created',
       promo_code:               validatedPromoCode,
       discount_applied_inr:     discountAppliedInr,
-      guarantee_start_at:       now,
-      current_period_start:     now,
+      guarantee_start_at:       isStacked ? null : now,
+      current_period_start:     periodStart,
       current_period_end:       periodEnd,
     }).returning({ id: subscriptionRecords.id });
 
     businessLogger(req)?.info({
       event: 'payments.order_intent_created',
-      planSlug, userId, orderId: order.id, recordId: record.id,
+      planSlug, userId, orderId: order.id, recordId: record.id, isStacked,
     });
 
     res.json({
-      orderId:         order.id,
-      razorpayKeyId:   config.RAZORPAY_KEY_ID,
-      planDisplayName: plan.display_name,
-      priceInr:        finalAmountInr,
+      orderId:          order.id,
+      razorpayKeyId:    config.RAZORPAY_KEY_ID,
+      planDisplayName:  plan.display_name,
+      priceInr:         finalAmountInr,
+      isStacked,
+      activeUntil:      isStacked ? activeRecord.current_period_end : null,
+      stackedPeriodStart: isStacked ? periodStart : null,
+      stackedPeriodEnd:   isStacked ? periodEnd : null,
     });
   } catch (err) {
     console.error('[payments] create-order error', err);
     res.status(500).json({ error: 'order_creation_failed' });
   }
-});
+}));
 
 // POST /api/payments/verify-payment
 // Called by frontend after Razorpay order payment success.
 // Verifies HMAC signature, activates the plan, and updates the DB.
-paymentsRouter.post('/verify-payment', async (req, res) => {
+paymentsRouter.post('/verify-payment', asyncRoute(async (req, res) => {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as {
     razorpay_order_id: string;
     razorpay_payment_id: string;
@@ -509,26 +546,104 @@ paymentsRouter.post('/verify-payment', async (req, res) => {
   }
 
   try {
+    const verifiedAt = new Date();
+
+    // If period starts in the future this is a stacked order — mark queued, don't touch users.plan.
+    const isStacked = !!(record.current_period_start && record.current_period_start > verifiedAt);
+    const newStatus = isStacked ? 'queued' : 'active';
+
     await db.update(subscriptionRecords)
-      .set({ status: 'active', updated_at: new Date() })
+      .set({ status: newStatus, updated_at: verifiedAt })
       .where(eq(subscriptionRecords.id, record.id));
 
-    await db.update(users)
-      .set({ plan: toBaseTier(record.plan_slug), updated_at: new Date() })
-      .where(eq(users.id, record.user_id));
+    if (!isStacked) {
+      await db.update(users)
+        .set({ plan: toBaseTier(record.plan_slug), updated_at: verifiedAt })
+        .where(eq(users.id, record.user_id));
+    }
 
     businessLogger(req)?.info({
       event: 'payments.order_verified',
       orderId: razorpay_order_id, paymentId: razorpay_payment_id,
-      planSlug: record.plan_slug, userId: record.user_id,
+      planSlug: record.plan_slug, userId: record.user_id, isStacked,
     });
 
-    res.json({ ok: true, planSlug: record.plan_slug });
+    res.json({
+      ok:                true,
+      planSlug:          record.plan_slug,
+      isStacked,
+      activeUntil:       isStacked ? record.current_period_start : record.current_period_end,
+      stackedPeriodStart: isStacked ? record.current_period_start : null,
+      stackedPeriodEnd:   isStacked ? record.current_period_end : null,
+    });
   } catch (err) {
     console.error('[payments] verify-payment error', err);
     res.status(500).json({ error: 'verification_failed' });
   }
-});
+}));
+
+// GET /api/payments/my-plan-status
+// Returns the authenticated user's current active plan and any queued (stacked) plan.
+// Used by pricing page to show plan state and stack info.
+paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const secret = process.env['CLERK_SECRET_KEY'];
+  if (!secret) { res.status(500).json({ error: 'server_misconfigured' }); return; }
+
+  let clerkUserId: string;
+  try {
+    const { verifyToken } = await import('@clerk/backend');
+    const payload = await verifyToken(token, { secretKey: secret });
+    clerkUserId = payload.sub;
+  } catch {
+    res.status(401).json({ error: 'invalid_token' });
+    return;
+  }
+
+  const db = getDb();
+  const [user] = await db.select().from(users).where(eq(users.clerk_id, clerkUserId)).limit(1);
+  if (!user) { res.status(404).json({ error: 'user_not_found' }); return; }
+
+  const now = new Date();
+
+  const [activeRecord] = await db
+    .select()
+    .from(subscriptionRecords)
+    .where(and(
+      eq(subscriptionRecords.user_id, user.id),
+      eq(subscriptionRecords.status, 'active'),
+      gt(subscriptionRecords.current_period_end, now),
+    ))
+    .limit(1);
+
+  const [queuedRecord] = await db
+    .select()
+    .from(subscriptionRecords)
+    .where(and(
+      eq(subscriptionRecords.user_id, user.id),
+      eq(subscriptionRecords.status, 'queued'),
+    ))
+    .limit(1);
+
+  res.json({
+    plan:        user.plan,
+    active: activeRecord ? {
+      planSlug:    activeRecord.plan_slug,
+      periodStart: activeRecord.current_period_start,
+      periodEnd:   activeRecord.current_period_end,
+    } : null,
+    queued: queuedRecord ? {
+      planSlug:    queuedRecord.plan_slug,
+      periodStart: queuedRecord.current_period_start,
+      periodEnd:   queuedRecord.current_period_end,
+    } : null,
+  });
+}));
 
 // ---------------------------------------------------------------------------
 // Admin endpoints — protected by Clerk JWT with privateMetadata.role === 'admin'
@@ -538,7 +653,7 @@ paymentsRouter.post('/verify-payment', async (req, res) => {
 // POST /api/payments/admin/promo-codes
 // Creates a new promo code. At least one discount field is required.
 // Body: { code, description?, discount_pct?, discount_flat_inr?, max_uses?, valid_from?, valid_until? }
-paymentsRouter.post('/admin/promo-codes', async (req, res) => {
+paymentsRouter.post('/admin/promo-codes', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
 
   const {
@@ -598,22 +713,22 @@ paymentsRouter.post('/admin/promo-codes', async (req, res) => {
     console.error('[payments] admin/promo-codes error', err);
     res.status(500).json({ error: 'internal_error' });
   }
-});
+}));
 
 // GET /api/payments/admin/promo-codes
 // Lists all promo codes (active and inactive).
-paymentsRouter.get('/admin/promo-codes', async (req, res) => {
+paymentsRouter.get('/admin/promo-codes', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
   const db = getDb();
   const all = await db.select().from(promoCodes).orderBy(promoCodes.created_at);
   res.json({ promoCodes: all });
-});
+}));
 
 // PATCH /api/payments/admin/promo-codes/:code/deactivate
 // Soft-disables a promo code without deleting it.
-paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => {
+paymentsRouter.patch('/admin/promo-codes/:code/deactivate', asyncRoute(async (req, res) => {
   if (!await requireAdmin(req, res)) return;
-  const code = req.params['code']!.toUpperCase();
+  const code = (req.params['code'] as string).toUpperCase();
   const db = getDb();
   const [updated] = await db
     .update(promoCodes)
@@ -626,4 +741,4 @@ paymentsRouter.patch('/admin/promo-codes/:code/deactivate', async (req, res) => 
     return;
   }
   res.json({ ok: true, code: updated.code, is_active: false });
-});
+}));

@@ -272,8 +272,10 @@ function getVertexModel() {
   cachedVertexModel = vertex.getGenerativeModel({
     model: DEFAULT_VERTEX_MODEL,
     generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 1024,
+      // Small non-zero temperature: at 0, gemini-2.0-flash occasionally enters
+      // a degenerate repetition loop on structured output and hits MAX_TOKENS.
+      temperature: 0.1,
+      maxOutputTokens: 4096,
       responseMimeType: 'application/json',
       responseSchema: VERTEX_RESPONSE_SCHEMA,
     },
@@ -281,8 +283,17 @@ function getVertexModel() {
 Return only JSON that matches the schema.
 Do not invent facts.
 If a value is not clearly supported, return null or [].
-Only include skills explicitly evidenced in the resume.
-Prefer concise role, company, industry, and professional function names.`,
+
+Tie-breaking rules (to make output stable across runs):
+- current_role / current_company: prefer the most recent paid or full-time formal role. If the candidate is currently a full-time student with no paid employment, set current_role to "Student" and current_company to the education institution. Volunteer, part-time, club, or unpaid roles only count when there is no paid employment.
+- years_experience: count only paid, professional, full-time-equivalent work. Volunteering, part-time student jobs, internships, and unpaid roles do not count. If unsure, return 0.
+- industry: use a single canonical name without subcategories or ampersands (e.g., "Sports", not "Sports & Recreation"; "Healthcare", not "Healthcare & Wellness").
+- professional_function: use a single canonical name (e.g., "Customer Service", "Software Engineering", "Marketing").
+
+Output limits:
+- Return at most 12 skills.
+- Keep each text field under 80 characters.
+- Only include skills explicitly evidenced in the resume.`,
   });
 
   return cachedVertexModel;
@@ -322,6 +333,7 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise
 
 async function callVertexForStructuredFields(resumeText: string) {
   let responseText = '';
+  let finishReason: string | undefined;
 
   try {
     const result = await withTimeout(
@@ -348,13 +360,31 @@ async function callVertexForStructuredFields(resumeText: string) {
       VERTEX_TIMEOUT_MS
     );
 
-    responseText = (result.response.candidates?.[0]?.content?.parts ?? [])
+    const candidate = result.response.candidates?.[0];
+    finishReason = candidate?.finishReason;
+
+    responseText = (candidate?.content?.parts ?? [])
       .map((part) => part.text ?? '')
       .join('')
       .trim();
 
+    // Vertex may set finishReason to MAX_TOKENS, SAFETY, RECITATION, or OTHER
+    // when generation didn't complete normally. In those cases the payload is
+    // partial or empty, so JSON.parse would fail with a confusing SyntaxError.
+    if (finishReason && finishReason !== 'STOP') {
+      throw new ResumeParseUnavailableError(
+        `Vertex did not complete normally (finishReason=${finishReason}).`,
+        undefined,
+        { finishReason, responsePreview: responseText.slice(0, 1000) }
+      );
+    }
+
     if (!responseText) {
-      throw new ResumeParseUnavailableError('Vertex returned an empty response.');
+      throw new ResumeParseUnavailableError(
+        'Vertex returned an empty response.',
+        undefined,
+        { finishReason }
+      );
     }
 
     const parsedJson = JSON.parse(extractJsonPayload(responseText)) as unknown;
@@ -368,6 +398,7 @@ async function callVertexForStructuredFields(resumeText: string) {
         'Vertex returned an invalid structured response.',
         error,
         {
+          finishReason,
           validationIssues: error instanceof z.ZodError ? error.issues : undefined,
           responsePreview: responseText.slice(0, 1000),
         }
@@ -377,6 +408,7 @@ async function callVertexForStructuredFields(resumeText: string) {
       'Vertex resume parsing failed.',
       error,
       {
+        finishReason,
         responsePreview: responseText.slice(0, 1000),
         upstream: summarizeUnknownError(error),
       }
@@ -395,17 +427,6 @@ function normalizeStructuredResumeData(
     industry: normalizeOptionalText(parsed.industry, 100),
     professional_function: normalizeOptionalText(parsed.professional_function, 100),
   };
-}
-
-function hasMeaningfulParsedData(parsed: NormalizedResumeFields): boolean {
-  return Boolean(
-    parsed.current_role ||
-    parsed.current_company ||
-    parsed.years_experience !== null ||
-    parsed.current_skills.length > 0 ||
-    parsed.industry ||
-    parsed.professional_function
-  );
 }
 
 export async function parseResumeFile(input: ResumeUploadInput): Promise<ResumeParseResult> {
@@ -427,9 +448,6 @@ export async function parseResumeFile(input: ResumeUploadInput): Promise<ResumeP
 
   const parsed = await callVertexForStructuredFields(extractedText);
   const normalized = normalizeStructuredResumeData(parsed);
-  if (!hasMeaningfulParsedData(normalized)) {
-    throw new ResumeParseInputError('Could not identify useful details from the resume.');
-  }
 
   return {
     ...normalized,
@@ -443,7 +461,6 @@ export const __resumeParserInternals = {
   normalizeSkillKeys,
   extractJsonPayload,
   normalizeStructuredResumeData,
-  hasMeaningfulParsedData,
   initResumeSkillLookup,
   getSkillLookup,
 };

@@ -134,7 +134,10 @@ trajectoryRouter.get('/events', async (req, res) => {
   req.on('close', () => {
     clearInterval(ping);
     sub.off('message', onMessage);
-    void sub.unsubscribe(channel);
+    // disconnect() aborts the in-flight unsubscribe, rejecting it with
+    // "Connection is closed". Catch that so it isn't an unhandled rejection
+    // (which crashes the process on Node >=15).
+    sub.unsubscribe(channel).catch(() => {});
     sub.disconnect();
   });
 });
@@ -164,7 +167,10 @@ trajectoryRouter.get('/updates', async (req, res) => {
   req.on('close', () => {
     clearInterval(ping);
     sub.off('message', onMessage);
-    void sub.unsubscribe(channel);
+    // disconnect() aborts the in-flight unsubscribe, rejecting it with
+    // "Connection is closed". Catch that so it isn't an unhandled rejection
+    // (which crashes the process on Node >=15).
+    sub.unsubscribe(channel).catch(() => {});
     sub.disconnect();
   });
 });

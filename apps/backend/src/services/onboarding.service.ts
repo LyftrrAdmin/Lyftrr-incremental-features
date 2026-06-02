@@ -13,14 +13,14 @@ import {
   PROFILE_SKILLS_MIN,
   validateProfileSkillKeys,
 } from './skills-validation.service';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
+import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
 export { ConsentRequiredError };
 export { requireConsent };
 
 type RiserPersistenceInput = RiserStepData & {
-  years_experience?: number;
+  years_experience?: ExperienceBand;
   resume_parsed?: boolean;
   skills?: string[];
   current_skills?: string[];
@@ -107,9 +107,8 @@ export async function completeRiserOnboarding(
           professional_function: data.professional_function ?? null,
           resume_parsed: resumeParsed,
           skills: riserSkills,
-          riser_draft: null,
-          riser_draft_step: null,
-          draft_last_updated: null,
+          // Draft snapshot (riser_draft / riser_draft_step / draft_last_updated)
+          // is intentionally retained on completion for future reference.
         },
       });
 
@@ -174,9 +173,8 @@ export async function completeBothRiserPhase(
           professional_function: data.professional_function ?? null,
           resume_parsed: resumeParsed,
           skills: riserSkills,
-          riser_draft: null,
-          riser_draft_step: null,
-          draft_last_updated: null,
+          // Draft snapshot (riser_draft / riser_draft_step / draft_last_updated)
+          // is intentionally retained on completion for future reference.
         },
       });
 
@@ -268,9 +266,8 @@ export async function completeLifterOnboarding(
           expertise_areas: expertiseAreas,
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
-          lifter_draft: null,
-          lifter_draft_step: null,
-          draft_last_updated: null,
+          // Draft snapshot (lifter_draft / lifter_draft_step / draft_last_updated)
+          // is intentionally retained on completion for future reference.
         },
       });
 
