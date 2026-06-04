@@ -55,6 +55,7 @@ const dashPulseNudgeSchema = z
     title: z.string(),
     body: z.string(),
     tags: z.array(z.string()), // ["Industry Trend", "Relevant to You"]
+    blurred: z.boolean(), // discover: true — frontend renders blur + upgrade CTA
   })
   .nullable();
 
