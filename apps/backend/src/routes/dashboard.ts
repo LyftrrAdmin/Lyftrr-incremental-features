@@ -6,6 +6,7 @@ import {
 import { businessLogger } from '../lib/business-log';
 import { PLAN_LIMITS } from '@lyftrr/constants';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { getDashboardData } from '../services/dashboard.service';
 import type {
   DashboardGates,
   DashboardResponse,
@@ -74,18 +75,24 @@ dashboardRouter.get('/', async (req, res) => {
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
 
-  // Raw payloads (Lifter matching + Pulse content engines not built yet).
+  // Real, data-backed cards fetched in parallel: trajectory progress (1),
+  // ROI summary (4) and upcoming sessions (5).
+  const { trajectoryProgress, roiSummary, upcomingSessions } =
+    await getDashboardData(ctx.userId, plan);
+
+  // Placeholder payloads (Lifter matching + Pulse content engines not built
+  // yet; the activity model is also pending).
   const lifterRecs: LifterRec[] = [];
   const pulseNudge: PulseNudge = null;
 
   const body: DashboardResponse = {
     plan,
     gates: computeGates(plan),
-    trajectoryProgress: null,
+    trajectoryProgress,
     lifterRecs: gateLifterRecs(plan, lifterRecs),
     pulseNudge: gatePulseNudge(plan, pulseNudge),
-    roiSummary: null,
-    upcomingSessions: [],
+    roiSummary,
+    upcomingSessions,
     recentActivity: [],
   };
 

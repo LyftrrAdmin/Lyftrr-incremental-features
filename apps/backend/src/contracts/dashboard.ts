@@ -32,7 +32,8 @@ const dashTrajectorySchema = z
         id: z.string(),
         action: z.string(),
         detailLabel: z.string(), // "~2 hrs · Product Strategy"
-        completed: z.boolean(), // always false until completion is persisted
+        completed: z.boolean(), // true when a matching milestone is 'done'
+        completedAt: z.string().nullable(), // ISO; milestone.updated_at, null when not completed
       }),
     ),
     thisWeekActionsRefreshOn: z.string(), // ISO
