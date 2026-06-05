@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.services.query_normalize import augment_query_for_retrieval
 from app.services.trajectory_retrieval import (
     _industry_ilike_pattern,
     _merge_like_patterns,
@@ -16,6 +17,15 @@ from tests.conftest import FakeAsyncConn
 
 def test_industry_ilike_pattern_trims_and_wraps() -> None:
     assert _industry_ilike_pattern("  Technology  ") == "%Technology%"
+
+
+def test_augment_query_uses_taxonomy_aliases_not_hardcoded_lists() -> None:
+    fts_query, patterns = augment_query_for_retrieval("SDE-1 to Staff Engineer")
+    assert "SDE-1" in fts_query
+    assert any("Junior Software Engineer" in p for p in patterns)
+    assert any("Staff Engineer" in p or "Staff Software Engineer" in p for p in patterns)
+    joined = " ".join(patterns)
+    assert "SDE-2" not in joined or "SDE-1" in joined
 
 
 def test_merge_like_patterns_dedupes_and_skips_blanks() -> None:
@@ -48,7 +58,8 @@ async def test_fetch_trajectory_search_without_extra_patterns() -> None:
     assert "ILIKE ANY($2::text[])" in sql
     like_patterns = params[1]
     assert isinstance(like_patterns, list)
-    assert all("%software engineer%" in p.lower() or "software" in p.lower() for p in like_patterns)
+    assert like_patterns
+    assert like_patterns[0] == "%software engineer%"
 
 
 @pytest.mark.asyncio

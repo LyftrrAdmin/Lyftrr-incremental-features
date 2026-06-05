@@ -1,0 +1,154 @@
+{
+  "version": "1",
+  "tracks": [
+    {
+      "track_id": "product_ic_eng",
+      "display_name": "Product IC Engineering",
+      "industry": "Technology",
+      "function": "engineering",
+      "levels": [
+        {
+          "level_id": "product_ic_eng.sde_1",
+          "ordinal": 1,
+          "canonical_title": "Software Engineer I",
+          "aliases": [
+            "SDE-1", "SDE 1", "SDE1", "SDE I", "SDE-I", "sde1", "sd1", "sd e 1",
+            "Software Engineer I", "Junior Software Engineer", "Junior Engineer",
+            "Software Developer", "Entry Level", "New Grad", "L3", "Associate Software Engineer",
+            "Junior Developer", "Programmer Analyst", "Technology Analyst"
+          ]
+        },
+        {
+          "level_id": "product_ic_eng.sde_2",
+          "ordinal": 2,
+          "canonical_title": "Senior Software Engineer",
+          "aliases": [
+            "SDE-2", "SDE 2", "SDE2", "SDE II", "SDE-II", "sde2", "sd2",
+            "Software Engineer II", "Software Engineer III", "Senior Developer",
+            "Software Developer II", "Tech Lead (IC)", "Senior Software Engineer"
+          ]
+        },
+        {
+          "level_id": "product_ic_eng.sde_3",
+          "ordinal": 3,
+          "canonical_title": "Staff Engineer",
+          "aliases": [
+            "SDE-3", "SDE 3", "SDE3", "SDE III", "Staff Software Engineer",
+            "Staff Engineer", "Principal Engineer", "Senior Staff Engineer"
+          ]
+        },
+        {
+          "level_id": "product_ic_eng.sde_4",
+          "ordinal": 4,
+          "canonical_title": "Principal Engineer",
+          "aliases": [
+            "SDE-4", "SDE 4", "SDE4", "Distinguished Engineer", "Principal Software Engineer",
+            "Senior Staff Engineer", "Technical Architect", "Solution Architect", "System Architect"
+          ]
+        }
+      ]
+    },
+    {
+      "track_id": "engineering_management",
+      "display_name": "Engineering Management",
+      "industry": "Technology",
+      "function": "engineering",
+      "levels": [
+        {
+          "level_id": "engineering_management.em",
+          "ordinal": 1,
+          "canonical_title": "Engineering Manager",
+          "aliases": [
+            "EM", "Engineering Manager", "Software Development Manager", "Dev Manager",
+            "Software Engineering Manager", "Team Lead (with reports)", "Eng Manager"
+          ]
+        }
+      ]
+    },
+    {
+      "track_id": "product_management",
+      "display_name": "Product Management",
+      "industry": "Technology",
+      "function": "product",
+      "levels": [
+        {
+          "level_id": "product_management.pm",
+          "ordinal": 1,
+          "canonical_title": "Product Manager",
+          "aliases": [
+            "PM", "Product Manager", "Product Owner", "Technical Product Manager",
+            "APM", "Associate Product Manager", "Senior Product Manager"
+          ]
+        }
+      ]
+    },
+    {
+      "track_id": "program_management",
+      "display_name": "Program Management",
+      "industry": "Technology",
+      "function": "operations",
+      "levels": [
+        {
+          "level_id": "program_management.pmo",
+          "ordinal": 1,
+          "canonical_title": "Program Manager",
+          "aliases": [
+            "PMO", "Program Manager", "Program Owner", "Technical Program Manager", "TPM"
+          ]
+        }
+      ]
+    },
+    {
+      "track_id": "analytics_ic",
+      "display_name": "Analytics IC",
+      "industry": "Technology",
+      "function": "data",
+      "levels": [
+        {
+          "level_id": "analytics_ic.analyst",
+          "ordinal": 1,
+          "canonical_title": "Data Analyst",
+          "aliases": [
+            "Data Analyst", "Business Analyst (Analytics)", "BI Analyst",
+            "Analytics Associate", "MIS Analyst", "Reporting Analyst"
+          ]
+        },
+        {
+          "level_id": "analytics_ic.data_scientist",
+          "ordinal": 2,
+          "canonical_title": "Data Scientist",
+          "aliases": [
+            "Data Scientist", "ML Engineer (entry)", "Applied Scientist",
+            "Research Analyst (ML)", "Machine Learning Engineer"
+          ]
+        }
+      ]
+    },
+    {
+      "track_id": "it_services_ic",
+      "display_name": "IT Services IC",
+      "industry": "Information Technology",
+      "function": "engineering",
+      "levels": [
+        {
+          "level_id": "it_services_ic.systems_engineer",
+          "ordinal": 1,
+          "canonical_title": "Systems Engineer",
+          "aliases": [
+            "Systems Engineer", "IT Analyst", "Associate Software Engineer",
+            "Full Stack Developer", "Backend Engineer"
+          ]
+        },
+        {
+          "level_id": "it_services_ic.product_engineer",
+          "ordinal": 2,
+          "canonical_title": "Software Engineer",
+          "aliases": [
+            "Software Engineer", "Product Engineer", "Platform Engineer",
+            "Backend Engineer", "Full Stack Engineer", "Application Engineer"
+          ]
+        }
+      ]
+    }
+  ]
+}
