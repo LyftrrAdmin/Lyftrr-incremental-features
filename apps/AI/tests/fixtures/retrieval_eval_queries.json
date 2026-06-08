@@ -1,0 +1,58 @@
+[
+  {
+    "id": "vertical_sde1_to_sde3",
+    "current_role": "SDE-1",
+    "target_role": "SDE-3",
+    "expected_movement": "vertical",
+    "expected_transition_type": "vertical_growth",
+    "notes": "Same track, target ordinal higher — superset paths allowed"
+  },
+  {
+    "id": "vertical_sde1_to_staff",
+    "current_role": "Software Engineer I",
+    "target_role": "Staff Engineer",
+    "expected_movement": "vertical",
+    "expected_transition_type": "vertical_growth"
+  },
+  {
+    "id": "horizontal_sde_to_pm",
+    "current_role": "Senior Software Engineer",
+    "target_role": "Product Manager",
+    "expected_movement": "horizontal",
+    "expected_transition_type": "horizontal_pivot"
+  },
+  {
+    "id": "horizontal_sde_to_pmo",
+    "current_role": "Software Engineer",
+    "target_role": "Program Manager",
+    "expected_movement": "horizontal",
+    "expected_transition_type": "horizontal_pivot",
+    "must_not_match_level_id": "product_management.pm"
+  },
+  {
+    "id": "pm_vs_pmo_distinct",
+    "query": "Product Manager",
+    "must_resolve_level_id": "product_management.pm",
+    "must_not_resolve_level_id": "program_management.pmo"
+  },
+  {
+    "id": "ic_to_em",
+    "current_role": "SDE-2",
+    "target_role": "Engineering Manager",
+    "expected_movement": "horizontal",
+    "expected_transition_type": "ic_to_management"
+  },
+  {
+    "id": "lateral_same_level",
+    "current_role": "Senior Software Engineer",
+    "target_role": "Tech Lead (IC)",
+    "expected_movement": "lateral"
+  },
+  {
+    "id": "analyst_to_ds_vertical",
+    "current_role": "Data Analyst",
+    "target_role": "Data Scientist",
+    "expected_movement": "vertical",
+    "expected_transition_type": "vertical_growth"
+  }
+]

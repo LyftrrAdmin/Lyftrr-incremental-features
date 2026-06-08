@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY apps/AI/app ./app
 COPY apps/AI/scripts ./scripts
+COPY apps/AI/taxonomy ./taxonomy
 COPY apps/AI/sample_trajectories.json ./sample_trajectories.json
 COPY infra/sql ./migrations/sql
 
