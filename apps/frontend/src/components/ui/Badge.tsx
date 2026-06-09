@@ -20,7 +20,7 @@ export function Badge({ children, variant, className = '' }: BadgeProps) {
   return (
     <span
       className={[
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium',
+        'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium',
         variantClasses[variant],
         className,
       ].join(' ')}
