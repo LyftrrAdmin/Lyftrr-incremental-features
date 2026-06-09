@@ -1,8 +1,22 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
+import {
+  patchUserProfileRequestSchema,
+  userProfileResponseSchema,
+} from '../contracts/user-profile';
+import { sendValidationError } from '../lib/api-errors';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
+import {
+  getUserProfile,
+  patchUserProfile,
+  ProfileSkillValidationError,
+  RoleFieldForbiddenError,
+  UserProfileNotFoundError,
+} from '../services/user-profile.service';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -87,6 +101,96 @@ usersRouter.get('/me', asyncRoute(async (req, res) => {
       createdAt: s.created_at,
     })),
   });
+}));
+
+async function authOr401(req: Request, res: Response) {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+  return ctx;
+}
+
+function parseUserIdParam(req: Request, res: Response): string | null {
+  const parsed = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_user_id' });
+    return null;
+  }
+  return parsed.data;
+}
+
+// GET /api/users/:id/profile
+usersRouter.get('/:id/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = parseUserIdParam(req, res);
+  if (!userId) return;
+
+  if (ctx.userId !== userId) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+
+  const profile = await getUserProfile(userId);
+  if (!profile) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userProfileResponseSchema.safeParse(profile);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/:id/profile
+usersRouter.patch('/:id/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = parseUserIdParam(req, res);
+  if (!userId) return;
+
+  if (ctx.userId !== userId) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+
+  const parsed = patchUserProfileRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserProfile(userId, parsed.data);
+    const validated = userProfileResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserProfileNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    if (err instanceof ProfileSkillValidationError) {
+      sendValidationError(res, err.code, err.invalidKeys, 422);
+      return;
+    }
+    if (err instanceof RoleFieldForbiddenError) {
+      res.status(403).json({ error: 'forbidden_fields', fields: err.fields });
+      return;
+    }
+    throw err;
+  }
 }));
 
 // POST /api/users/:id/role
