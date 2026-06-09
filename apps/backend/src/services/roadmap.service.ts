@@ -1,0 +1,197 @@
+import { asc, eq } from 'drizzle-orm';
+import { getDb } from '../db';
+import {
+  careerTrajectories,
+  trajectoryMilestones,
+  trajectorySkills,
+  trajectoryStages,
+} from '../db/schema';
+import type { PlanSlug } from '../contracts/trajectory';
+import { planSlugSchema } from '../contracts/trajectory';
+import type { RoadmapResponse } from '../contracts/roadmap';
+import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+
+type TrajectoryRow = typeof careerTrajectories.$inferSelect;
+type StageRow = typeof trajectoryStages.$inferSelect;
+type MilestoneRow = typeof trajectoryMilestones.$inferSelect;
+type SkillRow = typeof trajectorySkills.$inferSelect;
+
+const emptySkillGaps = { have: [] as { name: string }[], need: [] as { name: string }[] };
+
+function formatMilestoneId(uuid: string): string {
+  return `ms_${uuid.replace(/-/g, '')}`;
+}
+
+type StageWithMeta = {
+  stage: StageRow;
+  pct: number;
+  status: 'completed' | 'active' | 'pending';
+};
+
+/** Derive sequential stage statuses from per-stage completion percentages. */
+export function deriveStageStatuses(
+  stagePcts: { stage: StageRow; pct: number }[],
+): StageWithMeta[] {
+  let activeAssigned = false;
+  return stagePcts.map(({ stage, pct }) => {
+    let status: StageWithMeta['status'];
+    if (pct >= 100) {
+      status = 'completed';
+    } else if (!activeAssigned) {
+      status = 'active';
+      activeAssigned = true;
+    } else {
+      status = 'pending';
+    }
+    return { stage, pct, status };
+  });
+}
+
+function mapStageMilestones(rows: MilestoneRow[]) {
+  return [...rows]
+    .sort((a, b) => a.milestone_order - b.milestone_order)
+    .map((m) => ({
+      id: formatMilestoneId(m.id),
+      name: m.name,
+      completionCriteria: m.description ?? '',
+      status: m.status,
+      completionPercent: m.completion_percent,
+      careerValueInr: m.career_value_inr,
+      completedAt: m.status === 'done' ? m.updated_at.toISOString() : null,
+    }));
+}
+
+/** Per-stage trajectory skills: acquired → have, pending → need. */
+export function mapStageSkillGaps(rows: SkillRow[]) {
+  const have: { name: string }[] = [];
+  const need: { name: string }[] = [];
+  const sorted = [...rows].sort(
+    (a, b) => a.created_at.getTime() - b.created_at.getTime(),
+  );
+  for (const s of sorted) {
+    const entry = { name: s.skill_name };
+    if (s.status === 'acquired') have.push(entry);
+    else need.push(entry);
+  }
+  return { have, need };
+}
+
+/** Pure builder — exported for unit tests. */
+export function buildRoadmapPayload(input: {
+  trajectory: TrajectoryRow;
+  stages: StageRow[];
+  milestones: MilestoneRow[];
+  skills: SkillRow[];
+  plan: PlanSlug;
+}): RoadmapResponse {
+  const { trajectory, stages, milestones, skills, plan } = input;
+  const isGated = plan === 'discover';
+
+  const milestonesByStage = new Map<string, MilestoneRow[]>();
+  for (const m of milestones) {
+    const arr = milestonesByStage.get(m.stage_id) ?? [];
+    arr.push(m);
+    milestonesByStage.set(m.stage_id, arr);
+  }
+
+  const skillsByStage = new Map<string, SkillRow[]>();
+  for (const s of skills) {
+    const arr = skillsByStage.get(s.stage_id) ?? [];
+    arr.push(s);
+    skillsByStage.set(s.stage_id, arr);
+  }
+
+  const stagePcts = stages.map((st) => ({
+    stage: st,
+    pct: stageCompletionPct(
+      (milestonesByStage.get(st.id) ?? []).map((m) => ({
+        status: m.status,
+        completionPercent: m.completion_percent,
+      })),
+    ),
+  }));
+
+  const stageEntries = deriveStageStatuses(stagePcts);
+  const current = stagePcts.find((s) => s.pct < 100) ?? stagePcts[stagePcts.length - 1]!;
+
+  const milestonesComplete = milestones.filter((m) => m.status === 'done').length;
+  const totalValueUnlockedInr = milestones
+    .filter((m) => m.status === 'done')
+    .reduce((sum, m) => sum + m.career_value_inr, 0);
+  const progressPct = trajectoryProgressPct(
+    stagePcts.map((s) => ({ milestoneCompletion: s.pct })),
+  );
+
+  const roadmapStages: RoadmapResponse['stages'] = stageEntries.map(
+    ({ stage, pct, status }) => ({
+      id: stage.id,
+      number: stage.stage_number,
+      name: stage.name,
+      timelineLabel: stage.timeline_label,
+      status,
+      stageCompletionPct: pct,
+      milestones: isGated
+        ? []
+        : mapStageMilestones(milestonesByStage.get(stage.id) ?? []),
+      skillGaps: isGated
+        ? emptySkillGaps
+        : mapStageSkillGaps(skillsByStage.get(stage.id) ?? []),
+    }),
+  );
+
+  return {
+    pathName: trajectory.path_name ?? '',
+    generatedAt: trajectory.generated_at?.toISOString() ?? null,
+    isGated,
+    summary: {
+      totalValueUnlockedInr,
+      milestonesComplete,
+      milestonesTotal: milestones.length,
+      currentStageNumber: current.stage.stage_number,
+      currentStageName: current.stage.name,
+      progressPct,
+      timeToNextStageLabel: '',
+    },
+    stages: roadmapStages,
+  };
+}
+
+export async function getRoadmap(
+  ctx: TrajectoryAuthContext,
+): Promise<RoadmapResponse | null> {
+  const db = getDb();
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+
+  const [rt] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+
+  if (!rt) return null;
+  if (rt.status !== 'ready' && rt.status !== 'generating') return null;
+  if (rt.status === 'generating' && !rt.selected_path_id) return null;
+
+  const [stages, milestones, skills] = await Promise.all([
+    db
+      .select()
+      .from(trajectoryStages)
+      .where(eq(trajectoryStages.trajectory_id, rt.id))
+      .orderBy(asc(trajectoryStages.stage_number)),
+    db
+      .select()
+      .from(trajectoryMilestones)
+      .where(eq(trajectoryMilestones.trajectory_id, rt.id))
+      .orderBy(asc(trajectoryMilestones.milestone_order)),
+    db
+      .select()
+      .from(trajectorySkills)
+      .where(eq(trajectorySkills.trajectory_id, rt.id)),
+  ]);
+
+  if (stages.length === 0) return null;
+
+  return buildRoadmapPayload({ trajectory: rt, stages, milestones, skills, plan });
+}

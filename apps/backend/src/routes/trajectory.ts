@@ -38,8 +38,11 @@ import {
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
+import { roadmapRouter } from './roadmap';
 
 export const trajectoryRouter = Router();
+
+trajectoryRouter.use('/roadmap', roadmapRouter);
 
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
