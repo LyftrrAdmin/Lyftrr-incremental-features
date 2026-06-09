@@ -83,6 +83,19 @@ export class ClerkAuthAdapter implements AuthAdapter {
     });
   }
 
+  async clearOnboardingComplete(userId: string): Promise<void> {
+    const clerk = await getClerkClient();
+    const clerkUser = await clerk.users.getUser(userId);
+    const { onboardingComplete: _removed, ...rest } = clerkUser.publicMetadata as Record<string, unknown> & {
+      onboardingComplete?: boolean;
+    };
+    await (clerk.users as unknown as {
+      updateUserMetadata: (id: string, params: { publicMetadata: Record<string, unknown> }) => Promise<void>
+    }).updateUserMetadata(clerkUser.id, {
+      publicMetadata: rest,
+    });
+  }
+
   async logAuthEvent(event: AuthEventPayload): Promise<void> {
     // Auth events are written to audit_logs via the webhook handler (session events)
     // or directly here for AUTH_FAILURE events caught at token verification time.

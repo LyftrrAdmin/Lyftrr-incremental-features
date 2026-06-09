@@ -17,6 +17,15 @@ import {
   RoleFieldForbiddenError,
   UserProfileNotFoundError,
 } from '../services/user-profile.service';
+import {
+  requireAdminUserReset,
+  requireSelfUserReset,
+} from '../lib/require-user-reset';
+import {
+  resetUserData,
+  resolveUserByIdentifier,
+  UserNotFoundForResetError,
+} from '../services/user-reset.service';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -101,6 +110,63 @@ usersRouter.get('/me', asyncRoute(async (req, res) => {
       createdAt: s.created_at,
     })),
   });
+}));
+
+// DELETE /api/users/me/reset — wipe all user-linked data; identity row kept (QA/dev).
+usersRouter.delete('/me/reset', asyncRoute(async (req, res) => {
+  const caller = await authenticateTrajectoryRequest(req);
+  if (!caller) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const auth = await requireSelfUserReset(req, res, caller.userId);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(getDb(), auth.userId, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// DELETE /api/users/:userId/reset — internal UUID or Clerk id; admin only.
+usersRouter.delete('/:userId/reset', asyncRoute(async (req, res) => {
+  const userIdParam = req.params['userId'];
+  if (typeof userIdParam !== 'string' || !userIdParam) {
+    res.status(400).json({ error: 'invalid_user_id' });
+    return;
+  }
+
+  const db = getDb();
+  const target = await resolveUserByIdentifier(db, userIdParam);
+  if (!target) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const auth = await requireAdminUserReset(req, res);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(db, target.id, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
 }));
 
 async function authOr401(req: Request, res: Response) {
