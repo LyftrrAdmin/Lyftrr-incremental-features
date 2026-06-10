@@ -5,6 +5,7 @@ import { Webhook } from 'svix';
 import { db } from '../../db';
 import * as schema from '../../db/schema';
 import { incomingRequestCorrelationId } from '../../lib/correlation-id';
+import { insertDefaultUserSettings } from '../../services/user-settings.service';
 
 export const clerkWebhookRouter = Router();
 
@@ -127,6 +128,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
           clerkUserId: data.id,
           internalUserId: newUser.id,
         });
+        await insertDefaultUserSettings(newUser.id);
         await insertAudit(db, {
           actor_user_id: newUser.id,
           action: 'USER_CREATED',
@@ -217,6 +219,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
             clerkUserId,
             internalUserId: newUser.id,
           });
+          await insertDefaultUserSettings(newUser.id);
           await insertAudit(db, {
             actor_user_id: newUser.id,
             action: 'USER_CREATED',

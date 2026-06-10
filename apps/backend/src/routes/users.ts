@@ -11,12 +11,21 @@ import { sendValidationError } from '../lib/api-errors';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import {
+  patchUserSettingsRequestSchema,
+  userSettingsResponseSchema,
+} from '../contracts/user-settings';
+import {
   getUserProfile,
   patchUserProfile,
   ProfileSkillValidationError,
   RoleFieldForbiddenError,
   UserProfileNotFoundError,
 } from '../services/user-profile.service';
+import {
+  getUserSettings,
+  patchUserSettings,
+  UserSettingsNotFoundError,
+} from '../services/user-settings.service';
 import {
   requireAdminUserReset,
   requireSelfUserReset,
@@ -253,6 +262,70 @@ usersRouter.patch('/:id/profile', asyncRoute(async (req, res) => {
     }
     if (err instanceof RoleFieldForbiddenError) {
       res.status(403).json({ error: 'forbidden_fields', fields: err.fields });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// GET /api/users/:id/settings
+usersRouter.get('/:id/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = parseUserIdParam(req, res);
+  if (!userId) return;
+
+  if (ctx.userId !== userId) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+
+  const settings = await getUserSettings(userId);
+  if (!settings) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userSettingsResponseSchema.safeParse(settings);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/:id/settings
+usersRouter.patch('/:id/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = parseUserIdParam(req, res);
+  if (!userId) return;
+
+  if (ctx.userId !== userId) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+
+  const parsed = patchUserSettingsRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserSettings(userId, parsed.data);
+    const validated = userSettingsResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserSettingsNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
       return;
     }
     throw err;

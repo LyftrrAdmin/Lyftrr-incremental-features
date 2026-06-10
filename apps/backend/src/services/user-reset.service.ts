@@ -18,6 +18,7 @@ import {
   users,
   verificationStatus,
 } from '../db/schema';
+import { resetUserSettingsToDefaults } from './user-settings.service';
 import { cancelPendingTrajectoryJobsForUser } from '../workers/trajectory.queue';
 
 const UUID_RE =
@@ -122,6 +123,7 @@ export async function resetUserData(
       .delete(legacyTrajectories)
       .where(eq(legacyTrajectories.lifter_id, userId));
     await tx.delete(profiles).where(eq(profiles.user_id, userId));
+    await resetUserSettingsToDefaults(tx, userId);
     await tx
       .delete(verificationStatus)
       .where(eq(verificationStatus.user_id, userId));
