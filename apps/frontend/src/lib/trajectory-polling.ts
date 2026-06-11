@@ -1,0 +1,90 @@
+import { config } from '@/config';
+
+export type TrajectoryJobOutcome = 'complete' | 'failed' | 'timeout';
+
+interface PollOptions {
+  signal?: AbortSignal;
+  firstDelayMs?: number;
+  intervalMs?: number;
+  maxAttempts?: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+/**
+ * Bounded fallback for SSE completion events. Fast jobs (milestone build and
+ * refine finish in ~1–3s) can complete before the browser's SSE connection is
+ * established, and Redis pub/sub has no replay — the `complete` event is then
+ * lost forever. Polls GET /api/trajectory/status until the job reaches a
+ * terminal state or the attempt budget runs out (default ~31s).
+ */
+export async function pollTrajectoryStatus(
+  token: string,
+  { signal, firstDelayMs = 1000, intervalMs = 2000, maxAttempts = 15 }: PollOptions = {},
+): Promise<TrajectoryJobOutcome> {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    await sleep(attempt === 0 ? firstDelayMs : intervalMs);
+    if (signal?.aborted) return 'timeout';
+    try {
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/status`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { status?: string };
+        if (data.status === 'complete') return 'complete';
+        if (data.status === 'failed') return 'failed';
+      }
+    } catch {
+      if (signal?.aborted) return 'timeout';
+      // network hiccup — keep polling
+    }
+  }
+  return 'timeout';
+}
+
+export interface TrajectoryPathsSnapshot {
+  generationId: string;
+  status: 'ready' | 'generating';
+  paths: unknown[];
+}
+
+/**
+ * Bounded recovery poll for the generating page: resolves with the paths
+ * snapshot once GET /api/trajectory/paths reports ready. When a generationId
+ * is given, only that generation's paths are accepted, so a fresh run never
+ * resurrects a previous generation's results.
+ */
+export async function pollTrajectoryPaths(
+  token: string,
+  generationId: string | null,
+  { signal, firstDelayMs = 2000, intervalMs = 2500, maxAttempts = 24 }: PollOptions = {},
+): Promise<TrajectoryPathsSnapshot | null> {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    await sleep(attempt === 0 ? firstDelayMs : intervalMs);
+    if (signal?.aborted) return null;
+    try {
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as TrajectoryPathsSnapshot;
+        if (
+          data.status === 'ready' &&
+          Array.isArray(data.paths) &&
+          data.paths.length > 0 &&
+          (!generationId || data.generationId === generationId)
+        ) {
+          return data;
+        }
+      }
+    } catch {
+      if (signal?.aborted) return null;
+      // network hiccup — keep polling
+    }
+  }
+  return null;
+}
