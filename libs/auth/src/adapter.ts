@@ -29,6 +29,7 @@ export interface AuthAdapter {
   verifyToken(token: string): Promise<AuthUser | null>;
   getSession(request: Request): Promise<Session | null>;
   setOnboardingComplete(userId: string): Promise<void>;
+  clearOnboardingComplete(userId: string): Promise<void>;
   logAuthEvent(event: AuthEventPayload): Promise<void>;
 }
 
@@ -57,6 +58,10 @@ export class StubAuthAdapter implements AuthAdapter {
   }
 
   async setOnboardingComplete(_userId: string): Promise<void> {
+    // no-op in stub
+  }
+
+  async clearOnboardingComplete(_userId: string): Promise<void> {
     // no-op in stub
   }
 

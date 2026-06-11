@@ -235,6 +235,62 @@ async def fetch_generated_by_rag_fingerprint(
     return item, chunks
 
 
+async def fetch_generated_by_profile_fingerprint(
+    conn: asyncpg.Connection,
+    fingerprint: str,
+) -> Optional[Tuple[TrajectorySearchItem, List[str]]]:
+    """Reuse BFF-generated row for the same profile + movement fingerprint."""
+    if not fingerprint:
+        return None
+    t0 = time.perf_counter()
+    has_ig = await career_trajectories_has_is_generated(conn)
+    gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    row = await conn.fetchrow(
+        f"""
+        SELECT trajectory_id, title, subtitle, start_title, target_title,
+               start_aliases, target_aliases,
+               industry, function, transition_type, career_stage, tags,
+               document,
+               embedding_text,
+               0.0::float AS rank
+               {gen_sel}
+        FROM career_trajectories
+        WHERE (document->>'profile_fingerprint') = $1
+        ORDER BY last_updated DESC NULLS LAST, trajectory_id DESC
+        LIMIT 1
+        """,
+        fingerprint,
+    )
+    if row is None:
+        emit_json(
+            log,
+            logging.INFO,
+            "trajectory.profile_fingerprint_lookup",
+            hit=False,
+            fingerprint_len=len(fingerprint),
+            duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+        )
+        return None
+    item = trajectory_item_from_row(row, rank=0.0, has_is_generated_column=has_ig)
+    raw = row.get("embedding_text")
+    et = (str(raw).strip() if raw is not None else "") or ""
+    title = row["title"] or ""
+    subt = row["subtitle"] or ""
+    chunk = et if et else f"{title}. {subt}".strip()
+    tid = str(row["trajectory_id"])
+    chunks = [f"[{tid}] {chunk}"]
+    emit_json(
+        log,
+        logging.INFO,
+        "trajectory.profile_fingerprint_lookup",
+        hit=True,
+        fingerprint_len=len(fingerprint),
+        trajectory_id=tid,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 2),
+    )
+    return item, chunks
+
+
 def _merge_like_patterns(
     base_patterns: List[str],
     extra_like_patterns: Optional[List[str]] = None,

@@ -38,7 +38,9 @@ for f in \
   002_career_trajectories.sql \
   003_career_trajectories_title_trgm.sql \
   004_career_trajectories_is_generated.sql \
-  005_career_trajectories_embedding_hnsw.sql
+  005_career_trajectories_embedding_hnsw.sql \
+  006_role_taxonomy.sql \
+  007_career_trajectories_sparse_embedding.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then

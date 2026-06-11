@@ -84,3 +84,20 @@ export async function enqueueTrajectoryJob(
     kind: data.kind,
   });
 }
+
+/** Best-effort removal of queued trajectory work after a QA user reset. */
+export async function cancelPendingTrajectoryJobsForUser(
+  userId: string,
+): Promise<void> {
+  try {
+    const queue = getTrajectoryQueue();
+    const jobs = await queue.getJobs(['waiting', 'delayed', 'active']);
+    await Promise.all(
+      jobs
+        .filter((job) => job.data?.userId === userId)
+        .map((job) => job.remove()),
+    );
+  } catch (err) {
+    console.warn('[trajectory-queue] failed to cancel jobs for user reset', err);
+  }
+}

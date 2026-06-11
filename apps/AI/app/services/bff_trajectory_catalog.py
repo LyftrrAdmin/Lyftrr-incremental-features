@@ -20,6 +20,23 @@ from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
 from .embedding_retrieval import fetch_nearest_trajectory_ids_by_embedding
+from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
+from .movement_classify import (
+    Movement,
+    classify_movement,
+    filter_catalog_by_movement,
+    movement_to_transition_type,
+    transition_type_boost,
+    vertical_exact_target_boost,
+)
+from .taxonomy.loader import (
+    expand_aliases_for_levels,
+    resolve_profile_roles,
+)
+from .trajectory_catalog_fallback import (
+    ProfileFallbackContext,
+    ensure_catalog_entry_for_query,
+)
 from .trajectory_retrieval import (
     fetch_trajectories_by_ids,
     fetch_trajectory_search,
@@ -78,25 +95,17 @@ def build_profile_search_query(p: ProfileFields) -> str:
     return q or "software engineer career progression India"
 
 
-# Catalog-driven role synonyms for BFF profile ILIKE patterns only.
-_ROLE_SYNONYM_TRIGGERS: List[Tuple[str, List[str]]] = [
-    ("architect", ["Technical Architect", "Solution Architect", "Staff Engineer"]),
-    ("system architect", ["Technical Architect"]),
-    ("software engineer", ["Software Developer", "SDE"]),
-    ("software developer", ["Software Engineer", "SDE"]),
-    ("frontend developer", ["Frontend Engineer"]),
-    ("frontend engineer", ["Frontend Developer"]),
-    ("full stack developer", ["Full Stack Engineer", "Full Stack Developer"]),
-    ("full stack engineer", ["Full Stack Developer"]),
-    ("backend engineer", ["Backend Developer", "Software Engineer"]),
-    ("systems engineer", ["Systems Engineer", "Software Engineer"]),
-]
-
-
 def profile_role_like_patterns(profile: ProfileFields) -> List[str]:
-    """ILIKE patterns from profile roles plus small catalog-driven synonyms."""
+    """ILIKE patterns from taxonomy aliases for profile current/target roles."""
     patterns: List[str] = []
     seen: set[str] = set()
+    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    level_ids: List[str] = []
+    if roles.start:
+        level_ids.append(roles.start.level_id)
+    if roles.target and roles.target.level_id not in level_ids:
+        level_ids.append(roles.target.level_id)
+    _fts, tax_patterns = expand_aliases_for_levels(level_ids)
 
     def add(text: str) -> None:
         t = text.strip()
@@ -110,13 +119,10 @@ def profile_role_like_patterns(profile: ProfileFields) -> List[str]:
 
     for role in (profile.current_role, profile.target_role):
         add(role)
-
-    combined = f"{profile.current_role} {profile.target_role}".lower()
-    for trigger, synonyms in _ROLE_SYNONYM_TRIGGERS:
-        if trigger in combined:
-            for syn in synonyms:
-                add(syn)
-
+    for pat in tax_patterns:
+        if pat not in seen:
+            seen.add(pat)
+            patterns.append(pat)
     return patterns
 
 
@@ -148,6 +154,9 @@ def _target_skill_strings(document: dict[str, Any]) -> List[str]:
 def score_trajectory_for_profile(
     profile: ProfileFields,
     item: TrajectorySearchItem,
+    *,
+    expected_transition: Optional[str] = None,
+    target_level=None,
 ) -> float:
     """Profile-fit score (0–100) for BFF path ranking; separate start vs target role fit."""
     start_fields = [
@@ -179,6 +188,9 @@ def score_trajectory_for_profile(
     if pi and ci and (pi in ci or ci in pi):
         boost = 5.0
 
+    boost += transition_type_boost(item, expected_transition)
+    boost += vertical_exact_target_boost(item, target_level)
+
     return min(100.0, base + boost)
 
 
@@ -186,8 +198,16 @@ def _merged_sort_key(
     profile: ProfileFields,
     item: TrajectorySearchItem,
     retrieval_score: float,
+    *,
+    expected_transition: Optional[str] = None,
+    target_level=None,
 ) -> Tuple[float, float, str]:
-    fit = score_trajectory_for_profile(profile, item)
+    fit = score_trajectory_for_profile(
+        profile,
+        item,
+        expected_transition=expected_transition,
+        target_level=target_level,
+    )
     return (-fit, -retrieval_score, item.title or "")
 
 
@@ -325,26 +345,36 @@ async def retrieve_merged_paths(
     profile: ProfileFields,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
     t0 = time.perf_counter()
+    settings = get_settings()
     q = build_profile_search_query(profile)
     q_trim = (q or "").strip()
     industry = profile.industry.strip() or None
+    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    movement = classify_movement(roles.start, roles.target)
+    expected_transition = movement_to_transition_type(movement, roles)
     role_patterns = profile_role_like_patterns(profile)
     shape = search_query_shape(
         q_trimmed=q_trim,
         limit=LEXICAL_FETCH_LIMIT,
         industry=industry,
-        transition_type=None,
+        transition_type=expected_transition,
         career_stage=None,
         tags=None,
     )
-    emit_json(log, logging.INFO, "bff.paths.retrieve_started", **shape)
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.paths.retrieve_started",
+        movement=movement.value,
+        **shape,
+    )
     pool = await get_pool()
     async with pool.acquire() as conn:
         _trim, lexical, _chunks = await fetch_trajectory_search(
             conn,
             q=q,
             industry=industry,
-            transition_type=None,
+            transition_type=expected_transition,
             career_stage=None,
             tags=None,
             limit=LEXICAL_FETCH_LIMIT,
@@ -352,44 +382,112 @@ async def retrieve_merged_paths(
             extra_like_patterns=role_patterns or None,
         )
         dense = await _dense_id_scores(conn, q)
-        lexical_count = len(lexical)
-        dense_count = len(dense)
-        by_id: Dict[str, Tuple[TrajectorySearchItem, float]] = {}
-        for it in lexical:
-            tid = str(it.trajectory_id)
-            s = _coerce_rank_to_score(float(it.rank or 0.0))
-            if tid in dense:
-                s = max(s, dense[tid])
-            by_id[tid] = (it, s)
-        missing_dense = [tid for tid in dense if tid not in by_id]
-        dense_extra_resolved = 0
-        if missing_dense:
-            extra = await fetch_trajectories_by_ids(conn, missing_dense, rank=40.0)
-            for tid in missing_dense:
+        sparse_ids: List[str] = []
+        if settings.splade_enabled:
+            try:
+                from .sparse_retrieval import fetch_nearest_by_sparse_embedding
+                from .splade_embed import encode_query_sparse
+
+                sparse_vec = encode_query_sparse(q_trim)
+                sparse_rows = await fetch_nearest_by_sparse_embedding(
+                    conn, sparse_vec, limit=DENSE_FETCH_LIMIT
+                )
+                sparse_ids = [str(r["trajectory_id"]) for r in sparse_rows]
+            except Exception:
+                log.exception("bff_trajectory.sparse_embed_failed")
+
+        lexical_ids = [str(it.trajectory_id) for it in lexical]
+        dense_ids = list(dense.keys())
+        ranked_lists = [
+            ("lexical", lexical_ids),
+            ("dense", dense_ids),
+        ]
+        if sparse_ids:
+            ranked_lists.append(("sparse", sparse_ids))
+        rrf_scores = rrf_merge(ranked_lists, k=settings.retrieval_rrf_k)
+        fused_order = sort_ids_by_rrf(rrf_scores)
+
+        by_id: Dict[str, TrajectorySearchItem] = {str(it.trajectory_id): it for it in lexical}
+        retrieval_by_id: Dict[str, float] = {
+            str(it.trajectory_id): _coerce_rank_to_score(float(it.rank or 0.0))
+            for it in lexical
+        }
+        for tid, score in dense.items():
+            retrieval_by_id[tid] = max(retrieval_by_id.get(tid, 0.0), score)
+        missing = [tid for tid in fused_order if tid not in by_id]
+        if missing:
+            extra = await fetch_trajectories_by_ids(conn, missing, rank=40.0)
+            for tid in missing:
                 it = extra.get(tid)
                 if it is None:
                     continue
-                dense_extra_resolved += 1
-                s = max(dense.get(tid, 0.0), 40.0)
-                by_id[tid] = (it, s)
-        merged = sorted(
-            by_id.values(),
-            key=lambda t: _merged_sort_key(profile, t[0], t[1]),
+                by_id[tid] = it
+                retrieval_by_id[tid] = max(
+                    retrieval_by_id.get(tid, 0.0),
+                    dense.get(tid, 40.0),
+                    rrf_scores.get(tid, 0.0) * 100.0,
+                )
+
+        candidates: List[TrajectorySearchItem] = []
+        for tid in fused_order:
+            it = by_id.get(tid)
+            if it is not None:
+                candidates.append(it)
+        for it in lexical:
+            tid = str(it.trajectory_id)
+            if tid not in fused_order:
+                candidates.append(it)
+
+        filtered = filter_catalog_by_movement(candidates, movement, roles)
+        merged_items = sorted(
+            filtered,
+            key=lambda it: _merged_sort_key(
+                profile,
+                it,
+                retrieval_by_id.get(str(it.trajectory_id), 0.0),
+                expected_transition=expected_transition,
+                target_level=roles.target,
+            ),
         )
-        top = merged[: max(MAX_PATH_CARDS, 2)]
+        top = merged_items[: max(MAX_PATH_CARDS, 2)]
+
+        if (
+            top
+            and settings.trajectory_bff_min_rank > 0
+            and retrieval_by_id.get(str(top[0].trajectory_id), 0.0)
+            < settings.trajectory_bff_min_rank
+        ):
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.rank_rejected",
+                min_rank=settings.trajectory_bff_min_rank,
+                top_rank=retrieval_by_id.get(str(top[0].trajectory_id), 0.0),
+            )
+            top = []
+
         out = [
-            (item, score_trajectory_for_profile(profile, item))
-            for item, _retrieval in top
+            (
+                item,
+                score_trajectory_for_profile(
+                    profile,
+                    item,
+                    expected_transition=expected_transition,
+                    target_level=roles.target,
+                ),
+            )
+            for item in top
         ]
         emit_json(
             log,
             logging.INFO,
             "bff.paths.retrieve_merged",
             duration_ms=round((time.perf_counter() - t0) * 1000, 2),
-            lexical_count=lexical_count,
-            dense_id_count=dense_count,
+            lexical_count=len(lexical),
+            dense_id_count=len(dense),
+            sparse_id_count=len(sparse_ids),
             merged_unique_count=len(by_id),
-            dense_only_merged_count=dense_extra_resolved,
+            movement=movement.value,
             returned_count=len(out),
         )
         return out
@@ -431,13 +529,16 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
     """When lexical+dense retrieval returns nothing, return profile-ranked catalog rows."""
     cap = max(1, min(int(limit), MAX_PATH_CARDS))
     industry = profile.industry.strip() or None
+    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    movement = classify_movement(roles.start, roles.target)
+    expected_transition = movement_to_transition_type(movement, roles)
     pool = await get_pool()
     async with pool.acquire() as conn:
         _trim, items, _chunks = await fetch_trajectory_search(
             conn,
             q=None,
             industry=industry,
-            transition_type=None,
+            transition_type=expected_transition,
             career_stage=None,
             tags=None,
             limit=LEXICAL_FETCH_LIMIT,
@@ -454,7 +555,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
                 conn,
                 q=None,
                 industry=None,
-                transition_type=None,
+                transition_type=expected_transition,
                 career_stage=None,
                 tags=None,
                 limit=LEXICAL_FETCH_LIMIT,
@@ -463,10 +564,16 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
         if not items:
             return []
 
+        items = filter_catalog_by_movement(items, movement, roles)
         ranked = sorted(
             items,
             key=lambda it: (
-                -score_trajectory_for_profile(profile, it),
+                -score_trajectory_for_profile(
+                    profile,
+                    it,
+                    expected_transition=expected_transition,
+                    target_level=roles.target,
+                ),
                 -(float(it.rank or 0.0)),
                 it.title or "",
             ),
@@ -489,7 +596,9 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
 
 
 async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
+    settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
+    near_miss_titles: List[str] = []
     try:
         merged = await retrieve_merged_paths(profile)
     except Exception:
@@ -500,6 +609,42 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
             "bff.paths.retrieve_failed",
             fallback="catalog_slice_or_stub",
         )
+
+    if not merged and settings.trajectory_bff_llm_fallback:
+        roles = resolve_profile_roles(profile.current_role, profile.target_role)
+        movement = classify_movement(roles.start, roles.target)
+        q = build_profile_search_query(profile)
+        ctx = ProfileFallbackContext(
+            current_role=profile.current_role,
+            target_role=profile.target_role,
+            industry=profile.industry,
+            career_ambition=profile.career_ambition,
+            movement=movement,
+            start_level_id=roles.start.level_id if roles.start else None,
+            target_level_id=roles.target.level_id if roles.target else None,
+            near_miss_titles=near_miss_titles or None,
+        )
+        try:
+            pool = await get_pool()
+            async with pool.acquire() as conn:
+                item = await ensure_catalog_entry_for_query(
+                    conn, q, profile_ctx=ctx
+                )
+            score = score_trajectory_for_profile(
+                profile,
+                item,
+                expected_transition=movement_to_transition_type(movement, roles),
+                target_level=roles.target,
+            )
+            merged = [(item, score)]
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.llm_fallback",
+                trajectory_id=str(item.trajectory_id),
+            )
+        except Exception:
+            log.exception("bff_trajectory.llm_fallback_failed")
 
     if not merged:
         try:

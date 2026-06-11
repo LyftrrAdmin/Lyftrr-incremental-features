@@ -27,6 +27,8 @@ import { schedulePlanSelectionsCleanup } from './workers';
 import { getTrajectoryQueue } from './workers/trajectory.queue';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { skillsRouter } from './routes/skills';
+import { dashboardRouter } from './routes/dashboard';
+import { connectRouter } from './routes/connect';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
@@ -91,6 +93,8 @@ app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/skills', skillsRouter);
+app.use('/api/dashboard', dashboardRouter);
+app.use('/api/connect', connectRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.

@@ -4,6 +4,22 @@ export type OAuthProvider = typeof OAUTH_PROVIDERS[number];
 export const PLAN_TIERS = ['discover', 'rise', 'accelerate'] as const;
 export type PlanTier = typeof PLAN_TIERS[number];
 
+/**
+ * Per-tier feature limits. Single source of truth for tier gating so the
+ * numbers (sourced from the product spec) live in one place rather than as
+ * magic values scattered across routes.
+ *
+ * Convention: `null` = unlimited (matches `plans.session_limit`).
+ */
+export const PLAN_LIMITS: Record<
+  PlanTier,
+  { pulseInsightsPerWeek: number | null }
+> = {
+  discover:   { pulseInsightsPerWeek: 0 },
+  rise:       { pulseInsightsPerWeek: 3 },
+  accelerate: { pulseInsightsPerWeek: null }, // unlimited
+} as const;
+
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
   HOME:         '/home',

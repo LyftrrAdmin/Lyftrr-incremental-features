@@ -14,6 +14,8 @@ from app.services.bff_trajectory_catalog import (
     retrieve_merged_paths,
     score_trajectory_for_profile,
 )
+from app.services.movement_classify import Movement, classify_movement, filter_catalog_by_movement
+from app.services.taxonomy.loader import resolve_profile_roles
 from tests.conftest import FakeAsyncConn, FakePool, make_profile, make_trajectory_item
 
 
@@ -45,6 +47,13 @@ def test_profile_role_like_patterns_frontend_full_stack() -> None:
     assert "%Frontend Developer%" in patterns
     assert "%Full Stack Developer%" in patterns
     assert "%%" not in patterns
+
+
+def test_profile_role_like_patterns_includes_taxonomy_sde_aliases() -> None:
+    profile = make_profile(current_role="SDE-1", target_role="Staff Engineer")
+    patterns = profile_role_like_patterns(profile)
+    assert "%SDE-1%" in patterns
+    assert any("Junior Software Engineer" in p for p in patterns)
 
 
 def test_profile_role_like_patterns_swe_architect_synonym() -> None:
@@ -126,11 +135,41 @@ def test_score_trajectory_missing_roles_does_not_crash() -> None:
     assert score == 0.0
 
 
+def test_movement_filter_drops_cross_track_for_vertical_profile() -> None:
+    roles = resolve_profile_roles("SDE-1", "Staff Engineer")
+    assert classify_movement(roles.start, roles.target) == Movement.VERTICAL
+    vertical_row = make_trajectory_item(
+        trajectory_id="traj_vertical",
+        title="SDE-1 to Staff",
+        start_title="Software Engineer I",
+        target_title="Staff Engineer",
+        document={
+            "start_level_id": "product_ic_eng.sde_1",
+            "target_level_id": "product_ic_eng.sde_3",
+        },
+    )
+    pm_row = make_trajectory_item(
+        trajectory_id="traj_pm",
+        title="SDE to PM",
+        start_title="Software Engineer",
+        target_title="Product Manager",
+        document={"target_level_id": "product_management.pm"},
+    )
+    filtered = filter_catalog_by_movement(
+        [vertical_row, pm_row],
+        Movement.VERTICAL,
+        roles,
+    )
+    ids = [str(it.trajectory_id) for it in filtered]
+    assert "traj_vertical" in ids
+    assert "traj_pm" not in ids
+
+
 @pytest.mark.asyncio
 async def test_retrieve_merged_paths_passes_role_patterns_and_query() -> None:
     profile = make_profile(
-        current_role="Software Engineer",
-        target_role="System Architect",
+        current_role="SDE-1",
+        target_role="Staff Engineer",
         industry="Technology",
     )
     captured: dict = {}
@@ -140,7 +179,7 @@ async def test_retrieve_merged_paths_passes_role_patterns_and_query() -> None:
         item = make_trajectory_item(
             trajectory_id="t1",
             title="Test",
-            start_title="Software Engineer",
+            start_title="Software Engineer I",
             target_title="Staff Engineer",
             rank=80.0,
         )
@@ -163,7 +202,8 @@ async def test_retrieve_merged_paths_passes_role_patterns_and_query() -> None:
         out = await retrieve_merged_paths(profile)
 
     assert captured.get("extra_like_patterns")
-    assert "%Software Engineer%" in captured["extra_like_patterns"]
+    assert "%SDE-1%" in captured["extra_like_patterns"]
+    assert captured.get("transition_type") == "vertical_growth"
     assert captured.get("industry") == "Technology"
     assert "path to" not in (captured.get("dense_q") or "").lower()
     assert len(out) <= 4
