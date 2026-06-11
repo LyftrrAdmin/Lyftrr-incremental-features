@@ -4,19 +4,41 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
+import { MilestoneCompleteOverlay } from '@/components/dashboard/MilestoneCompleteOverlay';
 
-const STAGES = [
-  { number: 1, label: 'Foundations', status: 'complete' as const },
-  { number: 2, label: 'Data-Driven PM', status: 'active' as const },
-  { number: 3, label: 'Strategic PM', status: 'upcoming' as const },
-  { number: 4, label: 'Senior PM', status: 'upcoming' as const },
-];
+type MilestoneStatus = 'In Progress' | 'Not Started' | 'Complete';
 
-const ACTIVE_MILESTONES = [
+interface Milestone {
+  name: string;
+  status: MilestoneStatus;
+  statusVariant: 'cyan' | 'grey' | 'green';
+  description: string;
+  careerValue: string;
+  footer: string;
+  footerClassName: string;
+  showValueCheck?: boolean;
+}
+
+const SQL_ADVANCED_CELEBRATION = {
+  name: 'SQL Advanced',
+  description:
+    "You've mastered complex queries, window functions, and query optimization. This skill is in the top 15% of PM demand.",
+  careerValueUnlocked: 'Rs 15,000',
+  totalRoi: 'Rs 1,35,000',
+  levelLabel: 'Level 2 Riser',
+  levelProgress: 78,
+  milestonesToNextLevel: 2,
+};
+
+function formatCompletedDate(date: Date): string {
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+const INITIAL_MILESTONES: Milestone[] = [
   {
     name: 'SQL Advanced',
-    status: 'In Progress' as const,
-    statusVariant: 'cyan' as const,
+    status: 'In Progress',
+    statusVariant: 'cyan',
     description: 'Master complex queries, window functions, and performance optimization',
     careerValue: 'Rs 25,000',
     footer: 'Linked: 1 session with Arun K.',
@@ -24,8 +46,8 @@ const ACTIVE_MILESTONES = [
   },
   {
     name: 'A/B Testing Framework',
-    status: 'In Progress' as const,
-    statusVariant: 'cyan' as const,
+    status: 'In Progress',
+    statusVariant: 'cyan',
     description: 'Design, run, and analyze experiments to drive product decisions',
     careerValue: 'Rs 30,000',
     footer: 'No sessions linked',
@@ -33,8 +55,8 @@ const ACTIVE_MILESTONES = [
   },
   {
     name: 'Metrics Dashboard Design',
-    status: 'Not Started' as const,
-    statusVariant: 'grey' as const,
+    status: 'Not Started',
+    statusVariant: 'grey',
     description: 'Build and present KPI dashboards that drive executive decisions',
     careerValue: 'Rs 20,000',
     footer: 'No sessions linked',
@@ -42,8 +64,8 @@ const ACTIVE_MILESTONES = [
   },
   {
     name: 'Product Analytics Tools',
-    status: 'Complete' as const,
-    statusVariant: 'green' as const,
+    status: 'Complete',
+    statusVariant: 'green',
     description: 'Proficiency in Mixpanel, Amplitude, or similar analytics platforms',
     careerValue: 'Rs 15,000',
     footer: 'Completed 12 Apr 2026',
@@ -52,8 +74,15 @@ const ACTIVE_MILESTONES = [
   },
 ];
 
-const SKILLS_ACQUIRED = ['Product Thinking', 'User Research', 'Agile/Scrum'];
-const SKILLS_TARGET = ['SQL Advanced', 'A/B Testing', 'Data Visualization', 'Statistical Analysis'];
+const STAGES = [
+  { number: 1, label: 'Foundations', status: 'complete' as const },
+  { number: 2, label: 'Data-Driven PM', status: 'active' as const },
+  { number: 3, label: 'Strategic PM', status: 'upcoming' as const },
+  { number: 4, label: 'Senior PM', status: 'upcoming' as const },
+];
+
+const INITIAL_SKILLS_ACQUIRED = ['Product Thinking', 'User Research', 'Agile/Scrum'];
+const INITIAL_SKILLS_TARGET = ['SQL Advanced', 'A/B Testing', 'Data Visualization', 'Statistical Analysis'];
 
 const FUTURE_STAGES = [
   { title: 'Stage 3: Strategic PM', meta: 'Month 7-12 · Rs 22-28L' },
@@ -144,9 +173,54 @@ function StageChevron({ open }: { open: boolean }) {
 export default function DashboardRisePage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [stageOpen, setStageOpen] = useState({ 2: true, 3: false, 4: false });
+  const [showMilestoneOverlay, setShowMilestoneOverlay] = useState(true);
+  const [milestones, setMilestones] = useState<Milestone[]>(INITIAL_MILESTONES);
+  const [skillsAcquired, setSkillsAcquired] = useState(INITIAL_SKILLS_ACQUIRED);
+  const [skillsTarget, setSkillsTarget] = useState(INITIAL_SKILLS_TARGET);
+  const [stats, setStats] = useState({
+    totalValue: 'Rs 1.2L',
+    milestonesComplete: '5/12',
+    currentStage: 'Stage 2',
+    levelLabel: 'Level 2 Riser',
+    levelProgress: '67%',
+  });
 
   const toggleStage = (stage: 2 | 3 | 4) => {
     setStageOpen((prev) => ({ ...prev, [stage]: !prev[stage] }));
+  };
+
+  const handleMilestoneContinue = () => {
+    const completedOn = formatCompletedDate(new Date());
+
+    setMilestones((prev) =>
+      prev.map((milestone) =>
+        milestone.name === SQL_ADVANCED_CELEBRATION.name
+          ? {
+              ...milestone,
+              status: 'Complete',
+              statusVariant: 'green',
+              footer: `Completed ${completedOn}`,
+              footerClassName: 'text-accent-green',
+              showValueCheck: true,
+            }
+          : milestone,
+      ),
+    );
+
+    setSkillsAcquired((prev) =>
+      prev.includes('SQL Advanced') ? prev : [...prev, 'SQL Advanced'],
+    );
+    setSkillsTarget((prev) => prev.filter((skill) => skill !== 'SQL Advanced'));
+
+    setStats({
+      totalValue: 'Rs 1.35L',
+      milestonesComplete: '6/12',
+      currentStage: 'Stage 2',
+      levelLabel: SQL_ADVANCED_CELEBRATION.levelLabel,
+      levelProgress: `${SQL_ADVANCED_CELEBRATION.levelProgress}%`,
+    });
+
+    setShowMilestoneOverlay(false);
   };
 
   if (!isLoaded) {
@@ -166,7 +240,18 @@ export default function DashboardRisePage() {
   }
 
   return (
-    <div className="px-8 py-7">
+    <div className="relative px-8 py-7">
+      <MilestoneCompleteOverlay
+        open={showMilestoneOverlay}
+        milestoneName={SQL_ADVANCED_CELEBRATION.name}
+        description={SQL_ADVANCED_CELEBRATION.description}
+        careerValueUnlocked={SQL_ADVANCED_CELEBRATION.careerValueUnlocked}
+        totalRoi={SQL_ADVANCED_CELEBRATION.totalRoi}
+        levelLabel={SQL_ADVANCED_CELEBRATION.levelLabel}
+        levelProgress={SQL_ADVANCED_CELEBRATION.levelProgress}
+        milestonesToNextLevel={SQL_ADVANCED_CELEBRATION.milestonesToNextLevel}
+        onContinue={handleMilestoneContinue}
+      />
       <header className="mb-6 flex items-start justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-text-primary">
@@ -187,10 +272,10 @@ export default function DashboardRisePage() {
 
       <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]">
         <div className="grid grid-cols-4">
-          <StatCard value="Rs 1.2L" label="Total Value Unlocked" valueClassName="text-accent-gold" />
-          <StatCard value="5/12" label="Milestones Complete" valueClassName="text-[#4ECDC4]" />
-          <StatCard value="Stage 2" label="Current Stage" valueClassName="text-[#4ECDC4]" />
-          <StatCard value="~8 wks" label="Time to Next Stage" valueClassName="text-[#4ECDC4]" />
+          <StatCard value={stats.totalValue} label="Total Value Unlocked" valueClassName="text-accent-gold" />
+          <StatCard value={stats.milestonesComplete} label="Milestones Complete" valueClassName="text-[#4ECDC4]" />
+          <StatCard value={stats.currentStage} label="Current Stage" valueClassName="text-[#4ECDC4]" />
+          <StatCard value={stats.levelProgress} label={stats.levelLabel} valueClassName="text-accent-purple" />
         </div>
       </div>
 
@@ -235,7 +320,7 @@ export default function DashboardRisePage() {
           <div className="-mt-1 px-5 pb-4 pt-0">
             <h3 className="mb-2 text-sm font-semibold text-text-primary">Active Milestones</h3>
             <div className="mb-3 grid grid-cols-2 gap-2.5">
-              {ACTIVE_MILESTONES.map((milestone) => (
+              {milestones.map((milestone) => (
                 <article
                   key={milestone.name}
                   className="flex flex-col rounded-card border border-white/[0.06] bg-[#232325] p-3"
@@ -271,13 +356,13 @@ export default function DashboardRisePage() {
             <div>
               <h3 className="mb-2 text-sm font-semibold text-text-primary">Skill Gaps</h3>
               <div className="flex flex-wrap gap-2.5">
-                {SKILLS_ACQUIRED.map((skill) => (
+                {skillsAcquired.map((skill) => (
                   <Badge key={skill} variant="green" className="gap-1 border border-accent-green !px-3 !py-1.5">
                     <span aria-hidden>✓</span>
                     {skill}
                   </Badge>
                 ))}
-                {SKILLS_TARGET.map((skill) => (
+                {skillsTarget.map((skill) => (
                   <Badge key={skill} variant="cyan" className="gap-1 border border-accent-cyan !px-3 !py-1.5">
                     <span aria-hidden>★</span>
                     {skill}
