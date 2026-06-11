@@ -95,6 +95,7 @@ describe('GET /api/trajectory/roadmap', () => {
       isGated: false,
       summary: {
         totalValueUnlockedInr: 120_000,
+        thisMonthInr: 35_000,
         milestonesComplete: 2,
         milestonesTotal: 5,
         currentStageNumber: 2,

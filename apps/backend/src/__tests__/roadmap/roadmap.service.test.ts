@@ -207,6 +207,32 @@ describe('buildRoadmapPayload', () => {
     expect(body.isGated).toBe(false);
   });
 
+  it('computes thisMonthInr from completions within the rolling 30-day window', () => {
+    // m1 + m2 are done with updated_at 2026-03-01; both fall inside 30d of this `now`.
+    const body = buildRoadmapPayload({
+      trajectory: trajectory(),
+      stages,
+      milestones,
+      skills,
+      plan: 'rise',
+      now: new Date('2026-03-15'),
+    });
+    expect(body.summary.thisMonthInr).toBe(50_000);
+  });
+
+  it('thisMonthInr excludes completions older than 30 days; total is unaffected', () => {
+    const body = buildRoadmapPayload({
+      trajectory: trajectory(),
+      stages,
+      milestones,
+      skills,
+      plan: 'rise',
+      now: new Date('2026-06-11'),
+    });
+    expect(body.summary.thisMonthInr).toBe(0);
+    expect(body.summary.totalValueUnlockedInr).toBe(50_000);
+  });
+
   it('includes milestones on every stage for paid plans', () => {
     const body = buildRoadmapPayload({
       trajectory: trajectory(),

@@ -9,6 +9,11 @@ import {
   users,
 } from '../db/schema';
 import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  completedMilestoneValueInr,
+  sumMilestoneValueInr,
+  thisMonthValueInr,
+} from './roi-formula';
 import { formatMilestoneId, formatTrajectoryId } from '../lib/trajectory-ids';
 import type { PlanSlug } from '../contracts/trajectory';
 import type { DashboardResponse } from '../contracts/dashboard';
@@ -117,13 +122,8 @@ async function loadTrajectoryCards(
     }
   }
 
-  const valueUnlockedInr = milestones
-    .filter((m) => m.status === 'done')
-    .reduce((sum, m) => sum + m.career_value_inr, 0);
-  const valuePotentialInr = milestones.reduce(
-    (sum, m) => sum + m.career_value_inr,
-    0,
-  );
+  const valueUnlockedInr = completedMilestoneValueInr(milestones);
+  const valuePotentialInr = sumMilestoneValueInr(milestones);
 
   const isGated = plan === 'discover';
   const details = (rt.details_cache as Record<string, unknown> | null) ?? {};
@@ -184,8 +184,8 @@ async function loadTrajectoryCards(
 
   const roiSummary: RoiSummary = {
     totalValueInr: valueUnlockedInr,
-    thisMonthInr: 0, // placeholder until a value ledger exists
-    sessionsContributionInr: 0, // placeholder
+    thisMonthInr: thisMonthValueInr(milestones, new Date()),
+    sessionsContributionInr: 0, // placeholder — no per-session value source yet
     milestoneContributionInr: valueUnlockedInr,
   };
 
