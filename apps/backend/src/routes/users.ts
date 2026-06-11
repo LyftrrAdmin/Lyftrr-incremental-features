@@ -1,5 +1,4 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { z } from 'zod';
 import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
@@ -194,29 +193,16 @@ async function authOr401(req: Request, res: Response) {
   return ctx;
 }
 
-function parseUserIdParam(req: Request, res: Response): string | null {
-  const parsed = z.string().uuid().safeParse(req.params.id);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'invalid_user_id' });
-    return null;
-  }
-  return parsed.data;
-}
+// ── Self-scoped profile / settings / roi ───────────────────────────────────
+// The caller is resolved from the verified Clerk token (ctx.userId), so these
+// take no id in the path — the client never needs the internal user id.
 
-// GET /api/users/:id/profile
-usersRouter.get('/:id/profile', asyncRoute(async (req, res) => {
+// GET /api/users/me/profile
+usersRouter.get('/me/profile', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
 
-  const userId = parseUserIdParam(req, res);
-  if (!userId) return;
-
-  if (ctx.userId !== userId) {
-    res.status(403).json({ error: 'forbidden' });
-    return;
-  }
-
-  const profile = await getUserProfile(userId);
+  const profile = await getUserProfile(ctx.userId);
   if (!profile) {
     res.status(404).json({ error: 'user_not_found' });
     return;
@@ -231,18 +217,10 @@ usersRouter.get('/:id/profile', asyncRoute(async (req, res) => {
   res.json(validated.data);
 }));
 
-// PATCH /api/users/:id/profile
-usersRouter.patch('/:id/profile', asyncRoute(async (req, res) => {
+// PATCH /api/users/me/profile
+usersRouter.patch('/me/profile', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
-
-  const userId = parseUserIdParam(req, res);
-  if (!userId) return;
-
-  if (ctx.userId !== userId) {
-    res.status(403).json({ error: 'forbidden' });
-    return;
-  }
 
   const parsed = patchUserProfileRequestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -251,7 +229,7 @@ usersRouter.patch('/:id/profile', asyncRoute(async (req, res) => {
   }
 
   try {
-    const updated = await patchUserProfile(userId, parsed.data);
+    const updated = await patchUserProfile(ctx.userId, parsed.data);
     const validated = userProfileResponseSchema.safeParse(updated);
     if (!validated.success) {
       res.status(500).json({ error: 'invalid_response' });
@@ -275,20 +253,12 @@ usersRouter.patch('/:id/profile', asyncRoute(async (req, res) => {
   }
 }));
 
-// GET /api/users/:id/settings
-usersRouter.get('/:id/settings', asyncRoute(async (req, res) => {
+// GET /api/users/me/settings
+usersRouter.get('/me/settings', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
 
-  const userId = parseUserIdParam(req, res);
-  if (!userId) return;
-
-  if (ctx.userId !== userId) {
-    res.status(403).json({ error: 'forbidden' });
-    return;
-  }
-
-  const settings = await getUserSettings(userId);
+  const settings = await getUserSettings(ctx.userId);
   if (!settings) {
     res.status(404).json({ error: 'user_not_found' });
     return;
@@ -303,18 +273,10 @@ usersRouter.get('/:id/settings', asyncRoute(async (req, res) => {
   res.json(validated.data);
 }));
 
-// PATCH /api/users/:id/settings
-usersRouter.patch('/:id/settings', asyncRoute(async (req, res) => {
+// PATCH /api/users/me/settings
+usersRouter.patch('/me/settings', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
-
-  const userId = parseUserIdParam(req, res);
-  if (!userId) return;
-
-  if (ctx.userId !== userId) {
-    res.status(403).json({ error: 'forbidden' });
-    return;
-  }
 
   const parsed = patchUserSettingsRequestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -323,7 +285,7 @@ usersRouter.patch('/:id/settings', asyncRoute(async (req, res) => {
   }
 
   try {
-    const updated = await patchUserSettings(userId, parsed.data);
+    const updated = await patchUserSettings(ctx.userId, parsed.data);
     const validated = userSettingsResponseSchema.safeParse(updated);
     if (!validated.success) {
       res.status(500).json({ error: 'invalid_response' });
@@ -339,20 +301,12 @@ usersRouter.patch('/:id/settings', asyncRoute(async (req, res) => {
   }
 }));
 
-// GET /api/users/:id/roi — ROI Tracker (P2-BE-07). Riser-only, self-only.
+// GET /api/users/me/roi — ROI Tracker (P2-BE-07). Riser-only.
 // Total career value for all tiers; breakdown/history/comparison gated for
 // discover. Formula lives in roi-formula.ts (pending Santosh sign-off).
-usersRouter.get('/:id/roi', asyncRoute(async (req, res) => {
+usersRouter.get('/me/roi', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
-
-  const userId = parseUserIdParam(req, res);
-  if (!userId) return;
-
-  if (ctx.userId !== userId) {
-    res.status(403).json({ error: 'forbidden' });
-    return;
-  }
 
   if (!requireRiserOrBoth(ctx)) {
     res.status(403).json({ error: 'riser_only' });
@@ -362,7 +316,7 @@ usersRouter.get('/:id/roi', asyncRoute(async (req, res) => {
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
 
-  const roi = await getRoi(userId, plan);
+  const roi = await getRoi(ctx.userId, plan);
   if (!roi) {
     res.status(404).json({ error: 'no_trajectory' });
     return;

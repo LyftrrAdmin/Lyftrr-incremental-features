@@ -30,7 +30,6 @@ import { usersRouter } from '../../routes/users';
 import type { RoiResponse } from '../../contracts/roi';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
-const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 
 function makeAuthDb(opts: {
   userType?: 'riser' | 'lifter' | 'both';
@@ -94,36 +93,18 @@ function fullRoi(plan: RoiResponse['plan'] = 'rise'): RoiResponse {
   };
 }
 
-describe('GET /api/users/:id/roi', () => {
+describe('GET /api/users/me/roi', () => {
   it('returns 401 without auth headers', async () => {
     mockGetDb.mockReturnValue(makeAuthDb());
-    const res = await request(buildApp()).get(`/api/users/${USER_ID}/roi`);
+    const res = await request(buildApp()).get('/api/users/me/roi');
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'unauthorized' });
-  });
-
-  it('returns 400 for a non-uuid id', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const res = await request(buildApp())
-      .get('/api/users/not-a-uuid/roi')
-      .set('x-lyftrr-test-user-id', USER_ID);
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'invalid_user_id' });
-  });
-
-  it('returns 403 when requesting another user\'s roi', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const res = await request(buildApp())
-      .get(`/api/users/${OTHER_ID}/roi`)
-      .set('x-lyftrr-test-user-id', USER_ID);
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ error: 'forbidden' });
   });
 
   it('returns 403 for lifter-only users', async () => {
     mockGetDb.mockReturnValue(makeAuthDb({ userType: 'lifter' }));
     const res = await request(buildApp())
-      .get(`/api/users/${USER_ID}/roi`)
+      .get('/api/users/me/roi')
       .set('x-lyftrr-test-user-id', USER_ID);
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ error: 'riser_only' });
@@ -133,29 +114,30 @@ describe('GET /api/users/:id/roi', () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     mockGetRoi.mockResolvedValueOnce(null);
     const res = await request(buildApp())
-      .get(`/api/users/${USER_ID}/roi`)
+      .get('/api/users/me/roi')
       .set('x-lyftrr-test-user-id', USER_ID);
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'no_trajectory' });
   });
 
-  it('returns the full payload for a paid riser', async () => {
+  it('returns the full payload for a paid riser (resolved from the token)', async () => {
     mockGetDb.mockReturnValue(makeAuthDb({ plan: 'rise' }));
     mockGetRoi.mockResolvedValueOnce(fullRoi('rise'));
     const res = await request(buildApp())
-      .get(`/api/users/${USER_ID}/roi`)
+      .get('/api/users/me/roi')
       .set('x-lyftrr-test-user-id', USER_ID);
     expect(res.status).toBe(200);
     expect(res.body.totalValueInr).toBe(120_000);
     expect(res.body.breakdown).toHaveLength(3);
     expect(res.body.periodComparison.deltaPct).toBe(75);
+    expect(mockGetRoi).toHaveBeenCalledWith(USER_ID, 'rise');
   });
 
   it('accepts a both-type user', async () => {
     mockGetDb.mockReturnValue(makeAuthDb({ userType: 'both' }));
     mockGetRoi.mockResolvedValueOnce(fullRoi('rise'));
     const res = await request(buildApp())
-      .get(`/api/users/${USER_ID}/roi`)
+      .get('/api/users/me/roi')
       .set('x-lyftrr-test-user-id', USER_ID);
     expect(res.status).toBe(200);
   });

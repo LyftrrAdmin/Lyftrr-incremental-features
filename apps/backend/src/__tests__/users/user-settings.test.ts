@@ -67,7 +67,7 @@ function buildApp() {
   return app;
 }
 
-describe('GET /api/users/:id/settings', () => {
+describe('GET /api/users/me/settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -75,21 +75,9 @@ describe('GET /api/users/:id/settings', () => {
   it('returns 401 without auth headers', async () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
-    const res = await request(app).get(`/api/users/${USER_UUID}/settings`);
+    const res = await request(app).get('/api/users/me/settings');
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'unauthorized' });
-  });
-
-  it('returns 403 when requesting another user settings', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const app = buildApp();
-    const otherId = '660e8400-e29b-41d4-a716-446655440001';
-    const res = await request(app)
-      .get(`/api/users/${otherId}/settings`)
-      .set('x-lyftrr-test-user-id', USER_UUID);
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ error: 'forbidden' });
-    expect(mockGetUserSettings).not.toHaveBeenCalled();
   });
 
   it('returns defaults when the user exists', async () => {
@@ -97,7 +85,7 @@ describe('GET /api/users/:id/settings', () => {
     mockGetUserSettings.mockResolvedValueOnce(sampleSettings);
     const app = buildApp();
     const res = await request(app)
-      .get(`/api/users/${USER_UUID}/settings`)
+      .get('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID);
 
     expect(res.status).toBe(200);
@@ -114,14 +102,14 @@ describe('GET /api/users/:id/settings', () => {
     mockGetUserSettings.mockResolvedValueOnce(null);
     const app = buildApp();
     const res = await request(app)
-      .get(`/api/users/${USER_UUID}/settings`)
+      .get('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID);
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'user_not_found' });
   });
 });
 
-describe('PATCH /api/users/:id/settings', () => {
+describe('PATCH /api/users/me/settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -130,7 +118,7 @@ describe('PATCH /api/users/:id/settings', () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/settings`)
+      .patch('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({});
     expect(res.status).toBe(400);
@@ -141,7 +129,7 @@ describe('PATCH /api/users/:id/settings', () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/settings`)
+      .patch('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ privacySettings: { profileVisibility: 'connections_only' } });
     expect(res.status).toBe(400);
@@ -152,7 +140,7 @@ describe('PATCH /api/users/:id/settings', () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/settings`)
+      .patch('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({
         notificationPrefs: {
@@ -179,7 +167,7 @@ describe('PATCH /api/users/:id/settings', () => {
     mockPatchUserSettings.mockResolvedValueOnce(updated);
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/settings`)
+      .patch('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({
         notificationPrefs: { sessionReminders: { push: false } },
@@ -200,7 +188,7 @@ describe('PATCH /api/users/:id/settings', () => {
     mockPatchUserSettings.mockRejectedValueOnce(new UserSettingsNotFoundError());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/settings`)
+      .patch('/api/users/me/settings')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ privacySettings: { showRealName: false } });
     expect(res.status).toBe(404);

@@ -81,7 +81,7 @@ function buildApp() {
   return app;
 }
 
-describe('GET /api/users/:id/profile', () => {
+describe('GET /api/users/me/profile', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -89,31 +89,9 @@ describe('GET /api/users/:id/profile', () => {
   it('returns 401 without auth headers', async () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
-    const res = await request(app).get(`/api/users/${USER_UUID}/profile`);
+    const res = await request(app).get('/api/users/me/profile');
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'unauthorized' });
-  });
-
-  it('returns 400 for a non-UUID id', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const app = buildApp();
-    const res = await request(app)
-      .get('/api/users/not-a-uuid/profile')
-      .set('x-lyftrr-test-user-id', USER_UUID);
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe('invalid_user_id');
-  });
-
-  it('returns 403 when requesting another user profile', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const app = buildApp();
-    const otherId = '660e8400-e29b-41d4-a716-446655440001';
-    const res = await request(app)
-      .get(`/api/users/${otherId}/profile`)
-      .set('x-lyftrr-test-user-id', USER_UUID);
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ error: 'forbidden' });
-    expect(mockGetUserProfile).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the user does not exist', async () => {
@@ -121,18 +99,18 @@ describe('GET /api/users/:id/profile', () => {
     mockGetUserProfile.mockResolvedValueOnce(null);
     const app = buildApp();
     const res = await request(app)
-      .get(`/api/users/${USER_UUID}/profile`)
+      .get('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID);
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'user_not_found' });
   });
 
-  it('returns full profile for the authenticated user', async () => {
+  it('returns the profile of the authenticated user (resolved from the token)', async () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     mockGetUserProfile.mockResolvedValueOnce(sampleProfile);
     const app = buildApp();
     const res = await request(app)
-      .get(`/api/users/${USER_UUID}/profile`)
+      .get('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID);
 
     expect(res.status).toBe(200);
@@ -141,7 +119,7 @@ describe('GET /api/users/:id/profile', () => {
   });
 });
 
-describe('PATCH /api/users/:id/profile', () => {
+describe('PATCH /api/users/me/profile', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -150,30 +128,17 @@ describe('PATCH /api/users/:id/profile', () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .send({ bio: 'Updated bio' });
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'unauthorized' });
-  });
-
-  it('returns 403 when patching another user profile', async () => {
-    mockGetDb.mockReturnValue(makeAuthDb());
-    const app = buildApp();
-    const otherId = '660e8400-e29b-41d4-a716-446655440001';
-    const res = await request(app)
-      .patch(`/api/users/${otherId}/profile`)
-      .set('x-lyftrr-test-user-id', USER_UUID)
-      .send({ bio: 'Hacked' });
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ error: 'forbidden' });
-    expect(mockPatchUserProfile).not.toHaveBeenCalled();
   });
 
   it('returns 400 for invalid request body', async () => {
     mockGetDb.mockReturnValue(makeAuthDb());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ bio: 'x'.repeat(501) });
     expect(res.status).toBe(400);
@@ -187,7 +152,7 @@ describe('PATCH /api/users/:id/profile', () => {
     );
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ skills: ['fake_skill', 'another_fake', 'third_fake'] });
     expect(res.status).toBe(422);
@@ -200,7 +165,7 @@ describe('PATCH /api/users/:id/profile', () => {
     mockPatchUserProfile.mockResolvedValueOnce(updated);
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ bio: 'Updated bio text' });
 
@@ -215,7 +180,7 @@ describe('PATCH /api/users/:id/profile', () => {
     mockPatchUserProfile.mockRejectedValueOnce(new UserProfileNotFoundError());
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ name: 'Nobody' });
     expect(res.status).toBe(404);
@@ -230,7 +195,7 @@ describe('PATCH /api/users/:id/profile', () => {
     );
     const app = buildApp();
     const res = await request(app)
-      .patch(`/api/users/${USER_UUID}/profile`)
+      .patch('/api/users/me/profile')
       .set('x-lyftrr-test-user-id', USER_UUID)
       .send({ expertiseAreas: ['data_pm'] });
     expect(res.status).toBe(403);
