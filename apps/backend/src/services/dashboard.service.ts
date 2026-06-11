@@ -9,7 +9,12 @@ import {
   users,
 } from '../db/schema';
 import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
-import { formatTrajectoryId } from '../lib/trajectory-ids';
+import {
+  completedMilestoneValueInr,
+  sumMilestoneValueInr,
+  thisMonthValueInr,
+} from './roi-formula';
+import { formatMilestoneId, formatTrajectoryId } from '../lib/trajectory-ids';
 import type { PlanSlug } from '../contracts/trajectory';
 import type { DashboardResponse } from '../contracts/dashboard';
 
@@ -117,13 +122,8 @@ async function loadTrajectoryCards(
     }
   }
 
-  const valueUnlockedInr = milestones
-    .filter((m) => m.status === 'done')
-    .reduce((sum, m) => sum + m.career_value_inr, 0);
-  const valuePotentialInr = milestones.reduce(
-    (sum, m) => sum + m.career_value_inr,
-    0,
-  );
+  const valueUnlockedInr = completedMilestoneValueInr(milestones);
+  const valuePotentialInr = sumMilestoneValueInr(milestones);
 
   const isGated = plan === 'discover';
   const details = (rt.details_cache as Record<string, unknown> | null) ?? {};
@@ -131,10 +131,7 @@ async function loadTrajectoryCards(
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
       | undefined) ?? [];
-  const thisWeekActions =
-    (details.thisWeekActions as
-      | { action: string; stageName: string; stageNumber: number }[]
-      | undefined) ?? [];
+  const thisWeekActions = rt.this_week_actions ?? [];
 
   // `details_cache` (AI snapshot) is never rewritten when the user marks
   // progress, so reconcile the two cached lists against the live tables that
@@ -144,13 +141,11 @@ async function loadTrajectoryCards(
   const acquiredSkills = new Set(
     skills.filter((s) => s.status === 'acquired').map((s) => norm(s.skill_name)),
   );
-  // name → completion date. updated_at is the moment patchMilestone marked it
-  // 'done' (no dedicated completed_at column exists yet).
-  const doneMilestoneDates = new Map<string, Date>(
-    milestones
-      .filter((m) => m.status === 'done')
-      .map((m) => [norm(m.name), m.updated_at]),
-  );
+  // normalised name → milestone, so an action can recover its milestone id (for
+  // a stable row key) and completion date in one lookup. Last write wins on
+  // duplicate names; this_week_actions are matched by name as that is the only
+  // link available until the worker emits stable IDs.
+  const milestoneByName = new Map(milestones.map((m) => [norm(m.name), m]));
 
   const trajectoryProgress: TrajectoryProgress = {
     trajectoryId: formatTrajectoryId(rt.id),
@@ -171,9 +166,11 @@ async function loadTrajectoryCards(
     thisWeekActions: isGated
       ? []
       : thisWeekActions.slice(0, 3).map((a, i) => {
-          const completedAt = doneMilestoneDates.get(norm(a.action));
+          const milestone = milestoneByName.get(norm(a.action));
+          const completedAt =
+            milestone?.status === 'done' ? milestone.updated_at : null;
           return {
-            id: `twa_${i}`,
+            id: milestone ? formatMilestoneId(milestone.id) : `twa_${i}`,
             action: a.action,
             detailLabel: a.stageName ?? '',
             completed: completedAt != null,
@@ -187,8 +184,8 @@ async function loadTrajectoryCards(
 
   const roiSummary: RoiSummary = {
     totalValueInr: valueUnlockedInr,
-    thisMonthInr: 0, // placeholder until a value ledger exists
-    sessionsContributionInr: 0, // placeholder
+    thisMonthInr: thisMonthValueInr(milestones, new Date()),
+    sessionsContributionInr: 0, // placeholder — no per-session value source yet
     milestoneContributionInr: valueUnlockedInr,
   };
 

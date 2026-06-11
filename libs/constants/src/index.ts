@@ -2,6 +2,10 @@
 
 export * from './auth';
 
+// ─── Verification ──────────────────────────────────────────────────────────────
+
+export * from './verification';
+
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 
 export const PRIVACY_NOTICE_VERSION = '1.0.0';

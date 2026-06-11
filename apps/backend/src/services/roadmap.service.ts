@@ -10,6 +10,11 @@ import type { PlanSlug } from '../contracts/trajectory';
 import { planSlugSchema } from '../contracts/trajectory';
 import type { RoadmapResponse } from '../contracts/roadmap';
 import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  completedMilestoneValueInr,
+  milestoneValueInr,
+  thisMonthValueInr,
+} from './roi-formula';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 
 type TrajectoryRow = typeof careerTrajectories.$inferSelect;
@@ -57,7 +62,7 @@ function mapStageMilestones(rows: MilestoneRow[]) {
       completionCriteria: m.description ?? '',
       status: m.status,
       completionPercent: m.completion_percent,
-      careerValueInr: m.career_value_inr,
+      careerValueInr: milestoneValueInr(m),
       completedAt: m.status === 'done' ? m.updated_at.toISOString() : null,
     }));
 }
@@ -84,8 +89,10 @@ export function buildRoadmapPayload(input: {
   milestones: MilestoneRow[];
   skills: SkillRow[];
   plan: PlanSlug;
+  now?: Date; // injectable for deterministic tests; defaults to wall-clock
 }): RoadmapResponse {
   const { trajectory, stages, milestones, skills, plan } = input;
+  const now = input.now ?? new Date();
   const isGated = plan === 'discover';
 
   const milestonesByStage = new Map<string, MilestoneRow[]>();
@@ -116,9 +123,7 @@ export function buildRoadmapPayload(input: {
   const current = stagePcts.find((s) => s.pct < 100) ?? stagePcts[stagePcts.length - 1]!;
 
   const milestonesComplete = milestones.filter((m) => m.status === 'done').length;
-  const totalValueUnlockedInr = milestones
-    .filter((m) => m.status === 'done')
-    .reduce((sum, m) => sum + m.career_value_inr, 0);
+  const totalValueUnlockedInr = completedMilestoneValueInr(milestones);
   const progressPct = trajectoryProgressPct(
     stagePcts.map((s) => ({ milestoneCompletion: s.pct })),
   );
@@ -146,6 +151,7 @@ export function buildRoadmapPayload(input: {
     isGated,
     summary: {
       totalValueUnlockedInr,
+      thisMonthInr: thisMonthValueInr(milestones, now),
       milestonesComplete,
       milestonesTotal: milestones.length,
       currentStageNumber: current.stage.stage_number,
