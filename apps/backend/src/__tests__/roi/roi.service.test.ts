@@ -75,16 +75,18 @@ describe('buildRoiPayload', () => {
     ]);
   });
 
-  it('builds a newest-first history of milestone events only', () => {
+  it('builds a newest-first history of milestone events from the last 90 days', () => {
     const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW });
-    expect(roi.history).toHaveLength(3); // the in_progress milestone is excluded
+    // m3 (2026-01-01) predates the 90-day window and m4 is in_progress — both
+    // excluded. Remaining are newest first: m1 (2026-06-01), m2 (2026-04-20).
+    expect(roi.history).toHaveLength(2);
     expect(roi.history.map((h) => h.label)).toEqual([
       'SQL Basics',
       'User Research',
-      'Product Analytics',
     ]);
     expect(roi.history.every((h) => h.source === 'milestone')).toBe(true);
     expect(roi.history[0]!.id).toMatch(/^ms_/);
+    expect(roi.history[0]!.valueInr).toBe(20_000);
   });
 
   it('computes this-month and period comparison from updated_at windows', () => {

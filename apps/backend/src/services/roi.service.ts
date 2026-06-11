@@ -10,6 +10,7 @@ import type {
 } from '../contracts/roi';
 import {
   completedMilestoneValueInr,
+  completedMilestonesInHistoryWindow,
   milestoneValueInr,
   previousMonthValueInr,
   thisMonthValueInr,
@@ -28,11 +29,9 @@ const BREAKDOWN_LABELS = {
  * which is mutable — any later edit to a completed milestone moves the
  * timestamp. History and period-comparison are therefore approximate until an
  * append-only value ledger exists (deferred). See roi-formula.ts for the
- * value-side caveats (sessions/stage at 0 pending Santosh sign-off).
+ * value-side caveats (sessions/stage at 0 pending Santosh sign-off) and the
+ * day-bucketing rules for the 90-day history series.
  */
-function isDone(m: MilestoneRow): boolean {
-  return m.status === 'done';
-}
 
 /** Pure builder — exported for unit tests. `now` is injected for determinism. */
 export function buildRoiPayload(input: {
@@ -42,8 +41,6 @@ export function buildRoiPayload(input: {
 }): RoiResponse {
   const { milestones, plan, now } = input;
   const isGated = plan === 'discover';
-
-  const done = milestones.filter(isDone);
 
   // Every monetary figure routes through roi-formula. sessions/stage are 0 today.
   const milestoneContributionInr = completedMilestoneValueInr(milestones);
@@ -94,16 +91,18 @@ export function buildRoiPayload(input: {
     },
   ];
 
-  // Only milestone events are backed by data; session/stage events are deferred.
-  const history: RoiHistoryItem[] = done
-    .map((m) => ({
-      id: formatMilestoneId(m.id),
-      date: m.updated_at.toISOString(),
-      label: m.name,
-      source: 'milestone' as const,
-      valueInr: milestoneValueInr(m),
-    }))
-    .sort((a, b) => b.date.localeCompare(a.date)); // newest first
+  // Value-history timeline, limited to the last 90 days, newest first. Only
+  // milestone events are data-backed today; session/stage events are deferred.
+  const history: RoiHistoryItem[] = completedMilestonesInHistoryWindow(
+    milestones,
+    now,
+  ).map((m) => ({
+    id: formatMilestoneId(m.id),
+    date: m.updated_at.toISOString(),
+    label: m.name,
+    source: 'milestone' as const,
+    valueInr: milestoneValueInr(m),
+  }));
 
   return {
     plan,

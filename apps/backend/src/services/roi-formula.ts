@@ -86,6 +86,31 @@ export function previousMonthValueInr(
   return completedValueInWindow(milestones, from, to);
 }
 
+/** Length of the value-history window (P2-BE-07). */
+export const ROI_HISTORY_DAYS = 90;
+
+/**
+ * Completed milestones whose completion (`updated_at`) falls in the last
+ * {@link ROI_HISTORY_DAYS}, used to build the value-history timeline. Returned
+ * newest first.
+ *
+ * Same `updated_at` caveat as the windowed helpers: completion time is mutable,
+ * so a later edit to a completed milestone shifts whether it falls in-window.
+ */
+export function completedMilestonesInHistoryWindow(
+  milestones: MilestoneRow[],
+  now: Date,
+): MilestoneRow[] {
+  const windowStart = now.getTime() - ROI_HISTORY_DAYS * DAY_MS;
+  return milestones
+    .filter((m) => {
+      if (m.status !== 'done') return false;
+      const t = m.updated_at.getTime();
+      return t >= windowStart && t <= now.getTime();
+    })
+    .sort((a, b) => b.updated_at.getTime() - a.updated_at.getTime()); // newest first
+}
+
 /** Pending Santosh sign-off — no per-session value source exists yet. */
 export function sessionValueInr(): number {
   return 0;

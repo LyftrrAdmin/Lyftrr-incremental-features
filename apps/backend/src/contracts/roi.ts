@@ -16,7 +16,8 @@ export const roiBreakdownItemSchema = z.object({
   valueInr: z.number().int().nonnegative(),
 });
 
-// One row in the chronological "Value History" timeline.
+// One row in the "Value History" timeline. The list is limited to value events
+// from the last 90 days (P2-BE-07), newest first.
 export const roiHistoryItemSchema = z.object({
   id: z.string(),
   date: z.string(), // ISO — the value event's timestamp
@@ -52,7 +53,7 @@ export const roiResponseSchema = z.object({
   stageContributionInr: z.number().int().nonnegative(), // 0 — deferred pending formula
 
   breakdown: z.array(roiBreakdownItemSchema),
-  history: z.array(roiHistoryItemSchema), // newest first
+  history: z.array(roiHistoryItemSchema), // last 90 days, newest first
   periodComparison: roiPeriodComparisonSchema,
 });
 
