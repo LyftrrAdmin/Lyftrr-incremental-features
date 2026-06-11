@@ -8,8 +8,15 @@ import {
   userProfileResponseSchema,
 } from '../contracts/user-profile';
 import { sendValidationError } from '../lib/api-errors';
+import { businessLogger } from '../lib/business-log';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
-import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
+import {
+  authenticateTrajectoryRequest,
+  requireRiserOrBoth,
+} from '../middleware/trajectory-auth';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { roiResponseSchema } from '../contracts/roi';
+import { getRoi } from '../services/roi.service';
 import {
   patchUserSettingsRequestSchema,
   userSettingsResponseSchema,
@@ -330,6 +337,49 @@ usersRouter.patch('/:id/settings', asyncRoute(async (req, res) => {
     }
     throw err;
   }
+}));
+
+// GET /api/users/:id/roi — ROI Tracker (P2-BE-07). Riser-only, self-only.
+// Total career value for all tiers; breakdown/history/comparison gated for
+// discover. Formula lives in roi-formula.ts (pending Santosh sign-off).
+usersRouter.get('/:id/roi', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = parseUserIdParam(req, res);
+  if (!userId) return;
+
+  if (ctx.userId !== userId) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+
+  const roi = await getRoi(userId, plan);
+  if (!roi) {
+    res.status(404).json({ error: 'no_trajectory' });
+    return;
+  }
+
+  const validated = roiResponseSchema.safeParse(roi);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  businessLogger(req)?.info({
+    event: 'roi.fetched',
+    userId: ctx.userId,
+    plan: ctx.plan,
+  });
+  res.json(validated.data);
 }));
 
 // POST /api/users/:id/role

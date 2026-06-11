@@ -40,6 +40,7 @@ export const roadmapStageSchema = z.object({
 
 export const roadmapSummarySchema = z.object({
   totalValueUnlockedInr: z.number().int().nonnegative(),
+  thisMonthInr: z.number().int().nonnegative(), // rolling 30-day value
   milestonesComplete: z.number().int().nonnegative(),
   milestonesTotal: z.number().int().nonnegative(),
   currentStageNumber: z.number().int().positive(),
