@@ -69,6 +69,16 @@ export async function getLifters(
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
+    // Only admin-approved Lifters are discoverable in Connect. The INNER JOIN on
+    // an 'approved' verification row excludes pending/rejected Lifters and any
+    // without a verification row at all.
+    .innerJoin(
+      verificationStatus,
+      and(
+        eq(verificationStatus.user_id, users.id),
+        eq(verificationStatus.status, 'approved'),
+      ),
+    )
     .where(and(LIFTER_TYPES, industryFilter, experienceFilter))
     .orderBy(asc(users.name));
 
