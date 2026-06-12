@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 const NAV_ITEMS = [
   { label: 'Plans', href: '/admin/plans', icon: '◈' },
+  { label: 'Verification', href: '/admin/verification', icon: '✓' },
   { label: 'Promo Codes', href: '/admin/promo-codes', icon: '🏷' },
 ];
 

@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useState } from 'react';
+import { useSyncExternalStore, useState, useEffect, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { useUser } from '@/lib/clerk-react';
 import type { ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
@@ -22,28 +23,89 @@ interface Step1Form {
   key_achievements: string;
 }
 
+// Clerk's LinkedIn OIDC connection name.
+const LINKEDIN_PROVIDER = 'linkedin_oidc';
+
 export default function LifterStep1Page() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
+  const { user } = useUser();
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
     store ? () => store.getState() : EMPTY_STATE_FN,
     EMPTY_STATE_FN,
   );
 
-  const { register, handleSubmit, control } = useForm<Step1Form>({
+  const { register, handleSubmit, control, reset } = useForm<Step1Form>({
     defaultValues: {
       current_role: (state.lifterData?.current_role as string) ?? '',
       current_company: (state.lifterData?.current_company as string) ?? '',
-      industry: '',
+      industry: (state.lifterData?.industry as string) ?? '',
       key_achievements: (state.lifterData?.key_achievements as string) ?? '',
     },
   });
 
   const [selectedExp, setSelectedExp] = useState<ExperienceBand>('10-15');
   const [certs, setCerts] = useState<string[]>([]);
+
+  // The persisted store rehydrates AFTER first render (async, skipHydration), so
+  // useForm captured empty defaults and the `canContinue` gate (driven by
+  // useWatch) stays false even though cached values exist. Re-sync the form +
+  // local state once, when hydration first delivers a non-empty draft.
+  const cacheAppliedRef = useRef(false);
+  useEffect(() => {
+    if (cacheAppliedRef.current) return;
+    const ld = state.lifterData;
+    if (!ld || Object.keys(ld).length === 0) return;
+    cacheAppliedRef.current = true;
+    reset({
+      current_role: (ld.current_role as string) ?? '',
+      current_company: (ld.current_company as string) ?? '',
+      industry: (ld.industry as string) ?? '',
+      key_achievements: (ld.key_achievements as string) ?? '',
+    });
+    if (ld.years_experience) setSelectedExp(ld.years_experience as ExperienceBand);
+    if (Array.isArray(ld.certifications)) {
+      setCerts((ld.certifications as { name: string }[]).map((c) => c.name).filter(Boolean));
+    }
+  }, [state.lifterData, reset]);
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
+  const [linkedInBusy, setLinkedInBusy] = useState(false);
+  const [linkedInError, setLinkedInError] = useState<string | null>(null);
+
+  // LinkedIn account already linked on the Clerk user (e.g. signed up with
+  // LinkedIn). Standard OIDC yields name + photo + email only — no work
+  // history — so the connection serves as verified identity for the admin
+  // reviewer; the professional fields below stay manually entered.
+  const linkedInAccount = user?.externalAccounts?.find(
+    (a) => a.provider === LINKEDIN_PROVIDER && a.verification?.status === 'verified',
+  );
+
+  async function connectLinkedIn() {
+    if (!user || linkedInBusy) return;
+    setLinkedInBusy(true);
+    setLinkedInError(null);
+    try {
+      const ext = await user.createExternalAccount({
+        strategy: 'oauth_linkedin_oidc',
+        redirectUrl: window.location.href,
+      });
+      const redirectUrl = ext.verification?.externalVerificationRedirectURL;
+      if (redirectUrl) {
+        window.location.href = redirectUrl.toString();
+        return;
+      }
+      // Already linked / no redirect needed — refresh local user state.
+      await user.reload();
+    } catch (err) {
+      setLinkedInError(
+        err instanceof Error ? err.message : 'Could not connect LinkedIn. Please try again.',
+      );
+    } finally {
+      setLinkedInBusy(false);
+    }
+  }
 
   const currentRole = useWatch({ control, name: 'current_role', defaultValue: '' }) ?? '';
   const achievement = useWatch({ control, name: 'key_achievements', defaultValue: '' }) ?? '';
@@ -121,18 +183,36 @@ export default function LifterStep1Page() {
             <form id="lifter-step1-form" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
 
               {/* LinkedIn Connect */}
-              <div className="flex items-center gap-4 rounded-xl border border-amber-500/30 bg-base px-5 py-4">
-                <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0">in</div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-white">Connect LinkedIn</p>
-                  <p className="text-xs text-zinc-500 mt-0.5">Speeds up verification and auto-fills your profile</p>
+              <div className="rounded-xl border border-amber-500/30 bg-base px-5 py-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0">in</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-white">
+                      {linkedInAccount ? 'LinkedIn connected' : 'Connect LinkedIn'}
+                    </p>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      {linkedInAccount
+                        ? `Verified as ${[linkedInAccount.firstName, linkedInAccount.lastName].filter(Boolean).join(' ') || linkedInAccount.emailAddress}`
+                        : 'Verifies your identity for the reviewer'}
+                    </p>
+                  </div>
+                  {linkedInAccount ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-xs font-semibold text-green-400 shrink-0">
+                      <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>
+                      Connected
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void connectLinkedIn()}
+                      disabled={linkedInBusy || !user}
+                      className="px-4 py-2 rounded-lg border border-amber-500/50 text-amber-400 text-xs font-semibold hover:bg-amber-500/10 transition-colors shrink-0 disabled:opacity-50"
+                    >
+                      {linkedInBusy ? 'Connecting…' : 'Connect'}
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  className="px-4 py-2 rounded-lg border border-amber-500/50 text-amber-400 text-xs font-semibold hover:bg-amber-500/10 transition-colors shrink-0"
-                >
-                  Connect
-                </button>
+                {linkedInError && <p className="mt-2 text-xs text-red-400">{linkedInError}</p>}
               </div>
 
               {/* Professional Title */}
