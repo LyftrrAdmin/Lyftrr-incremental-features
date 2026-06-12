@@ -27,7 +27,7 @@ const FILTER_OPTIONS = {
   priceRange: ['Any', 'Rs 500–2,000', 'Rs 2,000–5,000', 'Rs 5,000+'],
 };
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 3;
 
 function StarIcon({ filled }: { filled: boolean }) {
   return (

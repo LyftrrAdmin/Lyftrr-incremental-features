@@ -56,7 +56,7 @@ export async function fetchLifters(
 ): Promise<LiftersResponse> {
   const params = new URLSearchParams();
   params.set('page', String(query.page ?? 1));
-  params.set('limit', String(query.limit ?? 12));
+  params.set('limit', String(query.limit ?? 3));
   if (query.industry && query.industry !== 'Any') {
     params.set('industry', query.industry);
   }

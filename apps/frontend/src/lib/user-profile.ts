@@ -1,0 +1,171 @@
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+
+export type ExperienceBand = '0-2' | '3-5' | '6-10' | '10-15' | '15+';
+export type UserType = 'riser' | 'lifter' | 'both';
+
+export interface CertificationEntry {
+  name: string;
+  issuer?: string;
+  year?: number;
+}
+
+export interface UserProfile {
+  userId: string;
+  userType: UserType;
+  name: string;
+  photoUrl: string | null;
+  bio: string | null;
+  currentRole: string | null;
+  currentCompany: string | null;
+  yearsExperience: ExperienceBand | null;
+  skills: string[];
+  expertiseAreas: string[];
+  keyAchievements: string | null;
+  industry: string | null;
+  function: string | null;
+  targetRole: string | null;
+  careerAmbition: string | null;
+  certifications: CertificationEntry[];
+}
+
+export type PatchUserProfile = {
+  name?: string;
+  photoUrl?: string | null;
+  bio?: string | null;
+  currentRole?: string | null;
+  currentCompany?: string | null;
+  yearsExperience?: ExperienceBand | null;
+  skills?: string[];
+  expertiseAreas?: string[];
+  keyAchievements?: string | null;
+  industry?: string | null;
+  function?: string | null;
+  targetRole?: string | null;
+  careerAmbition?: string | null;
+  certifications?: CertificationEntry[];
+};
+
+const EXPERIENCE_LABELS: Record<ExperienceBand, string> = {
+  '0-2': 'Early career (0-2 years)',
+  '3-5': 'Mid-Level (3-5 years)',
+  '6-10': 'Senior (6-10 years)',
+  '10-15': 'Expert (10-15 years)',
+  '15+': 'Executive (15+ years)',
+};
+
+const USER_TYPE_LABELS: Record<UserType, string> = {
+  riser: 'Riser',
+  lifter: 'Lifter',
+  both: 'Riser & Lifter',
+};
+
+export function buildHeadline(
+  currentRole: string | null,
+  currentCompany: string | null,
+): string {
+  if (currentRole && currentCompany) return `${currentRole} at ${currentCompany}`;
+  return currentRole ?? currentCompany ?? '';
+}
+
+export function parseHeadline(headline: string): {
+  currentRole: string | null;
+  currentCompany: string | null;
+} {
+  const trimmed = headline.trim();
+  if (!trimmed) return { currentRole: null, currentCompany: null };
+  const at = trimmed.lastIndexOf(' at ');
+  if (at === -1) return { currentRole: trimmed, currentCompany: null };
+  return {
+    currentRole: trimmed.slice(0, at).trim() || null,
+    currentCompany: trimmed.slice(at + 4).trim() || null,
+  };
+}
+
+export function experienceLabel(years: ExperienceBand | null): string {
+  if (!years) return 'Not set';
+  return EXPERIENCE_LABELS[years];
+}
+
+export function userTypeLabel(userType: UserType): string {
+  return USER_TYPE_LABELS[userType];
+}
+
+export interface ProfileForm {
+  fullName: string;
+  headline: string;
+  bio: string;
+  skills: string[];
+  industry: string;
+  function: string;
+  functionShort: string;
+  targetRole: string;
+  careerGoal: string;
+  careerStage: string;
+  levelLabel: string;
+  roiPublic: string;
+  sessions: number;
+  avatarUrl: string | null;
+}
+
+export function profileToForm(api: UserProfile): ProfileForm {
+  const fn = api.function ?? '';
+  return {
+    fullName: api.name,
+    headline: buildHeadline(api.currentRole, api.currentCompany),
+    bio: api.bio ?? '',
+    skills: api.skills,
+    industry: api.industry ?? '',
+    function: fn,
+    functionShort: fn.split(/\s+/)[0] ?? '',
+    targetRole: api.targetRole ?? '',
+    careerGoal: api.careerAmbition ?? '',
+    careerStage: experienceLabel(api.yearsExperience),
+    levelLabel: userTypeLabel(api.userType),
+    roiPublic: '—',
+    sessions: 0,
+    avatarUrl: api.photoUrl,
+  };
+}
+
+export function formToPatch(form: ProfileForm): PatchUserProfile {
+  const { currentRole, currentCompany } = parseHeadline(form.headline);
+  const patch: PatchUserProfile = {
+    name: form.fullName.trim(),
+    bio: form.bio.trim() || null,
+    currentRole,
+    currentCompany,
+    skills: form.skills,
+    industry: form.industry.trim() || null,
+    function: form.function.trim() || null,
+    targetRole: form.targetRole.trim() || null,
+    careerAmbition: form.careerGoal.trim() || null,
+  };
+  if (form.avatarUrl && !form.avatarUrl.startsWith('blob:')) {
+    patch.photoUrl = form.avatarUrl;
+  }
+  return patch;
+}
+
+export async function fetchUserProfile(signal?: AbortSignal): Promise<UserProfile> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/profile`, {
+    signal,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 404) throw new Error('user_not_found');
+  if (!res.ok) throw new Error(`profile_${res.status}`);
+  return res.json() as Promise<UserProfile>;
+}
+
+export async function patchUserProfile(body: PatchUserProfile): Promise<UserProfile> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/profile`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 404) throw new Error('user_not_found');
+  if (res.status === 422) throw new Error('validation_error');
+  if (!res.ok) throw new Error(`profile_${res.status}`);
+  return res.json() as Promise<UserProfile>;
+}
