@@ -10,6 +10,7 @@ from ..config import get_settings
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from .bff_trajectory_catalog import ProfileFields
+from .trajectory_focus_curation import apply_focus_to_details_cache
 from .trajectory_generation import _extract_json_object
 
 log = logging.getLogger("app.trajectory_refinement")
@@ -300,13 +301,6 @@ def _apply_free_text_fallback(
         if _norm_name(skill) not in profile_skills:
             _append_skill_gap(details, skill)
 
-    sn = str(stage.get("name") or "")
-    snum = int(stage.get("number") or 1)
-    tw = list(details.get("thisWeekActions") or [])
-    tw.insert(0, {"action": ft[:200], "stageName": sn, "stageNumber": snum})
-    details["thisWeekActions"] = tw[:8]
-
-
 def _apply_enrichment_response(
     stages: List[Dict[str, Any]],
     details: Dict[str, Any],
@@ -366,20 +360,6 @@ def _apply_enrichment_response(
             str(item.get("name") or ""),
             str(item.get("criticality") or "important"),
         )
-
-    tw = ft_updates.get("thisWeekAction")
-    if isinstance(tw, dict) and str(tw.get("action") or "").strip():
-        actions = list(details.get("thisWeekActions") or [])
-        actions.insert(
-            0,
-            {
-                "action": str(tw["action"]).strip()[:200],
-                "stageName": str(tw.get("stageName") or "")[:200],
-                "stageNumber": int(tw.get("stageNumber") or 1),
-            },
-        )
-        details["thisWeekActions"] = actions[:8]
-
 
 def _build_enrichment_prompt(
     profile: ProfileFields,
@@ -560,9 +540,10 @@ async def enrich_refinement_payload(
             )
             _set_stage_content(st, ms, sk, replace=True)
 
-    if has_free_text and not details.get("thisWeekActions"):
+    if has_free_text:
         _apply_free_text_fallback(str(ft).strip(), stages, details, profile)
 
+    details = apply_focus_to_details_cache(stages, details, profile=profile)
     payload["stages"] = stages
     payload["detailsCache"] = details
     return payload

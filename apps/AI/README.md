@@ -447,12 +447,74 @@ Node BFF / worker only. Every request requires:
 
 Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
 
+**Endpoints**
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/trajectory/generate-paths` | 3–4 path cards for selection UI |
+| `POST` | `/internal/trajectory/generate-milestones` | Full roadmap from catalog id |
+| `POST` | `/internal/trajectory/refine` | In-place roadmap adjustment |
+| `POST` | `/internal/trajectory/curate-focus` | Exactly 3 ranked focus actions only |
+| `POST` | `/internal/trajectory/scoped-recalc` | Recalculate one stage after an event |
+| `POST` | `/internal/trajectory/drift-regen` | Full regen with drift metadata |
+
 | HTTP | Meaning (all internal routes) |
 |------|-------------------------------|
 | `401` | Missing or wrong `X-Internal-Api-Key` |
 | `503` | `LYFTRR_INTERNAL_API_KEY` unset on the AI service |
 
-Request bodies use **snake_case** for `profile`. **`catalogTrajectoryId`**, **`refinementRequest`**, and **`currentTrajectory`** accept **camelCase** (Pydantic aliases on generate-milestones and refine).
+**Request body casing**
+
+- `profile` fields use **snake_case** (`current_role`, `target_role`, …).
+- Top-level BFF fields accept **camelCase** via Pydantic aliases:
+
+| camelCase (client) | Used on |
+|--------------------|---------|
+| `catalogTrajectoryId` | generate-milestones, drift-regen |
+| `refinementRequest`, `currentTrajectory` | refine |
+| `detailsCache` | curate-focus |
+| `currentStageNumber`, `trajectoryProgressPct`, `sessionsCount`, `estCompletionMonths` | curate-focus `pace` |
+| `stageNumber`, `stageName` | scoped-recalc `scope` |
+| `eventContext`, `milestoneName`, `skillName`, `sessionId` | scoped-recalc |
+| `detailsCachePatch` | scoped-recalc response |
+| `driftContext`, `sinceGeneratedAt`, `sessionsSinceLastRun`, `milestonesCompleted`, `skillsAcquired`, `stageDeltas`, `trajectoryProgressPct` | drift-regen |
+
+**Focus action curation** (generate-milestones, refine, curate-focus, scoped-recalc, drift-regen)
+
+`detailsCache.thisWeekActions` is always **exactly 3** items: `{ action, stageName, stageNumber }` (action text max **200** chars).
+
+Ranking is deterministic (no LLM on the default path):
+
+1. Collect candidates from **open** milestones (`status` not `done` / `completed`).
+2. Prefer `recommendedActions[0]`, else milestone `name`.
+3. Score by stage proximity to `pace.currentStageNumber`, `in_progress` > `not_started`, and whether the user is behind/ahead of `pace.trajectoryProgressPct`.
+4. Dedupe by action text; fill remaining slots with safe stage-aware fallbacks.
+
+Pass milestone `status` on `stages[].milestones[]` when the Node worker has progress data.
+
+**Structured errors** (scoped-recalc, drift-regen)
+
+Fatal errors return **422** (or **404** for missing catalog). Transient LLM/provider failures return **503** with `retryable: true`.
+
+| `errorCode` | HTTP | `retryable` | When |
+|-------------|------|-------------|------|
+| `INVALID_SCOPE` | 422 | false | scoped-recalc: no stage matched `scope` |
+| `TRAJECTORY_EMPTY` | 422 | false | scoped-recalc: `currentTrajectory.stages` missing/empty |
+| `INVALID_CATALOG_ID` | 422 | false | drift-regen: empty `catalogTrajectoryId` |
+| `CATALOG_NOT_FOUND` | 404 | false | drift-regen: unknown catalog id |
+| `LLM_UNAVAILABLE` | 503 | true | LLM timeout/rate-limit after retries |
+
+Envelope:
+
+```json
+{
+  "detail": {
+    "errorCode": "INVALID_SCOPE",
+    "retryable": false,
+    "message": "No stage matched the provided scope"
+  }
+}
+```
 
 ---
 
@@ -545,7 +607,7 @@ curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
 
 ## `POST /internal/trajectory/generate-milestones`
 
-Map a selected catalog trajectory into the **roadmap UI shape** (`stages` + `detailsCache`). Does not call the LLM.
+Map a selected catalog trajectory into the **roadmap UI shape** (`stages` + `detailsCache`). Does not call the LLM. Applies **focus action curation** so `detailsCache.thisWeekActions` always contains exactly **3** ranked items.
 
 **Request body**
 
@@ -584,7 +646,9 @@ Map a selected catalog trajectory into the **roadmap UI shape** (`stages` + `det
     "yearByYear": [{ "label": "Stage 1", "salaryLpa": "22-28", "growthPct": 15 }],
     "skillProgress": [{ "skill": "Distributed Systems Design", "acquiredPct": 42, "etaLabel": "~4 months" }],
     "thisWeekActions": [
-      { "action": "Author and drive adoption of at least 2 technical design documents...", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 }
+      { "action": "Write one RFC per quarter for your team...", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 },
+      { "action": "Complete Designing Data-Intensive Applications...", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 },
+      { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 }
     ]
   }
 }
@@ -618,7 +682,7 @@ Map a selected catalog trajectory into the **roadmap UI shape** (`stages` + `det
 | `skillGaps` | array | Target-role skills missing from `profile.skills`; `{ name, criticality }` where criticality is `"critical"` \| `"important"` |
 | `yearByYear` | array | `{ label, salaryLpa, growthPct }` salary progression rows |
 | `skillProgress` | array | `{ skill, acquiredPct, etaLabel }` progress hints |
-| `thisWeekActions` | array | `{ action, stageName, stageNumber }` immediate next steps |
+| `thisWeekActions` | array | Exactly **3** curated `{ action, stageName, stageNumber }` focus actions ranked from open milestones and pace context |
 
 **404** — `{"detail":"Catalog trajectory not found"}` when `catalogTrajectoryId` is unknown.
 
@@ -644,7 +708,7 @@ curl -s -X POST "$BASE/internal/trajectory/generate-milestones" \
 
 ## `POST /internal/trajectory/refine`
 
-Deterministic reorder/timeline/skill-priority edits, then LLM enrichment (with offline fallback) for **new stages** and **free-text** requests. **Does not** generate new path cards. Response shape matches **generate-milestones**.
+Deterministic reorder/timeline/skill-priority edits, then LLM enrichment (with offline fallback) for **new stages** and **free-text** requests. **Does not** generate new path cards. Response shape matches **generate-milestones**, including exactly **3** re-curated `thisWeekActions` after enrichment.
 
 **Request body**
 
@@ -658,7 +722,7 @@ Deterministic reorder/timeline/skill-priority edits, then LLM enrichment (with o
 
 | Field | Type | Effect |
 |-------|------|--------|
-| `freeTextRequest` | string | Interprets intent: adds milestones/skills to relevant stage(s), may update `skillGaps`, and prepends a **this-week action** |
+| `freeTextRequest` | string | Interprets intent: adds milestones/skills to relevant stage(s), may update `skillGaps`, then re-curates exactly **3** focus actions |
 | `timelineMonths` | int | Rewrites each stage `timelineLabel` to equal blocks totaling ~N months |
 | `stageOrder` | string[] | Reorders `stages` by matching `name` (case-insensitive) |
 | `skillPriorities` | array | `{ skill, priority }` — skills with `priority: "priority"` sort first within each stage |
@@ -683,11 +747,9 @@ Same shape as **generate-milestones**: `{ "stages": [...], "detailsCache": {...}
     "yearByYear": [],
     "skillProgress": [],
     "thisWeekActions": [
-      {
-        "action": "Prioritize stakeholder communication this month",
-        "stageName": "Foundation",
-        "stageNumber": 1
-      }
+      { "action": "Prioritize stakeholder communication this month", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Block focus time for your top milestone in Foundation", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Discuss next steps toward Engineering Manager with your manager", "stageName": "Foundation", "stageNumber": 1 }
     ]
   }
 }
@@ -717,6 +779,324 @@ curl -s -X POST "$BASE/internal/trajectory/refine" \
       "stages": [
         { "number": 1, "name": "Growth", "timelineLabel": "6m", "milestones": [], "skills": [] },
         { "number": 2, "name": "Foundation", "timelineLabel": "6m", "milestones": [], "skills": [] }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/curate-focus`
+
+Return exactly **3** ranked focus actions for the current trajectory state **without** regenerating milestones. Use when the Node worker needs to refresh focus actions after progress events without calling generate-milestones or refine.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `stages` | array | yes | Current roadmap stages; milestones may include `status` |
+| `detailsCache` | object | no | Existing cache; optional seed `thisWeekActions` are deduped then re-ranked |
+| `pace` | object | no | Progress context for ranking (see below) |
+
+**`pace`**
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `currentStageNumber` | int | `1` | Stage the user is working in |
+| `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
+| `sessionsCount` | int | `0` | Completed sessions (logged; ranking uses progress %) |
+| `estCompletionMonths` | int \| null | null | Optional ETA hint |
+
+**200 — response body**
+
+```json
+{
+  "thisWeekActions": [
+    { "action": "Finish stakeholder review", "stageName": "Foundation", "stageNumber": 1 },
+    { "action": "Draft growth plan", "stageName": "Growth", "stageNumber": 2 },
+    { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Foundation", "stageNumber": 1 }
+  ]
+}
+```
+
+**`thisWeekActions[]`** — always length **3**; see **Focus action curation** above.
+
+**422** — invalid body (e.g. malformed `pace` values).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/curate-focus" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5,
+      "skills": ["Python"],
+      "industry": "Technology"
+    },
+    "stages": [
+      {
+        "number": 1,
+        "name": "Foundation",
+        "milestones": [
+          {
+            "name": "Ship RFC",
+            "status": "in_progress",
+            "recommendedActions": ["Finish stakeholder review"]
+          }
+        ],
+        "skills": []
+      }
+    ],
+    "pace": {
+      "currentStageNumber": 1,
+      "trajectoryProgressPct": 12.5,
+      "sessionsCount": 2
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/scoped-recalc`
+
+Recalculate **one stage/section** after a user event (Type 2). Returns only the updated stage plus a `detailsCachePatch` — sibling stages are **not** returned and must not be overwritten by the caller.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `scope` | object | yes | Exactly one of `stageNumber` or `stageName` (case-insensitive name match) |
+| `trigger` | string | no | `milestone_done` \| `skill_acquired` \| `session_completed` \| `manual` (default) |
+| `currentTrajectory` | object | yes | Prior generate-milestones/refine payload (`stages`, `detailsCache`) |
+| `eventContext` | object | no | Event metadata for the trigger |
+
+**`scope`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `stageNumber` | int | 1-based stage number |
+| `stageName` | string | Exact stage title match (case-insensitive) |
+
+**`eventContext`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `milestoneName` | string | Completed or targeted milestone (for `milestone_done`) |
+| `skillName` | string | Acquired skill (for `skill_acquired`) |
+| `sessionId` | string | Session reference (for `session_completed`) |
+
+**200 — response body**
+
+```json
+{
+  "stage": {
+    "number": 1,
+    "name": "Foundation",
+    "timelineLabel": "6m",
+    "milestones": [
+      {
+        "sortOrder": 1,
+        "name": "Build on: Completed item",
+        "description": "Follow-up actions after completing Completed item.",
+        "rationale": "Maintain momentum after milestone completion.",
+        "recommendedActions": [
+          "Document learnings from Completed item",
+          "Share outcomes with your manager"
+        ],
+        "careerValueInr": 400000
+      }
+    ],
+    "skills": [{ "name": "Python" }, { "name": "Execution & Delivery" }]
+  },
+  "detailsCachePatch": {
+    "thisWeekActions": [
+      { "action": "Document learnings from Completed item", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Share outcomes with your manager", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**Behavior**
+
+- Uses LLM when chat provider is configured; otherwise deterministic fallback (same helpers as refine).
+- Re-curates exactly **3** `thisWeekActions` into `detailsCachePatch` when focus actions change.
+- Backend merges `stage` into the matching row and applies `detailsCachePatch` to `details_cache` (not implemented in AI service).
+
+**422 / 503** — structured error envelope (see **Structured errors** above).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/scoped-recalc" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5,
+      "skills": ["Python"],
+      "industry": "Technology"
+    },
+    "scope": { "stageNumber": 1 },
+    "trigger": "milestone_done",
+    "eventContext": { "milestoneName": "Ship RFC" },
+    "currentTrajectory": {
+      "stages": [
+        {
+          "number": 1,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [
+            {
+              "sortOrder": 1,
+              "name": "Ship RFC",
+              "status": "done",
+              "recommendedActions": ["Document learnings"]
+            }
+          ],
+          "skills": [{ "name": "Python" }]
+        }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/drift-regen`
+
+Regenerate a **full milestones payload** using drift metadata since the last run (Type 3). Response shape matches **generate-milestones**. Backend owns merging milestone/skill **status** after regen; pass `status` on `currentTrajectory` so AI can preserve names for completed items.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `catalogTrajectoryId` | string | yes | Catalog trajectory primary key |
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `driftContext` | object | yes | Delta since last generation/regen |
+| `currentTrajectory` | object | yes | Current roadmap snapshot (`stages`, `detailsCache`) |
+
+**`driftContext`**
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `sinceGeneratedAt` | string \| null | null | ISO timestamp of last generation |
+| `sessionsSinceLastRun` | int | `0` | Sessions completed since last regen |
+| `milestonesCompleted` | string[] | `[]` | Milestone names completed since last run |
+| `skillsAcquired` | string[] | `[]` | Skills marked acquired since last run |
+| `stageDeltas` | array | `[]` | Per-stage delta objects (see below) |
+| `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
+
+**`stageDeltas[]`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `stageNumber` | int | Stage order |
+| `stageName` | string | Stage title |
+| `milestonesCompleted` | int | Count completed in this stage since last run |
+| `milestonesAdded` | int | Count added in this stage since last run |
+
+**200 — response body**
+
+Same shape as **generate-milestones**:
+
+```json
+{
+  "stages": [
+    {
+      "number": 1,
+      "name": "Foundation",
+      "timelineLabel": "6m",
+      "milestones": [
+        {
+          "sortOrder": 1,
+          "name": "Completed item",
+          "description": "Already done",
+          "rationale": "Prior progress retained",
+          "recommendedActions": ["Document learnings"],
+          "careerValueInr": 400000,
+          "status": "done"
+        },
+        {
+          "sortOrder": 2,
+          "name": "Next focus milestone",
+          "description": "Adjusted after drift regen",
+          "rationale": "Accounts for recent session activity",
+          "recommendedActions": ["Schedule deep work block"],
+          "careerValueInr": 400000
+        }
+      ],
+      "skills": [{ "name": "Python" }, { "name": "Leadership" }]
+    }
+  ],
+  "detailsCache": {
+    "skillGaps": [{ "name": "System Design", "criticality": "important" }],
+    "yearByYear": [],
+    "skillProgress": [],
+    "thisWeekActions": [
+      { "action": "Schedule deep work block", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Document learnings", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**Fallback policy**
+
+1. Try LLM drift-aware regen when chat provider is configured (`llm_chat_provider` not `mock`).
+2. On LLM failure, malformed JSON, or mock provider → catalog **`generate-milestones`** mapping for `catalogTrajectoryId`.
+3. Merge `status` / `_prevStatus` from `currentTrajectory` onto matching milestone names.
+4. Always re-curate exactly **3** `thisWeekActions` before returning.
+
+**404 / 422 / 503** — structured error envelope (see **Structured errors** above).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/drift-regen" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 8,
+      "skills": ["Python", "System Design"],
+      "industry": "Technology"
+    },
+    "driftContext": {
+      "sinceGeneratedAt": "2026-01-01T00:00:00Z",
+      "sessionsSinceLastRun": 2,
+      "milestonesCompleted": ["Ship RFC"],
+      "skillsAcquired": ["Leadership"],
+      "trajectoryProgressPct": 35.0,
+      "stageDeltas": [
+        {
+          "stageNumber": 1,
+          "stageName": "Foundation",
+          "milestonesCompleted": 1,
+          "milestonesAdded": 0
+        }
+      ]
+    },
+    "currentTrajectory": {
+      "stages": [
+        {
+          "number": 1,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [
+            { "sortOrder": 1, "name": "Ship RFC", "status": "done" }
+          ],
+          "skills": [{ "name": "Python" }]
+        }
       ],
       "detailsCache": {}
     }

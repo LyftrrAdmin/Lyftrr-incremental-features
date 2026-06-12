@@ -58,8 +58,12 @@ async def test_refine_free_text_adds_this_week_action() -> None:
         current,
     )
     tw = out["detailsCache"].get("thisWeekActions") or []
-    assert len(tw) >= 1
-    assert "leadership" in tw[0]["action"].lower()
+    assert len(tw) == 3
+    action_text = " ".join(item["action"].lower() for item in tw)
+    milestone_names = " ".join(
+        m["name"].lower() for s in out["stages"] for m in s.get("milestones", [])
+    )
+    assert "leadership" in action_text or "leadership" in milestone_names
 
 
 @pytest.mark.asyncio

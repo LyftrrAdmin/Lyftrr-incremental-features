@@ -37,6 +37,7 @@ from .trajectory_catalog_fallback import (
     ProfileFallbackContext,
     ensure_catalog_entry_for_query,
 )
+from .trajectory_focus_curation import apply_focus_to_details_cache
 from .trajectory_retrieval import (
     fetch_trajectories_by_ids,
     fetch_trajectory_search,
@@ -830,26 +831,20 @@ def map_catalog_document_to_milestones_payload(
             }
         )
 
-    tw: List[Dict[str, Any]] = []
-    for s in stages_out[:2]:
-        ms = s.get("milestones") or []
-        if ms:
-            tw.append(
-                {
-                    "action": str(ms[0].get("name") or "Progress milestone")[:200],
-                    "stageName": str(s.get("name") or ""),
-                    "stageNumber": int(s.get("number") or 1),
-                }
-            )
+    details_cache = {
+        "skillGaps": skill_gaps[:6],
+        "yearByYear": year_rows,
+        "skillProgress": sp,
+    }
+    details_cache = apply_focus_to_details_cache(
+        stages_out,
+        details_cache,
+        profile=profile,
+    )
 
     return {
         "stages": stages_out,
-        "detailsCache": {
-            "skillGaps": skill_gaps[:6],
-            "yearByYear": year_rows,
-            "skillProgress": sp,
-            "thisWeekActions": tw[:4],
-        },
+        "detailsCache": details_cache,
     }
 
 
@@ -995,6 +990,14 @@ async def refine_trajectory_milestones(
 
     payload = apply_deterministic_refinement(refinement, current)
     payload = await enrich_refinement_payload(profile, refinement, payload)
+    details = payload.get("detailsCache") or {}
+    if not isinstance(details, dict):
+        details = {}
+    payload["detailsCache"] = apply_focus_to_details_cache(
+        payload.get("stages") or [],
+        details,
+        profile=profile,
+    )
     stages = payload.get("stages") or []
     emit_json(
         log,
