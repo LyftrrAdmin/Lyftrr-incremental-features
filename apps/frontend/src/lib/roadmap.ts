@@ -60,3 +60,33 @@ export function formatRoadmapDate(iso: string | null): string {
   if (!iso) return '—';
   return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(new Date(iso));
 }
+
+/** Set a milestone's status (triggers backend Type-1 progress recalc). */
+export async function patchMilestoneStatus(
+  id: string,
+  status: RoadmapMilestoneStatus,
+): Promise<void> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/trajectory/milestones/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  );
+  if (!res.ok) throw new Error(`milestone_patch_${res.status}`);
+}
+
+/** Move a skill between need (pending) and have (acquired) for a stage. */
+export async function patchSkillStatus(
+  stageId: string,
+  skill: string,
+  status: 'pending' | 'acquired',
+): Promise<void> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/skills`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stageId, skill, status }),
+  });
+  if (!res.ok) throw new Error(`skill_patch_${res.status}`);
+}
