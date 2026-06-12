@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { useClerk, useUser } from '@/lib/clerk-react';
 import { navConfig, type NavItem, type NavRole } from '@/nav.config';
 
 function NavIcon({ children }: { children: ReactNode }) {
@@ -87,7 +88,16 @@ function isActive(pathname: string, href: string) {
 
 export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
   const pathname = usePathname();
+  const { user } = useUser();
+  const { signOut } = useClerk();
   const items = navConfig.sidebar.filter((item) => visibleFor(item, role));
+
+  const displayName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || 'Account';
+  const email = user?.primaryEmailAddress?.emailAddress;
+  const initials =
+    [user?.firstName, user?.lastName].filter(Boolean).map((n) => n![0]).join('').toUpperCase() ||
+    email?.[0]?.toUpperCase() ||
+    '?';
 
   return (
     <aside
@@ -122,8 +132,8 @@ export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
         })}
       </nav>
 
-      <div className="px-4 pt-2 pb-4">
-        <div className="rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5">
+      <div className="mt-auto px-4 pt-2 pb-4">
+        <div className="mb-3 rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5">
           <p className="text-[10px] font-medium tracking-wider text-text-muted">Current Plan</p>
           <p className="mt-0.5 text-sm font-semibold text-accent-cyan">
             Rise
@@ -132,6 +142,28 @@ export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
             </span>
             ₹999/mo
           </p>
+        </div>
+
+        {/* Account + sign out */}
+        <div className="flex items-center gap-2.5 rounded-lg border border-white/[0.08] bg-elevated px-3 py-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-cyan text-xs font-bold text-base">
+            {initials}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-text-primary">{displayName}</p>
+            {email && <p className="truncate text-[10px] text-text-muted">{email}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut({ redirectUrl: '/' })}
+            aria-label="Sign out"
+            title="Sign out"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-2 hover:text-accent-red"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+          </button>
         </div>
       </div>
     </aside>
