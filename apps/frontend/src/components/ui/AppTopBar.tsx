@@ -8,10 +8,10 @@ import { useUser } from "@/lib/clerk-react";
 import { useClerk } from "@clerk/nextjs";
 import { Avatar } from "./Avatar";
 
+// Sessions returns in P3 when the /sessions route ships.
 const NAV_ITEMS = [
   { label: "Rise",     href: "/rise",     match: ["/rise", "/trajectory"] },
   { label: "Connect",  href: "/connect",  match: ["/connect"] },
-  { label: "Sessions", href: "/sessions", match: ["/sessions"] },
   { label: "Profile",  href: "/profile",  match: ["/profile"] },
 ];
 

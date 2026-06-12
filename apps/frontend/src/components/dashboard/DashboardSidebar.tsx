@@ -3,13 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-
-type NavEntry = {
-  id: string;
-  label: string;
-  href: string;
-  icon: ReactNode;
-};
+import { navConfig, type NavItem, type NavRole } from '@/nav.config';
 
 function NavIcon({ children }: { children: ReactNode }) {
   return (
@@ -19,79 +13,70 @@ function NavIcon({ children }: { children: ReactNode }) {
   );
 }
 
-const NAV_ITEMS: NavEntry[] = [
-  {
-    id: 'home',
-    label: 'Home',
-    href: '/dashboard',
-    icon: (
-      <NavIcon>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          className="h-5 w-5"
-        >
-          <rect x="5" y="5" width="5" height="5" />
-          <rect x="14" y="5" width="5" height="5" />
-          <rect x="5" y="14" width="5" height="5" />
-          <rect x="14" y="14" width="5" height="5" />
-        </svg>
-      </NavIcon>
-    ),
-  },
-  {
-    id: 'rise',
-    label: 'Rise',
-    href: '/dashboardrise',
-    icon: (
-      <NavIcon>
-        <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 5l7 14H5l7-14z" />
-        </svg>
-      </NavIcon>
-    ),
-  },
-  {
-    id: 'connect',
-    label: 'Connect',
-    href: '/connect',
-    icon: (
-      <NavIcon>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l2.2 6.8H21l-5.5 4 2.1 6.7L12 16.2 6.4 20.5l2.1-6.7L3 9.8h6.8L12 3z" />
-        </svg>
-      </NavIcon>
-    ),
-  },
-  {
-    id: 'activity',
-    label: 'Activity',
-    href: '/sessions',
-    icon: (
-      <NavIcon>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
-          <circle cx="12" cy="12" r="8" />
-          <path strokeLinecap="round" d="M12 8v4l2.5 2.5" />
-        </svg>
-      </NavIcon>
-    ),
-  },
-  {
-    id: 'settings',
-    label: 'Settings',
-    href: '/settings',
-    icon: (
-      <NavIcon>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.604.852 1 1.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
-        </svg>
-      </NavIcon>
-    ),
-  },
-];
+// Icon components keyed by the icon names used in nav.config.ts.
+const ICONS: Record<string, ReactNode> = {
+  Home: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">
+        <rect x="5" y="5" width="5" height="5" />
+        <rect x="14" y="5" width="5" height="5" />
+        <rect x="5" y="14" width="5" height="5" />
+        <rect x="14" y="14" width="5" height="5" />
+      </svg>
+    </NavIcon>
+  ),
+  TrendingUp: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 5l7 14H5l7-14z" />
+      </svg>
+    </NavIcon>
+  ),
+  Heart: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 20.5l-7.5-7.7a4.6 4.6 0 016.5-6.5l1 1 1-1a4.6 4.6 0 016.5 6.5L12 20.5z" />
+      </svg>
+    </NavIcon>
+  ),
+  Users: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l2.2 6.8H21l-5.5 4 2.1 6.7L12 16.2 6.4 20.5l2.1-6.7L3 9.8h6.8L12 3z" />
+      </svg>
+    </NavIcon>
+  ),
+  Calendar: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <circle cx="12" cy="12" r="8" />
+        <path strokeLinecap="round" d="M12 8v4l2.5 2.5" />
+      </svg>
+    </NavIcon>
+  ),
+  User: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+      </svg>
+    </NavIcon>
+  ),
+  Settings: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.604.852 1 1.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+      </svg>
+    </NavIcon>
+  ),
+};
+
+function visibleFor(item: NavItem, role: NavRole): boolean {
+  if (item.roles.includes('all')) return true;
+  if (item.roles.includes(role)) return true;
+  if (role === 'both') return item.roles.includes('riser') || item.roles.includes('lifter');
+  return false;
+}
 
 function isActive(pathname: string, href: string) {
   if (href === '/dashboard') return pathname === '/dashboard';
@@ -100,8 +85,9 @@ function isActive(pathname: string, href: string) {
   return pathname.startsWith(href);
 }
 
-export function DashboardSidebar() {
+export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
   const pathname = usePathname();
+  const items = navConfig.sidebar.filter((item) => visibleFor(item, role));
 
   return (
     <aside
@@ -116,7 +102,7 @@ export function DashboardSidebar() {
       </div>
 
       <nav className="flex flex-1 flex-col gap-1">
-        {NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const active = isActive(pathname, item.href);
           return (
             <Link
@@ -129,7 +115,7 @@ export function DashboardSidebar() {
                   : 'text-text-secondary hover:bg-elevated hover:text-text-primary',
               ].join(' ')}
             >
-              {item.icon}
+              {ICONS[item.icon] ?? null}
               {item.label}
             </Link>
           );
