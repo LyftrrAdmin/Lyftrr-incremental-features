@@ -274,7 +274,8 @@ function MilestoneCelebration({ data, onClose }: { data: CelebrationData; onClos
             <button
               type="button"
               onClick={shareOnLinkedIn}
-              className="rounded-lg bg-[#0a66c2] px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              style={{ backgroundColor: '#0A66C2' }}
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             >
               Share on LinkedIn
             </button>
