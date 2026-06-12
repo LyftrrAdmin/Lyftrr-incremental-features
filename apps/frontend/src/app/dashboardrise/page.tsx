@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
 import { formatInrLakhs } from '@/lib/dashboard';
+import { formatInr } from '@/lib/roi';
 import {
   fetchRoadmap,
   formatRoadmapDate,
@@ -154,6 +155,148 @@ function StageProgressBar({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+interface CelebrationData {
+  name: string;
+  description: string;
+  valueInr: number;
+  totalRoiInr: number;
+  stageNumber: number;
+  stageName: string;
+  progressPct: number;
+  remainingInStage: number;
+}
+
+function MilestoneCelebration({ data, onClose }: { data: CelebrationData; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const shareOnLinkedIn = () => {
+    const text = `I just completed "${data.name}" on Lyftrr and unlocked ${formatInr(
+      data.valueInr,
+    )} in career value. We Lift. You Rise. 🚀`;
+    window.open(
+      `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  };
+
+  const confettiColors = ['bg-accent-gold', 'bg-accent-cyan', 'bg-accent-purple', 'bg-accent-green'];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Milestone complete"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+    >
+      <style>{`
+        @keyframes lyftrr-pop { from { transform: scale(.92); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+        @keyframes lyftrr-confetti { 0% { transform: translateY(-12px) rotate(0); opacity: 1 } 100% { transform: translateY(88px) rotate(540deg); opacity: 0 } }
+        @media (prefers-reduced-motion: reduce) {
+          .lyftrr-pop { animation: none !important }
+          .lyftrr-confetti-piece { animation: none !important; opacity: 0 }
+        }
+      `}</style>
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="lyftrr-pop relative w-full max-w-md overflow-hidden rounded-card border border-accent-gold/60 bg-surface shadow-[0_0_40px_rgba(212,175,55,0.25)]"
+        style={{ animation: 'lyftrr-pop 240ms ease-out' }}
+      >
+        {/* Confetti header */}
+        <div className="relative h-20 overflow-hidden bg-gradient-to-r from-accent-cyan/25 via-accent-purple/25 to-accent-gold/25">
+          {Array.from({ length: 16 }).map((_, i) => (
+            <span
+              key={i}
+              className={`lyftrr-confetti-piece absolute top-0 h-2 w-2 rounded-[1px] ${confettiColors[i % confettiColors.length]}`}
+              style={{
+                left: `${(i * 6.5 + 4) % 96}%`,
+                animation: `lyftrr-confetti ${1.1 + (i % 5) * 0.18}s ${(i % 7) * 0.09}s ease-in forwards`,
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="px-6 pb-6 pt-4 text-center">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent-cyan">
+            Milestone Complete!
+          </p>
+          <h2 className="mt-2 font-display text-2xl font-bold text-text-primary">{data.name}</h2>
+          {data.description && (
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-text-secondary">
+              {data.description}
+            </p>
+          )}
+
+          {/* Career value */}
+          <div className="mt-5 rounded-card border border-accent-gold/40 bg-accent-gold/5 px-5 py-4">
+            <p className="text-xs text-text-muted">Career Value Unlocked</p>
+            <p className="mt-1 font-display text-3xl font-bold text-accent-gold">
+              {formatInr(data.valueInr)}
+            </p>
+            <p className="mt-1 text-xs text-text-muted">Total ROI: {formatInr(data.totalRoiInr)}</p>
+          </div>
+
+          {/* Stage progress */}
+          <div className="mt-5 text-left">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="text-text-muted">Stage Progress</span>
+              <span className="font-semibold text-accent-purple">
+                Stage {data.stageNumber}: {data.stageName} → {data.progressPct}%
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-divider">
+              <div
+                className="h-full rounded-full bg-accent-purple transition-all"
+                style={{ width: `${data.progressPct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-center text-xs text-text-muted">
+              {data.remainingInStage > 0
+                ? `${data.remainingInStage} more milestone${data.remainingInStage === 1 ? '' : 's'} to finish Stage ${data.stageNumber}`
+                : `Stage ${data.stageNumber} complete!`}
+            </p>
+          </div>
+
+          {/* Actions */}
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={shareOnLinkedIn}
+              className="rounded-lg bg-[#0a66c2] px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              Share on LinkedIn
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Community sharing is coming soon"
+              className="rounded-lg bg-accent-cyan px-4 py-2 text-sm font-semibold text-base opacity-60 disabled:cursor-not-allowed"
+            >
+              Share in Community
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            autoFocus
+            className="mt-3 rounded-lg border border-divider px-6 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary"
+          >
+            Continue
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -386,6 +529,7 @@ export default function DashboardRisePage() {
   const [busy, setBusy] = useState(false);
   // Accordion: at most one stage open at a time (null = all collapsed).
   const [openStageId, setOpenStageId] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationData | null>(null);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -438,14 +582,35 @@ export default function DashboardRisePage() {
     async (milestone: RoadmapMilestone) => {
       if (busy) return;
       setBusy(true);
+      const markingDone = milestone.status !== 'done';
       try {
-        await patchMilestoneStatus(milestone.id, milestone.status === 'done' ? 'not_started' : 'done');
-        await reload();
+        await patchMilestoneStatus(milestone.id, markingDone ? 'done' : 'not_started');
+        const fresh = await fetchRoadmap();
+        setData(fresh);
+        if (markingDone) {
+          // Build the celebration from the just-refreshed roadmap + the milestone we completed.
+          const stage = fresh.stages.find((s) => s.milestones.some((m) => m.id === milestone.id));
+          const remainingInStage = stage
+            ? stage.milestones.filter((m) => m.status !== 'done').length
+            : 0;
+          setCelebration({
+            name: milestone.name,
+            description: milestone.completionCriteria,
+            valueInr: milestone.careerValueInr,
+            totalRoiInr: fresh.summary.totalValueUnlockedInr,
+            stageNumber: fresh.summary.currentStageNumber,
+            stageName: fresh.summary.currentStageName,
+            progressPct: fresh.summary.progressPct,
+            remainingInStage,
+          });
+        }
+      } catch {
+        // keep current view on a transient error
       } finally {
         setBusy(false);
       }
     },
-    [busy, reload],
+    [busy],
   );
 
   const toggleSkill = useCallback(
@@ -562,6 +727,10 @@ export default function DashboardRisePage() {
           />
         ))}
       </div>
+
+      {celebration && (
+        <MilestoneCelebration data={celebration} onClose={() => setCelebration(null)} />
+      )}
     </div>
   );
 }
