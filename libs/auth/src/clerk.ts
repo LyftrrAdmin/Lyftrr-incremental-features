@@ -69,11 +69,14 @@ export class ClerkAuthAdapter implements AuthAdapter {
     };
   }
 
-  async setOnboardingComplete(userId: string): Promise<void> {
+  async setOnboardingComplete(userId: string, userType?: 'riser' | 'lifter' | 'both'): Promise<void> {
     const clerk = await getClerkClient();
     const clerkUser = await clerk.users.getUser(userId);
+    // Persist userType in public metadata so the client can branch on it (e.g.
+    // route Lifters to their own experience). Clerk deep-merges, so passing only
+    // these keys keeps existing metadata intact.
     await clerk.users.updateUserMetadata(clerkUser.id, {
-      publicMetadata: { onboardingComplete: true },
+      publicMetadata: { onboardingComplete: true, ...(userType ? { userType } : {}) },
     });
   }
 
