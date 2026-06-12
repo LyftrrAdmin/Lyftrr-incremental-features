@@ -5,6 +5,7 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
 type StepStatus = 'complete' | 'in_progress' | 'pending';
 
@@ -15,11 +16,12 @@ interface VerificationStep {
   badge: string;
 }
 
+// Verification is fully MANUAL — an admin reviews each application and
+// approves/rejects it. These steps reflect that reality (no automated checks).
 const INITIAL_STEPS: VerificationStep[] = [
-  { label: 'LinkedIn Cross-reference', description: 'Profile data matches LinkedIn public profile', status: 'in_progress', badge: '' },
-  { label: 'Experience Validation',    description: 'Verifying work history and certifications',   status: 'pending',     badge: '2–4 hours' },
-  { label: 'Reference Check',          description: 'Peer endorsement from a colleague (optional)', status: 'pending',    badge: '~24 hours' },
-  { label: 'Onboarding Complete',      description: 'Your profile is live and visible to Risers',   status: 'pending',    badge: '' },
+  { label: 'Profile submitted',     description: 'Your background, expertise, and offerings have been received', status: 'in_progress', badge: '' },
+  { label: 'Manual review',         description: 'Our team reviews your profile and verifies your experience',   status: 'pending',     badge: 'In review' },
+  { label: 'Approved & visible',    description: 'Once approved, your profile becomes visible to Risers',         status: 'pending',     badge: '' },
 ];
 
 const STATUS_BG: Record<StepStatus, string> = {
@@ -62,6 +64,18 @@ export default function LifterVerificationPage() {
     setError(null);
     const { lifterData, path } = store.getState();
     try {
+      // The lifter flow has no dedicated consent step (unlike the riser path),
+      // so record onboarding consent here before /complete. Idempotent: the
+      // backend returns 409 if it already exists, which we treat as success.
+      const consentRes = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ privacyNoticeVersion: PRIVACY_NOTICE_VERSION }),
+      });
+      if (!consentRes.ok && consentRes.status !== 409) {
+        throw new Error('Could not record consent. Please try again.');
+      }
+
       const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -74,9 +88,9 @@ export default function LifterVerificationPage() {
       store.clearStorage();
       setSteps((prev) =>
         prev.map((s, i) => {
-          if (i === 0 || i === 3) return { ...s, status: 'complete', badge: 'Done' };
-          if (i === 1) return { ...s, status: 'in_progress' };
-          return s;
+          if (i === 0) return { ...s, status: 'complete', badge: 'Done' };
+          if (i === 1) return { ...s, status: 'in_progress', badge: 'In review' };
+          return s; // step 2 stays pending until an admin approves
         }),
       );
     } catch (err) {
@@ -151,12 +165,12 @@ export default function LifterVerificationPage() {
                 </svg>
               </div>
               <h1 className="text-2xl font-bold text-white mb-2">
-                {error ? 'Submission failed' : 'Verification in progress'}
+                {error ? 'Submission failed' : 'Profile submitted for review'}
               </h1>
               <p className="text-sm text-zinc-400">
                 {error
                   ? "Your profile wasn't submitted. Please try again."
-                  : "We're verifying your profile. You can proceed to your dashboard while this completes."}
+                  : 'Our team will manually review your profile and approve it. You can explore your dashboard in the meantime — your profile becomes visible to Risers once approved.'}
               </p>
             </div>
 
@@ -219,13 +233,13 @@ export default function LifterVerificationPage() {
             {/* Notice */}
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-5 py-4 mb-6">
               <p className="text-sm text-amber-400 text-center leading-relaxed">
-                Your profile will be fully active once all steps are verified. Most profiles go live within 24 hours.
+                A team member reviews every Lifter profile manually. We&apos;ll notify you once yours is approved — until then you can use your dashboard, but your profile won&apos;t appear in Connect.
               </p>
             </div>
 
             {/* CTA */}
             <button
-              onClick={() => router.push('/home')}
+              onClick={() => router.push('/dashboard')}
               className="w-full bg-amber-500 text-zinc-950 font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
             >
               Go to Dashboard
