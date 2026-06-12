@@ -7,6 +7,7 @@ import { useAuth } from '@clerk/nextjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -58,6 +59,8 @@ export default function TrajectoryGeneratingPage() {
 
   // const abortRef = useRef<AbortController | null>(null);
   const startedAt = useRef<number>(0);
+  const pathsShownRef = useRef(false);
+  const doneRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -68,12 +71,24 @@ export default function TrajectoryGeneratingPage() {
 
     const ctrl = new AbortController();
     // abortRef.current = ctrl;
+    const pollCtrl = new AbortController();
 
     // Timeout guard — 60 seconds
     const timeoutTimer = setTimeout(() => {
       setTimedOut(true);
       ctrl.abort();
+      pollCtrl.abort();
     }, 60_000);
+
+    function showPaths(rawPaths: PathOption[]) {
+      if (pathsShownRef.current) return;
+      pathsShownRef.current = true;
+      pollCtrl.abort();
+      setPaths(rawPaths);
+      setProgressPct(100);
+      setPhase('paths');
+      clearTimeout(timeoutTimer);
+    }
 
     function handleData(raw: string) {
       let msg: Record<string, unknown>;
@@ -101,17 +116,16 @@ export default function TrajectoryGeneratingPage() {
       }
 
       if (type === 'paths_ready') {
-        const rawPaths = (msg['paths'] as PathOption[]) ?? [];
-        setPaths(rawPaths);
-        setProgressPct(100);
-        setPhase('paths');
-        clearTimeout(timeoutTimer);
+        showPaths((msg['paths'] as PathOption[]) ?? []);
       }
 
       if (type === 'complete') {
+        if (doneRef.current) return;
+        doneRef.current = true;
         setProgressPct(100);
         setPhase('done');
         ctrl.abort();
+        pollCtrl.abort();
         clearTimeout(timeoutTimer);
         setTimeout(() => router.push('/rise'), 400);
       }
@@ -136,6 +150,7 @@ export default function TrajectoryGeneratingPage() {
       }).catch(() => { /* aborted or fatal — UI handles via timeout */ });
 
       // Kick off generation now that the stream is opening.
+      let generationId: string | null = null;
       try {
         const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
@@ -150,17 +165,32 @@ export default function TrajectoryGeneratingPage() {
             setError(`Generation failed: ${data.error ?? 'unknown error'}`);
             return;
           }
+          // A previous run owns the job (e.g. page refresh mid-generation).
+          // Its paths_ready event may have fired before this stream connected,
+          // so the recovery poll below is the only way to reach the cards.
+        } else {
+          const data = await res.json() as { generationId?: string };
+          generationId = data.generationId ?? null;
         }
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
         setError('Could not reach the server. Please check your connection.');
+        return;
       }
+
+      // Backstop racing the SSE stream: resolves from GET /paths if the
+      // paths_ready event was missed. Scoped to this run's generationId when
+      // we started a fresh one, so stale results are never shown.
+      if (!token) return;
+      const snapshot = await pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal });
+      if (snapshot) showPaths(snapshot.paths as PathOption[]);
     })();
 
     return () => {
       clearInterval(factTimer);
       clearTimeout(timeoutTimer);
       ctrl.abort();
+      pollCtrl.abort();
     };
   }, [userId, router, getToken]);
 
@@ -185,12 +215,33 @@ export default function TrajectoryGeneratingPage() {
         setError(`Path selection failed: ${data.error ?? 'unknown error'}`);
         setPhase('paths');
         setSelectedPathId(null);
+        return;
       }
-      // SSE stream will fire progress + complete
     } catch {
       setError('Could not reach the server. Please try again.');
       setPhase('paths');
       setSelectedPathId(null);
+      return;
+    }
+
+    // The SSE stream fires progress + complete, but the milestone job often
+    // finishes (~1–3s) before events can reach a freshly opened stream — this
+    // bounded poll resolves the screen when `complete` was missed.
+    const token = await getToken();
+    if (!token) return;
+    const outcome = await pollTrajectoryStatus(token);
+    if (doneRef.current) return;
+    if (outcome === 'complete') {
+      doneRef.current = true;
+      setProgressPct(100);
+      setPhase('done');
+      setTimeout(() => router.push('/rise'), 400);
+    } else if (outcome === 'failed') {
+      setError('We could not build this roadmap. Please try again.');
+      setPhase('paths');
+      setSelectedPathId(null);
+    } else {
+      setTimedOut(true);
     }
   }
 
