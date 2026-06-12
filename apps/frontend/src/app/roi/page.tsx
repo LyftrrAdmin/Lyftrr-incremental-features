@@ -7,9 +7,9 @@ import { Badge } from '@/components/ui/Badge';
 
 const SUMMARY_STATS = [
   { value: 'Rs 1,20,000', label: 'Total Career Value', valueClassName: 'text-accent-gold' },
-  { value: 'Rs 35,000', label: 'This Month', valueClassName: 'text-[#4ECDC4]' },
-  { value: 'Rs 45,000', label: 'Sessions Contribution', valueClassName: 'text-[#4ECDC4]' },
-  { value: 'Rs 75,000', label: 'Milestone Contribution', valueClassName: 'text-[#4ECDC4]' },
+  { value: 'Rs 35,000', label: 'This Month', valueClassName: 'text-accent-cyan' },
+  { value: 'Rs 45,000', label: 'Sessions Contribution', valueClassName: 'text-accent-cyan' },
+  { value: 'Rs 75,000', label: 'Milestone Contribution', valueClassName: 'text-accent-cyan' },
 ];
 
 const VALUE_BREAKDOWN = [
@@ -24,8 +24,8 @@ const VALUE_BREAKDOWN = [
     label: 'Session Outcomes',
     amount: 'Rs 30,000',
     pct: 40,
-    color: 'bg-[#4ECDC4]',
-    amountColor: 'text-[#4ECDC4]',
+    color: 'bg-accent-cyan',
+    amountColor: 'text-accent-cyan',
   },
   {
     label: 'Stage Progression',
@@ -120,7 +120,7 @@ export default function RoiPage() {
         </Link>
       </header>
 
-      <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]">
+      <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <div className="grid grid-cols-4">
           {SUMMARY_STATS.map((stat) => (
             <StatCard
@@ -133,7 +133,7 @@ export default function RoiPage() {
         </div>
       </div>
 
-      <section className="mb-6 rounded-card border border-white/[0.06] bg-[#2D2D30] px-5 py-4">
+      <section className="mb-6 rounded-card border border-white/[0.06] bg-surface px-5 py-4">
         <h2 className="mb-2 text-sm font-semibold text-text-primary">Value Breakdown by Source</h2>
         <ul className="space-y-4">
           {VALUE_BREAKDOWN.map((item, index) => (
@@ -147,7 +147,7 @@ export default function RoiPage() {
                 <span className="text-xs text-text-secondary">{item.label}</span>
                 <span className={`shrink-0 text-xs font-semibold ${item.amountColor}`}>{item.amount}</span>
               </div>
-              <div className="h-4 overflow-hidden rounded-sm bg-[#3A3A3D]">
+              <div className="h-4 overflow-hidden rounded-sm bg-divider">
                 <div
                   className={`h-full rounded-sm ${item.color}`}
                   style={{ width: `${item.pct}%` }}
@@ -158,7 +158,7 @@ export default function RoiPage() {
         </ul>
       </section>
 
-      <section className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]">
+      <section className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <h2 className="border-b border-white/[0.06] px-5 py-2 text-sm font-semibold text-text-primary">
           Value History
         </h2>
@@ -188,7 +188,7 @@ export default function RoiPage() {
         </ul>
       </section>
 
-      <section className="overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]">
+      <section className="overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <button
           type="button"
           onClick={() => setCalcOpen((prev) => !prev)}

@@ -125,7 +125,7 @@ function ExpertiseTag({ label, variant }: { label: string; variant: 'gold' | 'mu
   }
 
   return (
-    <span className="inline-flex items-center rounded-md border border-white/[0.12] bg-[#3A3A3D] px-2.5 py-1 text-xs font-medium text-text-secondary">
+    <span className="inline-flex items-center rounded-md border border-white/[0.12] bg-divider px-2.5 py-1 text-xs font-medium text-text-secondary">
       {label}
     </span>
   );
@@ -196,7 +196,7 @@ export default function LifterProfilePage() {
         </div>
       </aside>
 
-      <div className="w-px shrink-0 self-stretch bg-[#3A3A3D]" aria-hidden />
+      <div className="w-px shrink-0 self-stretch bg-divider" aria-hidden />
 
       {/* Right content */}
       <div className="min-w-0 flex-1 space-y-5 px-8 py-7">
@@ -225,7 +225,7 @@ export default function LifterProfilePage() {
               {profile.offerings.map((offering) => (
                 <article
                   key={offering.title}
-                  className="flex flex-col rounded-card border border-white/[0.06] bg-[#2D2D30] p-4"
+                  className="flex flex-col rounded-card border border-white/[0.06] bg-surface p-4"
                 >
                   <div className="mb-2 flex w-full flex-wrap items-center gap-x-3 gap-y-1">
                     <h3 className="text-sm font-semibold text-text-primary">{offering.title}</h3>
@@ -275,11 +275,11 @@ export default function LifterProfilePage() {
               {profile.reviews.map((review) => (
                 <article
                   key={review.name}
-                  className="rounded-card border border-white/[0.06] bg-[#232325] p-4"
+                  className="rounded-card border border-white/[0.06] bg-surface-2 p-4"
                 >
                   <div className="mb-2 flex items-center gap-2.5">
                     <div
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#3A3A3D] text-xs font-bold text-accent-cyan"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-divider text-xs font-bold text-accent-cyan"
                       aria-hidden
                     >
                       {review.initials}

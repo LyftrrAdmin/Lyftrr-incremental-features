@@ -97,7 +97,7 @@ function GuaranteeCheckIcon() {
 
 function LockedCheckboxIcon() {
   return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-[#4a4a4a]" aria-hidden>
+    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-zinc-600" aria-hidden>
       <rect x="3" y="3" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.25" />
     </svg>
   );
@@ -108,7 +108,7 @@ function FeatureDot({ included }: { included: boolean }) {
     <span
       className={[
         'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-        included ? 'bg-accent-green' : 'bg-[#3A3A3D]',
+        included ? 'bg-accent-green' : 'bg-divider',
       ].join(' ')}
       aria-hidden
     />
@@ -194,7 +194,7 @@ export default function SubscriptionSettingsPage() {
       </header>
 
       {/* Current plan */}
-      <section className="mb-10 rounded-card border border-[#203a3a] bg-[#121c1c] p-6">
+      <section className="mb-10 rounded-card border border-cyan-edge bg-cyan-deep p-6">
         <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="font-display text-xl font-bold text-text-primary">{currentPlanLabel} Plan</p>
@@ -234,7 +234,7 @@ export default function SubscriptionSettingsPage() {
             </div>
             <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {RISE_LOCKED.map((feature) => (
-                <li key={feature} className="flex items-center gap-2 text-sm text-[#4a4a4a]">
+                <li key={feature} className="flex items-center gap-2 text-sm text-zinc-600">
                   <LockedCheckboxIcon />
                   {feature}
                 </li>
@@ -249,7 +249,7 @@ export default function SubscriptionSettingsPage() {
         <h2 className="mb-5 font-display text-lg font-bold text-text-primary">Compare Plans</h2>
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Discover */}
-          <div className="relative flex flex-col rounded-card border border-[#3A3A3D] bg-elevated p-6">
+          <div className="relative flex flex-col rounded-card border border-divider bg-elevated p-6">
             <p className="text-lg font-semibold text-text-muted">Discover</p>
             <p className="mt-4 font-display text-2xl font-bold text-text-muted">Free</p>
             <p className="mb-4 mt-1.5 text-sm text-text-muted">Forever</p>
@@ -257,7 +257,7 @@ export default function SubscriptionSettingsPage() {
             <button
               type="button"
               disabled
-              className="w-fit rounded-lg border border-[#3A3A3D] bg-[#2D2D30] px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed"
+              className="w-fit rounded-lg border border-divider bg-surface px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed"
             >
               Current users only
             </button>
@@ -277,7 +277,7 @@ export default function SubscriptionSettingsPage() {
             <button
               type="button"
               disabled
-              className="w-fit rounded-lg border border-[#3A3A3D] bg-[#2D2D30] px-5 py-2.5 text-sm font-semibold text-text-primary disabled:cursor-not-allowed"
+              className="w-fit rounded-lg border border-divider bg-surface px-5 py-2.5 text-sm font-semibold text-text-primary disabled:cursor-not-allowed"
             >
               Your Plan
             </button>
@@ -306,7 +306,7 @@ export default function SubscriptionSettingsPage() {
       </section>
 
       {/* Money-back guarantee */}
-      <div className="rounded-card border border-accent-green bg-[#121c1c] px-6 py-5 text-center">
+      <div className="rounded-card border border-accent-green bg-cyan-deep px-6 py-5 text-center">
         <div className="flex items-center justify-center gap-2">
           <GuaranteeCheckIcon />
           <p className="text-sm font-bold text-accent-green">30-Day Money-Back Guarantee</p>

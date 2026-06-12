@@ -131,7 +131,7 @@ function FilterSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="appearance-none rounded-md border border-white/[0.08] bg-[#232325] px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
+        className="appearance-none rounded-md border border-white/[0.08] bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>
@@ -145,7 +145,7 @@ function FilterSelect({
 
 function ExpertCard({ expert }: { expert: Expert }) {
   return (
-    <article className="relative flex flex-col rounded-card border border-white/[0.06] bg-[#2D2D30] p-5">
+    <article className="relative flex flex-col rounded-card border border-white/[0.06] bg-surface p-5">
       <div className="absolute right-4 top-4">
         <Badge variant="cyan" className="!px-3 !py-1.5">
           {expert.match}% Match
@@ -291,12 +291,12 @@ export default function ConnectPage() {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search by role, skill, or industry…"
-          className="flex-1 rounded-lg border border-white/[0.08] bg-[#232325] px-4 py-2.5 text-sm text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-accent-cyan"
+          className="flex-1 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-accent-cyan"
         />
         <button
           type="button"
           onClick={() => setFiltersOpen((prev) => !prev)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#232325] px-4 py-2.5 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-4 w-4" aria-hidden>
             <path strokeLinecap="round" d="M4 6h16M7 12h10M10 18h4" />
@@ -306,7 +306,7 @@ export default function ConnectPage() {
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
-          className="shrink-0 rounded-lg border border-white/[0.08] bg-[#232325] px-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
+          className="shrink-0 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
         >
           <option>Best Match</option>
           <option>Highest Rated</option>
@@ -332,7 +332,7 @@ export default function ConnectPage() {
       )}
 
       {filtersOpen && (
-        <section className="mb-6 rounded-card border border-white/[0.06] bg-[#2D2D30] p-4">
+        <section className="mb-6 rounded-card border border-white/[0.06] bg-surface p-4">
           <div className="grid grid-cols-5 gap-4">
             <FilterSelect
               label="Industry"
@@ -387,7 +387,7 @@ export default function ConnectPage() {
           </div>
         </>
       ) : (
-        <div className="flex flex-col items-center justify-center rounded-card border border-white/[0.06] bg-[#2D2D30] py-16">
+        <div className="flex flex-col items-center justify-center rounded-card border border-white/[0.06] bg-surface py-16">
           <p className="text-sm font-medium text-text-primary">Peers coming soon</p>
           <p className="mt-1 text-xs text-text-muted">
             Connect with professionals at a similar career stage.
