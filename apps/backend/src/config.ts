@@ -34,6 +34,8 @@ const BackendConfigSchema = z.object({
     .int()
     .positive()
     .default(60_000),
+  /** Public GCS bucket for user uploads (e.g. profile pictures). Omit to disable uploads. */
+  GCS_BUCKET: z.string().optional(),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

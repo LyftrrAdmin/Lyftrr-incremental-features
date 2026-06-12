@@ -1,7 +1,9 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import multer from 'multer';
 import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
+import { isGcsConfigured, uploadPublicObject } from '../lib/gcs';
 import {
   patchUserProfileRequestSchema,
   userProfileResponseSchema,
@@ -192,6 +194,79 @@ async function authOr401(req: Request, res: Response) {
   }
   return ctx;
 }
+
+// ── Avatar upload ───────────────────────────────────────────────────────────
+const AVATAR_MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+// POST /api/users/me/avatar — multipart field "avatar". Uploads to the public
+// GCS bucket and stores the resulting URL on the caller's user row.
+usersRouter.post('/me/avatar', (req, res) => {
+  avatarUpload.single('avatar')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code = uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+          ? 'file_too_large'
+          : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const ctx = await authOr401(req, res);
+      if (!ctx) return;
+
+      if (!isGcsConfigured()) {
+        res.status(503).json({ error: 'storage_not_configured' });
+        return;
+      }
+
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'no_file' });
+        return;
+      }
+
+      const ext = AVATAR_MIME_EXT[file.mimetype];
+      if (!ext) {
+        res.status(400).json({ error: 'unsupported_type', message: 'Only JPEG, PNG, or WebP images are allowed' });
+        return;
+      }
+
+      try {
+        // Stable key per user — overwrites the previous avatar, so no orphans
+        // accumulate. A version query param busts the CDN/browser cache.
+        const key = `avatars/${ctx.userId}.${ext}`;
+        const baseUrl = await uploadPublicObject({
+          key,
+          buffer: file.buffer,
+          contentType: file.mimetype,
+        });
+        const avatarUrl = `${baseUrl}?v=${Date.now()}`;
+
+        await getDb()
+          .update(users)
+          .set({ avatar_url: avatarUrl, updated_at: new Date() })
+          .where(eq(users.id, ctx.userId));
+
+        businessLogger(req)?.info({ event: 'user.avatar.updated' });
+        res.json({ avatarUrl });
+      } catch (err) {
+        console.error('[users] avatar upload failed', err);
+        res.status(502).json({ error: 'upload_failed' });
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
 
 // ── Self-scoped profile / settings / roi ───────────────────────────────────
 // The caller is resolved from the verified Clerk token (ctx.userId), so these
