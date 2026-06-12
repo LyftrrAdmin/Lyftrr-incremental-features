@@ -91,7 +91,7 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
     const origin = window.location.origin;
     const state = encodedState ? `&state=${encodeURIComponent(encodedState)}` : "";
     const redirectUrl = `${origin}/sso-callback`;
-    const redirectUrlComplete = `${origin}/sso-callback?next=/home${state}`;
+    const redirectUrlComplete = `${origin}/sso-callback?next=/dashboard${state}`;
 
     await signIn.authenticateWithRedirect({
       strategy: CLERK_STRATEGY[provider],
