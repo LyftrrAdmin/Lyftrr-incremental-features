@@ -2,13 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-
-const EMPTY_SUBSCRIBE = () => () => {};
-const EMPTY_STATE = { lifterData: {} as Record<string, unknown>, path: undefined as string | undefined };
-const EMPTY_STATE_FN = () => EMPTY_STATE;
 
 type StepStatus = 'complete' | 'in_progress' | 'pending';
 
@@ -40,48 +36,75 @@ const STATUS_TEXT: Record<StepStatus, string> = {
 export default function LifterVerificationPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
-  const state = useSyncExternalStore(
-    store ? store.subscribe : EMPTY_SUBSCRIBE,
-    store ? () => store.getState() : EMPTY_STATE_FN,
-    EMPTY_STATE_FN,
-  );
 
   const [steps, setSteps] = useState<VerificationStep[]>(INITIAL_STEPS);
-  const [submitted, setSubmitted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const attemptedRef = useRef(false);
 
+  // The store persists with skipHydration:true and rehydrates asynchronously.
+  // Submitting before hydration finishes sends empty lifterData (a 400 that
+  // used to be swallowed silently), so wait for hydration before reading it.
   useEffect(() => {
-    if (!store || !userId || submitted) return;
-    const { lifterData, path } = state;
+    if (!store) return;
+    if (store.persist.hasHydrated()) {
+      setHydrated(true);
+      return;
+    }
+    const unsub = store.persist.onFinishHydration(() => setHydrated(true));
+    return unsub;
+  }, [store]);
 
-    async function submit() {
-      try {
-        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: path ?? 'lifter', lifterData }),
-        });
-        if (!res.ok) throw new Error('Submission failed');
-        store!.clearStorage();
-
-        setTimeout(() => {
-          setSteps((prev) =>
-            prev.map((s, i) => {
-              if (i === 0) return { ...s, status: 'complete', badge: 'Done' };
-              if (i === 3) return { ...s, status: 'complete', badge: 'Done' };
-              if (i === 1) return { ...s, status: 'in_progress' };
-              return s;
-            })
-          );
-        }, 800);
-      } catch {
-        // Silent — user can still proceed to dashboard
+  const submit = useCallback(async () => {
+    if (!store) return;
+    setSubmitting(true);
+    setError(null);
+    const { lifterData, path } = store.getState();
+    try {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: path ?? 'lifter', lifterData }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error ?? `Submission failed (${res.status})`);
       }
+      store.clearStorage();
+      setSteps((prev) =>
+        prev.map((s, i) => {
+          if (i === 0 || i === 3) return { ...s, status: 'complete', badge: 'Done' };
+          if (i === 1) return { ...s, status: 'in_progress' };
+          return s;
+        }),
+      );
+    } catch (err) {
+      // Surface the failure instead of showing a fake success.
+      setError(err instanceof Error ? err.message : 'Could not submit your profile.');
+    } finally {
+      setSubmitting(false);
+    }
+  }, [store]);
+
+  // One-shot auto-submit once the store has hydrated and carries real data.
+  useEffect(() => {
+    if (!hydrated || !store || !userId || attemptedRef.current) return;
+
+    const { lifterData } = store.getState();
+    const offerings = (lifterData as Record<string, unknown>)?.['service_offerings'] as unknown[] | undefined;
+
+    // Onboarding data never made it into the store (e.g. a direct hit on this
+    // URL, or a lost session). Don't submit empty — send the user back to
+    // collect their offerings rather than showing a fake "verifying" screen.
+    if (!offerings || offerings.length === 0) {
+      router.replace('/onboarding/lifter/step-2');
+      return;
     }
 
-    setSubmitted(true);
-    submit();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, userId]);
+    attemptedRef.current = true;
+    void submit();
+  }, [hydrated, store, userId, router, submit]);
 
   if (!store || !userId) return null;
 
@@ -127,9 +150,29 @@ export default function LifterVerificationPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
-              <h1 className="text-2xl font-bold text-white mb-2">Verification in progress</h1>
-              <p className="text-sm text-zinc-400">We&apos;re verifying your profile. You can proceed to your dashboard while this completes.</p>
+              <h1 className="text-2xl font-bold text-white mb-2">
+                {error ? 'Submission failed' : 'Verification in progress'}
+              </h1>
+              <p className="text-sm text-zinc-400">
+                {error
+                  ? "Your profile wasn't submitted. Please try again."
+                  : "We're verifying your profile. You can proceed to your dashboard while this completes."}
+              </p>
             </div>
+
+            {error && (
+              <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-center">
+                <p className="text-sm text-red-400 mb-3">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => void submit()}
+                  disabled={submitting}
+                  className="px-6 py-2.5 rounded-lg bg-amber-500 text-zinc-950 text-sm font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  {submitting ? 'Submitting…' : 'Retry'}
+                </button>
+              </div>
+            )}
 
             {/* Status steps */}
             <div className="flex flex-col gap-3 mb-6">
