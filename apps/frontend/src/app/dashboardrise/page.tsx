@@ -37,6 +37,31 @@ function milestoneBadgeVariant(
   return 'grey';
 }
 
+function StageStatusBadge({ status }: { status: RoadmapStage['status'] }) {
+  if (status === 'completed') {
+    return (
+      <Badge variant="green" className="shrink-0">
+        <span aria-hidden>✓</span>
+        <span className="ml-1">Completed</span>
+      </Badge>
+    );
+  }
+  if (status === 'active') {
+    return (
+      <Badge variant="cyan" className="shrink-0">
+        <span aria-hidden>●</span>
+        <span className="ml-1">In Progress</span>
+      </Badge>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
+      <span aria-hidden>○</span>
+      <span className="ml-1">Upcoming</span>
+    </span>
+  );
+}
+
 function StatCard({
   value,
   label,
@@ -65,7 +90,15 @@ function StageConnector({ variant }: { variant: 'complete' | 'active' | 'upcomin
   return <div className={`mx-3 mt-4 h-0.5 w-20 shrink-0 ${lineClass}`} />;
 }
 
-function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
+function StageProgressBar({
+  stages,
+  openStageId,
+  onSelect,
+}: {
+  stages: RoadmapStage[];
+  openStageId: string | null;
+  onSelect: (stageId: string) => void;
+}) {
   const connectorVariants = stages.slice(0, -1).map((stage) => {
     if (stage.status === 'completed') return 'complete' as const;
     if (stage.status === 'active') return 'active' as const;
@@ -76,6 +109,7 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
     <div className="flex items-start pl-8">
       {stages.map((stage, index) => {
         const isLast = index === stages.length - 1;
+        const isOpen = openStageId === stage.id;
         const uiStatus =
           stage.status === 'completed'
             ? 'complete'
@@ -91,15 +125,22 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
 
         return (
           <div key={stage.id} className="flex items-start">
-            <div className="flex w-[80px] flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSelect(stage.id)}
+              aria-label={`View Stage ${stage.number}: ${stage.name}`}
+              aria-pressed={isOpen}
+              className="flex w-[80px] flex-col items-center gap-1 rounded-lg transition-colors hover:bg-elevated"
+            >
               <div
                 className={[
-                  'flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold',
+                  'flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-shadow',
                   uiStatus === 'complete'
                     ? 'bg-accent-green text-white'
                     : uiStatus === 'active'
                       ? 'bg-accent-cyan text-base'
                       : 'bg-divider text-text-muted',
+                  isOpen ? 'ring-2 ring-accent-cyan ring-offset-2 ring-offset-surface' : '',
                 ].join(' ')}
               >
                 {uiStatus === 'complete' ? '✓' : stage.number}
@@ -108,7 +149,7 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
                 <p className="text-xs text-text-muted">Stage {stage.number}</p>
                 <p className={`text-[10px] font-medium ${subtitleClass}`}>{stage.name}</p>
               </div>
-            </div>
+            </button>
             {!isLast && <StageConnector variant={connectorVariants[index] ?? 'upcoming'} />}
           </div>
         );
@@ -231,7 +272,10 @@ function StageSection({
   const borderClass = open ? 'border-accent-cyan' : 'border-white/[0.06]';
 
   return (
-    <section className={`overflow-hidden rounded-card border bg-surface transition-colors ${borderClass}`}>
+    <section
+      id={`stage-${stage.id}`}
+      className={`scroll-mt-4 overflow-hidden rounded-card border bg-surface transition-colors ${borderClass}`}
+    >
       <button
         type="button"
         onClick={onToggle}
@@ -239,15 +283,18 @@ function StageSection({
         className="flex w-full items-start justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-elevated"
       >
         <div>
-          <h2 className="text-sm font-semibold text-text-primary">
-            Stage {stage.number}: {stage.name}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Stage {stage.number}: {stage.name}
+            </h2>
+            <StageStatusBadge status={stage.status} />
+          </div>
           {open ? (
             <p className="mt-1 text-xs text-text-secondary">
               {stage.stageCompletionPct}% of stage milestones complete
             </p>
           ) : (
-            <p className="mt-0 text-xs text-text-muted">{stage.timelineLabel}</p>
+            <p className="mt-1 text-xs text-text-muted">{stage.timelineLabel}</p>
           )}
         </div>
         <div className="flex shrink-0 items-start gap-3">
@@ -369,6 +416,14 @@ export default function DashboardRisePage() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 
+  // Open a stage from the top progress bar and scroll its card into view.
+  const selectStage = useCallback((stageId: string) => {
+    setOpenStageId(stageId);
+    requestAnimationFrame(() => {
+      document.getElementById(`stage-${stageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   // Re-fetch after an edit without resetting which stages are expanded.
   const reload = useCallback(async () => {
     try {
@@ -487,7 +542,7 @@ export default function DashboardRisePage() {
 
       {data.stages.length > 0 && (
         <div className="-mt-2 mb-6 rounded-card border border-white/[0.06] bg-surface px-5 pb-2.5 pt-2">
-          <StageProgressBar stages={data.stages} />
+          <StageProgressBar stages={data.stages} openStageId={openStageId} onSelect={selectStage} />
         </div>
       )}
 
