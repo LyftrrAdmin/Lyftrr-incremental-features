@@ -112,7 +112,7 @@ function StageConnector({ variant }: { variant: 'complete' | 'active' | 'upcomin
       ? 'bg-accent-green'
       : variant === 'active'
         ? 'bg-accent-cyan'
-        : 'bg-[#3A3A3D]';
+        : 'bg-divider';
 
   return <div className={`mx-3 mt-4 h-0.5 w-20 shrink-0 ${lineClass}`} />;
 }
@@ -141,7 +141,7 @@ function StageProgressBar() {
                     ? 'bg-accent-green text-white'
                     : stage.status === 'active'
                       ? 'bg-accent-cyan text-base'
-                      : 'bg-[#3A3A3D] text-text-muted',
+                      : 'bg-divider text-text-muted',
                 ].join(' ')}
               >
                 {stage.status === 'complete' ? '✓' : stage.number}
@@ -270,23 +270,23 @@ export default function DashboardRisePage() {
         </Link>
       </header>
 
-      <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]">
+      <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <div className="grid grid-cols-4">
           <StatCard value={stats.totalValue} label="Total Value Unlocked" valueClassName="text-accent-gold" />
-          <StatCard value={stats.milestonesComplete} label="Milestones Complete" valueClassName="text-[#4ECDC4]" />
-          <StatCard value={stats.currentStage} label="Current Stage" valueClassName="text-[#4ECDC4]" />
+          <StatCard value={stats.milestonesComplete} label="Milestones Complete" valueClassName="text-accent-cyan" />
+          <StatCard value={stats.currentStage} label="Current Stage" valueClassName="text-accent-cyan" />
           <StatCard value={stats.levelProgress} label={stats.levelLabel} valueClassName="text-accent-purple" />
         </div>
       </div>
 
-      <div className="-mt-2 mb-6 rounded-card border border-white/[0.06] bg-[#2D2D30] px-5 pb-2.5 pt-2">
+      <div className="-mt-2 mb-6 rounded-card border border-white/[0.06] bg-surface px-5 pb-2.5 pt-2">
         <StageProgressBar />
       </div>
 
       <section
         className={[
-          '-mt-2 mb-2 overflow-hidden rounded-card border bg-[#2D2D30] transition-colors',
-          stageOpen[2] ? 'border-[#4ECDC4]' : 'border-white/[0.06]',
+          '-mt-2 mb-2 overflow-hidden rounded-card border bg-surface transition-colors',
+          stageOpen[2] ? 'border-accent-cyan' : 'border-white/[0.06]',
         ].join(' ')}
       >
         <button
@@ -323,12 +323,12 @@ export default function DashboardRisePage() {
               {milestones.map((milestone) => (
                 <article
                   key={milestone.name}
-                  className="flex flex-col rounded-card border border-white/[0.06] bg-[#232325] p-3"
+                  className="flex flex-col rounded-card border border-white/[0.06] bg-surface-2 p-3"
                 >
                   <div className="mb-1.5 flex items-start justify-between gap-2">
                     <h4 className="text-sm font-semibold text-text-primary">{milestone.name}</h4>
                     {milestone.statusVariant === 'grey' ? (
-                      <span className="inline-flex shrink-0 items-center rounded-md bg-[#3A3A3D] px-2 py-0.5 text-xs font-medium text-text-secondary">
+                      <span className="inline-flex shrink-0 items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
                         {milestone.status}
                       </span>
                     ) : (
@@ -382,7 +382,7 @@ export default function DashboardRisePage() {
           return (
             <div
               key={stage.title}
-              className="overflow-hidden rounded-card border border-white/[0.06] bg-[#2D2D30]"
+              className="overflow-hidden rounded-card border border-white/[0.06] bg-surface"
             >
               <button
                 type="button"

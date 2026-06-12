@@ -26,7 +26,7 @@ export function SettingsSidebar() {
 
   return (
     <aside
-      className="flex h-full w-[200px] shrink-0 flex-col border-r border-[#3A3A3D] py-8"
+      className="flex h-full w-[200px] shrink-0 flex-col border-r border-divider py-8"
       aria-label="Settings navigation"
     >
       <nav className="flex flex-col gap-1">
@@ -39,7 +39,7 @@ export function SettingsSidebar() {
               className={[
                 'flex w-full items-center border-l-2 py-2.5 pl-3 pr-3 text-sm font-medium transition-colors',
                 active
-                  ? 'border-accent-cyan bg-accent-cyan/20 text-[#4ECDC4]'
+                  ? 'border-accent-cyan bg-accent-cyan/20 text-accent-cyan'
                   : 'border-transparent text-text-secondary hover:bg-elevated hover:text-text-primary',
               ].join(' ')}
             >
@@ -49,7 +49,7 @@ export function SettingsSidebar() {
         })}
       </nav>
 
-      <div className="mt-5 h-px w-full bg-[#3A3A3D]" aria-hidden />
+      <div className="mt-5 h-px w-full bg-divider" aria-hidden />
 
       <button
         type="button"

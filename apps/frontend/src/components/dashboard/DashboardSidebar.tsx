@@ -105,7 +105,7 @@ export function DashboardSidebar() {
 
   return (
     <aside
-      className="absolute left-0 top-0 flex h-full w-[200px] flex-col border border-[#3A3A3D] bg-[#232325]"
+      className="absolute left-0 top-0 flex h-full w-[200px] flex-col border border-divider bg-surface-2"
       aria-label="Dashboard navigation"
     >
       <div className="px-5 pt-6 pb-8">
@@ -125,7 +125,7 @@ export function DashboardSidebar() {
               className={[
                 'flex w-full items-center gap-3 px-5 py-2.5 text-sm font-medium transition-colors',
                 active
-                  ? 'border-l-2 border-accent-cyan bg-accent-cyan/20 text-[#4ECDC4]'
+                  ? 'border-l-2 border-accent-cyan bg-accent-cyan/20 text-accent-cyan'
                   : 'text-text-secondary hover:bg-elevated hover:text-text-primary',
               ].join(' ')}
             >

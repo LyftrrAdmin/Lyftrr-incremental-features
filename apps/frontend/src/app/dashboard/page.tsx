@@ -100,9 +100,9 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-2 gap-3">
         {/* My Trajectory */}
-        <section className="rounded-card border border-[#4ECDC4] bg-[#2D2D30] p-4">
+        <section className="rounded-card border border-accent-cyan bg-surface p-4">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#4ECDC4]">My Trajectory</h2>
+            <h2 className="text-sm font-semibold text-accent-cyan">My Trajectory</h2>
             <Link href="/rise" className="text-xs font-medium text-accent-cyan hover:underline">
               View Full →
             </Link>
@@ -111,7 +111,7 @@ export default function DashboardPage() {
           <p className="mt-0.5 text-xs text-text-secondary">Stage 2 of 4 — Data-Driven PM</p>
           <div className="mt-2">
             
-            <div className="h-1.5 overflow-hidden rounded-md bg-[#3A3A3D]">
+            <div className="h-1.5 overflow-hidden rounded-md bg-divider">
               <div className="h-full w-[42%] rounded-md bg-accent-cyan" />
             </div>
           </div>
@@ -126,7 +126,7 @@ export default function DashboardPage() {
         </section>
 
         {/* This Week's Actions */}
-        <section className="rounded-card border border-white/[0.06] bg-[#2D2D30] p-4">
+        <section className="rounded-card border border-white/[0.06] bg-surface p-4">
           <div className="mb-2 flex items-start justify-between">
             <h2 className="text-sm font-semibold text-text-primary">This Week&apos;s Actions</h2>
             <span className="text-xs text-text-muted">Refreshes Monday</span>
@@ -142,7 +142,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Skill Progress */}
-        <section className="rounded-card border border-white/[0.06] bg-[#2D2D30] p-4">
+        <section className="rounded-card border border-white/[0.06] bg-surface p-4">
           <h2 className="mb-2 text-sm font-semibold text-text-primary">
             Skill Progress — Top 3 Skills
           </h2>
@@ -174,7 +174,7 @@ export default function DashboardPage() {
                     {skill.pct}%
                   </span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-md bg-[#3A3A3D]">
+                <div className="h-1.5 overflow-hidden rounded-md bg-divider">
                   <div
                     className={`h-full rounded-md ${skill.color}`}
                     style={{ width: `${skill.pct}%` }}
@@ -186,7 +186,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Pulse Insight */}
-        <section className="rounded-card border border-accent-purple/40 bg-[#2D2D30] p-4">
+        <section className="rounded-card border border-accent-purple/40 bg-surface p-4">
           <div className="mb-1.5 flex items-start justify-between gap-4">
             <div>
               <p className="text-sm font-semibold text-accent-purple"><span aria-hidden>⚡</span>Pulse Insights</p>
@@ -227,11 +227,11 @@ export default function DashboardPage() {
           {LIFTERS.map((lifter) => (
             <article
               key={lifter.initials}
-              className="flex flex-col rounded-card bg-[#2D2D30] p-5"
+              className="flex flex-col rounded-card bg-surface p-5"
             >
               <div className="flex items-start gap-3">
                 <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3A3A3D] text-sm font-bold ${lifter.initialsColor}`}
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-divider text-sm font-bold ${lifter.initialsColor}`}
                   aria-hidden
                 >
                   {lifter.initials}
