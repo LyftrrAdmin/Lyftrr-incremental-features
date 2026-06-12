@@ -57,6 +57,7 @@ connectRouter.get('/lifters', async (req, res) => {
       experience: parsed.data.experience,
       price_min:  parsed.data.price_min,
       price_max:  parsed.data.price_max,
+      q:          parsed.data.q,
     },
   });
   res.json(validated.data);
