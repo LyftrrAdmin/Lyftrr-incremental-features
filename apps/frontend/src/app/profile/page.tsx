@@ -4,6 +4,12 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+import {
+  experienceLabel,
+  fetchUserProfile,
+  type UserProfile,
+} from '@/lib/user-profile';
 
 type SubscriptionStatus =
   | 'created' | 'authenticated' | 'active' | 'pending'
@@ -108,37 +114,47 @@ function RoleBadge({ type }: { type: 'riser' | 'lifter' | 'both' }) {
 const ACTIVE_STATUSES: SubscriptionStatus[] = ['active', 'authenticated', 'created', 'pending', 'queued'];
 
 export default function ProfilePage() {
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useAuth();
   const { user: clerkUser } = useUser();
   const [data, setData] = useState<ProfileData | null>(null);
+  const [careerProfile, setCareerProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
+    setLoading(true);
+    setError(null);
     void (async () => {
       try {
-        const token = await getToken();
-        if (!token || ac.signal.aborted) return;
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const accountRes = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me`, {
           signal: ac.signal,
         });
         if (ac.signal.aborted) return;
-        if (!res.ok) {
+        if (!accountRes.ok) {
           setError('Could not load profile.');
           return;
         }
-        setData((await res.json()) as ProfileData);
+        setData((await accountRes.json()) as ProfileData);
+
+        try {
+          const profile = await fetchUserProfile(ac.signal);
+          if (!ac.signal.aborted) setCareerProfile(profile);
+        } catch {
+          // Fall back to legacy /me profile fields when /me/profile is unavailable.
+        }
       } catch {
         if (!ac.signal.aborted) setError('Could not load profile.');
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, getToken]);
+  }, [isLoaded, isSignedIn]);
 
-  if (!isLoaded) {
+  if (!isLoaded || (isSignedIn && loading && !data)) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <p className="text-sm text-zinc-500">Loading…</p>
@@ -183,34 +199,70 @@ export default function ProfilePage() {
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6">
           <div className="flex items-start gap-5">
             <Avatar
-              name={data?.user.name ?? clerkUser?.fullName ?? 'U'}
-              url={data?.user.avatarUrl ?? clerkUser?.imageUrl ?? null}
+              name={careerProfile?.name ?? data?.user.name ?? clerkUser?.fullName ?? 'U'}
+              url={
+                careerProfile?.photoUrl ??
+                data?.user.avatarUrl ??
+                clerkUser?.imageUrl ??
+                null
+              }
             />
             <div className="flex-1 min-w-0">
               <h2 className="text-lg font-bold text-white leading-tight">
-                {data?.user.name ?? clerkUser?.fullName ?? '—'}
+                {careerProfile?.name ?? data?.user.name ?? clerkUser?.fullName ?? '—'}
               </h2>
               <p className="text-sm text-zinc-400 mt-0.5 truncate">
                 {data?.user.email ?? clerkUser?.primaryEmailAddress?.emailAddress ?? '—'}
               </p>
               <div className="flex items-center gap-2 mt-2 flex-wrap">
-                {data?.user.userType && <RoleBadge type={data.user.userType} />}
+                {(careerProfile?.userType ?? data?.user.userType) && (
+                  <RoleBadge type={careerProfile?.userType ?? data!.user.userType} />
+                )}
                 <span className="inline-block text-xs font-semibold text-zinc-400 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 capitalize">
                   {PLAN_LABEL[currentPlan] ?? currentPlan}
                 </span>
               </div>
             </div>
+            <Link
+              href="/settings/account"
+              className="shrink-0 text-xs font-semibold text-accent-cyan hover:opacity-80 transition-opacity"
+            >
+              Edit →
+            </Link>
           </div>
 
           {/* Career info */}
-          {data?.profile && (
+          {(careerProfile ?? data?.profile) && (
             <div className="mt-5 pt-5 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
-                { label: 'Current Role', value: data.profile.currentRole },
-                { label: 'Company', value: data.profile.currentCompany },
-                { label: 'Industry', value: data.profile.industry },
-                { label: 'Experience', value: data.profile.yearsExperience != null ? `${data.profile.yearsExperience} years` : null },
-                { label: 'Target Role', value: data.profile.targetRole },
+                {
+                  label: 'Current Role',
+                  value: careerProfile?.currentRole ?? data?.profile?.currentRole,
+                },
+                {
+                  label: 'Company',
+                  value: careerProfile?.currentCompany ?? data?.profile?.currentCompany,
+                },
+                {
+                  label: 'Industry',
+                  value: careerProfile?.industry ?? data?.profile?.industry,
+                },
+                {
+                  label: 'Function',
+                  value: careerProfile?.function ?? null,
+                },
+                {
+                  label: 'Experience',
+                  value: careerProfile?.yearsExperience
+                    ? experienceLabel(careerProfile.yearsExperience)
+                    : data?.profile?.yearsExperience != null
+                      ? String(data.profile.yearsExperience)
+                      : null,
+                },
+                {
+                  label: 'Target Role',
+                  value: careerProfile?.targetRole ?? data?.profile?.targetRole,
+                },
               ].map(({ label, value }) =>
                 value ? (
                   <div key={label}>
@@ -219,21 +271,31 @@ export default function ProfilePage() {
                   </div>
                 ) : null
               )}
-              {data.profile.bio && (
+              {(careerProfile?.careerAmbition ?? data?.profile?.careerAmbition) && (
+                <div className="sm:col-span-2">
+                  <p className="text-[11px] text-zinc-600 uppercase tracking-widest">Career Goal</p>
+                  <p className="text-sm text-zinc-300 mt-0.5 leading-relaxed">
+                    {careerProfile?.careerAmbition ?? data?.profile?.careerAmbition}
+                  </p>
+                </div>
+              )}
+              {(careerProfile?.bio ?? data?.profile?.bio) && (
                 <div className="sm:col-span-2">
                   <p className="text-[11px] text-zinc-600 uppercase tracking-widest">Bio</p>
-                  <p className="text-sm text-zinc-300 mt-0.5 leading-relaxed">{data.profile.bio}</p>
+                  <p className="text-sm text-zinc-300 mt-0.5 leading-relaxed">
+                    {careerProfile?.bio ?? data?.profile?.bio}
+                  </p>
                 </div>
               )}
             </div>
           )}
 
           {/* Skills */}
-          {(data?.profile?.skills?.length ?? 0) > 0 && (
+          {((careerProfile?.skills.length ?? 0) > 0 || (data?.profile?.skills?.length ?? 0) > 0) && (
             <div className="mt-5 pt-5 border-t border-zinc-800">
               <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-2">Skills</p>
               <div className="flex flex-wrap gap-2">
-                {data!.profile!.skills.map((skill) => (
+                {(careerProfile?.skills ?? data?.profile?.skills ?? []).map((skill) => (
                   <span
                     key={skill}
                     className="text-xs text-zinc-300 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1"
@@ -245,7 +307,7 @@ export default function ProfilePage() {
             </div>
           )}
 
-          {/* LinkedIn */}
+          {/* LinkedIn (legacy /me payload only) */}
           {data?.profile?.linkedinUrl && (
             <div className="mt-5 pt-5 border-t border-zinc-800">
               <a

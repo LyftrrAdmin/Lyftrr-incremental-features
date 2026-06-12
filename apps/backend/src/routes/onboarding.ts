@@ -109,9 +109,10 @@ async function requireOnboardingAuth(
 
 async function markOnboardingCompleteInClerk(
   clerkUserId: string,
+  userType?: 'riser' | 'lifter' | 'both',
 ): Promise<void> {
   try {
-    await clerkAdapter.setOnboardingComplete(clerkUserId);
+    await clerkAdapter.setOnboardingComplete(clerkUserId, userType);
   } catch (err) {
     console.warn(
       '[onboarding] failed to set onboardingComplete in Clerk metadata',
@@ -304,7 +305,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         (riserData as never) ?? {},
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId);
+      await markOnboardingCompleteInClerk(userId, 'riser');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'riser',
@@ -327,7 +328,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId);
+      await markOnboardingCompleteInClerk(userId, 'lifter');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'lifter',
@@ -360,7 +361,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId);
+      await markOnboardingCompleteInClerk(userId, 'both');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'both_lifter_phase',

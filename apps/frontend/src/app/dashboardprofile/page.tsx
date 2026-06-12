@@ -1,42 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { useAuth, useUser } from '@/lib/clerk-react';
-
-interface ProfileForm {
-  fullName: string;
-  headline: string;
-  bio: string;
-  skills: string[];
-  industry: string;
-  function: string;
-  functionShort: string;
-  targetRole: string;
-  careerGoal: string;
-  careerStage: string;
-  levelLabel: string;
-  roiPublic: string;
-  sessions: number;
-  avatarUrl: string | null;
-}
-
-const DEFAULT_PROFILE: ProfileForm = {
-  fullName: 'Priya Kapoor',
-  headline: 'Product Manager at Swiggy',
-  bio: '3-year PM building food delivery experiences. Transitioning from feature execution to strategic product leadership. Passionate about data-driven decisions and user obsession.',
-  skills: ['Product Strategy', 'User Research', 'Agile/Scrum', 'SQL'],
-  industry: 'Technology',
-  function: 'Product Management',
-  functionShort: 'Product',
-  targetRole: 'Senior Product Manager',
-  careerGoal:
-    'Become a Senior PM at a top-tier tech company within 18 months, leading a team of 3+ PMs.',
-  careerStage: 'Mid-Level (3-5 years)',
-  levelLabel: 'Level 2 Riser',
-  roiPublic: 'Rs 1.2L',
-  sessions: 3,
-  avatarUrl: null,
-};
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/lib/clerk-react';
+import {
+  fetchUserProfile,
+  formToPatch,
+  patchUserProfile,
+  profileToForm,
+  type ProfileForm,
+} from '@/lib/user-profile';
 
 function getInitials(name: string): string {
   return name
@@ -185,11 +157,13 @@ function ProfileEdit({
   onChange,
   onSave,
   onCancel,
+  saving,
 }: {
   draft: ProfileForm;
   onChange: (next: ProfileForm) => void;
   onSave: () => void;
   onCancel: () => void;
+  saving?: boolean;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const skillInputRef = useRef<HTMLInputElement>(null);
@@ -253,6 +227,7 @@ function ProfileEdit({
           <input
             type="text"
             value={draft.fullName}
+            disabled={saving}
             onChange={(e) => onChange({ ...draft, fullName: e.target.value })}
             className={inputClass}
           />
@@ -262,14 +237,17 @@ function ProfileEdit({
           <input
             type="text"
             value={draft.headline}
+            disabled={saving}
             onChange={(e) => onChange({ ...draft, headline: e.target.value })}
             className={inputClass}
+            placeholder="Role at Company"
           />
         </FormField>
 
         <FormField label="Bio">
           <textarea
             value={draft.bio}
+            disabled={saving}
             onChange={(e) => onChange({ ...draft, bio: e.target.value })}
             rows={4}
             className={`${inputClass} resize-none`}
@@ -321,6 +299,7 @@ function ProfileEdit({
             <input
               type="text"
               value={draft.industry}
+              disabled={saving}
               onChange={(e) => onChange({ ...draft, industry: e.target.value })}
               className={inputClass}
             />
@@ -329,7 +308,14 @@ function ProfileEdit({
             <input
               type="text"
               value={draft.function}
-              onChange={(e) => onChange({ ...draft, function: e.target.value })}
+              disabled={saving}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  function: e.target.value,
+                  functionShort: e.target.value.split(/\s+/)[0] ?? '',
+                })
+              }
               className={inputClass}
             />
           </FormField>
@@ -339,6 +325,7 @@ function ProfileEdit({
           <input
             type="text"
             value={draft.targetRole}
+            disabled={saving}
             onChange={(e) => onChange({ ...draft, targetRole: e.target.value })}
             className={inputClass}
           />
@@ -347,6 +334,7 @@ function ProfileEdit({
         <FormField label="Career Goal">
           <textarea
             value={draft.careerGoal}
+            disabled={saving}
             onChange={(e) => onChange({ ...draft, careerGoal: e.target.value })}
             rows={3}
             className={`${inputClass} resize-none`}
@@ -358,14 +346,16 @@ function ProfileEdit({
         <button
           type="button"
           onClick={onSave}
-          className="rounded-lg bg-accent-cyan px-6 py-1.5 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+          disabled={saving}
+          className="rounded-lg bg-accent-cyan px-6 py-1.5 text-sm font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
         >
-          Save Changes
+          {saving ? 'Saving…' : 'Save Changes'}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg bg-elevated px-6 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:bg-card"
+          disabled={saving}
+          className="rounded-lg bg-elevated px-6 py-2.5 text-sm font-semibold text-text-primary transition-colors hover:bg-card disabled:opacity-50"
         >
           Cancel
         </button>
@@ -383,15 +373,48 @@ function ProfileEdit({
 
 export default function DashboardProfilePage() {
   const { isLoaded, isSignedIn } = useAuth();
-  const { user } = useUser();
-  const [profile, setProfile] = useState<ProfileForm>(() => ({
-    ...DEFAULT_PROFILE,
-    fullName: user?.fullName ?? DEFAULT_PROFILE.fullName,
-  }));
-  const [draft, setDraft] = useState<ProfileForm>(profile);
+  const [profile, setProfile] = useState<ProfileForm | null>(null);
+  const [draft, setDraft] = useState<ProfileForm | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const editPanelRef = useRef<HTMLDivElement>(null);
 
-  if (!isLoaded) {
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchUserProfile(ac.signal)
+      .then((data) => {
+        const form = profileToForm(data);
+        setProfile(form);
+        setDraft(form);
+      })
+      .catch(() => setError('Could not load profile.'))
+      .finally(() => {
+        if (!ac.signal.aborted) setLoading(false);
+      });
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  const saveChanges = useCallback(async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await patchUserProfile(formToPatch(draft));
+      const form = profileToForm(updated);
+      setProfile(form);
+      setDraft(form);
+    } catch {
+      setError('Could not save changes.');
+    } finally {
+      setSaving(false);
+    }
+  }, [draft]);
+
+  if (!isLoaded || (isSignedIn && loading && !profile)) {
     return (
       <div className="flex h-full items-center justify-center">
         <p className="text-sm text-text-muted">Loading…</p>
@@ -407,13 +430,19 @@ export default function DashboardProfilePage() {
     );
   }
 
+  if (!profile || !draft) {
+    return (
+      <div className="flex h-full items-center justify-center px-8">
+        <p className="text-sm text-accent-red" role="alert">
+          {error ?? 'Could not load profile.'}
+        </p>
+      </div>
+    );
+  }
+
   function startEdit() {
     setDraft(profile);
     editPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  function saveChanges() {
-    setProfile(draft);
   }
 
   function cancelEdit() {
@@ -422,6 +451,11 @@ export default function DashboardProfilePage() {
 
   return (
     <div className="px-3 pb-8 pt-4 sm:px-4 lg:px-6">
+      {error && (
+        <p className="mx-auto mb-4 max-w-5xl px-4 text-sm text-accent-red sm:px-6" role="alert">
+          {error}
+        </p>
+      )}
       <div className="mx-auto grid w-full grid-cols-1 lg:grid-cols-2">
         <div className="px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-r lg:border-divider/50">
           <ProfileView profile={profile} onEdit={startEdit} />
@@ -431,8 +465,9 @@ export default function DashboardProfilePage() {
           <ProfileEdit
             draft={draft}
             onChange={setDraft}
-            onSave={saveChanges}
+            onSave={() => void saveChanges()}
             onCancel={cancelEdit}
+            saving={saving}
           />
         </div>
       </div>

@@ -1,92 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import {
+  fetchLifters,
+  initialsFromName,
+  parsePriceRange,
+  type ExperienceBand,
+  type LifterCard,
+} from '@/lib/connect';
 
 type Tab = 'experts' | 'peers';
 
-type AvailabilityStatus = 'available' | 'upcoming';
-
-interface Expert {
-  id: string;
-  initials: string;
-  name: string;
-  title: string;
-  company: string;
-  match: number;
-  tags: string[];
-  priceMin: number;
-  priceMax: number;
-  rating: number;
-  starFill?: number;
-  reviews: number;
-  availability: AvailabilityStatus;
-  availabilityLabel: string;
-  profileHref?: string;
-}
-
-const EXPERTS: Expert[] = [
-  {
-    id: 'arun',
-    initials: 'AK',
-    name: 'Arun Kumar',
-    title: 'Sr. Product Manager',
-    company: 'Google India',
-    match: 94,
-    tags: ['Data PM', 'A/B Testing', 'SQL'],
-    priceMin: 1200,
-    priceMax: 2500,
-    rating: 4.9,
-    reviews: 47,
-    availability: 'available',
-    availabilityLabel: 'Available this week',
-    profileHref: '/lifter/arun',
-  },
-  {
-    id: 'meera',
-    initials: 'MS',
-    name: 'Meera Shah',
-    title: 'Director of Product',
-    company: 'Razorpay',
-    match: 89,
-    tags: ['Product Strategy', 'Fintech'],
-    priceMin: 2000,
-    priceMax: 4000,
-    rating: 4.7,
-    starFill: 4,
-    reviews: 31,
-    availability: 'available',
-    availabilityLabel: 'Available this week',
-  },
-  {
-    id: 'vikram',
-    initials: 'VP',
-    name: 'Vikram Patel',
-    title: 'PM Lead',
-    company: 'PhonePe',
-    match: 87,
-    tags: ['Mobile PM', 'Growth', 'UPI'],
-    priceMin: 1500,
-    priceMax: 3000,
-    rating: 4.8,
-    reviews: 52,
-    availability: 'upcoming',
-    availabilityLabel: 'Next available Friday',
-  },
-];
-
-const ACTIVE_FILTERS = ['Product Management', '10+ years exp', 'Available this week'];
-
 const FILTER_OPTIONS = {
-  industry: ['Technology', 'Finance', 'Healthcare', 'E-commerce'],
-  experience: ['5+ years', '10+ years', '15+ years'],
-  priceRange: ['Rs 500–2,000', 'Rs 2,000–5,000', 'Rs 5,000+'],
-  availability: ['This Week', 'Next Week', 'Anytime'],
-  minRating: ['4.0+', '4.5+', '4.8+'],
+  industry: ['Any', 'Technology', 'Finance', 'Healthcare', 'E-commerce'],
+  experience: [
+    { label: 'Any', value: '' as const },
+    { label: '0–2 years', value: '0-2' as const },
+    { label: '3–5 years', value: '3-5' as const },
+    { label: '6–10 years', value: '6-10' as const },
+    { label: '10–15 years', value: '10-15' as const },
+    { label: '15+ years', value: '15+' as const },
+  ],
+  priceRange: ['Any', 'Rs 500–2,000', 'Rs 2,000–5,000', 'Rs 5,000+'],
 };
+
+const PAGE_SIZE = 3;
 
 function StarIcon({ filled }: { filled: boolean }) {
   return (
@@ -100,11 +41,8 @@ function StarIcon({ filled }: { filled: boolean }) {
   );
 }
 
-function StarRating({ rating, starFill }: { rating: number; starFill?: number }) {
-  const filled =
-    starFill ??
-    Math.floor(rating) + (rating % 1 >= 0.5 ? 1 : 0);
-
+function StarRating({ rating }: { rating: number }) {
+  const filled = Math.floor(rating) + (rating % 1 >= 0.5 ? 1 : 0);
   return (
     <span className="inline-flex items-center gap-0.5" aria-label={`${rating} out of 5 stars`}>
       {Array.from({ length: 5 }, (_, i) => (
@@ -143,81 +81,84 @@ function FilterSelect({
   );
 }
 
-function ExpertCard({ expert }: { expert: Expert }) {
+function ExpertCard({ lifter }: { lifter: LifterCard }) {
+  const initials = initialsFromName(lifter.name);
+
   return (
     <article className="relative flex flex-col rounded-card border border-white/[0.06] bg-surface p-5">
-      <div className="absolute right-4 top-4">
-        <Badge variant="cyan" className="!px-3 !py-1.5">
-          {expert.match}% Match
-        </Badge>
+      <div className="mb-3">
+        {lifter.photo_url ? (
+          <img
+            src={lifter.photo_url}
+            alt={lifter.name}
+            className="mb-2.5 h-12 w-12 rounded-full object-cover"
+          />
+        ) : (
+          <div
+            className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-full bg-accent-gold/20 text-sm font-bold text-accent-gold"
+            aria-hidden
+          >
+            {initials}
+          </div>
+        )}
+        <p className="text-sm font-semibold text-text-primary">{lifter.name}</p>
+        <p className="mt-0.5 text-xs text-text-secondary">{lifter.title || '—'}</p>
       </div>
 
-      <div className="mb-3 pr-20">
-        <div
-          className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-full bg-accent-gold/20 text-sm font-bold text-accent-gold"
-          aria-hidden
-        >
-          {expert.initials}
+      {lifter.expertise_tags.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {lifter.expertise_tags.map((tag) => (
+            <Badge key={tag} variant="cyan" className="!px-3 !py-1">
+              {tag}
+            </Badge>
+          ))}
         </div>
-        <p className="text-sm font-semibold text-text-primary">{expert.name}</p>
-        <p className="mt-0.5 text-xs text-text-secondary">
-          {expert.title} , {expert.company}
+      )}
+
+      {lifter.price ? (
+        <p className="mb-2 text-xs font-medium text-text-secondary">
+          Rs {lifter.price.min_inr.toLocaleString('en-IN')} – Rs{' '}
+          {lifter.price.max_inr.toLocaleString('en-IN')}/session
         </p>
-      </div>
+      ) : (
+        <p className="mb-2 text-xs text-text-muted">Pricing on request</p>
+      )}
 
-      <div className="mb-3 flex flex-wrap gap-1.5">
-        {expert.tags.map((tag) => (
-          <Badge key={tag} variant="cyan" className="!px-3 !py-1">
-            {tag}
-          </Badge>
-        ))}
-      </div>
-
-      <p className="mb-2 text-xs font-medium text-text-secondary">
-        Rs {expert.priceMin.toLocaleString('en-IN')} – Rs {expert.priceMax.toLocaleString('en-IN')}/session
-      </p>
-
-      <div className="mb-2 flex items-center gap-2">
-        <StarRating rating={expert.rating} starFill={expert.starFill} />
-        <span className="text-xs text-text-secondary">
-          {expert.rating} ({expert.reviews} reviews)
-        </span>
-      </div>
+      {lifter.rating !== null ? (
+        <div className="mb-2 flex items-center gap-2">
+          <StarRating rating={lifter.rating} />
+          <span className="text-xs text-text-secondary">
+            {lifter.rating} ({lifter.review_count} reviews)
+          </span>
+        </div>
+      ) : (
+        <p className="mb-2 text-xs text-text-muted">No ratings yet</p>
+      )}
 
       <div className="mb-4 flex items-center gap-2">
         <span
           className={[
             'h-2 w-2 shrink-0 rounded-full',
-            expert.availability === 'available' ? 'bg-accent-green' : 'bg-accent-gold',
+            lifter.bookable ? 'bg-accent-green' : 'bg-accent-gold',
           ].join(' ')}
           aria-hidden
         />
         <span
           className={[
             'text-xs',
-            expert.availability === 'available' ? 'text-accent-green' : 'text-accent-gold',
+            lifter.bookable ? 'text-accent-green' : 'text-accent-gold',
           ].join(' ')}
         >
-          {expert.availabilityLabel}
+          {lifter.bookable ? 'Available to book' : 'Browse only — upgrade to Accelerate'}
         </span>
       </div>
 
-      {expert.profileHref ? (
-        <Link
-          href={expert.profileHref}
-          className="mt-auto inline-flex w-full items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium !bg-accent-cyan !text-base transition-all hover:!opacity-90"
-        >
-          View Profile
-        </Link>
-      ) : (
-        <Button
-          variant="primary"
-          size="sm"
-          className="mt-auto w-full !bg-accent-cyan !text-base hover:!opacity-90"
-        >
-          View Profile
-        </Button>
-      )}
+      <Link
+        href={`/lifter/${lifter.lifter_id}`}
+        className="mt-auto inline-flex w-full items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium !bg-accent-cyan !text-base transition-all hover:!opacity-90"
+      >
+        View Profile
+      </Link>
     </article>
   );
 }
@@ -225,20 +166,115 @@ function ExpertCard({ expert }: { expert: Expert }) {
 export default function ConnectPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('experts');
-  const [searchQuery, setSearchQuery] = useState('Product Management');
-  const [sortBy, setSortBy] = useState('Best Match');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('Highest Rated');
   const [filtersOpen, setFiltersOpen] = useState(true);
-  const [activeFilters, setActiveFilters] = useState(ACTIVE_FILTERS);
   const [filters, setFilters] = useState({
-    industry: 'Technology',
-    experience: '10+ years',
-    priceRange: 'Rs 500–2,000',
-    availability: 'This Week',
-    minRating: '4.0+',
+    industry: 'Any',
+    experience: '',
+    priceRange: 'Any',
   });
 
-  const removeFilter = (filter: string) => {
-    setActiveFilters((prev) => prev.filter((f) => f !== filter));
+  const [lifters, setLifters] = useState<LifterCard[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const buildQuery = useCallback(
+    (pageNum: number) => {
+      const price = parsePriceRange(filters.priceRange);
+      return {
+        page: pageNum,
+        limit: PAGE_SIZE,
+        industry: filters.industry !== 'Any' ? filters.industry : undefined,
+        experience: (filters.experience || undefined) as ExperienceBand | undefined,
+        ...price,
+      };
+    },
+    [filters],
+  );
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || activeTab !== 'experts') return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+      try {
+        const res = await fetchLifters(buildQuery(1), ac.signal);
+        if (ac.signal.aborted) return;
+        setLifters(res.lifters);
+        setTotal(res.total);
+        setPage(res.page);
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        setError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'Connect is for Risers. Visit your Lifter home instead.'
+            : 'Could not load experts.',
+        );
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, activeTab, buildQuery]);
+
+  const loadMore = () => {
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    fetchLifters(buildQuery(nextPage))
+      .then((res) => {
+        setLifters((prev) => [...prev, ...res.lifters]);
+        setTotal(res.total);
+        setPage(res.page);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  };
+
+  const displayedLifters = useMemo(() => {
+    let list = [...lifters];
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (l) =>
+          l.name.toLowerCase().includes(q) ||
+          l.title.toLowerCase().includes(q) ||
+          l.expertise_tags.some((t) => t.toLowerCase().includes(q)),
+      );
+    }
+    if (sortBy === 'Highest Rated') {
+      list.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    } else if (sortBy === 'Lowest Price') {
+      list.sort((a, b) => (a.price?.min_inr ?? Infinity) - (b.price?.min_inr ?? Infinity));
+    } else if (sortBy === 'Most Reviews') {
+      list.sort((a, b) => b.review_count - a.review_count);
+    }
+    return list;
+  }, [lifters, searchQuery, sortBy]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: string[] = [];
+    if (filters.industry !== 'Any') chips.push(filters.industry);
+    if (filters.experience) {
+      const label = FILTER_OPTIONS.experience.find((e) => e.value === filters.experience)?.label;
+      if (label) chips.push(label);
+    }
+    if (filters.priceRange !== 'Any') chips.push(filters.priceRange);
+    return chips;
+  }, [filters]);
+
+  const removeFilterChip = (chip: string) => {
+    if (chip === filters.industry) setFilters((f) => ({ ...f, industry: 'Any' }));
+    else if (FILTER_OPTIONS.experience.some((e) => e.label === chip)) {
+      setFilters((f) => ({ ...f, experience: '' }));
+    } else if (chip === filters.priceRange) {
+      setFilters((f) => ({ ...f, priceRange: 'Any' }));
+    }
   };
 
   if (!isLoaded) {
@@ -285,106 +321,130 @@ export default function ConnectPage() {
         ))}
       </div>
 
-      <div className="mb-3 flex items-center gap-3">
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search by role, skill, or industry…"
-          className="flex-1 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-accent-cyan"
-        />
-        <button
-          type="button"
-          onClick={() => setFiltersOpen((prev) => !prev)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-4 w-4" aria-hidden>
-            <path strokeLinecap="round" d="M4 6h16M7 12h10M10 18h4" />
-          </svg>
-          Filters
-        </button>
-        <select
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          className="shrink-0 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
-        >
-          <option>Best Match</option>
-          <option>Highest Rated</option>
-          <option>Lowest Price</option>
-          <option>Most Reviews</option>
-        </select>
-      </div>
-
-      {activeFilters.length > 0 && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {activeFilters.map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              onClick={() => removeFilter(filter)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent-cyan/20 px-2.5 py-1 text-xs font-medium text-accent-cyan transition-colors hover:bg-accent-cyan/30"
-            >
-              {filter}
-              <span aria-hidden>×</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {filtersOpen && (
-        <section className="mb-6 rounded-card border border-white/[0.06] bg-surface p-4">
-          <div className="grid grid-cols-5 gap-4">
-            <FilterSelect
-              label="Industry"
-              value={filters.industry}
-              options={FILTER_OPTIONS.industry}
-              onChange={(v) => setFilters((prev) => ({ ...prev, industry: v }))}
-            />
-            <FilterSelect
-              label="Experience"
-              value={filters.experience}
-              options={FILTER_OPTIONS.experience}
-              onChange={(v) => setFilters((prev) => ({ ...prev, experience: v }))}
-            />
-            <FilterSelect
-              label="Price Range"
-              value={filters.priceRange}
-              options={FILTER_OPTIONS.priceRange}
-              onChange={(v) => setFilters((prev) => ({ ...prev, priceRange: v }))}
-            />
-            <FilterSelect
-              label="Availability"
-              value={filters.availability}
-              options={FILTER_OPTIONS.availability}
-              onChange={(v) => setFilters((prev) => ({ ...prev, availability: v }))}
-            />
-            <FilterSelect
-              label="Min. Rating"
-              value={filters.minRating}
-              options={FILTER_OPTIONS.minRating}
-              onChange={(v) => setFilters((prev) => ({ ...prev, minRating: v }))}
-            />
-          </div>
-        </section>
-      )}
-
       {activeTab === 'experts' ? (
         <>
-          <div className="grid grid-cols-3 gap-4">
-            {EXPERTS.map((expert) => (
-              <ExpertCard key={expert.id} expert={expert} />
-            ))}
-          </div>
-
-          <div className="mt-3 flex items-center justify-center gap-4">
-            <p className="text-sm text-text-muted">Showing 3 of 24 matches.</p>
+          <div className="mb-3 flex items-center gap-3">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by role, skill, or industry…"
+              className="flex-1 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary placeholder:text-text-muted outline-none transition-colors focus:border-accent-cyan"
+            />
             <button
               type="button"
-              className="-ml-2 text-sm font-medium text-accent-cyan transition-colors hover:underline"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
             >
-              Load More
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-4 w-4" aria-hidden>
+                <path strokeLinecap="round" d="M4 6h16M7 12h10M10 18h4" />
+              </svg>
+              Filters
             </button>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="shrink-0 rounded-lg border border-white/[0.08] bg-surface-2 px-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
+            >
+              <option>Highest Rated</option>
+              <option>Lowest Price</option>
+              <option>Most Reviews</option>
+            </select>
           </div>
+
+          {activeFilterChips.length > 0 && (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {activeFilterChips.map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => removeFilterChip(filter)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent-cyan/20 px-2.5 py-1 text-xs font-medium text-accent-cyan transition-colors hover:bg-accent-cyan/30"
+                >
+                  {filter}
+                  <span aria-hidden>×</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filtersOpen && (
+            <section className="mb-6 rounded-card border border-white/[0.06] bg-surface p-4">
+              <div className="grid grid-cols-3 gap-4">
+                <FilterSelect
+                  label="Industry"
+                  value={filters.industry}
+                  options={FILTER_OPTIONS.industry}
+                  onChange={(v) => setFilters((prev) => ({ ...prev, industry: v }))}
+                />
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-text-muted">Experience</span>
+                  <select
+                    value={filters.experience}
+                    onChange={(e) =>
+                      setFilters((prev) => ({ ...prev, experience: e.target.value }))
+                    }
+                    className="appearance-none rounded-md border border-white/[0.08] bg-surface-2 px-3 py-2 text-sm text-text-primary outline-none transition-colors focus:border-accent-cyan"
+                  >
+                    {FILTER_OPTIONS.experience.map((opt) => (
+                      <option key={opt.label} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <FilterSelect
+                  label="Price Range"
+                  value={filters.priceRange}
+                  options={FILTER_OPTIONS.priceRange}
+                  onChange={(v) => setFilters((prev) => ({ ...prev, priceRange: v }))}
+                />
+              </div>
+            </section>
+          )}
+
+          {loading ? (
+            <div className="flex items-center justify-center py-16">
+              <p className="text-sm text-text-muted">Loading experts…</p>
+            </div>
+          ) : error ? (
+            <div className="flex items-center justify-center py-16">
+              <p className="text-sm text-text-secondary">{error}</p>
+            </div>
+          ) : displayedLifters.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-card border border-white/[0.06] bg-surface py-16">
+              <p className="text-sm font-medium text-text-primary">No experts found</p>
+              <p className="mt-1 text-xs text-text-muted">
+                {total === 0
+                  ? 'Approved Lifters will appear here once they join the platform.'
+                  : 'Try adjusting your search or filters.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-4">
+                {displayedLifters.map((lifter) => (
+                  <ExpertCard key={lifter.lifter_id} lifter={lifter} />
+                ))}
+              </div>
+
+              {lifters.length < total && (
+                <div className="mt-3 flex items-center justify-center gap-4">
+                  <p className="text-sm text-text-muted">
+                    Showing {lifters.length} of {total} experts.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                    className="-ml-2 text-sm font-medium text-accent-cyan transition-colors hover:underline disabled:opacity-50"
+                  >
+                    {loadingMore ? 'Loading…' : 'Load More'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </>
       ) : (
         <div className="flex flex-col items-center justify-center rounded-card border border-white/[0.06] bg-surface py-16">
