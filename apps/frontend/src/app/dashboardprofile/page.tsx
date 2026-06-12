@@ -19,14 +19,42 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
+// Skills are stored as snake_case keys (e.g. "problem_solving"); render them human-readable.
+function humanizeSkill(key: string): string {
+  return key
+    .split('_')
+    .map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(' ');
+}
+
 function SectionLabel({ children }: { children: string }) {
   return <p className="mb-2 text-xs text-text-muted">{children}</p>;
+}
+
+// Avatar shows the photo when it loads, otherwise an initials badge.
+// Falls back on a missing URL or a broken/404 image (which otherwise renders as a black box).
+function Avatar({ url, name }: { url: string | null; name: string }) {
+  const [broken, setBroken] = useState(false);
+  const showImage = url && !broken;
+
+  return showImage ? (
+    <img
+      src={url}
+      alt={name}
+      onError={() => setBroken(true)}
+      className="h-20 w-20 shrink-0 rounded-full object-cover"
+    />
+  ) : (
+    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-accent-cyan/20">
+      <span className="font-display text-2xl font-bold text-accent-cyan">{getInitials(name)}</span>
+    </div>
+  );
 }
 
 function SkillPill({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center rounded-2xl border border-accent-cyan px-3 py-1 text-xs text-accent-cyan">
-      {label}
+      {humanizeSkill(label)}
     </span>
   );
 }
@@ -74,31 +102,15 @@ function ProfileView({
 }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-4 border-b border-divider/50 pb-2">
-        <p className="text-[10px] font-bold tracking-[0.2em] text-accent-cyan">VIEW MODE</p>
-      </div>
+      <div className="flex items-center gap-4">
+        <Avatar url={profile.avatarUrl} name={profile.fullName} />
 
-      <div className="flex flex-col">
-        {profile.avatarUrl ? (
-          <img
-            src={profile.avatarUrl}
-            alt={profile.fullName}
-            className="h-24 w-24 shrink-0 self-start rounded-full object-cover"
-          />
-        ) : (
-          <div className="flex h-24 w-24 shrink-0 items-center justify-center self-start rounded-full bg-elevated">
-            <span className="font-display text-3xl font-bold text-accent-cyan">
-              {getInitials(profile.fullName)}
-            </span>
-          </div>
-        )}
-
-        <div className="mt-4 min-w-0 space-y-1.5 text-center">
+        <div className="min-w-0 space-y-1">
           <h2 className="font-display text-2xl font-bold leading-tight text-text-primary">
             {profile.fullName}
           </h2>
           <p className="text-sm leading-snug text-text-muted">{profile.headline}</p>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 text-center">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <span className="inline-flex items-center rounded-[10px] bg-accent-purple/20 px-3.5 py-1 text-xs font-medium text-accent-purple">
               {profile.levelLabel}
             </span>
@@ -195,10 +207,6 @@ function ProfileEdit({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-4 border-b border-divider/50 pb-2">
-        <p className="text-[10px] font-bold tracking-[0.2em] text-accent-purple">EDIT MODE</p>
-      </div>
-
       <div className="mb-5 flex flex-col items-start">
         <button
           type="button"
@@ -375,10 +383,10 @@ export default function DashboardProfilePage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [profile, setProfile] = useState<ProfileForm | null>(null);
   const [draft, setDraft] = useState<ProfileForm | null>(null);
+  const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const editPanelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -391,7 +399,9 @@ export default function DashboardProfilePage() {
         setProfile(form);
         setDraft(form);
       })
-      .catch(() => setError('Could not load profile.'))
+      .catch(() => {
+        if (!ac.signal.aborted) setError('Could not load profile.');
+      })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);
       });
@@ -407,6 +417,7 @@ export default function DashboardProfilePage() {
       const form = profileToForm(updated);
       setProfile(form);
       setDraft(form);
+      setEditing(false);
     } catch {
       setError('Could not save changes.');
     } finally {
@@ -442,26 +453,25 @@ export default function DashboardProfilePage() {
 
   function startEdit() {
     setDraft(profile);
-    editPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setError(null);
+    setEditing(true);
   }
 
   function cancelEdit() {
     setDraft(profile);
+    setError(null);
+    setEditing(false);
   }
 
   return (
     <div className="px-3 pb-8 pt-4 sm:px-4 lg:px-6">
       {error && (
-        <p className="mx-auto mb-4 max-w-5xl px-4 text-sm text-accent-red sm:px-6" role="alert">
+        <p className="mx-auto mb-4 max-w-2xl px-4 text-sm text-accent-red sm:px-6" role="alert">
           {error}
         </p>
       )}
-      <div className="mx-auto grid w-full grid-cols-1 lg:grid-cols-2">
-        <div className="px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-r lg:border-divider/50">
-          <ProfileView profile={profile} onEdit={startEdit} />
-        </div>
-
-        <div ref={editPanelRef} className="border-t border-divider/50 px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-t-0">
+      <div className="mx-auto w-full max-w-2xl px-4 pb-8 pt-2 sm:px-6">
+        {editing ? (
           <ProfileEdit
             draft={draft}
             onChange={setDraft}
@@ -469,7 +479,9 @@ export default function DashboardProfilePage() {
             onCancel={cancelEdit}
             saving={saving}
           />
-        </div>
+        ) : (
+          <ProfileView profile={profile} onEdit={startEdit} />
+        )}
       </div>
     </div>
   );
