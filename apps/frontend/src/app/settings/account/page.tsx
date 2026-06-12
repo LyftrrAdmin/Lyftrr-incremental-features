@@ -52,7 +52,9 @@ export default function AccountSettingsPage() {
         setDraft(data);
         setSkillsText(data.skills.join(', '));
       })
-      .catch(() => setError('Could not load account details.'))
+      .catch(() => {
+        if (!ac.signal.aborted) setError('Could not load account details.');
+      })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);
       });
