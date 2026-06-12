@@ -2,13 +2,22 @@ import { z } from 'zod';
 
 export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
 
+/** Treat blank / whitespace-only query strings as "not provided" rather than a 400. */
+const blankToUndefined = (v: unknown) =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 export const liftersQuerySchema = z.object({
   page:       z.coerce.number().int().min(1).default(1),
   limit:      z.coerce.number().int().min(1).max(50).default(20),
-  industry:   z.string().min(1).max(100).optional(),
+  industry:   z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
   experience: z.enum(EXPERIENCE_BANDS).optional(),
   price_min:  z.coerce.number().int().min(0).optional(),
   price_max:  z.coerce.number().int().min(0).optional(),
+  // Free-text keyword search (FR-003). Tokenized on whitespace; each token must
+  // match name, role, company, or an expertise tag (token-AND). This is the
+  // deterministic literal-text filter — AI relevance ranking is a separate layer.
+  // A blank/whitespace-only value is ignored (cleared search box), not rejected.
+  q:          z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
 });
 
 export const lifterPriceSchema = z.object({
@@ -20,6 +29,7 @@ export const lifterCardSchema = z.object({
   lifter_id: z.string().uuid(),
   name: z.string(),
   title: z.string(),
+  years_experience: z.enum(EXPERIENCE_BANDS).nullable(),
   expertise_tags: z.array(z.string()),
   rating: z.number().min(1).max(5).nullable(),
   review_count: z.number().int().nonnegative(),

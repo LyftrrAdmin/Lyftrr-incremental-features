@@ -3,7 +3,9 @@ import {
   buildLifterTitle,
   compareLiftersByRating,
   computeBookable,
+  escapeLikePattern,
   mapExpertiseTags,
+  splitSearchKeywords,
 } from '../../services/connect-lifters.service';
 
 describe('buildLifterTitle', () => {
@@ -39,6 +41,42 @@ describe('computeBookable', () => {
     expect(computeBookable('accelerate')).toBe(true);
     expect(computeBookable('rise')).toBe(false);
     expect(computeBookable('discover')).toBe(false);
+  });
+});
+
+describe('splitSearchKeywords', () => {
+  it('splits a multi-word query into keywords', () => {
+    expect(splitSearchKeywords('product manager google')).toEqual([
+      'product',
+      'manager',
+      'google',
+    ]);
+  });
+
+  it('trims and collapses surrounding/inner whitespace', () => {
+    expect(splitSearchKeywords('  product   manager  ')).toEqual(['product', 'manager']);
+  });
+
+  it('returns a single keyword for a one-word query', () => {
+    expect(splitSearchKeywords('razorpay')).toEqual(['razorpay']);
+  });
+
+  it('returns empty for null, undefined, or whitespace-only input', () => {
+    expect(splitSearchKeywords(undefined)).toEqual([]);
+    expect(splitSearchKeywords(null)).toEqual([]);
+    expect(splitSearchKeywords('   ')).toEqual([]);
+  });
+});
+
+describe('escapeLikePattern', () => {
+  it('escapes ILIKE metacharacters so they match literally', () => {
+    expect(escapeLikePattern('50%')).toBe('50\\%');
+    expect(escapeLikePattern('a_b')).toBe('a\\_b');
+    expect(escapeLikePattern('c\\d')).toBe('c\\\\d');
+  });
+
+  it('leaves ordinary text untouched', () => {
+    expect(escapeLikePattern('product')).toBe('product');
   });
 });
 
