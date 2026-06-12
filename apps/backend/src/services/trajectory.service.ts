@@ -22,6 +22,7 @@ import {
   bullMqJobIdFromPublicJobId,
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
+import { recalculateAndCacheRoi } from './roi-cache';
 import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
@@ -1024,6 +1025,27 @@ export async function patchMilestone(
       estCompletionMonths: agg.estCompletionMonths,
     },
   });
+
+  // Refresh the cached ROI total and (only if it changed) emit roi_updated so
+  // the dashboard ROI card updates live. Reuse the milestones already loaded
+  // above — no extra query. This must not block the PATCH response: give the
+  // recalc a 100ms head start, and if Redis is slow let it finish in the
+  // background (well within the 5s freshness budget). A failed refresh is
+  // swallowed — a stale cache self-heals on the next status change / TTL.
+  const userMilestones = allM.map((r) => r.trajectory_milestones);
+  const recalc = recalculateAndCacheRoi(ctx.userId, userMilestones).catch(
+    (err: unknown) => {
+      console.warn(
+        '[roi-cache] recalc failed for',
+        ctx.userId,
+        (err as Error).message,
+      );
+    },
+  );
+  await Promise.race([
+    recalc,
+    new Promise<void>((resolve) => setTimeout(resolve, 100)),
+  ]);
 
   return {
     id: externalMilestoneId,
