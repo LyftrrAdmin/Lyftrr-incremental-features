@@ -1,26 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
+import { useAuth } from '@/lib/clerk-react';
+import { SKILLS } from '@lyftrr/constants';
 import type { ServiceOfferingInput } from '@lyftrr/types';
+import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const EXPERTISE_AREAS = [
-  'Engineering Leadership',
-  'System Architecture',
-  'Career Transitions',
-  'Product Strategy',
-  'Interview Prep',
-  'Resume Review',
-  'Startup Advice',
-  'Salary Negotiation',
-] as const;
+interface SelectedExpertise { key: string; label: string }
+
+function labelForKey(key: string): string {
+  return (SKILLS as Record<string, { label?: string }>)[key]?.label ?? key;
+}
 
 const CATEGORY_LABELS: Record<ServiceOfferingInput['category'], string> = {
   resume_review:      'Resume Review',
@@ -61,23 +59,68 @@ function emptyOffering(): OfferingDraft {
 
 export default function LifterStep2Page() {
   const { store, userId } = useHydrateOnboardingStore();
+  const { getToken } = useAuth();
   const router = useRouter();
-  useSyncExternalStore(
+  const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
     store ? () => store.getState() : EMPTY_STATE_FN,
     EMPTY_STATE_FN,
   );
 
-  const [expertise, setExpertise] = useState<string[]>([]);
+  const [expertise, setExpertise] = useState<SelectedExpertise[]>(
+    ((state.lifterData?.expertise_areas as string[] | undefined) ?? []).map((k) => ({
+      key: k,
+      label: labelForKey(k),
+    })),
+  );
   const [expertiseLevel, setExpertiseLevel] = useState<'expert' | 'can_advise'>('expert');
   const [offerings, setOfferings] = useState<OfferingDraft[]>([emptyOffering()]);
 
-  function toggleExpertise(area: string) {
+  // Catalog-backed expertise search (same source as riser skill selection),
+  // so selected values are real catalog keys that pass backend validation.
+  const [search, setSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<{ key: string; label: string }[]>([]);
+  const [loadingSkills, setLoadingSkills] = useState(false);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        setLoadingSkills(true);
+        const token = await getToken();
+        if (!token) return;
+        const res = await fetch(
+          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(trimmed)}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { results?: { key: string; label: string }[] };
+        setSearchResults(data.results ?? []);
+      } catch {
+        // ignore — empty results
+      } finally {
+        setLoadingSkills(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, getToken]);
+
+  function addExpertise(key: string, label: string) {
     setExpertise((prev) => {
-      if (prev.includes(area)) return prev.filter((e) => e !== area);
+      if (prev.find((e) => e.key === key)) return prev;
       if (prev.length >= MAX_EXPERTISE) return prev;
-      return [...prev, area];
+      return [...prev, { key, label }];
     });
+    setSearch('');
+    setSearchResults([]);
+  }
+
+  function removeExpertise(key: string) {
+    setExpertise((prev) => prev.filter((e) => e.key !== key));
   }
 
   function updateOffering(index: number, patch: Partial<OfferingDraft>) {
@@ -109,7 +152,7 @@ export default function LifterStep2Page() {
     }));
 
     store.updateLifterData({
-      expertise_areas: expertise,
+      expertise_areas: expertise.map((e) => e.key),
       service_offerings: serviceOfferings,
       days_of_week: Array.from(new Set(validOfferings.flatMap((o) => o.days_of_week))),
     } as Parameters<typeof store.updateLifterData>[0]);
@@ -177,29 +220,53 @@ export default function LifterStep2Page() {
                     {expertise.length} selected
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {EXPERTISE_AREAS.map((area) => {
-                    const isSelected = expertise.includes(area);
-                    const isDisabled = !isSelected && expertise.length >= MAX_EXPERTISE;
-                    return (
+                {/* Selected expertise (removable) */}
+                {expertise.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {expertise.map((e) => (
                       <button
-                        key={area}
+                        key={e.key}
                         type="button"
-                        disabled={isDisabled}
-                        onClick={() => toggleExpertise(area)}
-                        className={[
-                          'px-4 py-2 rounded-lg border text-sm font-medium transition-all disabled:opacity-30',
-                          isSelected
-                            ? 'bg-amber-500/20 border-amber-500/60 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.15)]'
-                            : 'border-zinc-800 text-zinc-400 bg-base hover:border-amber-500/40 hover:text-white',
-                        ].join(' ')}
+                        onClick={() => removeExpertise(e.key)}
+                        className="px-4 py-2 rounded-lg border text-sm font-medium transition-all bg-amber-500/20 border-amber-500/60 text-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.15)] flex items-center gap-2"
                       >
-                        {area}
+                        {e.label}
+                        <span aria-hidden className="text-amber-400/70">×</span>
                       </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-zinc-600">Suggested based on your background · Expertise carries 30% weight in Riser matching</p>
+                    ))}
+                  </div>
+                )}
+
+                {/* Search the skills catalog to add expertise */}
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search expertise areas (e.g. System Design, Team Leadership)…"
+                  disabled={expertise.length >= MAX_EXPERTISE}
+                  className="bg-base border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600 disabled:opacity-40"
+                />
+                {(loadingSkills || searchResults.length > 0) && (
+                  <div className="flex flex-wrap gap-2">
+                    {loadingSkills ? (
+                      <p className="text-xs text-zinc-500">Searching…</p>
+                    ) : (
+                      searchResults
+                        .filter((r) => !expertise.find((e) => e.key === r.key))
+                        .map((r) => (
+                          <button
+                            key={r.key}
+                            type="button"
+                            disabled={expertise.length >= MAX_EXPERTISE}
+                            onClick={() => addExpertise(r.key, r.label)}
+                            className="px-4 py-2 rounded-lg border text-sm font-medium transition-all disabled:opacity-30 border-zinc-800 text-zinc-400 bg-base hover:border-amber-500/40 hover:text-white"
+                          >
+                            {r.label}
+                          </button>
+                        ))
+                    )}
+                  </div>
+                )}
+                <p className="text-xs text-zinc-600">Pick from the LYFTRR skills catalog · Expertise carries 30% weight in Riser matching</p>
 
                 {/* Expertise level */}
                 <div className="flex items-center gap-6 mt-1">
