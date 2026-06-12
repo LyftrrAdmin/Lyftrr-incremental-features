@@ -71,13 +71,16 @@ export default function DashboardPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const firstName = user?.firstName ?? 'there';
+  // Lifters have no dashboard experience yet — they see a Coming Soon screen
+  // and the riser-only dashboard fetch is skipped (it would 'riser_only' anyway).
+  const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
+    if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
     setLoading(true);
     setError(null);
@@ -95,7 +98,7 @@ export default function DashboardPage() {
         if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, isLifter]);
 
   if (!isLoaded || (isSignedIn && loading && !data)) {
     return (
@@ -109,6 +112,27 @@ export default function DashboardPage() {
     return (
       <div className="flex h-full items-center justify-center">
         <p className="text-sm text-text-secondary">Sign in to view your dashboard.</p>
+      </div>
+    );
+  }
+
+  if (isLifter) {
+    return (
+      <div className="flex min-h-full items-center justify-center px-6 py-12">
+        <div className="max-w-md rounded-card border border-elevated bg-card p-8 text-center">
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-accent-purple/20 bg-accent-purple/10">
+            <svg className="h-6 w-6 text-accent-purple" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          </div>
+          <h1 className="font-display text-xl font-bold text-text-primary">Your Lifter dashboard is coming soon</h1>
+          <p className="mt-2 text-sm text-text-secondary">
+            We&apos;re building your mentee pipeline, impact tracker, and session tools. Your profile is in review — once approved, you&apos;ll be visible to Risers in Connect.
+          </p>
+          <span className="mt-5 inline-block rounded-lg border border-accent-purple/20 bg-accent-purple/10 px-3 py-1.5 text-xs font-semibold text-accent-purple">
+            Coming Soon
+          </span>
+        </div>
       </div>
     );
   }
