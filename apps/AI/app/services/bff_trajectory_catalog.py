@@ -912,14 +912,11 @@ async def milestones_payload_for_catalog_id(
     return payload
 
 
-def refine_trajectory_milestones(
+def apply_deterministic_refinement(
     refinement: Dict[str, Any],
     current: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Deterministic in-place roadmap adjustment for ``POST /internal/trajectory/refine``.
-
-    Returns the same shape as ``generate-milestones``: ``{ stages, detailsCache }``.
-    """
+    """Reorder stages, relabel timelines, and sort skills (no LLM)."""
     stages_in: List[Dict[str, Any]] = copy.deepcopy(current.get("stages") or [])
     if not isinstance(stages_in, list):
         stages_in = []
@@ -981,22 +978,28 @@ def refine_trajectory_milestones(
     if not isinstance(details, dict):
         details = {}
 
-    ft = refinement.get("freeTextRequest")
-    if isinstance(ft, str) and ft.strip():
-        tw = list(details.get("thisWeekActions") or [])
-        first = stages_in[0] if stages_in else {}
-        sn = str(first.get("name", "")) if isinstance(first, dict) else ""
-        snum = int(first.get("number") or 1) if isinstance(first, dict) else 1
-        tw.insert(
-            0,
-            {"action": ft.strip()[:200], "stageName": sn, "stageNumber": snum},
-        )
-        details["thisWeekActions"] = tw[:8]
+    return {"stages": stages_in, "detailsCache": details}
 
+
+async def refine_trajectory_milestones(
+    profile: ProfileFields,
+    refinement: Dict[str, Any],
+    current: Dict[str, Any],
+) -> Dict[str, Any]:
+    """In-place roadmap adjustment for ``POST /internal/trajectory/refine``.
+
+    Applies deterministic edits, then LLM (or fallback) enrichment for new stages
+    and free-text updates. Returns the same shape as ``generate-milestones``.
+    """
+    from .trajectory_refinement import enrich_refinement_payload
+
+    payload = apply_deterministic_refinement(refinement, current)
+    payload = await enrich_refinement_payload(profile, refinement, payload)
+    stages = payload.get("stages") or []
     emit_json(
         log,
         logging.INFO,
         "bff.refine.done",
-        stage_count=len(stages_in),
+        stage_count=len(stages) if isinstance(stages, list) else 0,
     )
-    return {"stages": stages_in, "detailsCache": details}
+    return payload

@@ -90,8 +90,9 @@ async def refine_trajectory(
 ) -> Dict[str, Any]:
     """Adjust an existing milestone payload using refinement constraints (no new path cards)."""
     _require_internal_key(x_internal_api_key)
-    _ = profile_from_body(body.profile.model_dump())
-    return refine_trajectory_milestones(
+    profile = profile_from_body(body.profile.model_dump())
+    return await refine_trajectory_milestones(
+        profile,
         body.refinement_request,
         body.current_trajectory,
     )
