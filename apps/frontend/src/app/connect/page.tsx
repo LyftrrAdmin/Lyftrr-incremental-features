@@ -27,7 +27,7 @@ const FILTER_OPTIONS = {
   priceRange: ['Any', 'Rs 500–2,000', 'Rs 2,000–5,000', 'Rs 5,000+'],
 };
 
-const PAGE_SIZE = 3;
+const PAGE_SIZE = 9;
 
 function StarIcon({ filled }: { filled: boolean }) {
   return (
@@ -167,6 +167,7 @@ export default function ConnectPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('experts');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
   const [sortBy, setSortBy] = useState('Highest Rated');
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [filters, setFilters] = useState({
@@ -182,6 +183,12 @@ export default function ConnectPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Debounce the search box so each keystroke doesn't fire a request.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
   const buildQuery = useCallback(
     (pageNum: number) => {
       const price = parsePriceRange(filters.priceRange);
@@ -190,10 +197,11 @@ export default function ConnectPage() {
         limit: PAGE_SIZE,
         industry: filters.industry !== 'Any' ? filters.industry : undefined,
         experience: (filters.experience || undefined) as ExperienceBand | undefined,
+        q: debouncedQ || undefined,
         ...price,
       };
     },
-    [filters],
+    [filters, debouncedQ],
   );
 
   useEffect(() => {
@@ -237,16 +245,8 @@ export default function ConnectPage() {
   };
 
   const displayedLifters = useMemo(() => {
-    let list = [...lifters];
-    const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (l) =>
-          l.name.toLowerCase().includes(q) ||
-          l.title.toLowerCase().includes(q) ||
-          l.expertise_tags.some((t) => t.toLowerCase().includes(q)),
-      );
-    }
+    // Search is server-side (via the `q` query param); only sorting is local.
+    const list = [...lifters];
     if (sortBy === 'Highest Rated') {
       list.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
     } else if (sortBy === 'Lowest Price') {
@@ -255,7 +255,7 @@ export default function ConnectPage() {
       list.sort((a, b) => b.review_count - a.review_count);
     }
     return list;
-  }, [lifters, searchQuery, sortBy]);
+  }, [lifters, sortBy]);
 
   const activeFilterChips = useMemo(() => {
     const chips: string[] = [];
