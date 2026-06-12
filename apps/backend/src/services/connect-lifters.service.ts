@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import { profiles, serviceOfferings, sessions, users, verificationStatus } from '../db/schema';
 import type { LifterCard, LifterProfile, LiftersQuery, LiftersResponse } from '../contracts/connect';
@@ -19,6 +19,23 @@ export function mapExpertiseTags(
   max = 5,
 ): string[] {
   return (areas ?? []).slice(0, max);
+}
+
+/** Cap on search tokens, so a pathological query can't fan out into dozens of OR groups. */
+export const SEARCH_MAX_TOKENS = 6;
+
+/** Split a keyword query into trimmed, non-empty tokens (token-AND search). */
+export function tokenizeSearch(
+  q: string | null | undefined,
+  max = SEARCH_MAX_TOKENS,
+): string[] {
+  if (!q) return [];
+  return q.trim().split(/\s+/).filter(Boolean).slice(0, max);
+}
+
+/** Escape ILIKE wildcards so user input is matched literally (default '\' escape char). */
+export function escapeLike(token: string): string {
+  return token.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 /** Accelerate tier can book Lifters; other tiers browse only (dashboard parity). */
@@ -58,6 +75,39 @@ export async function getLifters(
     ? eq(profiles.years_experience, params.experience)
     : undefined;
 
+  // Token-AND keyword search: every token must match name, role, company, or an
+  // expertise tag. expertise_areas is a json string[], so it's cast to text and
+  // matched literally — keeping all four fields in one OR group preserves the
+  // OR semantics that an in-memory split would break.
+  const searchTokens = tokenizeSearch(params.q);
+  const searchFilter = searchTokens.length
+    ? and(
+        ...searchTokens.map((token) => {
+          const pattern = `%${escapeLike(token)}%`;
+          return or(
+            ilike(users.name, pattern),
+            ilike(profiles.current_role, pattern),
+            ilike(profiles.current_company, pattern),
+            sql`${profiles.expertise_areas}::text ILIKE ${pattern}`,
+          );
+        }),
+      )
+    : undefined;
+
+  // Per-lifter price range, aggregated once over active offerings. Joined inline
+  // (LEFT JOIN) rather than fetched in a second round trip — Connect is read-hot,
+  // so halving DB round trips per request matters more than the tiny extra scan.
+  const priceAgg = db
+    .select({
+      lifterId: serviceOfferings.lifter_id,
+      minInr:   sql<number | null>`min(${serviceOfferings.price_inr})::int`.as('min_inr'),
+      maxInr:   sql<number | null>`max(${serviceOfferings.price_inr})::int`.as('max_inr'),
+    })
+    .from(serviceOfferings)
+    .where(eq(serviceOfferings.is_active, true))
+    .groupBy(serviceOfferings.lifter_id)
+    .as('price_agg');
+
   const rows = await db
     .select({
       lifterId:       users.id,
@@ -66,6 +116,8 @@ export async function getLifters(
       currentRole:    profiles.current_role,
       currentCompany: profiles.current_company,
       expertiseAreas: profiles.expertise_areas,
+      minInr:         priceAgg.minInr,
+      maxInr:         priceAgg.maxInr,
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
@@ -79,32 +131,9 @@ export async function getLifters(
         eq(verificationStatus.status, 'approved'),
       ),
     )
-    .where(and(LIFTER_TYPES, industryFilter, experienceFilter))
+    .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+    .where(and(LIFTER_TYPES, industryFilter, experienceFilter, searchFilter))
     .orderBy(asc(users.name));
-
-  const lifterIds = rows.map(r => r.lifterId);
-  const priceByLifter = new Map<string, { min_inr: number; max_inr: number }>();
-
-  if (lifterIds.length > 0) {
-    const priceRows = await db
-      .select({
-        lifterId: serviceOfferings.lifter_id,
-        minInr:   sql<number>`min(${serviceOfferings.price_inr})::int`,
-        maxInr:   sql<number>`max(${serviceOfferings.price_inr})::int`,
-      })
-      .from(serviceOfferings)
-      .where(
-        and(
-          inArray(serviceOfferings.lifter_id, lifterIds),
-          eq(serviceOfferings.is_active, true),
-        ),
-      )
-      .groupBy(serviceOfferings.lifter_id);
-
-    for (const row of priceRows) {
-      priceByLifter.set(row.lifterId, { min_inr: row.minInr, max_inr: row.maxInr });
-    }
-  }
 
   let cards: LifterCard[] = rows.map(row => ({
     lifter_id:      row.lifterId,
@@ -113,7 +142,9 @@ export async function getLifters(
     expertise_tags: mapExpertiseTags(row.expertiseAreas),
     rating:         null,
     review_count:   0,
-    price:          priceByLifter.get(row.lifterId) ?? null,
+    price:          row.minInr !== null && row.maxInr !== null
+      ? { min_inr: row.minInr, max_inr: row.maxInr }
+      : null,
     photo_url:      row.photoUrl,
     bookable,
     match_score:    null,

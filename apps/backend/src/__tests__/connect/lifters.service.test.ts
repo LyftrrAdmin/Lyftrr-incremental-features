@@ -3,7 +3,10 @@ import {
   buildLifterTitle,
   compareLiftersByRating,
   computeBookable,
+  escapeLike,
   mapExpertiseTags,
+  SEARCH_MAX_TOKENS,
+  tokenizeSearch,
 } from '../../services/connect-lifters.service';
 
 describe('buildLifterTitle', () => {
@@ -39,6 +42,47 @@ describe('computeBookable', () => {
     expect(computeBookable('accelerate')).toBe(true);
     expect(computeBookable('rise')).toBe(false);
     expect(computeBookable('discover')).toBe(false);
+  });
+});
+
+describe('tokenizeSearch', () => {
+  it('splits a multi-word query into tokens', () => {
+    expect(tokenizeSearch('product manager google')).toEqual([
+      'product',
+      'manager',
+      'google',
+    ]);
+  });
+
+  it('trims and collapses surrounding/inner whitespace', () => {
+    expect(tokenizeSearch('  product   manager  ')).toEqual(['product', 'manager']);
+  });
+
+  it('returns a single token for a one-word query', () => {
+    expect(tokenizeSearch('razorpay')).toEqual(['razorpay']);
+  });
+
+  it('returns empty for null, undefined, or whitespace-only input', () => {
+    expect(tokenizeSearch(undefined)).toEqual([]);
+    expect(tokenizeSearch(null)).toEqual([]);
+    expect(tokenizeSearch('   ')).toEqual([]);
+  });
+
+  it('caps token count at SEARCH_MAX_TOKENS', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `t${i}`).join(' ');
+    expect(tokenizeSearch(many)).toHaveLength(SEARCH_MAX_TOKENS);
+  });
+});
+
+describe('escapeLike', () => {
+  it('escapes ILIKE wildcards so they match literally', () => {
+    expect(escapeLike('50%')).toBe('50\\%');
+    expect(escapeLike('a_b')).toBe('a\\_b');
+    expect(escapeLike('c\\d')).toBe('c\\\\d');
+  });
+
+  it('leaves ordinary text untouched', () => {
+    expect(escapeLike('product')).toBe('product');
   });
 });
 

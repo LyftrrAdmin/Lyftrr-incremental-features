@@ -193,6 +193,46 @@ describe('GET /api/connect/lifters', () => {
       expect.objectContaining({ industry: 'Technology', experience: '6-10', price_max: 2000 }),
     );
   });
+
+  it('forwards a trimmed keyword query to getLifters', async () => {
+    mockGetDb.mockReturnValue(makeAuthDb());
+    mockGetLifters.mockResolvedValueOnce({ ...sampleResponse, lifters: [], total: 0 });
+    const app = buildApp();
+    await request(app)
+      .get('/api/connect/lifters?q=%20%20Product%20Manager%20%20')
+      .set('x-lyftrr-test-user-id', 'user-riser');
+
+    expect(mockGetLifters).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ q: 'Product Manager' }),
+    );
+  });
+
+  it('treats a blank keyword query as no filter (not a 400)', async () => {
+    mockGetDb.mockReturnValue(makeAuthDb());
+    mockGetLifters.mockResolvedValueOnce(sampleResponse);
+    const app = buildApp();
+    const res = await request(app)
+      .get('/api/connect/lifters?q=%20%20')
+      .set('x-lyftrr-test-user-id', 'user-riser');
+
+    expect(res.status).toBe(200);
+    expect(mockGetLifters).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ q: expect.anything() }),
+    );
+  });
+
+  it('rejects a keyword query that exceeds the length cap', async () => {
+    mockGetDb.mockReturnValue(makeAuthDb());
+    const app = buildApp();
+    const res = await request(app)
+      .get(`/api/connect/lifters?q=${'a'.repeat(101)}`)
+      .set('x-lyftrr-test-user-id', 'user-riser');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_query');
+  });
 });
 
 describe('GET /api/connect/lifters/:id', () => {
