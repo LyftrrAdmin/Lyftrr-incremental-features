@@ -179,10 +179,22 @@ const sseStatsUpdated = z.object({
   }),
 });
 
+// Mirrors the dashboard ROI card (dashRoiSummarySchema) so the frontend can
+// patch the card directly. sessions/stage value is 0 today (pending formula
+// sign-off), so milestoneContributionInr == totalValueInr for now.
+const sseRoiUpdated = z.object({
+  type: z.literal('roi_updated'),
+  totalValueInr: z.number().int().nonnegative(),
+  thisMonthInr: z.number().int().nonnegative(),
+  milestoneContributionInr: z.number().int().nonnegative(),
+  sessionsContributionInr: z.number().int().nonnegative(),
+});
+
 export const trajectoryUpdatesSseSchema = z.discriminatedUnion('type', [
   sseMilestoneUpdated,
   sseSkillUpdated,
   sseStatsUpdated,
+  sseRoiUpdated,
 ]);
 
 export type TrajectoryUpdatesSse = z.infer<typeof trajectoryUpdatesSseSchema>;

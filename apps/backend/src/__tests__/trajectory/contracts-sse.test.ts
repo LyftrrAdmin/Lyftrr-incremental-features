@@ -108,5 +108,14 @@ describe('trajectory contract Zod — SSE wire payloads', () => {
       },
     });
     expect(st.type).toBe('stats_updated');
+
+    const roi = trajectoryUpdatesSseSchema.parse({
+      type: 'roi_updated',
+      totalValueInr: 50_000,
+      thisMonthInr: 20_000,
+      milestoneContributionInr: 50_000,
+      sessionsContributionInr: 0,
+    });
+    expect(roi.type).toBe('roi_updated');
   });
 });
