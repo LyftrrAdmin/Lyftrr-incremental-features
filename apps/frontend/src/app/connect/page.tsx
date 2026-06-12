@@ -43,7 +43,7 @@ const EXPERTS: Expert[] = [
     reviews: 47,
     availability: 'available',
     availabilityLabel: 'Available this week',
-    profileHref: '/lifter/arun-kumar',
+    profileHref: '/lifter/arun',
   },
   {
     id: 'meera',

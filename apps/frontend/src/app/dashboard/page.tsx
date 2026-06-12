@@ -26,7 +26,7 @@ const LIFTERS = [
     match: 94,
     initialsColor: 'text-accent-gold',
     starFill: 5,
-    profileHref: '/lifter/arun-kumar',
+    profileHref: '/lifter/arun',
   },
   { initials: 'MS', name: 'Meera Shah', title: 'Dir.product,Razorpay', match: 91, initialsColor: 'text-accent-gold', starFill: 5 },
   { initials: 'VP', name: 'Vikram Patel', title: 'PM Lead,Phonepe', match: 88, initialsColor: 'text-accent-gold', starFill: 5 },
