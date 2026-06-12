@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useState } from 'react';
+import { useSyncExternalStore, useState, useEffect, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 import { useUser } from '@/lib/clerk-react';
@@ -36,17 +36,39 @@ export default function LifterStep1Page() {
     EMPTY_STATE_FN,
   );
 
-  const { register, handleSubmit, control } = useForm<Step1Form>({
+  const { register, handleSubmit, control, reset } = useForm<Step1Form>({
     defaultValues: {
       current_role: (state.lifterData?.current_role as string) ?? '',
       current_company: (state.lifterData?.current_company as string) ?? '',
-      industry: '',
+      industry: (state.lifterData?.industry as string) ?? '',
       key_achievements: (state.lifterData?.key_achievements as string) ?? '',
     },
   });
 
   const [selectedExp, setSelectedExp] = useState<ExperienceBand>('10-15');
   const [certs, setCerts] = useState<string[]>([]);
+
+  // The persisted store rehydrates AFTER first render (async, skipHydration), so
+  // useForm captured empty defaults and the `canContinue` gate (driven by
+  // useWatch) stays false even though cached values exist. Re-sync the form +
+  // local state once, when hydration first delivers a non-empty draft.
+  const cacheAppliedRef = useRef(false);
+  useEffect(() => {
+    if (cacheAppliedRef.current) return;
+    const ld = state.lifterData;
+    if (!ld || Object.keys(ld).length === 0) return;
+    cacheAppliedRef.current = true;
+    reset({
+      current_role: (ld.current_role as string) ?? '',
+      current_company: (ld.current_company as string) ?? '',
+      industry: (ld.industry as string) ?? '',
+      key_achievements: (ld.key_achievements as string) ?? '',
+    });
+    if (ld.years_experience) setSelectedExp(ld.years_experience as ExperienceBand);
+    if (Array.isArray(ld.certifications)) {
+      setCerts((ld.certifications as { name: string }[]).map((c) => c.name).filter(Boolean));
+    }
+  }, [state.lifterData, reset]);
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [linkedInBusy, setLinkedInBusy] = useState(false);
