@@ -295,10 +295,12 @@ export default function DashboardRisePage() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetchRoadmap(ac.signal)
-      .then((roadmap) => {
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const roadmap = await fetchRoadmap(ac.signal);
+        if (ac.signal.aborted) return;
         setData(roadmap);
         const active = roadmap.stages.find((s) => s.status === 'active');
         const initialOpen: Record<string, boolean> = {};
@@ -306,22 +308,19 @@ export default function DashboardRisePage() {
           initialOpen[stage.id] = active ? stage.id === active.id : stage.number === 1;
         }
         setStageOpen(initialOpen);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (ac.signal.aborted) return;
         if (err instanceof Error && err.message === 'no_trajectory') {
           setError('no_trajectory');
-          return;
-        }
-        if (err instanceof Error && err.message === 'riser_only') {
+        } else if (err instanceof Error && err.message === 'riser_only') {
           setError('This page is for Risers. Visit your Lifter home instead.');
-          return;
+        } else {
+          setError('Could not load your trajectory.');
         }
-        setError('Could not load your trajectory.');
-      })
-      .finally(() => {
+      } finally {
         if (!ac.signal.aborted) setLoading(false);
-      });
+      }
+    })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 

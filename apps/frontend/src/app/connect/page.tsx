@@ -199,26 +199,27 @@ export default function ConnectPage() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn || activeTab !== 'experts') return;
     const ac = new AbortController();
-    setLoading(true);
-    setError(null);
-    setPage(1);
-    fetchLifters(buildQuery(1), ac.signal)
-      .then((res) => {
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+      try {
+        const res = await fetchLifters(buildQuery(1), ac.signal);
+        if (ac.signal.aborted) return;
         setLifters(res.lifters);
         setTotal(res.total);
         setPage(res.page);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (ac.signal.aborted) return;
-        if (err instanceof Error && err.message === 'riser_only') {
-          setError('Connect is for Risers. Visit your Lifter home instead.');
-          return;
-        }
-        setError('Could not load experts.');
-      })
-      .finally(() => {
+        setError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'Connect is for Risers. Visit your Lifter home instead.'
+            : 'Could not load experts.',
+        );
+      } finally {
         if (!ac.signal.aborted) setLoading(false);
-      });
+      }
+    })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn, activeTab, buildQuery]);
 
