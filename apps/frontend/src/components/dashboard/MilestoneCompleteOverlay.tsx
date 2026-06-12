@@ -32,7 +32,7 @@ export function MilestoneCompleteOverlay({
       aria-modal="true"
       aria-labelledby="milestone-complete-title"
     >
-      <div className="max-h-[90vh] min-h-[32rem] w-full max-w-lg overflow-y-auto rounded-card border-2 border-accent-gold bg-[#2D2D30] px-6 py-10 shadow-[-6px_0_18px_-4px_rgba(245,158,11,0.45),6px_0_18px_-4px_rgba(245,158,11,0.45),0_-6px_18px_-4px_rgba(245,158,11,0.45),0_6px_18px_-4px_rgba(245,158,11,0.45)]">
+      <div className="max-h-[90vh] min-h-[32rem] w-full max-w-lg overflow-y-auto rounded-card border-2 border-accent-gold bg-surface px-6 py-10 shadow-[-6px_0_18px_-4px_rgba(245,158,11,0.45),6px_0_18px_-4px_rgba(245,158,11,0.45),0_-6px_18px_-4px_rgba(245,158,11,0.45),0_6px_18px_-4px_rgba(245,158,11,0.45)]">
         <div
           className="mx-auto mb-5 flex w-fit min-w-[420px] items-center justify-center gap-12 rounded-lg bg-gradient-to-br from-accent-gold/30 to-accent-cyan/20 px-24 py-4"
           aria-hidden
@@ -53,7 +53,7 @@ export function MilestoneCompleteOverlay({
         </h2>
         <p className="mt-3 text-center text-sm leading-relaxed text-text-secondary">{description}</p>
 
-        <div className="mt-6 rounded-lg border border-accent-gold bg-[#232325] px-4 py-4 text-center">
+        <div className="mt-6 rounded-lg border border-accent-gold bg-surface-2 px-4 py-4 text-center">
           <p className="text-xs text-text-muted">Career Value Unlocked</p>
           <p className="mt-1 font-display text-2xl font-bold text-accent-gold">{careerValueUnlocked}</p>
           <p className="mt-1 text-xs text-text-muted">Total ROI: {totalRoi}</p>
@@ -66,7 +66,7 @@ export function MilestoneCompleteOverlay({
               {levelLabel} &rarr; {levelProgress}%
             </span>
           </div>
-          <div className="h-2 overflow-hidden rounded-[10px] bg-[#3A3A3D]">
+          <div className="h-2 overflow-hidden rounded-[10px] bg-divider">
             <div
               className="h-full rounded-[10px] bg-accent-purple transition-all duration-500"
               style={{ width: `${levelProgress}%` }}
@@ -80,7 +80,7 @@ export function MilestoneCompleteOverlay({
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
-            className="rounded-lg bg-[#0A66C2] px-3 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+            className="rounded-lg bg-linkedin px-3 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
           >
             Share on LinkedIn
           </button>

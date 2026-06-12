@@ -127,7 +127,7 @@ export default function TrajectoryRoadmapPage() {
         <header className="mb-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
             <div className="min-w-0">
-              <h1 className="mb-2 box-border flex h-[27px] w-[339px] max-w-full shrink-0 items-center overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-body)] text-[22px] font-bold leading-[100%] tracking-normal text-[#FFFFFF] opacity-100">
+              <h1 className="mb-2 box-border flex h-[27px] w-[339px] max-w-full shrink-0 items-center overflow-hidden text-ellipsis whitespace-nowrap font-[family-name:var(--font-body)] text-[22px] font-bold leading-[100%] tracking-normal text-white opacity-100">
                 Engineering Manager (Product)
               </h1>
               <p className="flex flex-wrap items-center gap-x-10 gap-y-1 text-sm text-zinc-400">
@@ -149,7 +149,7 @@ export default function TrajectoryRoadmapPage() {
             </div>
             <Link
               href=""
-              className="inline-flex box-border h-[36px] w-[160px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[#4ECDC4] bg-transparent text-center font-[family-name:var(--font-body)] text-[13px] font-semibold not-italic leading-[100%] tracking-normal text-[#4ECDC4] opacity-100 transition hover:bg-[#4ECDC4]/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4ECDC4]/50"
+              className="inline-flex box-border h-[36px] w-[160px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-accent-cyan bg-transparent text-center font-[family-name:var(--font-body)] text-[13px] font-semibold not-italic leading-[100%] tracking-normal text-accent-cyan opacity-100 transition hover:bg-accent-cyan/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-cyan/50"
             >
               Refine Trajectory
             </Link>
@@ -414,8 +414,8 @@ export default function TrajectoryRoadmapPage() {
             );
           })}
         </div>
-        <div className="mx-auto mt-6 box-border flex h-[48px] w-full max-w-[1360px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-[#2D2D30] px-4 opacity-100">
-                      <p className="h-[16px] min-w-0 w-full max-w-[527px] truncate text-center font-[family-name:var(--font-body)] text-[13px] font-normal not-italic leading-[100%] tracking-normal text-[#888888] opacity-100">
+        <div className="mx-auto mt-6 box-border flex h-[48px] w-full max-w-[1360px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-surface px-4 opacity-100">
+                      <p className="h-[16px] min-w-0 w-full max-w-[527px] truncate text-center font-[family-name:var(--font-body)] text-[13px] font-normal not-italic leading-[100%] tracking-normal text-text-muted opacity-100">
                         This roadmap evolves as you progress. Detailed tracking comes in the Rise Page (P2).
                       </p>
                     </div>

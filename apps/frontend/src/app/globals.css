@@ -16,6 +16,14 @@
   --color-base:          #1a1a1a;
   --color-card:          #1c1c1e;
   --color-elevated:      #2c2c2e;
+  --color-surface:       #2D2D30;
+  --color-surface-2:     #232325;
+  --color-divider:       #3A3A3D;
+  --color-cyan-deep:     #121c1c;
+  --color-cyan-edge:     #203a3a;
+
+  /* Brand */
+  --color-linkedin:      #0A66C2;
 
   /* Accents */
   --color-accent-cyan:   #4ECDC4;

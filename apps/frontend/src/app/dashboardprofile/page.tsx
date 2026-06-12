@@ -102,7 +102,7 @@ function ProfileView({
 }) {
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-4 border-b border-[#3A3A3D]/50 pb-2">
+      <div className="mb-4 border-b border-divider/50 pb-2">
         <p className="text-[10px] font-bold tracking-[0.2em] text-accent-cyan">VIEW MODE</p>
       </div>
 
@@ -221,7 +221,7 @@ function ProfileEdit({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="mb-4 border-b border-[#3A3A3D]/50 pb-2">
+      <div className="mb-4 border-b border-divider/50 pb-2">
         <p className="text-[10px] font-bold tracking-[0.2em] text-accent-purple">EDIT MODE</p>
       </div>
 
@@ -229,7 +229,7 @@ function ProfileEdit({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="flex h-20 w-20 items-center justify-center rounded-full border border-dashed border-[#3A3A3D]/50 bg-transparent transition-colors hover:border-text-muted"
+          className="flex h-20 w-20 items-center justify-center rounded-full border border-dashed border-divider/50 bg-transparent transition-colors hover:border-text-muted"
           aria-label="Upload profile photo"
         >
           {draft.avatarUrl ? (
@@ -283,7 +283,7 @@ function ProfileEdit({
               <EditableSkillPill key={skill} label={skill} onRemove={() => removeSkill(skill)} />
             ))}
             {addingSkill ? (
-              <span className="inline-flex items-center gap-1 rounded-2xl border border-dashed border-[#3A3A3D] px-3 py-1">
+              <span className="inline-flex items-center gap-1 rounded-2xl border border-dashed border-divider px-3 py-1">
                 <input
                   ref={skillInputRef}
                   type="text"
@@ -308,7 +308,7 @@ function ProfileEdit({
               <button
                 type="button"
                 onClick={() => setAddingSkill(true)}
-                className="inline-flex items-center rounded-2xl border border-dashed border-[#3A3A3D] px-3 py-1 text-xs text-text-muted transition-colors hover:border-text-muted hover:text-text-secondary"
+                className="inline-flex items-center rounded-2xl border border-dashed border-divider px-3 py-1 text-xs text-text-muted transition-colors hover:border-text-muted hover:text-text-secondary"
               >
                 + Add Skill
               </button>
@@ -423,11 +423,11 @@ export default function DashboardProfilePage() {
   return (
     <div className="px-3 pb-8 pt-4 sm:px-4 lg:px-6">
       <div className="mx-auto grid w-full grid-cols-1 lg:grid-cols-2">
-        <div className="px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-r lg:border-[#3A3A3D]/50">
+        <div className="px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-r lg:border-divider/50">
           <ProfileView profile={profile} onEdit={startEdit} />
         </div>
 
-        <div ref={editPanelRef} className="border-t border-[#3A3A3D]/50 px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-t-0">
+        <div ref={editPanelRef} className="border-t border-divider/50 px-4 pb-8 pt-2 sm:px-6 lg:px-12 xl:px-16 lg:border-t-0">
           <ProfileEdit
             draft={draft}
             onChange={setDraft}
