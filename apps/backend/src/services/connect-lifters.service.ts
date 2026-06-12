@@ -21,21 +21,15 @@ export function mapExpertiseTags(
   return (areas ?? []).slice(0, max);
 }
 
-/** Cap on search tokens, so a pathological query can't fan out into dozens of OR groups. */
-export const SEARCH_MAX_TOKENS = 6;
-
-/** Split a keyword query into trimmed, non-empty tokens (token-AND search). */
-export function tokenizeSearch(
-  q: string | null | undefined,
-  max = SEARCH_MAX_TOKENS,
-): string[] {
+/** Split a search query into its individual keywords (whitespace-separated, trimmed). */
+export function splitSearchKeywords(q: string | null | undefined): string[] {
   if (!q) return [];
-  return q.trim().split(/\s+/).filter(Boolean).slice(0, max);
+  return q.trim().split(/\s+/).filter(Boolean);
 }
 
-/** Escape ILIKE wildcards so user input is matched literally (default '\' escape char). */
-export function escapeLike(token: string): string {
-  return token.replace(/[\\%_]/g, (c) => `\\${c}`);
+/** Escape ILIKE pattern metacharacters so a keyword is matched literally (default '\' escape). */
+export function escapeLikePattern(keyword: string): string {
+  return keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 /** Accelerate tier can book Lifters; other tiers browse only (dashboard parity). */
@@ -75,15 +69,15 @@ export async function getLifters(
     ? eq(profiles.years_experience, params.experience)
     : undefined;
 
-  // Token-AND keyword search: every token must match name, role, company, or an
-  // expertise tag. expertise_areas is a json string[], so it's cast to text and
-  // matched literally — keeping all four fields in one OR group preserves the
-  // OR semantics that an in-memory split would break.
-  const searchTokens = tokenizeSearch(params.q);
-  const searchFilter = searchTokens.length
+  // Keyword search: every keyword must match name, role, company, or an expertise
+  // tag (keyword-AND). expertise_areas is a json string[], so it's cast to text and
+  // matched literally — keeping all four fields in one OR group preserves the OR
+  // semantics that an in-memory split would break.
+  const keywords = splitSearchKeywords(params.q);
+  const searchFilter = keywords.length
     ? and(
-        ...searchTokens.map((token) => {
-          const pattern = `%${escapeLike(token)}%`;
+        ...keywords.map((keyword) => {
+          const pattern = `%${escapeLikePattern(keyword)}%`;
           return or(
             ilike(users.name, pattern),
             ilike(profiles.current_role, pattern),

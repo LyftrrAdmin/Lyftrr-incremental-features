@@ -3,10 +3,9 @@ import {
   buildLifterTitle,
   compareLiftersByRating,
   computeBookable,
-  escapeLike,
+  escapeLikePattern,
   mapExpertiseTags,
-  SEARCH_MAX_TOKENS,
-  tokenizeSearch,
+  splitSearchKeywords,
 } from '../../services/connect-lifters.service';
 
 describe('buildLifterTitle', () => {
@@ -45,9 +44,9 @@ describe('computeBookable', () => {
   });
 });
 
-describe('tokenizeSearch', () => {
-  it('splits a multi-word query into tokens', () => {
-    expect(tokenizeSearch('product manager google')).toEqual([
+describe('splitSearchKeywords', () => {
+  it('splits a multi-word query into keywords', () => {
+    expect(splitSearchKeywords('product manager google')).toEqual([
       'product',
       'manager',
       'google',
@@ -55,34 +54,29 @@ describe('tokenizeSearch', () => {
   });
 
   it('trims and collapses surrounding/inner whitespace', () => {
-    expect(tokenizeSearch('  product   manager  ')).toEqual(['product', 'manager']);
+    expect(splitSearchKeywords('  product   manager  ')).toEqual(['product', 'manager']);
   });
 
-  it('returns a single token for a one-word query', () => {
-    expect(tokenizeSearch('razorpay')).toEqual(['razorpay']);
+  it('returns a single keyword for a one-word query', () => {
+    expect(splitSearchKeywords('razorpay')).toEqual(['razorpay']);
   });
 
   it('returns empty for null, undefined, or whitespace-only input', () => {
-    expect(tokenizeSearch(undefined)).toEqual([]);
-    expect(tokenizeSearch(null)).toEqual([]);
-    expect(tokenizeSearch('   ')).toEqual([]);
-  });
-
-  it('caps token count at SEARCH_MAX_TOKENS', () => {
-    const many = Array.from({ length: 20 }, (_, i) => `t${i}`).join(' ');
-    expect(tokenizeSearch(many)).toHaveLength(SEARCH_MAX_TOKENS);
+    expect(splitSearchKeywords(undefined)).toEqual([]);
+    expect(splitSearchKeywords(null)).toEqual([]);
+    expect(splitSearchKeywords('   ')).toEqual([]);
   });
 });
 
-describe('escapeLike', () => {
-  it('escapes ILIKE wildcards so they match literally', () => {
-    expect(escapeLike('50%')).toBe('50\\%');
-    expect(escapeLike('a_b')).toBe('a\\_b');
-    expect(escapeLike('c\\d')).toBe('c\\\\d');
+describe('escapeLikePattern', () => {
+  it('escapes ILIKE metacharacters so they match literally', () => {
+    expect(escapeLikePattern('50%')).toBe('50\\%');
+    expect(escapeLikePattern('a_b')).toBe('a\\_b');
+    expect(escapeLikePattern('c\\d')).toBe('c\\\\d');
   });
 
   it('leaves ordinary text untouched', () => {
-    expect(escapeLike('product')).toBe('product');
+    expect(escapeLikePattern('product')).toBe('product');
   });
 });
 
