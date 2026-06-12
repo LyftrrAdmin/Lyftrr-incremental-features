@@ -1,0 +1,153 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import type { ReactNode } from 'react';
+
+type NavEntry = {
+  id: string;
+  label: string;
+  href: string;
+  icon: ReactNode;
+};
+
+function NavIcon({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center text-current" aria-hidden>
+      {children}
+    </span>
+  );
+}
+
+const NAV_ITEMS: NavEntry[] = [
+  {
+    id: 'home',
+    label: 'Home',
+    href: '/dashboard',
+    icon: (
+      <NavIcon>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          className="h-5 w-5"
+        >
+          <rect x="5" y="5" width="5" height="5" />
+          <rect x="14" y="5" width="5" height="5" />
+          <rect x="5" y="14" width="5" height="5" />
+          <rect x="14" y="14" width="5" height="5" />
+        </svg>
+      </NavIcon>
+    ),
+  },
+  {
+    id: 'rise',
+    label: 'Rise',
+    href: '/dashboardrise',
+    icon: (
+      <NavIcon>
+        <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 5l7 14H5l7-14z" />
+        </svg>
+      </NavIcon>
+    ),
+  },
+  {
+    id: 'connect',
+    label: 'Connect',
+    href: '/connect',
+    icon: (
+      <NavIcon>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3l2.2 6.8H21l-5.5 4 2.1 6.7L12 16.2 6.4 20.5l2.1-6.7L3 9.8h6.8L12 3z" />
+        </svg>
+      </NavIcon>
+    ),
+  },
+  {
+    id: 'activity',
+    label: 'Activity',
+    href: '/sessions',
+    icon: (
+      <NavIcon>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+          <circle cx="12" cy="12" r="8" />
+          <path strokeLinecap="round" d="M12 8v4l2.5 2.5" />
+        </svg>
+      </NavIcon>
+    ),
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    href: '/settings',
+    icon: (
+      <NavIcon>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.604.852 1 1.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+        </svg>
+      </NavIcon>
+    ),
+  },
+];
+
+function isActive(pathname: string, href: string) {
+  if (href === '/dashboard') return pathname === '/dashboard';
+  if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
+  if (href === '/connect') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
+  return pathname.startsWith(href);
+}
+
+export function DashboardSidebar() {
+  const pathname = usePathname();
+
+  return (
+    <aside
+      className="absolute left-0 top-0 flex h-full w-[200px] flex-col border border-[#3A3A3D] bg-[#232325]"
+      aria-label="Dashboard navigation"
+    >
+      <div className="px-5 pt-6 pb-8">
+        <Link href="/dashboard" className="inline-block font-display text-xl font-extrabold tracking-tight text-text-primary">
+          LYFTRR
+          <span className="mt-1 block h-0.5 w-[calc(100%+10px)] bg-accent-cyan" />
+        </Link>
+      </div>
+
+      <nav className="flex flex-1 flex-col gap-1">
+        {NAV_ITEMS.map((item) => {
+          const active = isActive(pathname, item.href);
+          return (
+            <Link
+              key={item.id}
+              href={item.href}
+              className={[
+                'flex w-full items-center gap-3 px-5 py-2.5 text-sm font-medium transition-colors',
+                active
+                  ? 'border-l-2 border-accent-cyan bg-accent-cyan/20 text-[#4ECDC4]'
+                  : 'text-text-secondary hover:bg-elevated hover:text-text-primary',
+              ].join(' ')}
+            >
+              {item.icon}
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="px-4 pt-2 pb-4">
+        <div className="rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5">
+          <p className="text-[10px] font-medium tracking-wider text-text-muted">Current Plan</p>
+          <p className="mt-0.5 text-sm font-semibold text-accent-cyan">
+            Rise
+            <span className="px-1.5" aria-hidden>
+              ·
+            </span>
+            ₹999/mo
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
