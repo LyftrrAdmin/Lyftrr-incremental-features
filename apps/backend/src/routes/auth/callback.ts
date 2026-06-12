@@ -7,6 +7,7 @@ import { importLinkedInProfile } from '../../services/auth/linkedin-import.servi
 import { csrfNonceStore } from '../../services/auth/csrf-nonce.store';
 import { authRateLimitMiddleware } from '../../middleware/auth-rate-limit';
 import { REDIRECT_PATHS } from '@lyftrr/constants';
+import { insertDefaultUserSettings } from '../../services/user-settings.service';
 
 export const callbackRouter = Router();
 
@@ -73,6 +74,8 @@ callbackRouter.get('/', async (req, res): Promise<void> => {
       email:       provider === 'apple' ? null : email,
       is_primary:  true,
     });
+
+    await insertDefaultUserSettings(newUser.id);
 
     // Synchronous audit log write (SOC 2 — same transaction semantics via sequential awaits)
     await db.insert(schema.auditLogs).values({

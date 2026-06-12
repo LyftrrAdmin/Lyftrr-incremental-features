@@ -2,7 +2,45 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
+import {
+  patchUserProfileRequestSchema,
+  userProfileResponseSchema,
+} from '../contracts/user-profile';
+import { sendValidationError } from '../lib/api-errors';
+import { businessLogger } from '../lib/business-log';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import {
+  authenticateTrajectoryRequest,
+  requireRiserOrBoth,
+} from '../middleware/trajectory-auth';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { roiResponseSchema } from '../contracts/roi';
+import { getRoi } from '../services/roi.service';
+import {
+  patchUserSettingsRequestSchema,
+  userSettingsResponseSchema,
+} from '../contracts/user-settings';
+import {
+  getUserProfile,
+  patchUserProfile,
+  ProfileSkillValidationError,
+  RoleFieldForbiddenError,
+  UserProfileNotFoundError,
+} from '../services/user-profile.service';
+import {
+  getUserSettings,
+  patchUserSettings,
+  UserSettingsNotFoundError,
+} from '../services/user-settings.service';
+import {
+  requireAdminUserReset,
+  requireSelfUserReset,
+} from '../lib/require-user-reset';
+import {
+  resetUserData,
+  resolveUserByIdentifier,
+  UserNotFoundForResetError,
+} from '../services/user-reset.service';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -87,6 +125,215 @@ usersRouter.get('/me', asyncRoute(async (req, res) => {
       createdAt: s.created_at,
     })),
   });
+}));
+
+// DELETE /api/users/me/reset — wipe all user-linked data; identity row kept (QA/dev).
+usersRouter.delete('/me/reset', asyncRoute(async (req, res) => {
+  const caller = await authenticateTrajectoryRequest(req);
+  if (!caller) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const auth = await requireSelfUserReset(req, res, caller.userId);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(getDb(), auth.userId, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// DELETE /api/users/:userId/reset — internal UUID or Clerk id; admin only.
+usersRouter.delete('/:userId/reset', asyncRoute(async (req, res) => {
+  const userIdParam = req.params['userId'];
+  if (typeof userIdParam !== 'string' || !userIdParam) {
+    res.status(400).json({ error: 'invalid_user_id' });
+    return;
+  }
+
+  const db = getDb();
+  const target = await resolveUserByIdentifier(db, userIdParam);
+  if (!target) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const auth = await requireAdminUserReset(req, res);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(db, target.id, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+async function authOr401(req: Request, res: Response) {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+  return ctx;
+}
+
+// ── Self-scoped profile / settings / roi ───────────────────────────────────
+// The caller is resolved from the verified Clerk token (ctx.userId), so these
+// take no id in the path — the client never needs the internal user id.
+
+// GET /api/users/me/profile
+usersRouter.get('/me/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const profile = await getUserProfile(ctx.userId);
+  if (!profile) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userProfileResponseSchema.safeParse(profile);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/me/profile
+usersRouter.patch('/me/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const parsed = patchUserProfileRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserProfile(ctx.userId, parsed.data);
+    const validated = userProfileResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserProfileNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    if (err instanceof ProfileSkillValidationError) {
+      sendValidationError(res, err.code, err.invalidKeys, 422);
+      return;
+    }
+    if (err instanceof RoleFieldForbiddenError) {
+      res.status(403).json({ error: 'forbidden_fields', fields: err.fields });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// GET /api/users/me/settings
+usersRouter.get('/me/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const settings = await getUserSettings(ctx.userId);
+  if (!settings) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userSettingsResponseSchema.safeParse(settings);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/me/settings
+usersRouter.patch('/me/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const parsed = patchUserSettingsRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserSettings(ctx.userId, parsed.data);
+    const validated = userSettingsResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserSettingsNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// GET /api/users/me/roi — ROI Tracker (P2-BE-07). Riser-only.
+// Total career value for all tiers; breakdown/history/comparison gated for
+// discover. Formula lives in roi-formula.ts (pending Santosh sign-off).
+usersRouter.get('/me/roi', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+
+  const roi = await getRoi(ctx.userId, plan);
+  if (!roi) {
+    res.status(404).json({ error: 'no_trajectory' });
+    return;
+  }
+
+  const validated = roiResponseSchema.safeParse(roi);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  businessLogger(req)?.info({
+    event: 'roi.fetched',
+    userId: ctx.userId,
+    plan: ctx.plan,
+  });
+  res.json(validated.data);
 }));
 
 // POST /api/users/:id/role

@@ -1,0 +1,233 @@
+import { and, asc, count, eq, inArray, or, sql } from 'drizzle-orm';
+import { getDb } from '../db';
+import { profiles, serviceOfferings, sessions, users, verificationStatus } from '../db/schema';
+import type { LifterCard, LifterProfile, LiftersQuery, LiftersResponse } from '../contracts/connect';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+
+const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
+
+export function buildLifterTitle(
+  role: string | null | undefined,
+  company: string | null | undefined,
+): string {
+  return [role, company].filter(Boolean).join(', ');
+}
+
+export function mapExpertiseTags(
+  areas: string[] | null | undefined,
+  max = 5,
+): string[] {
+  return (areas ?? []).slice(0, max);
+}
+
+/** Accelerate tier can book Lifters; other tiers browse only (dashboard parity). */
+export function computeBookable(plan: PlanSlug): boolean {
+  return plan === 'accelerate';
+}
+
+/** Higher rating first; null ratings last; ties broken by name. */
+export function compareLiftersByRating(
+  a: Pick<LifterCard, 'rating' | 'name'>,
+  b: Pick<LifterCard, 'rating' | 'name'>,
+): number {
+  if (a.rating !== null && b.rating !== null) {
+    if (b.rating !== a.rating) return b.rating - a.rating;
+  } else if (a.rating !== null) {
+    return -1;
+  } else if (b.rating !== null) {
+    return 1;
+  }
+  return a.name.localeCompare(b.name);
+}
+
+export async function getLifters(
+  ctx: TrajectoryAuthContext,
+  params: LiftersQuery,
+): Promise<LiftersResponse> {
+  const db = getDb();
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  const bookable = computeBookable(plan);
+
+  // SQL-level filters (cheap indexed column comparisons)
+  const industryFilter = params.industry
+    ? eq(profiles.industry, params.industry)
+    : undefined;
+  const experienceFilter = params.experience
+    ? eq(profiles.years_experience, params.experience)
+    : undefined;
+
+  const rows = await db
+    .select({
+      lifterId:       users.id,
+      name:           users.name,
+      photoUrl:       users.avatar_url,
+      currentRole:    profiles.current_role,
+      currentCompany: profiles.current_company,
+      expertiseAreas: profiles.expertise_areas,
+    })
+    .from(users)
+    .innerJoin(profiles, eq(profiles.user_id, users.id))
+    // Only admin-approved Lifters are discoverable in Connect. The INNER JOIN on
+    // an 'approved' verification row excludes pending/rejected Lifters and any
+    // without a verification row at all.
+    .innerJoin(
+      verificationStatus,
+      and(
+        eq(verificationStatus.user_id, users.id),
+        eq(verificationStatus.status, 'approved'),
+      ),
+    )
+    .where(and(LIFTER_TYPES, industryFilter, experienceFilter))
+    .orderBy(asc(users.name));
+
+  const lifterIds = rows.map(r => r.lifterId);
+  const priceByLifter = new Map<string, { min_inr: number; max_inr: number }>();
+
+  if (lifterIds.length > 0) {
+    const priceRows = await db
+      .select({
+        lifterId: serviceOfferings.lifter_id,
+        minInr:   sql<number>`min(${serviceOfferings.price_inr})::int`,
+        maxInr:   sql<number>`max(${serviceOfferings.price_inr})::int`,
+      })
+      .from(serviceOfferings)
+      .where(
+        and(
+          inArray(serviceOfferings.lifter_id, lifterIds),
+          eq(serviceOfferings.is_active, true),
+        ),
+      )
+      .groupBy(serviceOfferings.lifter_id);
+
+    for (const row of priceRows) {
+      priceByLifter.set(row.lifterId, { min_inr: row.minInr, max_inr: row.maxInr });
+    }
+  }
+
+  let cards: LifterCard[] = rows.map(row => ({
+    lifter_id:      row.lifterId,
+    name:           row.name,
+    title:          buildLifterTitle(row.currentRole, row.currentCompany),
+    expertise_tags: mapExpertiseTags(row.expertiseAreas),
+    rating:         null,
+    review_count:   0,
+    price:          priceByLifter.get(row.lifterId) ?? null,
+    photo_url:      row.photoUrl,
+    bookable,
+    match_score:    null,
+  }));
+
+  // In-memory price filter (needs aggregated price data)
+  if (params.price_min !== undefined || params.price_max !== undefined) {
+    cards = cards.filter(card => {
+      if (!card.price) return false;
+      if (params.price_min !== undefined && card.price.max_inr < params.price_min) return false;
+      if (params.price_max !== undefined && card.price.min_inr > params.price_max) return false;
+      return true;
+    });
+  }
+
+  cards.sort(compareLiftersByRating);
+
+  const total = cards.length;
+  const offset = (params.page - 1) * params.limit;
+  const lifters = cards.slice(offset, offset + params.limit);
+
+  return { lifters, total, page: params.page, limit: params.limit };
+}
+
+export async function getLifterProfile(
+  ctx: TrajectoryAuthContext,
+  lifterId: string,
+): Promise<LifterProfile | null> {
+  const db = getDb();
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  const bookable = computeBookable(plan);
+
+  // ── Core user + profile ───────────────────────────────────────────────────
+  const [row] = await db
+    .select({
+      id:              users.id,
+      name:            users.name,
+      photoUrl:        users.avatar_url,
+      bio:             profiles.bio,
+      linkedinUrl:     profiles.linkedin_url,
+      currentRole:     profiles.current_role,
+      currentCompany:  profiles.current_company,
+      industry:        profiles.industry,
+      yearsExperience: profiles.years_experience,
+      expertiseAreas:  profiles.expertise_areas,
+      keyAchievements: profiles.key_achievements,
+      certifications:  profiles.certifications,
+    })
+    .from(users)
+    .innerJoin(profiles, eq(profiles.user_id, users.id))
+    .where(and(eq(users.id, lifterId), LIFTER_TYPES))
+    .limit(1);
+
+  if (!row) return null;
+
+  // ── Verification status ───────────────────────────────────────────────────
+  const [verif] = await db
+    .select({ status: verificationStatus.status })
+    .from(verificationStatus)
+    .where(eq(verificationStatus.user_id, lifterId))
+    .limit(1);
+
+  // ── Completed session count ───────────────────────────────────────────────
+  const [{ sessionCount }] = await db
+    .select({ sessionCount: count() })
+    .from(sessions)
+    .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')));
+
+  // ── Active service offerings ──────────────────────────────────────────────
+  const offeringRows = await db
+    .select({
+      id:              serviceOfferings.id,
+      title:           serviceOfferings.title,
+      category:        serviceOfferings.category,
+      durationMinutes: serviceOfferings.duration_minutes,
+      priceInr:        serviceOfferings.price_inr,
+      description:     serviceOfferings.description,
+      deliveryFormat:  serviceOfferings.delivery_format,
+    })
+    .from(serviceOfferings)
+    .where(and(eq(serviceOfferings.lifter_id, lifterId), eq(serviceOfferings.is_active, true)))
+    .orderBy(serviceOfferings.price_inr);
+
+  return {
+    lifter_id:        row.id,
+    name:             row.name,
+    photo_url:        row.photoUrl ?? null,
+    title:            buildLifterTitle(row.currentRole, row.currentCompany),
+    bio:              row.bio ?? null,
+    linkedin_url:     row.linkedinUrl ?? null,
+    industry:         row.industry ?? null,
+    years_experience: row.yearsExperience ?? null,
+    expertise_tags:   mapExpertiseTags(row.expertiseAreas),
+    key_achievements: row.keyAchievements ?? null,
+    certifications:   (row.certifications ?? []).map(c => ({
+      name:   c.name,
+      issuer: c.issuer,
+      year:   c.year,
+    })),
+    verified:      verif?.status === 'approved',
+    session_count: sessionCount,
+    rating:        null,
+    review_count:  0,
+    bookable,
+    offerings: offeringRows.map(o => ({
+      id:               o.id,
+      title:            o.title,
+      category:         o.category,
+      duration_minutes: o.durationMinutes,
+      price_inr:        o.priceInr,
+      description:      o.description,
+      delivery_format:  o.deliveryFormat,
+    })),
+  };
+}
