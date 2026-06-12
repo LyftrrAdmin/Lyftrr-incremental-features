@@ -82,21 +82,23 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetchDashboard(ac.signal)
-      .then(setData)
-      .catch((err: unknown) => {
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const d = await fetchDashboard(ac.signal);
+        if (!ac.signal.aborted) setData(d);
+      } catch (err: unknown) {
         if (ac.signal.aborted) return;
-        if (err instanceof Error && err.message === 'riser_only') {
-          setError('This dashboard is for Risers. Visit your Lifter home instead.');
-          return;
-        }
-        setError('Could not load dashboard.');
-      })
-      .finally(() => {
+        setError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'This dashboard is for Risers. Visit your Lifter home instead.'
+            : 'Could not load dashboard.',
+        );
+      } finally {
         if (!ac.signal.aborted) setLoading(false);
-      });
+      }
+    })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isLifter]);
 
