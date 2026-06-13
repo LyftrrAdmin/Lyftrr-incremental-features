@@ -1,52 +1,34 @@
 """Internal BFF-only routes (Node worker). Protected by ``LYFTRR_INTERNAL_API_KEY``."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import get_settings
+from ..internal_trajectory_schemas import (
+    CurateFocusRequest,
+    CurateFocusResponse,
+    DriftRegenRequest,
+    DriftRegenResponse,
+    GenerateMilestonesRequest,
+    GeneratePathsRequest,
+    ProfileSnapshot,
+    RefineTrajectoryRequest,
+    ScopedRecalcRequest,
+    ScopedRecalcResponse,
+    ThisWeekAction,
+)
 from ..services.bff_trajectory_catalog import (
     generate_path_cards_for_profile,
     milestones_payload_for_catalog_id,
     profile_from_body,
     refine_trajectory_milestones,
 )
+from ..services.trajectory_drift import drift_regen_trajectory
+from ..services.trajectory_focus_curation import curate_focus_actions
+from ..services.trajectory_scoped_recalc import scoped_recalc_stage
 
 router = APIRouter(prefix="/internal/trajectory", tags=["internal-trajectory"])
-
-
-class ProfileSnapshot(BaseModel):
-    current_role: str = ""
-    target_role: str = ""
-    years_experience: int = 0
-    skills: List[str] = Field(default_factory=list)
-    industry: str = ""
-    career_ambition: Optional[str] = None
-    target_timeline: Optional[str] = None
-
-
-class GeneratePathsRequest(BaseModel):
-    profile: ProfileSnapshot
-
-
-class GenerateMilestonesRequest(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    catalog_trajectory_id: str = Field(
-        ...,
-        alias="catalogTrajectoryId",
-        description="``career_trajectories.trajectory_id`` from the selected path card",
-    )
-    profile: ProfileSnapshot
-
-
-class RefineTrajectoryRequest(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    profile: ProfileSnapshot
-    refinement_request: Dict[str, Any] = Field(alias="refinementRequest")
-    current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
 
 
 def _require_internal_key(x_internal_api_key: Optional[str]) -> None:
@@ -90,8 +72,65 @@ async def refine_trajectory(
 ) -> Dict[str, Any]:
     """Adjust an existing milestone payload using refinement constraints (no new path cards)."""
     _require_internal_key(x_internal_api_key)
-    _ = profile_from_body(body.profile.model_dump())
-    return refine_trajectory_milestones(
+    profile = profile_from_body(body.profile.model_dump())
+    return await refine_trajectory_milestones(
+        profile,
         body.refinement_request,
         body.current_trajectory,
     )
+
+
+@router.post("/curate-focus", response_model=CurateFocusResponse)
+async def curate_focus(
+    body: CurateFocusRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> CurateFocusResponse:
+    """Return exactly three ranked focus actions for the current trajectory state."""
+    _require_internal_key(x_internal_api_key)
+    profile = profile_from_body(body.profile.model_dump())
+    actions = curate_focus_actions(
+        body.stages,
+        profile=profile,
+        pace=body.pace,
+        details_cache=body.details_cache,
+    )
+    return CurateFocusResponse(
+        thisWeekActions=[
+            ThisWeekAction.model_validate(item) for item in actions
+        ],
+    )
+
+
+@router.post("/scoped-recalc", response_model=ScopedRecalcResponse)
+async def scoped_recalc(
+    body: ScopedRecalcRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> ScopedRecalcResponse:
+    """Recalculate one stage/section after a user event."""
+    _require_internal_key(x_internal_api_key)
+    profile = profile_from_body(body.profile.model_dump())
+    result = await scoped_recalc_stage(
+        profile,
+        body.scope,
+        body.trigger,
+        body.current_trajectory,
+        body.event_context,
+    )
+    return ScopedRecalcResponse.model_validate(result)
+
+
+@router.post("/drift-regen", response_model=DriftRegenResponse)
+async def drift_regen(
+    body: DriftRegenRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> DriftRegenResponse:
+    """Regenerate a full milestones payload using drift metadata."""
+    _require_internal_key(x_internal_api_key)
+    profile = profile_from_body(body.profile.model_dump())
+    payload = await drift_regen_trajectory(
+        profile,
+        body.catalog_trajectory_id,
+        body.drift_context,
+        body.current_trajectory,
+    )
+    return DriftRegenResponse.model_validate(payload)

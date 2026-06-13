@@ -65,7 +65,9 @@ export default function NotificationsSettingsPage() {
     setError(null);
     fetchUserSettings(ac.signal)
       .then((data) => setPrefs(data.notificationPrefs))
-      .catch(() => setError('Could not load notification settings.'))
+      .catch(() => {
+        if (!ac.signal.aborted) setError('Could not load notification settings.');
+      })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);
       });

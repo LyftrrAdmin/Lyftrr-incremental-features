@@ -1,0 +1,200 @@
+"""Pydantic contracts for internal trajectory BFF routes (Node worker)."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+FOCUS_ACTION_COUNT = 3
+MAX_ACTION_TEXT_LEN = 200
+
+
+class ProfileSnapshot(BaseModel):
+    current_role: str = ""
+    target_role: str = ""
+    years_experience: int = 0
+    skills: List[str] = Field(default_factory=list)
+    industry: str = ""
+    career_ambition: Optional[str] = None
+    target_timeline: Optional[str] = None
+
+
+class GeneratePathsRequest(BaseModel):
+    profile: ProfileSnapshot
+
+
+class GenerateMilestonesRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    catalog_trajectory_id: str = Field(
+        ...,
+        alias="catalogTrajectoryId",
+        description="career_trajectories.trajectory_id from the selected path card",
+    )
+    profile: ProfileSnapshot
+
+
+class RefineTrajectoryRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    profile: ProfileSnapshot
+    refinement_request: Dict[str, Any] = Field(alias="refinementRequest")
+    current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
+
+
+class ThisWeekAction(BaseModel):
+    action: str = Field(..., max_length=MAX_ACTION_TEXT_LEN)
+    stage_name: str = Field(..., alias="stageName", max_length=200)
+    stage_number: int = Field(..., alias="stageNumber", ge=1)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class PaceContext(BaseModel):
+    """Progress signals supplied by the Node worker for focus ranking."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    current_stage_number: int = Field(default=1, alias="currentStageNumber", ge=1)
+    trajectory_progress_pct: float = Field(
+        default=0.0,
+        alias="trajectoryProgressPct",
+        ge=0.0,
+        le=100.0,
+    )
+    sessions_count: int = Field(default=0, alias="sessionsCount", ge=0)
+    est_completion_months: Optional[int] = Field(
+        default=None,
+        alias="estCompletionMonths",
+        ge=0,
+    )
+
+
+class CurateFocusRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    profile: ProfileSnapshot
+    stages: List[Dict[str, Any]] = Field(default_factory=list)
+    details_cache: Dict[str, Any] = Field(default_factory=dict, alias="detailsCache")
+    pace: Optional[PaceContext] = None
+
+
+class CurateFocusResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    this_week_actions: List[ThisWeekAction] = Field(
+        ...,
+        alias="thisWeekActions",
+        min_length=FOCUS_ACTION_COUNT,
+        max_length=FOCUS_ACTION_COUNT,
+    )
+
+
+class ScopedRecalcScope(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    stage_number: Optional[int] = Field(default=None, alias="stageNumber", ge=1)
+    stage_name: Optional[str] = Field(default=None, alias="stageName", max_length=200)
+
+    @model_validator(mode="after")
+    def _require_scope(self) -> "ScopedRecalcScope":
+        if self.stage_number is None and not (self.stage_name or "").strip():
+            raise ValueError("scope requires stageNumber or stageName")
+        return self
+
+
+ScopedRecalcTrigger = Literal[
+    "milestone_done",
+    "skill_acquired",
+    "session_completed",
+    "manual",
+]
+
+
+class ScopedRecalcEventContext(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    milestone_name: Optional[str] = Field(default=None, alias="milestoneName")
+    skill_name: Optional[str] = Field(default=None, alias="skillName")
+    session_id: Optional[str] = Field(default=None, alias="sessionId")
+
+
+class ScopedRecalcRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    profile: ProfileSnapshot
+    scope: ScopedRecalcScope
+    trigger: ScopedRecalcTrigger = "manual"
+    current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
+    event_context: Optional[ScopedRecalcEventContext] = Field(
+        default=None,
+        alias="eventContext",
+    )
+
+
+class ScopedRecalcResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    stage: Dict[str, Any]
+    details_cache_patch: Dict[str, Any] = Field(
+        default_factory=dict,
+        alias="detailsCachePatch",
+    )
+
+
+class StageDelta(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    stage_number: int = Field(..., alias="stageNumber", ge=1)
+    stage_name: str = Field(..., alias="stageName", max_length=200)
+    milestones_completed: int = Field(default=0, alias="milestonesCompleted", ge=0)
+    milestones_added: int = Field(default=0, alias="milestonesAdded", ge=0)
+
+
+class DriftContext(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    since_generated_at: Optional[str] = Field(default=None, alias="sinceGeneratedAt")
+    sessions_since_last_run: int = Field(
+        default=0,
+        alias="sessionsSinceLastRun",
+        ge=0,
+    )
+    milestones_completed: List[str] = Field(
+        default_factory=list,
+        alias="milestonesCompleted",
+    )
+    skills_acquired: List[str] = Field(default_factory=list, alias="skillsAcquired")
+    stage_deltas: List[StageDelta] = Field(default_factory=list, alias="stageDeltas")
+    trajectory_progress_pct: float = Field(
+        default=0.0,
+        alias="trajectoryProgressPct",
+        ge=0.0,
+        le=100.0,
+    )
+
+
+class DriftRegenRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    catalog_trajectory_id: str = Field(..., alias="catalogTrajectoryId")
+    profile: ProfileSnapshot
+    drift_context: DriftContext = Field(alias="driftContext")
+    current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
+
+
+class DriftRegenResponse(BaseModel):
+    stages: List[Dict[str, Any]]
+    details_cache: Dict[str, Any] = Field(alias="detailsCache")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class StructuredServiceError(BaseModel):
+    error_code: str = Field(..., alias="errorCode")
+    retryable: bool
+    message: str
+
+    model_config = ConfigDict(populate_by_name=True)

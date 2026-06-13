@@ -1,13 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
 import { formatInrLakhs } from '@/lib/dashboard';
+import { formatInr } from '@/lib/roi';
 import {
   fetchRoadmap,
   formatRoadmapDate,
+  patchMilestoneStatus,
+  patchSkillStatus,
   type RoadmapData,
   type RoadmapMilestone,
   type RoadmapStage,
@@ -33,6 +36,31 @@ function milestoneBadgeVariant(
   if (status === 'done') return 'green';
   if (status === 'in_progress') return 'cyan';
   return 'grey';
+}
+
+function StageStatusBadge({ status }: { status: RoadmapStage['status'] }) {
+  if (status === 'completed') {
+    return (
+      <Badge variant="green" className="shrink-0">
+        <span aria-hidden>✓</span>
+        <span className="ml-1">Completed</span>
+      </Badge>
+    );
+  }
+  if (status === 'active') {
+    return (
+      <Badge variant="cyan" className="shrink-0">
+        <span aria-hidden>●</span>
+        <span className="ml-1">In Progress</span>
+      </Badge>
+    );
+  }
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
+      <span aria-hidden>○</span>
+      <span className="ml-1">Upcoming</span>
+    </span>
+  );
 }
 
 function StatCard({
@@ -63,7 +91,15 @@ function StageConnector({ variant }: { variant: 'complete' | 'active' | 'upcomin
   return <div className={`mx-3 mt-4 h-0.5 w-20 shrink-0 ${lineClass}`} />;
 }
 
-function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
+function StageProgressBar({
+  stages,
+  openStageId,
+  onSelect,
+}: {
+  stages: RoadmapStage[];
+  openStageId: string | null;
+  onSelect: (stageId: string) => void;
+}) {
   const connectorVariants = stages.slice(0, -1).map((stage) => {
     if (stage.status === 'completed') return 'complete' as const;
     if (stage.status === 'active') return 'active' as const;
@@ -74,6 +110,7 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
     <div className="flex items-start pl-8">
       {stages.map((stage, index) => {
         const isLast = index === stages.length - 1;
+        const isOpen = openStageId === stage.id;
         const uiStatus =
           stage.status === 'completed'
             ? 'complete'
@@ -89,15 +126,22 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
 
         return (
           <div key={stage.id} className="flex items-start">
-            <div className="flex w-[80px] flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSelect(stage.id)}
+              aria-label={`View Stage ${stage.number}: ${stage.name}`}
+              aria-pressed={isOpen}
+              className="flex w-[80px] flex-col items-center gap-1 rounded-lg transition-colors hover:bg-elevated"
+            >
               <div
                 className={[
-                  'flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold',
+                  'flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-shadow',
                   uiStatus === 'complete'
                     ? 'bg-accent-green text-white'
                     : uiStatus === 'active'
                       ? 'bg-accent-cyan text-base'
                       : 'bg-divider text-text-muted',
+                  isOpen ? 'ring-2 ring-accent-cyan ring-offset-2 ring-offset-surface' : '',
                 ].join(' ')}
               >
                 {uiStatus === 'complete' ? '✓' : stage.number}
@@ -106,11 +150,154 @@ function StageProgressBar({ stages }: { stages: RoadmapStage[] }) {
                 <p className="text-xs text-text-muted">Stage {stage.number}</p>
                 <p className={`text-[10px] font-medium ${subtitleClass}`}>{stage.name}</p>
               </div>
-            </div>
+            </button>
             {!isLast && <StageConnector variant={connectorVariants[index] ?? 'upcoming'} />}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+interface CelebrationData {
+  name: string;
+  description: string;
+  valueInr: number;
+  totalRoiInr: number;
+  stageNumber: number;
+  stageName: string;
+  progressPct: number;
+  remainingInStage: number;
+}
+
+function MilestoneCelebration({ data, onClose }: { data: CelebrationData; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const shareOnLinkedIn = () => {
+    const text = `I just completed "${data.name}" on Lyftrr and unlocked ${formatInr(
+      data.valueInr,
+    )} in career value. We Lift. You Rise. 🚀`;
+    window.open(
+      `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  };
+
+  const confettiColors = ['bg-accent-gold', 'bg-accent-cyan', 'bg-accent-purple', 'bg-accent-green'];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Milestone complete"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+    >
+      <style>{`
+        @keyframes lyftrr-pop { from { transform: scale(.92); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+        @keyframes lyftrr-confetti { 0% { transform: translateY(-12px) rotate(0); opacity: 1 } 100% { transform: translateY(88px) rotate(540deg); opacity: 0 } }
+        @media (prefers-reduced-motion: reduce) {
+          .lyftrr-pop { animation: none !important }
+          .lyftrr-confetti-piece { animation: none !important; opacity: 0 }
+        }
+      `}</style>
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="lyftrr-pop relative w-full max-w-md overflow-hidden rounded-card border border-accent-gold/60 bg-surface shadow-[0_0_40px_rgba(212,175,55,0.25)]"
+        style={{ animation: 'lyftrr-pop 240ms ease-out' }}
+      >
+        {/* Confetti header */}
+        <div className="relative h-20 overflow-hidden bg-gradient-to-r from-accent-cyan/25 via-accent-purple/25 to-accent-gold/25">
+          {Array.from({ length: 16 }).map((_, i) => (
+            <span
+              key={i}
+              className={`lyftrr-confetti-piece absolute top-0 h-2 w-2 rounded-[1px] ${confettiColors[i % confettiColors.length]}`}
+              style={{
+                left: `${(i * 6.5 + 4) % 96}%`,
+                animation: `lyftrr-confetti ${1.1 + (i % 5) * 0.18}s ${(i % 7) * 0.09}s ease-in forwards`,
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="px-6 pb-6 pt-4 text-center">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent-cyan">
+            Milestone Complete!
+          </p>
+          <h2 className="mt-2 font-display text-2xl font-bold text-text-primary">{data.name}</h2>
+          {data.description && (
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-text-secondary">
+              {data.description}
+            </p>
+          )}
+
+          {/* Career value */}
+          <div className="mt-5 rounded-card border border-accent-gold/40 bg-accent-gold/5 px-5 py-4">
+            <p className="text-xs text-text-muted">Career Value Unlocked</p>
+            <p className="mt-1 font-display text-3xl font-bold text-accent-gold">
+              {formatInr(data.valueInr)}
+            </p>
+            <p className="mt-1 text-xs text-text-muted">Total ROI: {formatInr(data.totalRoiInr)}</p>
+          </div>
+
+          {/* Stage progress */}
+          <div className="mt-5 text-left">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="text-text-muted">Stage Progress</span>
+              <span className="font-semibold text-accent-purple">
+                Stage {data.stageNumber}: {data.stageName} → {data.progressPct}%
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-divider">
+              <div
+                className="h-full rounded-full bg-accent-purple transition-all"
+                style={{ width: `${data.progressPct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-center text-xs text-text-muted">
+              {data.remainingInStage > 0
+                ? `${data.remainingInStage} more milestone${data.remainingInStage === 1 ? '' : 's'} to finish Stage ${data.stageNumber}`
+                : `Stage ${data.stageNumber} complete!`}
+            </p>
+          </div>
+
+          {/* Actions */}
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={shareOnLinkedIn}
+              style={{ backgroundColor: '#0A66C2' }}
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              Share on LinkedIn
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Community sharing is coming soon"
+              className="rounded-lg bg-accent-cyan px-4 py-2 text-sm font-semibold text-base opacity-60 disabled:cursor-not-allowed"
+            >
+              Share in Community
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            autoFocus
+            className="mt-3 rounded-lg border border-divider px-6 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-elevated hover:text-text-primary"
+          >
+            Continue
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -137,10 +324,19 @@ function UpgradePrompt({ message }: { message: string }) {
   );
 }
 
-function MilestoneCard({ milestone }: { milestone: RoadmapMilestone }) {
+function MilestoneCard({
+  milestone,
+  busy,
+  onToggle,
+}: {
+  milestone: RoadmapMilestone;
+  busy: boolean;
+  onToggle: () => void;
+}) {
   const variant = milestoneBadgeVariant(milestone.status);
+  const done = milestone.status === 'done';
   const footer =
-    milestone.status === 'done' && milestone.completedAt
+    done && milestone.completedAt
       ? `Completed ${formatCompletedDate(milestone.completedAt)}`
       : milestone.completionPercent > 0
         ? `${milestone.completionPercent}% complete`
@@ -149,7 +345,25 @@ function MilestoneCard({ milestone }: { milestone: RoadmapMilestone }) {
   return (
     <article className="flex flex-col rounded-card border border-white/[0.06] bg-surface-2 p-3">
       <div className="mb-1.5 flex items-start justify-between gap-2">
-        <h4 className="text-sm font-semibold text-text-primary">{milestone.name}</h4>
+        <div className="flex min-w-0 items-start gap-2">
+          <button
+            type="button"
+            onClick={onToggle}
+            disabled={busy}
+            aria-pressed={done}
+            aria-label={done ? 'Mark milestone not done' : 'Mark milestone done'}
+            title={done ? 'Mark as not done' : 'Mark as done'}
+            className={[
+              'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] transition-colors disabled:opacity-50',
+              done
+                ? 'border-accent-green bg-accent-green text-base'
+                : 'border-text-muted text-transparent hover:border-accent-green',
+            ].join(' ')}
+          >
+            ✓
+          </button>
+          <h4 className="text-sm font-semibold text-text-primary">{milestone.name}</h4>
+        </div>
         {variant === 'grey' ? (
           <span className="inline-flex shrink-0 items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
             {milestoneStatusLabel(milestone.status)}
@@ -172,9 +386,8 @@ function MilestoneCard({ milestone }: { milestone: RoadmapMilestone }) {
         )}
       </p>
       <p
-        className={`mt-1 text-xs ${
-          milestone.status === 'done' ? 'text-accent-green' : 'text-text-muted'
-        }`}
+        className={`mt-1 text-xs ${milestone.status === 'done' ? 'text-accent-green' : 'text-text-muted'
+          }`}
       >
         {footer}
       </p>
@@ -186,18 +399,27 @@ function StageSection({
   stage,
   isGated,
   open,
+  busy,
   onToggle,
+  onMilestoneToggle,
+  onSkillToggle,
 }: {
   stage: RoadmapStage;
   isGated: boolean;
   open: boolean;
+  busy: boolean;
   onToggle: () => void;
+  onMilestoneToggle: (milestone: RoadmapMilestone) => void;
+  onSkillToggle: (skill: string, toHave: boolean) => void;
 }) {
-  const isActive = stage.status === 'active';
-  const borderClass = open && isActive ? 'border-accent-cyan' : 'border-white/[0.06]';
+  // Highlight whichever stage is currently open.
+  const borderClass = open ? 'border-accent-cyan' : 'border-white/[0.06]';
 
   return (
-    <section className={`overflow-hidden rounded-card border bg-surface transition-colors ${borderClass}`}>
+    <section
+      id={`stage-${stage.id}`}
+      className={`scroll-mt-4 overflow-hidden rounded-card border bg-surface transition-colors ${borderClass}`}
+    >
       <button
         type="button"
         onClick={onToggle}
@@ -205,15 +427,18 @@ function StageSection({
         className="flex w-full items-start justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-elevated"
       >
         <div>
-          <h2 className="text-sm font-semibold text-text-primary">
-            Stage {stage.number}: {stage.name}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Stage {stage.number}: {stage.name}
+            </h2>
+            <StageStatusBadge status={stage.status} />
+          </div>
           {open ? (
             <p className="mt-1 text-xs text-text-secondary">
               {stage.stageCompletionPct}% of stage milestones complete
             </p>
           ) : (
-            <p className="mt-0 text-xs text-text-muted">{stage.timelineLabel}</p>
+            <p className="mt-1 text-xs text-text-muted">{stage.timelineLabel}</p>
           )}
         </div>
         <div className="flex shrink-0 items-start gap-3">
@@ -240,7 +465,12 @@ function StageSection({
                   <h3 className="mb-2 text-sm font-semibold text-text-primary">Milestones</h3>
                   <div className="mb-3 grid grid-cols-2 gap-2.5">
                     {stage.milestones.map((milestone) => (
-                      <MilestoneCard key={milestone.id} milestone={milestone} />
+                      <MilestoneCard
+                        key={milestone.id}
+                        milestone={milestone}
+                        busy={busy}
+                        onToggle={() => onMilestoneToggle(milestone)}
+                      />
                     ))}
                   </div>
                 </>
@@ -253,26 +483,33 @@ function StageSection({
               {(stage.skillGaps.have.length > 0 || stage.skillGaps.need.length > 0) && (
                 <div>
                   <h3 className="mb-2 text-sm font-semibold text-text-primary">Skill Gaps</h3>
+                  <p className="mb-2 text-xs text-text-muted">Tap a skill to move it between “have” and “need”.</p>
                   <div className="flex flex-wrap gap-2.5">
                     {stage.skillGaps.have.map((skill) => (
-                      <Badge
+                      <button
                         key={skill.name}
-                        variant="green"
-                        className="gap-1 border border-accent-green !px-3 !py-1.5"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onSkillToggle(skill.name, false)}
+                        title="Move back to “need”"
+                        className="inline-flex items-center gap-1 rounded-md border border-accent-green bg-accent-green/15 px-3 py-1.5 text-xs font-medium text-accent-green transition-opacity hover:opacity-80 disabled:opacity-50"
                       >
                         <span aria-hidden>✓</span>
                         {skill.name}
-                      </Badge>
+                      </button>
                     ))}
                     {stage.skillGaps.need.map((skill) => (
-                      <Badge
+                      <button
                         key={skill.name}
-                        variant="cyan"
-                        className="gap-1 border border-accent-cyan !px-3 !py-1.5"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onSkillToggle(skill.name, true)}
+                        title="I already know this"
+                        className="inline-flex items-center gap-1 rounded-md border border-accent-cyan bg-accent-cyan/15 px-3 py-1.5 text-xs font-medium text-accent-cyan transition-opacity hover:opacity-80 disabled:opacity-50"
                       >
                         <span aria-hidden>★</span>
                         {skill.name}
-                      </Badge>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -290,7 +527,10 @@ export default function DashboardRisePage() {
   const [data, setData] = useState<RoadmapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [stageOpen, setStageOpen] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  // Accordion: at most one stage open at a time (null = all collapsed).
+  const [openStageId, setOpenStageId] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationData | null>(null);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -302,12 +542,9 @@ export default function DashboardRisePage() {
         const roadmap = await fetchRoadmap(ac.signal);
         if (ac.signal.aborted) return;
         setData(roadmap);
+        // Open the active stage by default (else the first).
         const active = roadmap.stages.find((s) => s.status === 'active');
-        const initialOpen: Record<string, boolean> = {};
-        for (const stage of roadmap.stages) {
-          initialOpen[stage.id] = active ? stage.id === active.id : stage.number === 1;
-        }
-        setStageOpen(initialOpen);
+        setOpenStageId(active?.id ?? roadmap.stages[0]?.id ?? null);
       } catch (err: unknown) {
         if (ac.signal.aborted) return;
         if (err instanceof Error && err.message === 'no_trajectory') {
@@ -323,6 +560,73 @@ export default function DashboardRisePage() {
     })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
+
+  // Open a stage from the top progress bar and scroll its card into view.
+  const selectStage = useCallback((stageId: string) => {
+    setOpenStageId(stageId);
+    requestAnimationFrame(() => {
+      document.getElementById(`stage-${stageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
+  // Re-fetch after an edit without resetting which stages are expanded.
+  const reload = useCallback(async () => {
+    try {
+      const roadmap = await fetchRoadmap();
+      setData(roadmap);
+    } catch {
+      // keep current view; a transient error shouldn't blank the page
+    }
+  }, []);
+
+  const toggleMilestone = useCallback(
+    async (milestone: RoadmapMilestone) => {
+      if (busy) return;
+      setBusy(true);
+      const markingDone = milestone.status !== 'done';
+      try {
+        await patchMilestoneStatus(milestone.id, markingDone ? 'done' : 'not_started');
+        const fresh = await fetchRoadmap();
+        setData(fresh);
+        if (markingDone) {
+          // Build the celebration from the just-refreshed roadmap + the milestone we completed.
+          const stage = fresh.stages.find((s) => s.milestones.some((m) => m.id === milestone.id));
+          const remainingInStage = stage
+            ? stage.milestones.filter((m) => m.status !== 'done').length
+            : 0;
+          setCelebration({
+            name: milestone.name,
+            description: milestone.completionCriteria,
+            valueInr: milestone.careerValueInr,
+            totalRoiInr: fresh.summary.totalValueUnlockedInr,
+            stageNumber: fresh.summary.currentStageNumber,
+            stageName: fresh.summary.currentStageName,
+            progressPct: fresh.summary.progressPct,
+            remainingInStage,
+          });
+        }
+      } catch {
+        // keep current view on a transient error
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy],
+  );
+
+  const toggleSkill = useCallback(
+    async (stageId: string, skill: string, toHave: boolean) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        await patchSkillStatus(stageId, skill, toHave ? 'acquired' : 'pending');
+        await reload();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, reload],
+  );
 
   const summary = data?.summary;
 
@@ -404,7 +708,7 @@ export default function DashboardRisePage() {
 
       {data.stages.length > 0 && (
         <div className="-mt-2 mb-6 rounded-card border border-white/[0.06] bg-surface px-5 pb-2.5 pt-2">
-          <StageProgressBar stages={data.stages} />
+          <StageProgressBar stages={data.stages} openStageId={openStageId} onSelect={selectStage} />
         </div>
       )}
 
@@ -414,13 +718,20 @@ export default function DashboardRisePage() {
             key={stage.id}
             stage={stage}
             isGated={data.isGated}
-            open={stageOpen[stage.id] ?? false}
+            open={openStageId === stage.id}
+            busy={busy}
             onToggle={() =>
-              setStageOpen((prev) => ({ ...prev, [stage.id]: !prev[stage.id] }))
+              setOpenStageId((prev) => (prev === stage.id ? null : stage.id))
             }
+            onMilestoneToggle={toggleMilestone}
+            onSkillToggle={(skill, toHave) => toggleSkill(stage.id, skill, toHave)}
           />
         ))}
       </div>
+
+      {celebration && (
+        <MilestoneCelebration data={celebration} onClose={() => setCelebration(null)} />
+      )}
     </div>
   );
 }

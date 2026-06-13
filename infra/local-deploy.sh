@@ -124,6 +124,11 @@ sync_ai_env_for_compose_postgres() {
 
 sync_ai_env_for_compose_postgres
 
+# Bind-mount requires a host FILE; missing paths become directories and break ai startup.
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/scripts/ensure-gcp-credentials-file.sh"
+ensure_gcp_credentials_file
+
 wait_for_compose_postgres() {
   echo "Waiting for compose service postgres..."
   local i
@@ -159,6 +164,8 @@ if [[ "$INIT_SQL" == true ]]; then
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/003_career_trajectories_title_trgm.sql"
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/004_career_trajectories_is_generated.sql"
   docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/005_career_trajectories_embedding_hnsw.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/006_role_taxonomy.sql"
+  docker compose -f "$COMPOSE" --profile ai-db exec -T postgres psql -U postgres -d "$POSTGRES_DB" <"$ROOT/infra/sql/007_career_trajectories_sparse_embedding.sql"
 fi
 
 echo "Building and starting postgres + redis + ai + ai-celery (Node backend/frontend use profile web — not started here)..."

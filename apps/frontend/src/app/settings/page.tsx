@@ -128,6 +128,17 @@ function CompareFeatureList({ features }: { features: CompareFeature[] }) {
   );
 }
 
+function CurrentPlanBadge() {
+  return (
+    <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-accent-cyan px-3 py-0.5 text-xs font-bold text-base">
+      Current Plan
+    </span>
+  );
+}
+
+const neutralButtonClass =
+  'w-fit rounded-lg border border-divider bg-surface px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed';
+
 export default function SubscriptionSettingsPage() {
   const router = useRouter();
   const { isLoaded, isSignedIn, getToken } = useAuth();
@@ -182,6 +193,12 @@ export default function SubscriptionSettingsPage() {
     : planStatus?.plan ?? 'rise';
   const currentPlanLabel = currentTier.charAt(0).toUpperCase() + currentTier.slice(1);
   const nextBilling = planStatus?.active?.periodEnd ?? null;
+  const queued = planStatus?.queued ?? null;
+  const queuedTier = queued ? baseTier(queued.planSlug) : null;
+  const queuedLabel = queuedTier ? queuedTier.charAt(0).toUpperCase() + queuedTier.slice(1) : null;
+  const isDiscover = currentTier === 'discover';
+  const isRise = currentTier === 'rise';
+  const isAccelerate = currentTier === 'accelerate';
   const risePrice = livePrices.rise ?? 999;
   const acceleratePrice = livePrices.accelerate ?? 1999;
   const currentPrice = currentTier === 'accelerate' ? acceleratePrice : currentTier === 'rise' ? risePrice : 0;
@@ -207,10 +224,16 @@ export default function SubscriptionSettingsPage() {
               </p>
             )}
           </div>
-          <div className="text-right text-sm text-text-muted">
-            <p>Next billing: {fmtDate(nextBilling)}</p>
-            <p className="mt-1">Card ending: ****4523</p>
-          </div>
+          {(nextBilling || queuedLabel) && (
+            <div className="text-right text-sm text-text-muted">
+              {nextBilling && <p>Next billing: {fmtDate(nextBilling)}</p>}
+              {queuedLabel && (
+                <p className="mt-1 text-accent-gold">
+                  Switching to {queuedLabel} on {fmtDate(queued?.periodStart)}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -225,22 +248,24 @@ export default function SubscriptionSettingsPage() {
               ))}
             </ul>
           </div>
-          <div>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <p className="text-sm font-bold text-text-primary">Locked Features</p>
-              <Link href="/pricing" className="text-sm text-accent-gold hover:underline">
-                Upgrade to unlock
-              </Link>
+          {!isAccelerate && (
+            <div>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-text-primary">Locked Features</p>
+                <Link href="/pricing" className="text-sm text-accent-gold hover:underline">
+                  Upgrade to unlock
+                </Link>
+              </div>
+              <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {RISE_LOCKED.map((feature) => (
+                  <li key={feature} className="flex items-center gap-2 text-sm text-zinc-600">
+                    <LockedCheckboxIcon />
+                    {feature}
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {RISE_LOCKED.map((feature) => (
-                <li key={feature} className="flex items-center gap-2 text-sm text-zinc-600">
-                  <LockedCheckboxIcon />
-                  {feature}
-                </li>
-              ))}
-            </ul>
-          </div>
+          )}
         </div>
       </section>
 
@@ -250,57 +275,72 @@ export default function SubscriptionSettingsPage() {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Discover */}
           <div className="relative flex flex-col rounded-card border border-divider bg-elevated p-6">
+            {isDiscover && <CurrentPlanBadge />}
             <p className="text-lg font-semibold text-text-muted">Discover</p>
             <p className="mt-4 font-display text-2xl font-bold text-text-muted">Free</p>
             <p className="mb-4 mt-1.5 text-sm text-text-muted">Forever</p>
             <CompareFeatureList features={DISCOVER_FEATURES} />
-            <button
-              type="button"
-              disabled
-              className="w-fit rounded-lg border border-divider bg-surface px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed"
-            >
-              Current users only
+            <button type="button" disabled className={neutralButtonClass}>
+              {isDiscover ? 'Your Plan' : 'Current users only'}
             </button>
           </div>
 
           {/* Rise */}
           <div className="relative flex flex-col rounded-card border border-accent-cyan bg-elevated p-6 shadow-[0_0_24px_rgba(78,205,196,0.1)]">
-            <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-accent-cyan px-3 py-0.5 text-xs font-bold text-base">
-              Current Plan
-            </span>
+            {isRise && <CurrentPlanBadge />}
             <p className="text-lg font-semibold text-text-primary">Rise</p>
             <p className="mt-2 font-display text-2xl font-bold text-accent-cyan">
               Rs {risePrice.toLocaleString('en-IN')}
             </p>
             <p className="mb-4 mt-1.5 text-sm text-text-muted">per month</p>
             <CompareFeatureList features={RISE_FEATURES} />
-            <button
-              type="button"
-              disabled
-              className="w-fit rounded-lg border border-divider bg-surface px-5 py-2.5 text-sm font-semibold text-text-primary disabled:cursor-not-allowed"
-            >
-              Your Plan
-            </button>
+            {isRise ? (
+              <button type="button" disabled className={neutralButtonClass}>
+                Your Plan
+              </button>
+            ) : isDiscover ? (
+              <button
+                type="button"
+                onClick={() => router.push('/pricing')}
+                className="w-fit rounded-lg bg-accent-cyan px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90"
+              >
+                Upgrade to Rise
+              </button>
+            ) : (
+              <button type="button" disabled className={neutralButtonClass}>
+                Included in Accelerate
+              </button>
+            )}
           </div>
 
           {/* Accelerate */}
           <div className="relative flex flex-col rounded-card border border-accent-gold/50 bg-elevated p-6">
-            <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-accent-gold px-3 py-0.5 text-xs font-bold text-base">
-              Recommended
-            </span>
+            {isAccelerate ? (
+              <CurrentPlanBadge />
+            ) : (
+              <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-md bg-accent-gold px-3 py-0.5 text-xs font-bold text-base">
+                Recommended
+              </span>
+            )}
             <p className="text-lg font-semibold text-text-primary">Accelerate</p>
             <p className="mt-2 font-display text-2xl font-bold text-text-primary">
               Rs {acceleratePrice.toLocaleString('en-IN')}
             </p>
             <p className="mb-2 mt-1.5 text-sm text-text-muted">per month</p>
             <CompareFeatureList features={ACCELERATE_FEATURES} />
-            <button
-              type="button"
-              onClick={() => router.push('/pricing')}
-              className="w-fit rounded-lg bg-accent-gold px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90"
-            >
-              Upgrade to Accelerate
-            </button>
+            {isAccelerate ? (
+              <button type="button" disabled className={neutralButtonClass}>
+                Your Plan
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => router.push('/pricing')}
+                className="w-fit rounded-lg bg-accent-gold px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90"
+              >
+                Upgrade to Accelerate
+              </button>
+            )}
           </div>
         </div>
       </section>

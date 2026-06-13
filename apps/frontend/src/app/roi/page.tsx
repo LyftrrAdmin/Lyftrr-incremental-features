@@ -1,58 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
-
-const SUMMARY_STATS = [
-  { value: 'Rs 1,20,000', label: 'Total Career Value', valueClassName: 'text-accent-gold' },
-  { value: 'Rs 35,000', label: 'This Month', valueClassName: 'text-accent-cyan' },
-  { value: 'Rs 45,000', label: 'Sessions Contribution', valueClassName: 'text-accent-cyan' },
-  { value: 'Rs 75,000', label: 'Milestone Contribution', valueClassName: 'text-accent-cyan' },
-];
-
-const VALUE_BREAKDOWN = [
-  {
-    label: 'Milestone Completions',
-    amount: 'Rs 75,000',
-    pct: 75,
-    color: 'bg-accent-gold',
-    amountColor: 'text-accent-gold',
-  },
-  {
-    label: 'Session Outcomes',
-    amount: 'Rs 30,000',
-    pct: 40,
-    color: 'bg-accent-cyan',
-    amountColor: 'text-accent-cyan',
-  },
-  {
-    label: 'Stage Progression',
-    amount: 'Rs 15,000',
-    pct: 20,
-    color: 'bg-accent-purple',
-    amountColor: 'text-accent-purple',
-  },
-];
-
-type HistoryTag = 'Milestone' | 'Session' | 'Stage';
-
-const VALUE_HISTORY: { date: string; title: string; tag: HistoryTag; amount: string }[] = [
-  { date: '18 Apr 2026', title: 'SQL Basics Milestone', tag: 'Milestone', amount: '+Rs 15,000' },
-  { date: '15 Apr 2026', title: 'Session with Arun K.', tag: 'Session', amount: '+Rs 15,000' },
-  { date: '10 Apr 2026', title: 'Product Analytics Tools Milestone', tag: 'Milestone', amount: '+Rs 15,000' },
-  { date: '5 Apr 2026', title: 'Session with Meera S.', tag: 'Session', amount: '+Rs 15,000' },
-  { date: '28 Mar 2026', title: 'Stage 1 Completed', tag: 'Stage', amount: '+Rs 15,000' },
-  { date: '20 Mar 2026', title: 'User Research Milestone', tag: 'Milestone', amount: '+Rs 15,000' },
-  { date: '15 Mar 2026', title: 'Session with Arun K.', tag: 'Session', amount: '+Rs 15,000' },
-];
-
-const TAG_VARIANT: Record<HistoryTag, 'green' | 'cyan' | 'purple'> = {
-  Milestone: 'green',
-  Session: 'cyan',
-  Stage: 'purple',
-};
+import {
+  fetchRoi,
+  formatInr,
+  formatInrDelta,
+  formatRoiDate,
+  SOURCE_META,
+  type RoiData,
+} from '@/lib/roi';
 
 function StatCard({
   value,
@@ -85,8 +44,30 @@ function SectionChevron({ open }: { open: boolean }) {
 export default function RoiPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [calcOpen, setCalcOpen] = useState(true);
+  const [roi, setRoi] = useState<RoiData | null>(null);
+  const [error, setError] = useState<'riser_only' | 'generic' | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  if (!isLoaded) {
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchRoi(ac.signal);
+        if (!ac.signal.aborted) setRoi(data);
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        setError(err instanceof Error && err.message === 'riser_only' ? 'riser_only' : 'generic');
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  if (!isLoaded || (isSignedIn && loading)) {
     return (
       <div className="flex h-full items-center justify-center">
         <p className="text-sm text-text-muted">Loading…</p>
@@ -101,6 +82,42 @@ export default function RoiPage() {
       </div>
     );
   }
+
+  if (error === 'riser_only') {
+    return (
+      <div className="flex h-full items-center justify-center px-8">
+        <p className="text-sm text-text-secondary">Career ROI is available for Riser accounts.</p>
+      </div>
+    );
+  }
+
+  if (error || !roi) {
+    return (
+      <div className="flex h-full items-center justify-center px-8">
+        <p className="text-sm text-accent-red" role="alert">
+          Could not load your career ROI.
+        </p>
+      </div>
+    );
+  }
+
+  const summaryStats = [
+    { value: formatInr(roi.totalValueInr), label: 'Total Career Value', valueClassName: 'text-accent-gold' },
+    { value: formatInr(roi.thisMonthInr), label: 'This Month', valueClassName: 'text-accent-cyan' },
+    {
+      value: formatInr(roi.sessionsContributionInr),
+      label: 'Sessions Contribution',
+      valueClassName: 'text-accent-cyan',
+    },
+    {
+      value: formatInr(roi.milestoneContributionInr),
+      label: 'Milestone Contribution',
+      valueClassName: 'text-accent-cyan',
+    },
+  ];
+
+  // Bar widths are relative to the largest source so the chart stays readable.
+  const maxBreakdown = Math.max(1, ...roi.breakdown.map((b) => b.valueInr));
 
   return (
     <div className="px-8 py-7">
@@ -122,7 +139,7 @@ export default function RoiPage() {
 
       <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <div className="grid grid-cols-4">
-          {SUMMARY_STATS.map((stat) => (
+          {summaryStats.map((stat) => (
             <StatCard
               key={stat.label}
               value={stat.value}
@@ -133,60 +150,93 @@ export default function RoiPage() {
         </div>
       </div>
 
-      <section className="mb-6 rounded-card border border-white/[0.06] bg-surface px-5 py-4">
-        <h2 className="mb-2 text-sm font-semibold text-text-primary">Value Breakdown by Source</h2>
-        <ul className="space-y-4">
-          {VALUE_BREAKDOWN.map((item, index) => (
-            <li
-              key={item.label}
-              className={
-                index === 0 ? 'mt-0.5' : index === 1 ? '-mt-1' : index === 2 ? '-mt-1' : ''
-              }
-            >
-              <div className="mb-2 flex items-center justify-between gap-4">
-                <span className="text-xs text-text-secondary">{item.label}</span>
-                <span className={`shrink-0 text-xs font-semibold ${item.amountColor}`}>{item.amount}</span>
-              </div>
-              <div className="h-4 overflow-hidden rounded-sm bg-divider">
-                <div
-                  className={`h-full rounded-sm ${item.color}`}
-                  style={{ width: `${item.pct}%` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {roi.isGated ? (
+        <section className="mb-6 rounded-card border border-accent-gold/40 bg-accent-gold/5 px-5 py-6 text-center">
+          <h2 className="text-sm font-semibold text-text-primary">
+            Unlock your full Career ROI breakdown
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-text-secondary">
+            See where your career value comes from and track every milestone, session, and stage gain
+            over time.
+          </p>
+          <Link
+            href="/pricing"
+            className="mt-4 inline-block rounded-lg bg-accent-gold px-5 py-2 text-sm font-bold text-base transition-opacity hover:opacity-90"
+          >
+            Upgrade to unlock
+          </Link>
+        </section>
+      ) : (
+        <>
+          <section className="mb-6 rounded-card border border-white/[0.06] bg-surface px-5 py-4">
+            <h2 className="mb-2 text-sm font-semibold text-text-primary">Value Breakdown by Source</h2>
+            {roi.breakdown.length > 0 ? (
+              <ul className="space-y-4">
+                {roi.breakdown.map((item) => {
+                  const meta = SOURCE_META[item.source];
+                  const pct = Math.round((item.valueInr / maxBreakdown) * 100);
+                  return (
+                    <li key={item.source}>
+                      <div className="mb-2 flex items-center justify-between gap-4">
+                        <span className="text-xs text-text-secondary">{item.label}</span>
+                        <span className={`shrink-0 text-xs font-semibold ${meta.amountColor}`}>
+                          {formatInr(item.valueInr)}
+                        </span>
+                      </div>
+                      <div className="h-4 overflow-hidden rounded-sm bg-divider">
+                        <div className={`h-full rounded-sm ${meta.barColor}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-xs text-text-muted">No career value recorded yet.</p>
+            )}
+          </section>
 
-      <section className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
-        <h2 className="border-b border-white/[0.06] px-5 py-2 text-sm font-semibold text-text-primary">
-          Value History
-        </h2>
-        <ul>
-          {VALUE_HISTORY.map((entry, index) => (
-            <li
-              key={`${entry.date}-${entry.title}`}
-              className={[
-                'flex items-center justify-between gap-4 px-5 py-1.5',
-                index < VALUE_HISTORY.length - 1 ? 'border-b border-white/[0.06]' : '',
-              ].join(' ')}
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-4">
-                <span className="w-24 shrink-0 text-xs text-text-muted">{entry.date}</span>
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-sm text-text-primary">{entry.title}</span>
-                  <Badge variant={TAG_VARIANT[entry.tag]} className="shrink-0">
-                    {entry.tag}
-                  </Badge>
-                </div>
-              </div>
-              <span className="w-24 shrink-0 text-right text-sm font-semibold text-accent-gold">
-                {entry.amount}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+          <section className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
+            <h2 className="border-b border-white/[0.06] px-5 py-2 text-sm font-semibold text-text-primary">
+              Value History
+            </h2>
+            {roi.history.length > 0 ? (
+              <ul>
+                {roi.history.map((entry, index) => {
+                  const meta = SOURCE_META[entry.source];
+                  return (
+                    <li
+                      key={entry.id}
+                      className={[
+                        'flex items-center justify-between gap-4 px-5 py-1.5',
+                        index < roi.history.length - 1 ? 'border-b border-white/[0.06]' : '',
+                      ].join(' ')}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-4">
+                        <span className="w-24 shrink-0 text-xs text-text-muted">
+                          {formatRoiDate(entry.date)}
+                        </span>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm text-text-primary">{entry.label}</span>
+                          <Badge variant={meta.badgeVariant} className="shrink-0">
+                            {meta.tag}
+                          </Badge>
+                        </div>
+                      </div>
+                      <span className="w-24 shrink-0 text-right text-sm font-semibold text-accent-gold">
+                        {formatInrDelta(entry.valueInr)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="px-5 py-4 text-xs text-text-muted">
+                No value events in the last 90 days yet. Complete a milestone to start tracking.
+              </p>
+            )}
+          </section>
+        </>
+      )}
 
       <section className="overflow-hidden rounded-card border border-white/[0.06] bg-surface">
         <button

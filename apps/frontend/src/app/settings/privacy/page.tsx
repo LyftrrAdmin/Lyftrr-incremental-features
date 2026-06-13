@@ -80,7 +80,9 @@ export default function PrivacySettingsPage() {
     setError(null);
     fetchUserSettings(ac.signal)
       .then((data) => setPrivacy(data.privacySettings))
-      .catch(() => setError('Could not load privacy settings.'))
+      .catch(() => {
+        if (!ac.signal.aborted) setError('Could not load privacy settings.');
+      })
       .finally(() => {
         if (!ac.signal.aborted) setLoading(false);
       });
