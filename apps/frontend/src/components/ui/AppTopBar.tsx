@@ -15,7 +15,7 @@ const NAV_ITEMS = [
   { label: "Profile",  href: "/profile",  match: ["/profile"] },
 ];
 
-export function AppTopBar() {
+export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
   const { user } = useUser();
   const { signOut } = useClerk();
   const pathname = usePathname();
@@ -47,11 +47,17 @@ export function AppTopBar() {
   return (
     <header className="sticky top-0 z-40 w-full h-14 bg-zinc-950/95 backdrop-blur-md border-b border-white/[0.06] flex items-center">
       <div className="w-full max-w-7xl mx-auto px-6 flex items-center justify-between gap-6">
-        <Link href="/rise" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
-          LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
-        </Link>
+        {hideNav ? (
+          <span className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
+            LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
+          </span>
+        ) : (
+          <Link href="/rise" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
+            LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
+          </Link>
+        )}
 
-        <nav className="hidden md:flex items-center gap-0.5">
+        {!hideNav && <nav className="hidden md:flex items-center gap-0.5">
           {NAV_ITEMS.map(item => (
             <Link
               key={item.href}
@@ -66,7 +72,7 @@ export function AppTopBar() {
               {item.label}
             </Link>
           ))}
-        </nav>
+        </nav>}
 
         {user && (
           <div ref={menuRef} className="relative shrink-0">

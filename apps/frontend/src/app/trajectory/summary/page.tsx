@@ -359,7 +359,7 @@ export default function TrajectorySummaryPage() {
             View Plans
           </button>
           <button
-            onClick={() => router.push('/rise')}
+            onClick={() => router.push('/dashboardrise')}
             className="flex-1 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500 hover:text-white text-sm transition-colors"
           >
             Continue with Discover
