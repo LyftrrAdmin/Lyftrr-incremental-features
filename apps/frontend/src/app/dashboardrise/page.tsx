@@ -684,13 +684,21 @@ export default function DashboardRisePage() {
             AI-generated trajectory · Selected {formatRoadmapDate(data.generatedAt)}
           </p>
         </div>
-        <Link
-          href="/roi"
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
-        >
-          View ROI
-          <span aria-hidden>→</span>
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/dashboard/trajectory/refine"
+            className="inline-flex items-center gap-2 rounded-lg border border-accent-cyan/30 bg-accent-cyan/10 px-4 py-2 text-sm font-medium text-accent-cyan transition-colors hover:bg-accent-cyan/20"
+          >
+            Refine Trajectory
+          </Link>
+          <Link
+            href="/roi"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
+          >
+            View ROI
+            <span aria-hidden>→</span>
+          </Link>
+        </div>
       </header>
 
       <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">
