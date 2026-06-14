@@ -2,9 +2,63 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
-import { useClerk, useUser } from '@/lib/clerk-react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { useAuth, useClerk, useUser } from '@/lib/clerk-react';
 import { navConfig, type NavItem, type NavRole } from '@/nav.config';
+import { config } from '@/config';
+import { fetchMyPlanStatus } from '@/lib/razorpay-checkout';
+
+const PLAN_LABELS: Record<string, string> = {
+  discover: 'Discover',
+  rise: 'Rise',
+  accelerate: 'Accelerate',
+};
+
+function usePlanDisplay() {
+  const { getToken } = useAuth();
+  const [label, setLabel] = useState<string>('—');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const [token, plansRes] = await Promise.all([
+          getToken(),
+          fetch(`${config.NEXT_PUBLIC_API_URL}/api/payments/plans`),
+        ]);
+        if (cancelled) return;
+
+        const planStatus = token ? await fetchMyPlanStatus(token) : null;
+        const tier = planStatus?.plan ?? 'discover';
+        const tierName = PLAN_LABELS[tier] ?? tier;
+
+        if (tier === 'discover') {
+          setLabel(`${tierName} · Free`);
+          return;
+        }
+
+        if (plansRes.ok) {
+          const { plans } = await plansRes.json() as { plans: { slug: string; price_inr: number }[] };
+          const monthlyPlan = plans.find(p => p.slug === `${tier}-monthly`);
+          if (monthlyPlan) {
+            setLabel(`${tierName} · ₹${monthlyPlan.price_inr.toLocaleString('en-IN')}/mo`);
+            return;
+          }
+        }
+
+        setLabel(tierName);
+      } catch {
+        // leave as dash until resolved
+      }
+    }
+
+    void load();
+    return () => { cancelled = true; };
+  }, [getToken]);
+
+  return label;
+}
 
 function NavIcon({ children }: { children: ReactNode }) {
   return (
@@ -90,6 +144,7 @@ export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
   const pathname = usePathname();
   const { user } = useUser();
   const { signOut } = useClerk();
+  const planLabel = usePlanDisplay();
   const items = navConfig.sidebar.filter((item) => visibleFor(item, role));
 
   const displayName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || 'Account';
@@ -133,16 +188,13 @@ export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
       </nav>
 
       <div className="mt-auto px-4 pt-2 pb-4">
-        <div className="mb-3 rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5">
+        <Link
+          href="/settings"
+          className="mb-3 block rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5 transition-colors hover:border-accent-cyan/30"
+        >
           <p className="text-[10px] font-medium tracking-wider text-text-muted">Current Plan</p>
-          <p className="mt-0.5 text-sm font-semibold text-accent-cyan">
-            Rise
-            <span className="px-1.5" aria-hidden>
-              ·
-            </span>
-            ₹999/mo
-          </p>
-        </div>
+          <p className="mt-0.5 truncate text-sm font-semibold text-accent-cyan">{planLabel}</p>
+        </Link>
 
         {/* Account + sign out */}
         <div className="flex items-center gap-2.5 rounded-lg border border-white/[0.08] bg-elevated px-3 py-2">
