@@ -130,6 +130,40 @@ role_level_skills (target)  ─┘   (weighted by importance: core vs nice_to_ha
 
 ---
 
+## Approach (how it gets built / run)
+
+Design-level pipeline (no code) for the four moving parts behind the model above.
+
+### Promotion + skill-normalization backfill — one pass over the catalog
+
+A **re-runnable, idempotent** job over `career_trajectories.document`:
+
+1. **Promote role fields** — extract `start_role`/`target_role` salary / company / education / experience / AI-risk into role-profile nodes keyed by the resolved `level_id` (**deduped — one node per role level**, not per trajectory).
+2. **Normalize skills** — for every `key_skills[].skill` and `stages[].skills_to_acquire[].skill_name`, run the **shared resolver** (exact key → label → alias → global alias) → write the normalized link (`context`, `skill_key`, `proficiency`, `raw_skill_label`). Unresolved strings → **editorial queue** (occurrence-counted), never dropped.
+3. `document` JSONB stays the source of truth until backfilled; the job re-runs as the resolver/taxonomy improves.
+
+### Role resolution (text → `level_id`)
+
+Normalize the role string → exact `role_aliases` lookup → `level_id` (optional skill-overlap tie-break when ambiguous). Cache on `profiles.resolved_current_level_id` / `resolved_target_level_id`. Unresolved → skip level-aware features and fall back to hybrid search (graceful, per the skills-trajectories doc).
+
+### `role_level_skills` seeding
+
+Seed from the promoted role profiles' `key_skills` (`skill_key` + proficiency target), then editorial refinement. This is the **readiness target**.
+
+### `user_skills` population
+
+Written by the baseline questionnaire (Gap 3, `source='baseline_questionnaire'`) and resume parse; later by milestone rollup (`source='milestone'`). Source-tagged so readiness can weight measured > self-reported.
+
+### Readiness recompute
+
+Derived, **never stored as truth**. **Trigger:** any `user_skills` change (baseline complete; milestone per-skill rollup). **Compute:** per-skill gap `= max(0, target − actual)` vs the resolved start/target role profiles' `role_level_skills`, weighted by `importance` (core vs nice_to_have). **Cache** the computed readiness on the user trajectory (alongside existing derived caches); invalidate on `user_skills` change.
+
+### Caching principle (cross-cutting)
+
+Per-catalog-trajectory derivations — skill normalization (above), Gap-4 milestone/activity derivation, Gap-3 `(skill × domain)` anchors — are computed **once at ingest/backfill and version-invalidated**, never per request/user.
+
+---
+
 ## Relationship to `006` and the skills-trajectories doc
 
 | Element | `006` status | This design |
@@ -159,3 +193,4 @@ This design **supersedes the "deferred" calls** in `006`'s comments and in the g
 | Date | Change |
 |------|--------|
 | 2026-06-14 | Initial design: unified skill-proficiency model across role profiles ↔ trajectories ↔ users; rich role promotion (salary/company/education/AI-risk) and `user_skills` made core (not deferred); 0–3 scale; derived readiness compare; extends dormant `006` |
+| 2026-06-14 | Added **Approach** section: promotion + skill-normalization backfill, role resolution, `role_level_skills` seeding, `user_skills` population, readiness recompute trigger/cache, cross-cutting caching principle |

@@ -14,6 +14,7 @@ NX monorepo — Next.js frontend + Express backend + shared libs..
 | [Role profiles, skill mapping & user proficiency](docs/data-model-role-profiles-and-proficiency.md) | Gap 1+2 design: unified skill model across role profiles ↔ trajectories ↔ users; rich role promotion + `user_skills` proficiency + derived readiness |
 | [Adaptive baseline questionnaire](docs/adaptive-baseline-questionnaire.md) | Gap 3 (frozen): grounded LLM QnA chatbot; BARS self-rating with `(skill × domain)` anchors; skip-known loop; seeds `user_skills` → readiness/router/roadmap |
 | [Milestone outcomes + trackable activities](docs/data-model-milestone-outcomes-activities.md) | Gap 4: milestone→skill outcome + activities (formalized from `recommended_actions`, skill-tagged); cached per catalog trajectory; new `trajectory_activities`; readiness via per-skill rollup |
+| [Implementation methodology & sequence](docs/implementation-methodology-and-sequence.md) | Build guide: foundation-first principles + dependency-ordered phases (P0 taxonomy/skills → P1 baseline/readiness → P2 activities → P3 reputation ∥ → P4 matching → P5 enhancements) |
 
 ---
 
