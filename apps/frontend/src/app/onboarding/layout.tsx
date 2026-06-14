@@ -33,7 +33,7 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      <AppTopBar />
+      <AppTopBar hideNav />
       {showProgress && (
         <div className="w-full px-6 pt-4">
           <ProgressBar step={snapshot.step} path={snapshot.path} />
