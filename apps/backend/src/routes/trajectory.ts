@@ -24,7 +24,7 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
-import { refreshThisWeekActions } from '../services/trajectory-job-processor';
+import { refreshThisWeekActions, runScopedRecalc } from '../services/trajectory-job-processor';
 import {
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
@@ -324,6 +324,7 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
     });
     res.json(out);
     void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(() => {});
   } catch (e) {
     if (
       (e as Error).message === 'invalid_milestone' ||

@@ -31,14 +31,23 @@ export function sumMilestoneValueInr(milestones: MilestoneRow[]): number {
 }
 
 /**
- * Total career value unlocked so far = sum of value across completed milestones.
+ * Statuses that count as "career value unlocked".
+ * Only `done` for now — pending Santosh sign-off on whether `already_known`
+ * and `not_relevant` should contribute.
+ */
+const RESOLVED_STATUSES = new Set(['done']);
+
+/**
+ * Total career value unlocked so far = sum of value across resolved milestones.
+ * `already_known` counts because the user already holds that skill/knowledge.
+ * `not_relevant` counts because it has been consciously dismissed as inapplicable.
  *
  * This is THE definition of "career value" shared by the dashboard ROI card,
  * the roadmap summary and the ROI endpoint — keep all three reading from here
  * so they never drift apart when the formula changes.
  */
 export function completedMilestoneValueInr(milestones: MilestoneRow[]): number {
-  return sumMilestoneValueInr(milestones.filter((m) => m.status === 'done'));
+  return sumMilestoneValueInr(milestones.filter((m) => RESOLVED_STATUSES.has(m.status)));
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -61,7 +70,7 @@ export function completedValueInWindow(
   to: Date,
 ): number {
   return milestones
-    .filter((m) => m.status === 'done')
+    .filter((m) => RESOLVED_STATUSES.has(m.status))
     .reduce((sum, m) => {
       const t = m.updated_at.getTime();
       return t >= from.getTime() && t < to.getTime()
@@ -104,7 +113,7 @@ export function completedMilestonesInHistoryWindow(
   const windowStart = now.getTime() - ROI_HISTORY_DAYS * DAY_MS;
   return milestones
     .filter((m) => {
-      if (m.status !== 'done') return false;
+      if (!RESOLVED_STATUSES.has(m.status)) return false;
       const t = m.updated_at.getTime();
       return t >= windowStart && t <= now.getTime();
     })

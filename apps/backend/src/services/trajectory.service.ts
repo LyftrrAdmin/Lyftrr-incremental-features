@@ -516,10 +516,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
       | undefined) ?? [];
-  const thisWeekActions =
+  // Prefer the dedicated column (kept in sync by refreshThisWeekActions).
+  // Fall back to details_cache for trajectories that pre-date the column.
+  const thisWeekActions = (
+    (rt.this_week_actions as
+      | { action: string; stageName: string; stageNumber: number }[]
+      | null) ??
     (details.thisWeekActions as
       | { action: string; stageName: string; stageNumber: number }[]
-      | undefined) ?? [];
+      | undefined) ??
+    []
+  );
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -930,7 +937,8 @@ export async function patchMilestone(
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
 
-  const newPct = status === 'done' ? 100 : milestoneRow.completion_percent;
+  const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
+  const newPct = COMPLETED_STATUSES.has(status) ? 100 : milestoneRow.completion_percent;
   await db
     .update(trajectoryMilestones)
     .set({ status, updated_at: new Date(), completion_percent: newPct })
