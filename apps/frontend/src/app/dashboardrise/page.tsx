@@ -182,7 +182,7 @@ function MilestoneCelebration({ data, onClose }: { data: CelebrationData; onClos
   const shareOnLinkedIn = () => {
     const text = `I just completed "${data.name}" on Lyftrr and unlocked ${formatInr(
       data.valueInr,
-    )} in career value. We Lift. You Rise. 🚀`;
+    )} in career value. We Lift. You Rise. 🚀\n\nhttps://lyftrr.ai`;
     window.open(
       `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`,
       '_blank',
@@ -342,6 +342,15 @@ function MilestoneCard({
         ? `${milestone.completionPercent}% complete`
         : 'No sessions linked';
 
+  function shareOnLinkedIn() {
+    const text = `I just completed "${milestone.name}" on Lyftrr and unlocked ${formatInr(milestone.careerValueInr)} in career value. We Lift. You Rise. 🚀\n\nhttps://lyftrr.ai`;
+    window.open(
+      `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  }
+
   return (
     <article className="flex flex-col rounded-card border border-white/[0.06] bg-surface-2 p-3">
       <div className="mb-1.5 flex items-start justify-between gap-2">
@@ -364,31 +373,43 @@ function MilestoneCard({
           </button>
           <h4 className="text-sm font-semibold text-text-primary">{milestone.name}</h4>
         </div>
-        {variant === 'grey' ? (
-          <span className="inline-flex shrink-0 items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
-            {milestoneStatusLabel(milestone.status)}
-          </span>
-        ) : (
-          <Badge variant={variant} className="shrink-0">
-            {milestoneStatusLabel(milestone.status)}
-          </Badge>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {done && (
+            <button
+              type="button"
+              onClick={shareOnLinkedIn}
+              title="Share on LinkedIn"
+              aria-label="Share this milestone on LinkedIn"
+              className="flex h-5 w-5 items-center justify-center rounded text-text-muted transition-colors hover:text-accent-cyan"
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden>
+                <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+              </svg>
+            </button>
+          )}
+          {variant === 'grey' ? (
+            <span className="inline-flex items-center rounded-md bg-divider px-2 py-0.5 text-xs font-medium text-text-secondary">
+              {milestoneStatusLabel(milestone.status)}
+            </span>
+          ) : (
+            <Badge variant={variant}>
+              {milestoneStatusLabel(milestone.status)}
+            </Badge>
+          )}
+        </div>
       </div>
       <p className="mb-2 flex-1 text-xs leading-snug text-text-secondary">
         {milestone.completionCriteria || '—'}
       </p>
       <p className="text-xs font-semibold text-accent-gold">
         Career Value: {formatInrLakhs(milestone.careerValueInr)}
-        {milestone.status === 'done' && (
+        {done && (
           <span className="ml-1 text-accent-gold" aria-hidden>
             ✓
           </span>
         )}
       </p>
-      <p
-        className={`mt-1 text-xs ${milestone.status === 'done' ? 'text-accent-green' : 'text-text-muted'
-          }`}
-      >
+      <p className={`mt-1 text-xs ${done ? 'text-accent-green' : 'text-text-muted'}`}>
         {footer}
       </p>
     </article>
@@ -684,13 +705,21 @@ export default function DashboardRisePage() {
             AI-generated trajectory · Selected {formatRoadmapDate(data.generatedAt)}
           </p>
         </div>
-        <Link
-          href="/roi"
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
-        >
-          View ROI
-          <span aria-hidden>→</span>
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/dashboard/trajectory/refine"
+            className="inline-flex items-center gap-2 rounded-lg border border-accent-cyan/30 bg-accent-cyan/10 px-4 py-2 text-sm font-medium text-accent-cyan transition-colors hover:bg-accent-cyan/20"
+          >
+            Refine Trajectory
+          </Link>
+          <Link
+            href="/roi"
+            className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
+          >
+            View ROI
+            <span aria-hidden>→</span>
+          </Link>
+        </div>
       </header>
 
       <div className="mb-6 overflow-hidden rounded-card border border-white/[0.06] bg-surface">

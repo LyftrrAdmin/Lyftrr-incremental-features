@@ -2,54 +2,90 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/clerk-react';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
-import { fetchMyPlanStatus, type PlanStatus } from '@/lib/razorpay-checkout';
-
-const RISE_INCLUDED = [
-  'AI Trajectory (full)',
-  'Milestone Tracking',
-  'Career Value ROI',
-  'Weekly Actions (AI)',
-  'Pulse Insights (3/wk)',
-  'Lifter Browsing',
-];
-
-const RISE_LOCKED = [
-  'Lifter Session Booking',
-  'Unlimited Pulse Insights',
-  'Community Access',
-  'Priority AI Regen',
-];
+import {
+  createOrder,
+  openOrderCheckout,
+  verifyPayment,
+  fetchMyPlanStatus,
+  type PlanStatus,
+} from '@/lib/razorpay-checkout';
 
 type CompareFeature = { label: string; included: boolean };
+
+const PLAN_FEATURES: Record<string, { included: string[]; locked: string[] }> = {
+  discover: {
+    included: [
+      'Basic trajectory preview',
+      '1 trajectory generation',
+      'Limited skill mapping',
+    ],
+    locked: [
+      'Milestone Tracking',
+      'Career Value ROI',
+      'Weekly Actions (AI)',
+      'Pulse Insights',
+      'Lifter Browsing',
+      'Lifter Session Booking',
+    ],
+  },
+  rise: {
+    included: [
+      'AI Trajectory (full)',
+      'Milestone Tracking',
+      'Career Value ROI',
+      'Weekly Actions (AI)',
+      'Pulse Insights (3/wk)',
+      'Lifter Browsing',
+    ],
+    locked: [
+      'Lifter Session Booking',
+      'Unlimited Pulse Insights',
+      'Community Access',
+      'Priority AI Regen',
+    ],
+  },
+  accelerate: {
+    included: [
+      'AI Trajectory (full)',
+      'Milestone Tracking',
+      'Career Value ROI',
+      'Weekly Actions (AI)',
+      'Unlimited Pulse Insights',
+      'Lifter Browsing',
+      'Lifter Session Booking',
+      'Community Access',
+      'Priority AI Regen',
+      'Advanced Analytics',
+    ],
+    locked: [],
+  },
+};
 
 const DISCOVER_FEATURES: CompareFeature[] = [
   { label: 'Basic trajectory preview', included: true },
   { label: '1 trajectory generation', included: true },
   { label: 'Limited skill mapping', included: true },
-  { label: 'No milestone tracking', included: false },
-  { label: 'No Lifter browsing', included: false },
-  { label: 'No Pulse insights', included: false },
-  
-
+  { label: 'Milestone tracking', included: false },
+  { label: 'Lifter browsing', included: false },
+  { label: 'Pulse insights', included: false },
 ];
 
 const RISE_FEATURES: CompareFeature[] = [
-  { label: 'full AI Trajectory ', included: true },
-  { label: 'Milestone Tracking + ROI', included: true },
-  { label: 'Weekly AI Actions ', included: true },
-  { label: 'Pulse Insights (3/wk)', included: true },  
-  { label: 'Lifter Browsing', included: true },
-  { label: 'No session booking', included: false },
+  { label: 'Full AI trajectory', included: true },
+  { label: 'Milestone tracking + ROI', included: true },
+  { label: 'Weekly AI actions', included: true },
+  { label: 'Pulse insights (3/wk)', included: true },
+  { label: 'Lifter browsing', included: true },
+  { label: 'Session booking', included: false },
 ];
 
 const ACCELERATE_FEATURES: CompareFeature[] = [
   { label: 'Everything in Rise', included: true },
   { label: 'Lifter session booking', included: true },
   { label: 'Community access', included: true },
-  { label: 'Unlimited Pulse Insights', included: true },
+  { label: 'Unlimited Pulse insights', included: true },
   { label: 'Priority AI regeneration', included: true },
   { label: 'Advanced analytics', included: true },
 ];
@@ -140,10 +176,13 @@ const neutralButtonClass =
   'w-fit rounded-lg border border-divider bg-surface px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed';
 
 export default function SubscriptionSettingsPage() {
-  const router = useRouter();
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, isSignedIn, getToken, userId } = useAuth();
+  const { user } = useUser();
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, number>>(PLAN_PRICES);
+  const [paying, setPaying] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [paySuccess, setPaySuccess] = useState(false);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -172,6 +211,48 @@ export default function SubscriptionSettingsPage() {
       .catch(() => {});
   }, [isSignedIn, getToken]);
 
+  async function handleUpgrade(tier: string) {
+    if (!isSignedIn || !userId || !user) return;
+    setPaying(tier);
+    setPayError(null);
+    setPaySuccess(false);
+    try {
+      const token = await getToken();
+      const slug = `${tier}-monthly`;
+      const { orderId, planDisplayName, priceInr } = await createOrder(slug, userId, token ?? undefined);
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
+        planDisplayName,
+        userName: user.fullName ?? '',
+        userEmail: user.primaryEmailAddress?.emailAddress ?? '',
+        onSuccess: async (response) => {
+          try {
+            await verifyPayment(
+              response.razorpay_order_id!,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            if (token) {
+              const fresh = await fetchMyPlanStatus(token).catch(() => null);
+              if (fresh) setPlanStatus(fresh);
+            }
+            setPaySuccess(true);
+          } catch {
+            setPayError('Payment verified but plan update is pending. Refresh in a moment.');
+          } finally {
+            setPaying(null);
+          }
+        },
+        onDismiss: () => setPaying(null),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'checkout_failed';
+      setPayError(msg === 'order_creation_failed' ? 'Could not create order. Please try again.' : 'Checkout failed. Please try again.');
+      setPaying(null);
+    }
+  }
+
   if (!isLoaded) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -190,7 +271,7 @@ export default function SubscriptionSettingsPage() {
 
   const currentTier = planStatus?.active
     ? baseTier(planStatus.active.planSlug)
-    : planStatus?.plan ?? 'rise';
+    : planStatus?.plan ?? 'discover';
   const currentPlanLabel = currentTier.charAt(0).toUpperCase() + currentTier.slice(1);
   const nextBilling = planStatus?.active?.periodEnd ?? null;
   const queued = planStatus?.queued ?? null;
@@ -240,7 +321,7 @@ export default function SubscriptionSettingsPage() {
           <div>
             <p className="mb-3 text-sm font-bold text-text-primary">Included Features</p>
             <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {RISE_INCLUDED.map((feature) => (
+              {(PLAN_FEATURES[currentTier]?.included ?? []).map((feature) => (
                 <li key={feature} className="flex items-center gap-2 text-sm text-accent-green">
                   <CheckIcon />
                   {feature}
@@ -248,7 +329,7 @@ export default function SubscriptionSettingsPage() {
               ))}
             </ul>
           </div>
-          {!isAccelerate && (
+          {(PLAN_FEATURES[currentTier]?.locked ?? []).length > 0 && (
             <div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <p className="text-sm font-bold text-text-primary">Locked Features</p>
@@ -257,7 +338,7 @@ export default function SubscriptionSettingsPage() {
                 </Link>
               </div>
               <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {RISE_LOCKED.map((feature) => (
+                {(PLAN_FEATURES[currentTier]?.locked ?? []).map((feature) => (
                   <li key={feature} className="flex items-center gap-2 text-sm text-zinc-600">
                     <LockedCheckboxIcon />
                     {feature}
@@ -272,6 +353,14 @@ export default function SubscriptionSettingsPage() {
       {/* Compare plans */}
       <section className="mb-8">
         <h2 className="mb-5 font-display text-lg font-bold text-text-primary">Compare Plans</h2>
+
+        {payError && (
+          <p className="mb-4 text-sm text-red-400">{payError}</p>
+        )}
+        {paySuccess && (
+          <p className="mb-4 text-sm text-accent-green">Plan upgraded successfully!</p>
+        )}
+
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Discover */}
           <div className="relative flex flex-col rounded-card border border-divider bg-elevated p-6">
@@ -301,10 +390,11 @@ export default function SubscriptionSettingsPage() {
             ) : isDiscover ? (
               <button
                 type="button"
-                onClick={() => router.push('/pricing')}
-                className="w-fit rounded-lg bg-accent-cyan px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90"
+                disabled={paying !== null}
+                onClick={() => void handleUpgrade('rise')}
+                className="w-fit rounded-lg bg-accent-cyan px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Upgrade to Rise
+                {paying === 'rise' ? 'Opening checkout…' : 'Upgrade to Rise'}
               </button>
             ) : (
               <button type="button" disabled className={neutralButtonClass}>
@@ -335,10 +425,11 @@ export default function SubscriptionSettingsPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => router.push('/pricing')}
-                className="w-fit rounded-lg bg-accent-gold px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90"
+                disabled={paying !== null}
+                onClick={() => void handleUpgrade('accelerate')}
+                className="w-fit rounded-lg bg-accent-gold px-6 py-2.5 text-sm font-bold text-base transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Upgrade to Accelerate
+                {paying === 'accelerate' ? 'Opening checkout…' : 'Upgrade to Accelerate'}
               </button>
             )}
           </div>
