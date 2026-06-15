@@ -37,6 +37,10 @@ from .trajectory_catalog_fallback import (
     ProfileFallbackContext,
     ensure_catalog_entry_for_query,
 )
+from .bff_retrieval_gate import (
+    assess_bff_retrieval_sufficiency,
+    collect_near_miss_titles,
+)
 from .trajectory_focus_curation import apply_focus_to_details_cache
 from .trajectory_retrieval import (
     fetch_trajectories_by_ids,
@@ -452,21 +456,6 @@ async def retrieve_merged_paths(
         )
         top = merged_items[: max(MAX_PATH_CARDS, 2)]
 
-        if (
-            top
-            and settings.trajectory_bff_min_rank > 0
-            and retrieval_by_id.get(str(top[0].trajectory_id), 0.0)
-            < settings.trajectory_bff_min_rank
-        ):
-            emit_json(
-                log,
-                logging.INFO,
-                "bff.rank_rejected",
-                min_rank=settings.trajectory_bff_min_rank,
-                top_rank=retrieval_by_id.get(str(top[0].trajectory_id), 0.0),
-            )
-            top = []
-
         out = [
             (
                 item,
@@ -596,10 +585,55 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
     return out
 
 
+async def _try_llm_catalog_fallback(
+    profile: ProfileFields,
+    *,
+    near_miss_titles: List[str] | None,
+    gate_reason: str | None = None,
+) -> List[Tuple[TrajectorySearchItem, float]]:
+    """Generate or reuse a catalog row via LLM; returns merged tuple list or []."""
+    settings = get_settings()
+    if not settings.trajectory_bff_llm_fallback:
+        return []
+    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    movement = classify_movement(roles.start, roles.target)
+    q = build_profile_search_query(profile)
+    ctx = ProfileFallbackContext(
+        current_role=profile.current_role,
+        target_role=profile.target_role,
+        industry=profile.industry,
+        career_ambition=profile.career_ambition,
+        movement=movement,
+        start_level_id=roles.start.level_id if roles.start else None,
+        target_level_id=roles.target.level_id if roles.target else None,
+        near_miss_titles=near_miss_titles or None,
+    )
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            item = await ensure_catalog_entry_for_query(conn, q, profile_ctx=ctx)
+        score = score_trajectory_for_profile(
+            profile,
+            item,
+            expected_transition=movement_to_transition_type(movement, roles),
+            target_level=roles.target,
+        )
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.llm_fallback",
+            trajectory_id=str(item.trajectory_id),
+            gate_reason=gate_reason,
+        )
+        return [(item, score)]
+    except Exception:
+        log.exception("bff_trajectory.llm_fallback_failed")
+        return []
+
+
 async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
-    near_miss_titles: List[str] = []
     try:
         merged = await retrieve_merged_paths(profile)
     except Exception:
@@ -611,41 +645,29 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
             fallback="catalog_slice_or_stub",
         )
 
-    if not merged and settings.trajectory_bff_llm_fallback:
-        roles = resolve_profile_roles(profile.current_role, profile.target_role)
-        movement = classify_movement(roles.start, roles.target)
-        q = build_profile_search_query(profile)
-        ctx = ProfileFallbackContext(
-            current_role=profile.current_role,
-            target_role=profile.target_role,
-            industry=profile.industry,
-            career_ambition=profile.career_ambition,
-            movement=movement,
-            start_level_id=roles.start.level_id if roles.start else None,
-            target_level_id=roles.target.level_id if roles.target else None,
-            near_miss_titles=near_miss_titles or None,
+    assessment = assess_bff_retrieval_sufficiency(profile, merged, settings)
+    if not assessment.sufficient:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.fallback_gate",
+            reason=assessment.reason.value if assessment.reason else None,
+            top_retrieval_score=assessment.top_retrieval_score,
+            top_profile_fit=assessment.top_profile_fit,
+            target_taxonomy_resolved=assessment.target_taxonomy_resolved,
+            merged_count=len(merged),
         )
-        try:
-            pool = await get_pool()
-            async with pool.acquire() as conn:
-                item = await ensure_catalog_entry_for_query(
-                    conn, q, profile_ctx=ctx
-                )
-            score = score_trajectory_for_profile(
-                profile,
-                item,
-                expected_transition=movement_to_transition_type(movement, roles),
-                target_level=roles.target,
-            )
-            merged = [(item, score)]
-            emit_json(
-                log,
-                logging.INFO,
-                "bff.paths.llm_fallback",
-                trajectory_id=str(item.trajectory_id),
-            )
-        except Exception:
-            log.exception("bff_trajectory.llm_fallback_failed")
+        near_miss = collect_near_miss_titles(merged)
+        gate_reason = assessment.reason.value if assessment.reason else None
+        llm_merged = await _try_llm_catalog_fallback(
+            profile,
+            near_miss_titles=near_miss,
+            gate_reason=gate_reason,
+        )
+        if llm_merged:
+            merged = llm_merged
+        else:
+            merged = []
 
     if not merged:
         try:

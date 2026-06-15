@@ -526,7 +526,7 @@ Return **3–4 path cards** for onboarding / trajectory selection UI. Retrieval 
 2. Classify movement → infer `transition_type` filter for catalog candidates.
 3. Lexical search (`fetch_trajectory_search`) + optional dense ANN + optional SPLADE sparse leg.
 4. **RRF merge** (`RETRIEVAL_RRF_K`, per-leg weights) → re-rank with profile-aware scoring.
-5. If retrieval is empty or below **`TRAJECTORY_BFF_MIN_RANK`**, optional LLM catalog fallback (`TRAJECTORY_BFF_LLM_FALLBACK`).
+5. **Retrieval gate**: if retrieval is empty, target role is unknown in taxonomy, or top hit is below **`TRAJECTORY_BFF_MIN_RANK`** / **`TRAJECTORY_BFF_MIN_PROFILE_FIT`**, optional LLM catalog fallback (`TRAJECTORY_BFF_LLM_FALLBACK`).
 
 Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: true`**.
 
@@ -1121,12 +1121,14 @@ See **`apps/AI/.env.example`** for full list. Key flags for **product path retri
 | `TAXONOMY_JSON_PATH` | *(auto)* | Taxonomy loader | Override path to taxonomy JSON when `TAXONOMY_SOURCE=json` |
 | `RETRIEVAL_RRF_K` | `60` | BFF only | RRF constant when merging lexical + dense (+ optional SPLADE) ranked lists |
 | `LEXICAL_RRF_WEIGHT` / `DENSE_RRF_WEIGHT` / `SPLADE_RRF_WEIGHT` | `1.0` each | BFF hybrid | Per-leg weight in RRF merge (`hybrid.rrf` log event) |
-| `TRAJECTORY_BFF_MIN_RANK` | `0` | BFF only | Drop weak top hit before path cards; `0` = fallback only on empty retrieval |
-| `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when retrieval empty or below min rank |
+| `TRAJECTORY_BFF_MIN_RANK` | `40` | BFF only | Min retrieval score (0–100); LLM fallback when top hit is below |
+| `TRAJECTORY_BFF_MIN_PROFILE_FIT` | `60` | BFF only | Min profile-fit score (0–100); LLM fallback when top hit is below |
+| `TRAJECTORY_BFF_FALLBACK_ON_UNKNOWN_TARGET` | `true` | BFF only | LLM fallback when `target_role` does not resolve in role taxonomy |
+| `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when gate fails; also enables milestone LLM fallback |
 | `TRAJECTORY_RAG_MIN_RANK` | `0` | RAG only | Same rank gate semantics for `/trajectories/rag` (lexical-only retrieval) |
 | `SPLADE_ENABLED` | `false` | BFF (T5) | Third sparse leg; requires migration `007_*` and `torch` at runtime |
 | `SPLADE_MODEL` / `SPLADE_TOP_K` | see `.env.example` | BFF (T5) | SPLADE encoder model and sparse vector truncation |
 
-**Movement classification** (vertical / horizontal / lateral / unknown) is automatic from resolved profile roles — no env flag. Structured log events: `taxonomy.lookup`, `movement.classified`, `hybrid.rrf`, `bff.llm_fallback`, `bff.rank_rejected`.
+**Movement classification** (vertical / horizontal / lateral / unknown) is automatic from resolved profile roles — no env flag. Structured log events: `taxonomy.lookup`, `movement.classified`, `hybrid.rrf`, `bff.fallback_gate`, `bff.llm_fallback`, `bff.milestones.fallback`.
 
 Other common vars: `TRAJECTORY_RAG_MIN_RANK`, `RAG_TOON_TOKEN_STATS`, embedding/chat providers, GCP / Vertex, Redis/Celery for background RAG jobs.

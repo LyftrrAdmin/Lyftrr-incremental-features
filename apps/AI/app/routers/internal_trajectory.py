@@ -20,10 +20,10 @@ from ..internal_trajectory_schemas import (
 )
 from ..services.bff_trajectory_catalog import (
     generate_path_cards_for_profile,
-    milestones_payload_for_catalog_id,
     profile_from_body,
     refine_trajectory_milestones,
 )
+from ..services.trajectory_milestone_fallback import milestones_payload_with_fallback
 from ..services.trajectory_drift import drift_regen_trajectory
 from ..services.trajectory_focus_curation import curate_focus_actions
 from ..services.trajectory_scoped_recalc import scoped_recalc_stage
@@ -59,7 +59,7 @@ async def generate_milestones(
     """Map a catalog trajectory document into stages, milestones, skills, and details cache."""
     _require_internal_key(x_internal_api_key)
     p = profile_from_body(body.profile.model_dump())
-    payload = await milestones_payload_for_catalog_id(body.catalog_trajectory_id, p)
+    payload = await milestones_payload_with_fallback(body.catalog_trajectory_id, p)
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
