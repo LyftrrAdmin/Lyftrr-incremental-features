@@ -17,7 +17,7 @@ import {
   milestoneStatusSchema,
   skillStatusSchema,
 } from '../contracts/trajectory';
-import { publishTrajectoryGen } from './trajectory-redis';
+import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
 import {
   attachProgressFromSnapshotToAiPayload,
   type AiMilestoneRow,
@@ -27,8 +27,10 @@ import {
 import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
   buildPathOptionsForSse,
+  loadProfileSnapshot,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
+import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
 import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
 import type { z } from 'zod';
 
@@ -861,4 +863,156 @@ async function markCareerTrajectoryFailed(
     .update(careerTrajectories)
     .set({ status: 'failed', updated_at: new Date() })
     .where(eq(careerTrajectories.id, trajectoryRowId));
+}
+
+type ThisWeekAction = { action: string; stageName: string; stageNumber: number };
+
+async function fetchCurateFocusFromAi(payload: {
+  profile: Record<string, unknown>;
+  stages: unknown[];
+  detailsCache: Record<string, unknown>;
+  pace: {
+    currentStageNumber: number;
+    trajectoryProgressPct: number;
+    sessionsCount: number;
+  };
+}): Promise<ThisWeekAction[] | null> {
+  const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
+  const key = config.AI_INTERNAL_API_KEY;
+  if (!base || !key) return null;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  try {
+    const res = await fetch(`${base}/internal/trajectory/curate-focus`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': key,
+      },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      log.warn({ event: 'trajectory.focus.ai_http_error', status: res.status });
+      return null;
+    }
+    const json = (await res.json()) as { thisWeekActions?: unknown };
+    if (!Array.isArray(json.thisWeekActions) || json.thisWeekActions.length === 0) {
+      return null;
+    }
+    return json.thisWeekActions as ThisWeekAction[];
+  } catch (e) {
+    log.warn({ event: 'trajectory.focus.ai_fetch_error', err: String(e) });
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function refreshThisWeekActions(userId: string): Promise<void> {
+  try {
+    const db = getDb();
+
+    const [rt] = await db
+      .select()
+      .from(careerTrajectories)
+      .where(eq(careerTrajectories.user_id, userId))
+      .limit(1);
+
+    if (!rt || rt.status !== 'ready') return;
+
+    const stageRows = await db
+      .select()
+      .from(trajectoryStages)
+      .where(eq(trajectoryStages.trajectory_id, rt.id))
+      .orderBy(asc(trajectoryStages.stage_number));
+
+    if (stageRows.length === 0) return;
+
+    const aiStages: unknown[] = [];
+    const stagePcts: number[] = [];
+    let currentStageNumber = stageRows[stageRows.length - 1]!.stage_number;
+    let foundActive = false;
+
+    for (const st of stageRows) {
+      const milestones = await db
+        .select()
+        .from(trajectoryMilestones)
+        .where(eq(trajectoryMilestones.stage_id, st.id))
+        .orderBy(asc(trajectoryMilestones.milestone_order));
+
+      const skills = await db
+        .select()
+        .from(trajectorySkills)
+        .where(eq(trajectorySkills.stage_id, st.id));
+
+      const pct = stageCompletionPct(
+        milestones.map((m) => ({
+          status: m.status,
+          completionPercent: m.completion_percent,
+        })),
+      );
+      stagePcts.push(pct);
+
+      if (!foundActive && pct < 100) {
+        currentStageNumber = st.stage_number;
+        foundActive = true;
+      }
+
+      aiStages.push({
+        number: st.stage_number,
+        name: st.name,
+        timelineLabel: st.timeline_label,
+        milestones: milestones.map((m) => ({
+          name: m.name,
+          status: m.status,
+          recommendedActions: (m.recommended_actions as string[]) ?? [],
+        })),
+        skills: skills.map((s) => ({ name: s.skill_name })),
+      });
+    }
+
+    const trajPct = trajectoryProgressPct(
+      stagePcts.map((milestoneCompletion) => ({ milestoneCompletion })),
+    );
+
+    const profile = await loadProfileSnapshot(userId);
+    const detailsCache = (rt.details_cache as Record<string, unknown>) ?? {};
+
+    const { thisWeekActions: _stale, ...detailsCacheForAi } = detailsCache;
+
+    const actions = await fetchCurateFocusFromAi({
+      profile: profile as unknown as Record<string, unknown>,
+      stages: aiStages,
+      detailsCache: detailsCacheForAi,
+      pace: {
+        currentStageNumber,
+        trajectoryProgressPct: trajPct,
+        sessionsCount: rt.sessions_count ?? 0,
+      },
+    });
+
+    if (!actions || actions.length === 0) return;
+
+    await db
+      .update(careerTrajectories)
+      .set({
+        this_week_actions: actions,
+        details_cache: { ...detailsCache, thisWeekActions: actions },
+        this_week_actions_refresh_on: new Date(),
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, rt.id));
+
+    await publishTrajectoryUpd(userId, { type: 'focus_updated', thisWeekActions: actions });
+
+    log.info({ event: 'trajectory.focus.refreshed', userId, actionCount: actions.length });
+  } catch (err) {
+    log.warn({
+      event: 'trajectory.focus.refresh_error',
+      userId,
+      err: String(err),
+    });
+  }
 }
