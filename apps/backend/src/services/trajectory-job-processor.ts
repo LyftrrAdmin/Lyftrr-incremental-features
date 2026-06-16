@@ -357,13 +357,14 @@ async function persistMilestonesPayload(
     .delete(trajectoryStages)
     .where(eq(trajectoryStages.trajectory_id, trajectoryRowId));
 
-  for (const st of payload.stages) {
+  for (let stageIdx = 0; stageIdx < payload.stages.length; stageIdx++) {
+    const st = payload.stages[stageIdx]!;
     const milestoneCount = st.milestones.length;
     const [stageRow] = await db
       .insert(trajectoryStages)
       .values({
         trajectory_id: trajectoryRowId,
-        stage_number: st.number,
+        stage_number: stageIdx + 1,
         name: st.name.slice(0, 200),
         timeline_label: st.timelineLabel.slice(0, 120),
         milestone_count: milestoneCount,
