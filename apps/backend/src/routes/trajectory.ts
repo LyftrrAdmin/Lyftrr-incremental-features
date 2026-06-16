@@ -24,7 +24,7 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
-import { refreshThisWeekActions, runScopedRecalc } from '../services/trajectory-job-processor';
+import { refreshThisWeekActions, runScopedRecalc, maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
 import {
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
@@ -226,6 +226,13 @@ trajectoryRouter.get('/', async (req, res) => {
   }
   const body = await getFullTrajectory(ctx);
   res.json(body);
+  // Fire-and-forget refresh if thisWeekActions are stale.
+  if (body.trajectory) {
+    const refreshOn = body.trajectory.thisWeekActionsRefreshOn
+      ? new Date(body.trajectory.thisWeekActionsRefreshOn)
+      : null;
+    maybeStaleFocusRefresh(ctx.userId, refreshOn);
+  }
 });
 
 trajectoryRouter.get('/refinement-status', async (req, res) => {

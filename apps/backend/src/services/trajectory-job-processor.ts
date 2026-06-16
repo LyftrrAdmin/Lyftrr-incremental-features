@@ -870,6 +870,27 @@ type ThisWeekAction = { action: string; stageName: string; stageNumber: number }
 /** Milestone statuses the user has dismissed — treated as resolved/closed throughout. */
 const DISMISSED_STATUSES = new Set(['already_known', 'not_relevant']);
 
+/** How old thisWeekActions can be before a background refresh is triggered on page load. */
+const FOCUS_STALE_DAYS = 7;
+
+/**
+ * Call this on any API read that returns thisWeekActions.
+ * If the actions are missing or older than FOCUS_STALE_DAYS, kicks off a
+ * background refresh so the SSE focus_updated event updates the page live.
+ * Returns immediately — never blocks the HTTP response.
+ */
+export function maybeStaleFocusRefresh(
+  userId: string,
+  refreshOn: Date | null | undefined,
+): void {
+  const isStale =
+    !refreshOn ||
+    Date.now() - refreshOn.getTime() > FOCUS_STALE_DAYS * 24 * 60 * 60 * 1000;
+  if (isStale) {
+    void refreshThisWeekActions(userId).catch(() => {});
+  }
+}
+
 async function fetchCurateFocusFromAi(payload: {
   profile: Record<string, unknown>;
   stages: unknown[];
