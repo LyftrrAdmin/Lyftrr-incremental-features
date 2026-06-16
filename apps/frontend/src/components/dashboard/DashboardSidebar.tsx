@@ -156,7 +156,7 @@ export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
 
   return (
     <aside
-      className="absolute left-0 top-0 flex h-full w-[200px] flex-col border border-divider bg-surface-2"
+      className="absolute left-0 top-0 flex h-full w-[200px] flex-col border-r border-white/10 bg-surface-2"
       aria-label="Dashboard navigation"
     >
       <div className="px-5 pt-6 pb-8">

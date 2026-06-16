@@ -7,6 +7,7 @@ import { businessLogger } from '../lib/business-log';
 import { PLAN_LIMITS } from '@lyftrr/constants';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import { getDashboardData } from '../services/dashboard.service';
+import { maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
 import type {
   DashboardGates,
   DashboardResponse,
@@ -102,4 +103,11 @@ dashboardRouter.get('/', async (req, res) => {
     plan: ctx.plan,
   });
   res.json(body);
+  // Fire-and-forget refresh if thisWeekActions are stale.
+  if (body.trajectoryProgress) {
+    const refreshOn = body.trajectoryProgress.thisWeekActionsRefreshOn
+      ? new Date(body.trajectoryProgress.thisWeekActionsRefreshOn)
+      : null;
+    maybeStaleFocusRefresh(ctx.userId, refreshOn);
+  }
 });

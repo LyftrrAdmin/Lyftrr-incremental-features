@@ -18,6 +18,7 @@ search blob / title) into ``embedding`` for pgvector ANN — see ``embedding_vec
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date
 from typing import Any, Optional
 
@@ -36,6 +37,8 @@ from .pg_schema import (
     career_trajectories_has_sparse_embedding,
 )
 from .taxonomy.loader import aliases_for_level, lookup_level
+
+log = logging.getLogger("app.trajectory_persist")
 
 
 def build_search_blob(row: dict[str, Any]) -> str:
@@ -266,6 +269,43 @@ def _resolve_level_ids(row: dict[str, Any]) -> tuple[str | None, str | None]:
     )
 
 
+async def _sanitize_level_ids_for_fk(
+    conn: asyncpg.Connection,
+    row: dict[str, Any],
+) -> tuple[str | None, str | None]:
+    """Drop level ids that are not present in role_levels (FK-safe upsert)."""
+
+    async def _exists(level_id: str | None) -> bool:
+        if not level_id:
+            return False
+        found = await conn.fetchval(
+            "SELECT 1 FROM role_levels WHERE level_id = $1",
+            str(level_id),
+        )
+        return found is not None
+
+    start_lid = row.get("start_level_id")
+    target_lid = row.get("target_level_id")
+    if start_lid and not await _exists(str(start_lid)):
+        log.warning(
+            "trajectory_persist.dropping_invalid_start_level_id level_id=%s",
+            start_lid,
+        )
+        row.pop("start_level_id", None)
+        start_lid = None
+    if target_lid and not await _exists(str(target_lid)):
+        log.warning(
+            "trajectory_persist.dropping_invalid_target_level_id level_id=%s",
+            target_lid,
+        )
+        row.pop("target_level_id", None)
+        target_lid = None
+    return (
+        str(start_lid) if start_lid else None,
+        str(target_lid) if target_lid else None,
+    )
+
+
 UPSERT_SQL = """
 INSERT INTO career_trajectories (
   trajectory_id, version, title, subtitle, created_date, last_updated,
@@ -366,6 +406,7 @@ async def upsert_trajectory_document(
     sr = row.get("start_role") or {}
     tr = row.get("target_role") or {}
     start_lid, target_lid = _resolve_level_ids(row)
+    start_lid, target_lid = await _sanitize_level_ids_for_fk(conn, row)
     start_lv = lookup_level(str(sr.get("title") or "")) if sr.get("title") else None
     target_lv = lookup_level(str(tr.get("title") or "")) if tr.get("title") else None
     if start_lid and start_lv is None:
