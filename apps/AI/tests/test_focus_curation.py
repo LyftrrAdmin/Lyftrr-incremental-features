@@ -121,6 +121,35 @@ def test_map_catalog_document_uses_focus_curation() -> None:
     assert len(tw) == FOCUS_ACTION_COUNT
 
 
+def test_map_catalog_skill_gaps_use_catalog_keys() -> None:
+    doc = {
+        "stages": [
+            {
+                "stage_number": 1,
+                "title": "Stage One",
+                "milestones": [{"milestone": "Ship RFC"}],
+            }
+        ],
+        "target_role": {
+            "key_skills": [
+                {"skill": "Python", "skill_key": "python", "proficiency_level": "advanced"},
+                {"skill": "System Design", "skill_key": "system_design"},
+            ]
+        },
+    }
+    profile_with_python = make_profile(skills=("python",))
+    payload = map_catalog_document_to_milestones_payload(doc, profile_with_python)
+    gaps = payload["detailsCache"]["skillGaps"]
+    names = [g["name"] for g in gaps]
+    assert "Python" not in names
+    assert "System Design" in names
+
+    profile_with_label = make_profile(skills=("Python",))
+    payload_label = map_catalog_document_to_milestones_payload(doc, profile_with_label)
+    names_label = [g["name"] for g in payload_label["detailsCache"]["skillGaps"]]
+    assert "Python" not in names_label
+
+
 @pytest.mark.asyncio
 async def test_refine_recurates_exactly_three_focus_actions() -> None:
     current = {

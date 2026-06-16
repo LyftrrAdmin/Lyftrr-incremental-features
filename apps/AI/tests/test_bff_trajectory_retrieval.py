@@ -12,6 +12,7 @@ from app.services.bff_trajectory_catalog import (
     paths_from_catalog_slice,
     profile_role_like_patterns,
     retrieve_merged_paths,
+    score_trajectory_dual_fit,
     score_trajectory_for_profile,
 )
 from app.services.movement_classify import Movement, classify_movement, filter_catalog_by_movement
@@ -308,3 +309,73 @@ async def test_paths_from_catalog_slice_different_profiles_different_order() -> 
     assert out_a[0]["catalogTrajectoryId"] != out_b[0]["catalogTrajectoryId"] or (
         out_a[0]["matchScorePct"] != out_b[0]["matchScorePct"]
     )
+
+
+def test_dual_fit_eng_path_loses_with_fintech_skills() -> None:
+    profile = make_profile(
+        current_role="Software Engineer",
+        target_role="Chief Financial Officer",
+        skills=("fintech", "stakeholder_mgmt", "strategic_thinking"),
+    )
+    eng_path = make_trajectory_item(
+        trajectory_id="traj_eng",
+        title="Software Engineer to Staff Engineer",
+        start_title="Software Engineer",
+        target_title="Staff Engineer",
+        document={
+            "start_role": {
+                "key_skills": [
+                    {"skill": "Python", "skill_key": "python"},
+                    {"skill": "System Design", "skill_key": "system_design"},
+                ]
+            },
+            "target_role": {
+                "key_skills": [
+                    {"skill": "System Design", "skill_key": "system_design"},
+                    {"skill": "DevOps", "skill_key": "devops"},
+                ]
+            },
+        },
+    )
+    finance_path = make_trajectory_item(
+        trajectory_id="traj_fin",
+        title="Analyst to CFO",
+        start_title="Financial Analyst",
+        target_title="Chief Financial Officer",
+        document={
+            "start_role": {
+                "key_skills": [
+                    {"skill": "Fintech", "skill_key": "fintech"},
+                    {"skill": "Data Analysis", "skill_key": "data_analysis"},
+                ]
+            },
+            "target_role": {
+                "key_skills": [
+                    {"skill": "Stakeholder Management", "skill_key": "stakeholder_mgmt"},
+                    {"skill": "Strategic Thinking", "skill_key": "strategic_thinking"},
+                    {"skill": "Fundraising", "skill_key": "fundraising"},
+                ]
+            },
+        },
+    )
+    eng_dual = score_trajectory_dual_fit(profile, eng_path)
+    fin_dual = score_trajectory_dual_fit(profile, finance_path)
+    assert eng_dual.skill_fit is not None
+    assert eng_dual.skill_fit < 50.0
+    assert fin_dual.combined_fit > eng_dual.combined_fit
+
+
+def test_dual_fit_skips_skill_leg_without_profile_skills() -> None:
+    profile = make_profile(
+        current_role="Software Engineer",
+        target_role="Staff Engineer",
+    )
+    item = make_trajectory_item(
+        trajectory_id="t1",
+        title="SWE to Staff",
+        start_title="Software Engineer",
+        target_title="Staff Engineer",
+    )
+    dual = score_trajectory_dual_fit(profile, item)
+    assert dual.skill_fit is None
+    assert dual.combined_fit == dual.role_fit

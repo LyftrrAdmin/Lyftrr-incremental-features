@@ -29,6 +29,15 @@ from .movement_classify import (
     transition_type_boost,
     vertical_exact_target_boost,
 )
+from .profile_skill_match import (
+    profile_skill_overlap_score,
+    profile_skill_unmatched_count,
+)
+from .skills.loader import (
+    catalog_skill_keys,
+    lookup_skill_key,
+    resolve_profile_skill_keys,
+)
 from .taxonomy.loader import (
     expand_aliases_for_levels,
     resolve_profile_roles,
@@ -64,6 +73,13 @@ class ProfileFields:
     industry: str = ""
     career_ambition: Optional[str] = None
     target_timeline: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class DualFitScore:
+    role_fit: float
+    skill_fit: float | None
+    combined_fit: float
 
 
 def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
@@ -146,15 +162,8 @@ def _best_wratio(query: str, candidates: List[str]) -> float:
     return best
 
 
-def _target_skill_strings(document: dict[str, Any]) -> List[str]:
-    tr = document.get("target_role")
-    if not isinstance(tr, dict):
-        return []
-    out: List[str] = []
-    for item in tr.get("key_skills") or []:
-        if isinstance(item, dict) and item.get("skill"):
-            out.append(str(item["skill"]))
-    return out
+def _profile_resolved_skill_keys(profile: ProfileFields) -> set[str]:
+    return resolve_profile_skill_keys(list(profile.skills))
 
 
 def score_trajectory_for_profile(
@@ -174,7 +183,6 @@ def score_trajectory_for_profile(
         item.target_title or "",
         item.title or "",
         *list(item.alternate_titles.target or []),
-        *_target_skill_strings(item.document or {}),
     ]
 
     current = profile.current_role.strip()
@@ -200,6 +208,35 @@ def score_trajectory_for_profile(
     return min(100.0, base + boost)
 
 
+def score_trajectory_dual_fit(
+    profile: ProfileFields,
+    item: TrajectorySearchItem,
+    *,
+    expected_transition: Optional[str] = None,
+    target_level=None,
+) -> DualFitScore:
+    """Role leg + skill key overlap leg; combined = min when profile has resolved skills."""
+    role_fit = score_trajectory_for_profile(
+        profile,
+        item,
+        expected_transition=expected_transition,
+        target_level=target_level,
+    )
+    profile_keys = _profile_resolved_skill_keys(profile)
+    doc = item.document or {}
+    catalog_keys = catalog_skill_keys(doc)
+    skill_fit = profile_skill_overlap_score(profile_keys, catalog_keys)
+    if skill_fit is None:
+        combined = role_fit
+    else:
+        combined = min(role_fit, skill_fit)
+    return DualFitScore(
+        role_fit=role_fit,
+        skill_fit=skill_fit,
+        combined_fit=combined,
+    )
+
+
 def _merged_sort_key(
     profile: ProfileFields,
     item: TrajectorySearchItem,
@@ -208,12 +245,12 @@ def _merged_sort_key(
     expected_transition: Optional[str] = None,
     target_level=None,
 ) -> Tuple[float, float, str]:
-    fit = score_trajectory_for_profile(
+    fit = score_trajectory_dual_fit(
         profile,
         item,
         expected_transition=expected_transition,
         target_level=target_level,
-    )
+    ).combined_fit
     return (-fit, -retrieval_score, item.title or "")
 
 
@@ -222,6 +259,21 @@ def _coerce_rank_to_score(rank: float) -> float:
     if r > 100.0:
         return min(100.0, r / (r + 1.0) * 100.0)
     return max(0.0, min(100.0, r))
+
+
+def _role_tier2_median(role: Any) -> int | None:
+    if not isinstance(role, dict):
+        return None
+    sr = role.get("salary_range_inr") or {}
+    tier = sr.get("tier_2") or sr.get("tier_1") or {}
+    med = tier.get("median")
+    if med:
+        return int(med)
+    lo = tier.get("min")
+    hi = tier.get("max")
+    if lo and hi:
+        return int((int(lo) + int(hi)) // 2)
+    return None
 
 
 def _salary_lpa_from_doc(doc: Dict[str, Any]) -> str:
@@ -233,12 +285,6 @@ def _salary_lpa_from_doc(doc: Dict[str, Any]) -> str:
         hi = tier2.get("max")
         if lo and hi:
             return f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}"
-    td = doc.get("total_duration_months_min")
-    tm = doc.get("total_duration_months_max")
-    if td and tm:
-        y0 = max(1, int(td) // 12)
-        y1 = max(1, int(tm) // 12)
-        return f"{min(y0, y1)}-{max(y0, y1)} year path"
     return "—"
 
 
@@ -248,6 +294,10 @@ def _roi_from_doc(doc: Dict[str, Any]) -> str:
         m = roi.get("salary_growth_multiplier")
         if m is not None:
             return f"{float(m):.1f}x"
+    start_med = _role_tier2_median(doc.get("start_role"))
+    target_med = _role_tier2_median(doc.get("target_role"))
+    if start_med and target_med and start_med > 0:
+        return f"{target_med / start_med:.1f}x"
     return "—"
 
 
@@ -259,7 +309,9 @@ def _effort_from_doc(doc: Dict[str, Any]) -> str:
         return "high"
     if d in ("moderate", "medium"):
         return "medium"
-    return "low"
+    if d in ("easy", "low"):
+        return "low"
+    return "medium"
 
 
 def _timeline_from_doc(doc: Dict[str, Any]) -> str:
@@ -270,17 +322,58 @@ def _timeline_from_doc(doc: Dict[str, Any]) -> str:
     return "2-4 years"
 
 
-def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
+def _catalog_key_from_skill_item(item: dict[str, Any]) -> str | None:
+    """Resolve a catalog key_skills / skills_to_acquire row to a canonical key."""
+    skill_key = item.get("skill_key")
+    if skill_key:
+        resolved = lookup_skill_key(str(skill_key))
+        if resolved:
+            return resolved
+    return lookup_skill_key(str(item.get("skill") or item.get("skill_name") or ""))
+
+
+def _target_role_skill_gaps(
+    doc: Dict[str, Any],
+    profile: ProfileFields,
+) -> List[Dict[str, str]]:
+    """Target-role skills the profile lacks, matched via canonical catalog keys."""
+    profile_keys = _profile_resolved_skill_keys(profile)
     tr = doc.get("target_role")
+    skill_gaps: List[Dict[str, str]] = []
     if not isinstance(tr, dict):
-        return 3
+        return skill_gaps
     ks = tr.get("key_skills")
     if not isinstance(ks, list):
+        return skill_gaps
+    for x in ks[:8]:
+        if not isinstance(x, dict):
+            continue
+        nm = str(x.get("skill") or "").strip()
+        if not nm:
+            continue
+        catalog_key = _catalog_key_from_skill_item(x)
+        if catalog_key and catalog_key in profile_keys:
+            continue
+        skill_gaps.append(
+            {
+                "name": nm,
+                "criticality": "critical"
+                if str(x.get("proficiency_level") or "").lower() == "advanced"
+                else "important",
+            }
+        )
+    return skill_gaps
+
+
+def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
+    profile_keys = _profile_resolved_skill_keys(profile)
+    if not profile_keys:
         return 3
-    names = {str(x.get("skill", "")).lower() for x in ks if isinstance(x, dict)}
-    have = {s.lower() for s in profile.skills}
-    missing = sum(1 for n in names if n and n not in have)
-    return max(0, min(12, missing or len(names) or 3))
+    catalog_keys = catalog_skill_keys(doc)
+    if not catalog_keys:
+        return 3
+    missing = profile_skill_unmatched_count(profile_keys, catalog_keys)
+    return max(0, min(12, missing))
 
 
 def _why_path(item: TrajectorySearchItem, profile: ProfileFields) -> str:
@@ -460,12 +553,12 @@ async def retrieve_merged_paths(
         out = [
             (
                 item,
-                score_trajectory_for_profile(
+                score_trajectory_dual_fit(
                     profile,
                     item,
                     expected_transition=expected_transition,
                     target_level=roles.target,
-                ),
+                ).combined_fit,
             )
             for item in top
         ]
@@ -559,12 +652,12 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
         ranked = sorted(
             items,
             key=lambda it: (
-                -score_trajectory_for_profile(
+                -score_trajectory_dual_fit(
                     profile,
                     it,
                     expected_transition=expected_transition,
                     target_level=roles.target,
-                ),
+                ).combined_fit,
                 -(float(it.rank or 0.0)),
                 it.title or "",
             ),
@@ -572,7 +665,12 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
 
     out: List[Dict[str, Any]] = []
     for i, item in enumerate(ranked):
-        score = score_trajectory_for_profile(profile, item)
+        score = score_trajectory_dual_fit(
+            profile,
+            item,
+            expected_transition=expected_transition,
+            target_level=roles.target,
+        ).combined_fit
         out.append(
             _catalog_item_to_path_dict(
                 item,
@@ -608,12 +706,13 @@ async def _try_llm_catalog_fallback(
         start_level_id=roles.start.level_id if roles.start else None,
         target_level_id=roles.target.level_id if roles.target else None,
         near_miss_titles=near_miss_titles or None,
+        skill_keys=sorted(_profile_resolved_skill_keys(profile)),
     )
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
             item = await ensure_catalog_entry_for_query(conn, q, profile_ctx=ctx)
-        score = score_trajectory_for_profile(
+        dual = score_trajectory_dual_fit(
             profile,
             item,
             expected_transition=movement_to_transition_type(movement, roles),
@@ -625,8 +724,9 @@ async def _try_llm_catalog_fallback(
             "bff.paths.llm_fallback",
             trajectory_id=str(item.trajectory_id),
             gate_reason=gate_reason,
+            combined_fit=round(dual.combined_fit, 2),
         )
-        return [(item, score)]
+        return [(item, dual.combined_fit)]
     except Exception:
         log.exception("bff_trajectory.llm_fallback_failed")
         return []
@@ -647,6 +747,16 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
         )
 
     assessment = assess_bff_retrieval_sufficiency(profile, merged, settings)
+    gate_dual: DualFitScore | None = None
+    if merged:
+        roles = resolve_profile_roles(profile.current_role, profile.target_role)
+        movement = classify_movement(roles.start, roles.target)
+        gate_dual = score_trajectory_dual_fit(
+            profile,
+            merged[0][0],
+            expected_transition=movement_to_transition_type(movement, roles),
+            target_level=roles.target,
+        )
     if not assessment.sufficient:
         emit_json(
             log,
@@ -655,6 +765,12 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
             reason=assessment.reason.value if assessment.reason else None,
             top_retrieval_score=assessment.top_retrieval_score,
             top_profile_fit=assessment.top_profile_fit,
+            top_combined_fit=round(gate_dual.combined_fit, 2) if gate_dual else None,
+            top_role_fit=round(gate_dual.role_fit, 2) if gate_dual else None,
+            top_skill_fit=round(gate_dual.skill_fit, 2)
+            if gate_dual and gate_dual.skill_fit is not None
+            else None,
+            profile_skill_key_count=len(_profile_resolved_skill_keys(profile)),
             target_taxonomy_resolved=assessment.target_taxonomy_resolved,
             merged_count=len(merged),
         )
@@ -757,7 +873,6 @@ def map_catalog_document_to_milestones_payload(
     stages_in = doc.get("stages")
     if not isinstance(stages_in, list) or not stages_in:
         raise ValueError("document has no stages")
-    profile_skills = {s.lower() for s in profile.skills}
     stages_out: List[Dict[str, Any]] = []
     all_skill_names: List[str] = []
 
@@ -813,24 +928,7 @@ def map_catalog_document_to_milestones_payload(
             }
         )
 
-    tr = doc.get("target_role")
-    skill_gaps: List[Dict[str, str]] = []
-    if isinstance(tr, dict):
-        ks = tr.get("key_skills")
-        if isinstance(ks, list):
-            for x in ks[:8]:
-                if isinstance(x, dict):
-                    nm = str(x.get("skill") or "")
-                    if nm.lower() in profile_skills:
-                        continue
-                    skill_gaps.append(
-                        {
-                            "name": nm,
-                            "criticality": "critical"
-                            if str(x.get("proficiency_level") or "").lower() == "advanced"
-                            else "important",
-                        }
-                    )
+    skill_gaps = _target_role_skill_gaps(doc, profile)
 
     year_rows: List[Dict[str, Any]] = []
     for i, st in enumerate(stages_in[:4]):

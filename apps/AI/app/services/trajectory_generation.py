@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from datetime import date
 from typing import Any, List, Optional, TYPE_CHECKING
 
 from ..llm.base import ChatProvider
+from .skills.loader import get_skill_by_key, lookup_skill_key
 
 if TYPE_CHECKING:
     from .trajectory_catalog_fallback import ProfileFallbackContext
+
+log = logging.getLogger("app.trajectory_generation")
 
 ALLOWED_TRANSITION_TYPES = frozenset(
     {
@@ -22,25 +26,51 @@ ALLOWED_TRANSITION_TYPES = frozenset(
     }
 )
 
+ALLOWED_DIFFICULTIES = frozenset(
+    {
+        "easy",
+        "moderate",
+        "medium",
+        "challenging",
+        "hard",
+        "very_hard",
+        "expert",
+        "low",
+    }
+)
+
 _GEN_SYSTEM = """You author Lyftrr career trajectory catalog entries (JSON v2.0).
 The object must match the same schema as seeded catalog items: include at minimum:
 - version: "2.0"
 - title, subtitle, trajectory_id (use null — the server will assign an id)
 - industry, function, transition_type, career_stage, tags (array of strings)
+- difficulty: one of easy, moderate, medium, challenging, hard, very_hard, expert
 - embedding_text: one paragraph summarizing the path for search
 - search_keywords: array of short phrases
-- start_role: { title, alternate_titles[], key_skills[{skill, proficiency_level}], experience_years_range{min,max} }
-- target_role: { title, alternate_titles[], key_skills[{skill, proficiency_level}], experience_years_range{min,max} }
+- start_role: {
+    title, alternate_titles[],
+    salary_range_inr: { tier_1: {min,max,median}, tier_2: {min,max,median} } (INR integers),
+    key_skills[{skill, skill_key (catalog key when known), proficiency_level}],
+    experience_years_range{min,max}
+  }
+- target_role: same shape as start_role including salary_range_inr
 - total_duration_months_min, total_duration_months_max
+- roi_summary: {
+    salary_growth_multiplier (number, e.g. 2.3),
+    salary_dip_risk: { has_dip, estimated_dip_percentage, dip_duration_months, reason },
+    career_capital_gained: [strings],
+    market_demand_2026, automation_risk
+  }
 - stages: 2–4 objects with stage_number, title, role_during_stage, objective,
   milestones[{milestone, typical_timeline_months, evidence}],
-  skills_to_acquire[{skill_name, skill_category, how_to_acquire, proficiency_target}],
+  skills_to_acquire[{skill_name, skill_key (catalog key when known), skill_category, how_to_acquire, proficiency_target}],
   blockers[{blocker, severity, why_it_happens, how_to_overcome}] (can be empty arrays if unknown)
 - data_confidence_score: 0.35
 - source_attribution: ["AI-generated on demand"]
 - india_context: { notice_period_impact: {}, regulatory_certifications: [] } if applicable; else minimal objects
-- roi_summary, future_proofing, matching_profile: use compact plausible objects like other catalog entries
+- future_proofing, matching_profile: use compact plausible objects like other catalog entries
 
+Use catalog skill keys in skill_key fields when they match (e.g. python, system_design, stakeholder_mgmt).
 Infer start and target roles from the user's question. Prefer Indian tech industry context when relevant.
 Respond with ONLY a single JSON object — no markdown fences, no commentary."""
 
@@ -62,6 +92,73 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     return obj
 
 
+def _normalize_salary_tier(tier: Any) -> dict[str, int] | None:
+    if not isinstance(tier, dict):
+        return None
+    lo = tier.get("min")
+    hi = tier.get("max")
+    med = tier.get("median")
+    if lo is None or hi is None:
+        return None
+    lo_i = int(lo)
+    hi_i = int(hi)
+    med_i = int(med) if med is not None else int((lo_i + hi_i) // 2)
+    return {"min": lo_i, "max": hi_i, "median": med_i}
+
+
+def _normalize_role_salary(role: dict[str, Any]) -> None:
+    sr = role.get("salary_range_inr")
+    if not isinstance(sr, dict):
+        return
+    for tier_name in ("tier_1", "tier_2"):
+        normalized = _normalize_salary_tier(sr.get(tier_name))
+        if normalized:
+            sr[tier_name] = normalized
+
+
+def _coerce_difficulty(raw: str) -> str:
+    d = (raw or "").strip().lower()
+    if d in ALLOWED_DIFFICULTIES:
+        if d in ("medium", "moderate"):
+            return "moderate"
+        if d in ("hard", "challenging"):
+            return "challenging"
+        if d in ("expert", "very_hard"):
+            return "very_hard"
+        if d == "low":
+            return "easy"
+        return d
+    return "moderate"
+
+
+def _tier2_median(role: dict[str, Any] | None) -> int | None:
+    if not isinstance(role, dict):
+        return None
+    sr = role.get("salary_range_inr") or {}
+    tier = sr.get("tier_2") or sr.get("tier_1") or {}
+    med = tier.get("median")
+    if med:
+        return int(med)
+    lo = tier.get("min")
+    hi = tier.get("max")
+    if lo and hi:
+        return int((int(lo) + int(hi)) // 2)
+    return None
+
+
+def _attach_skill_keys_to_role(role: dict[str, Any]) -> None:
+    for item in role.get("key_skills") or []:
+        if not isinstance(item, dict):
+            continue
+        existing = item.get("skill_key")
+        if existing and get_skill_by_key(str(existing)):
+            continue
+        skill_text = str(item.get("skill") or existing or "")
+        resolved = lookup_skill_key(skill_text)
+        if resolved:
+            item["skill_key"] = resolved
+
+
 def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any]:
     today = date.today().isoformat()
     doc = dict(raw)
@@ -81,6 +178,48 @@ def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any
     tr = doc.get("target_role")
     if not isinstance(tr, dict) or not (tr.get("title") or "").strip():
         raise ValueError("target_role.title required")
+
+    for role in (sr, tr):
+        _normalize_role_salary(role)
+        _attach_skill_keys_to_role(role)
+
+    for stage in doc.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        for item in stage.get("skills_to_acquire") or []:
+            if not isinstance(item, dict):
+                continue
+            existing = item.get("skill_key")
+            if existing and get_skill_by_key(str(existing)):
+                continue
+            skill_text = str(item.get("skill_name") or item.get("skill") or existing or "")
+            resolved = lookup_skill_key(skill_text)
+            if resolved:
+                item["skill_key"] = resolved
+
+    prev_diff = doc.get("difficulty")
+    doc["difficulty"] = _coerce_difficulty(str(prev_diff or ""))
+    if not prev_diff or str(prev_diff).lower() not in ALLOWED_DIFFICULTIES:
+        log.info("trajectory_generation.finalize difficulty_defaulted trajectory_id=%s", trajectory_id)
+
+    roi = doc.get("roi_summary")
+    if not isinstance(roi, dict):
+        roi = {}
+        doc["roi_summary"] = roi
+    if roi.get("salary_growth_multiplier") is None:
+        start_med = _tier2_median(sr)
+        target_med = _tier2_median(tr)
+        if start_med and target_med and start_med > 0:
+            roi["salary_growth_multiplier"] = round(target_med / start_med, 2)
+            log.info(
+                "trajectory_generation.finalize roi_derived trajectory_id=%s multiplier=%s",
+                trajectory_id,
+                roi["salary_growth_multiplier"],
+            )
+        else:
+            roi["salary_growth_multiplier"] = 1.5
+            log.info("trajectory_generation.finalize roi_defaulted trajectory_id=%s", trajectory_id)
+
     if not doc.get("title"):
         doc["title"] = f"{sr['title']} to {tr['title']}"
     tt = (doc.get("transition_type") or "").strip()
@@ -127,6 +266,16 @@ def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
         lines.append(f"- Start level id (taxonomy): {ctx.start_level_id}")
     if ctx.target_level_id:
         lines.append(f"- Target level id (taxonomy): {ctx.target_level_id}")
+    if ctx.skill_keys:
+        labels: List[str] = []
+        for key in ctx.skill_keys[:12]:
+            rec = get_skill_by_key(key)
+            labels.append(f"{key} ({rec.label})" if rec else key)
+        lines.append(f"- Profile skill keys: {', '.join(labels)}")
+        lines.append(
+            "Include these skills (or closely related catalog keys) in start/target key_skills "
+            "and stage skills_to_acquire where relevant."
+        )
     if ctx.near_miss_titles:
         lines.append(
             "- Near-miss catalog paths (for differentiation): "
