@@ -14,7 +14,7 @@ import {
   sumMilestoneValueInr,
   thisMonthValueInr,
 } from './roi-formula';
-import { formatMilestoneId, formatTrajectoryId } from '../lib/trajectory-ids';
+import { formatTrajectoryId } from '../lib/trajectory-ids';
 import type { PlanSlug } from '../contracts/trajectory';
 import type { DashboardResponse } from '../contracts/dashboard';
 
@@ -141,12 +141,6 @@ async function loadTrajectoryCards(
   const acquiredSkills = new Set(
     skills.filter((s) => s.status === 'acquired').map((s) => norm(s.skill_name)),
   );
-  // normalised name → milestone, so an action can recover its milestone id (for
-  // a stable row key) and completion date in one lookup. Last write wins on
-  // duplicate names; this_week_actions are matched by name as that is the only
-  // link available until the worker emits stable IDs.
-  const milestoneByName = new Map(milestones.map((m) => [norm(m.name), m]));
-
   const trajectoryProgress: TrajectoryProgress = {
     trajectoryId: formatTrajectoryId(rt.id),
     pathName: rt.path_name ?? '',
@@ -163,20 +157,7 @@ async function loadTrajectoryCards(
           ...s,
           acquiredPct: acquiredSkills.has(norm(s.skill)) ? 100 : s.acquiredPct,
         })),
-    thisWeekActions: isGated
-      ? []
-      : thisWeekActions.slice(0, 3).map((a, i) => {
-          const milestone = milestoneByName.get(norm(a.action));
-          const completedAt =
-            milestone?.status === 'done' ? milestone.updated_at : null;
-          return {
-            id: milestone ? formatMilestoneId(milestone.id) : `twa_${i}`,
-            action: a.action,
-            detailLabel: a.stageName ?? '',
-            completed: completedAt != null,
-            completedAt: completedAt ? completedAt.toISOString() : null,
-          };
-        }),
+    thisWeekActions: isGated ? [] : thisWeekActions,
     thisWeekActionsRefreshOn:
       rt.this_week_actions_refresh_on?.toISOString() ??
       new Date().toISOString(),

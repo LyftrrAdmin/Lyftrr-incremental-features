@@ -24,6 +24,7 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
+import { refreshThisWeekActions, runScopedRecalc } from '../services/trajectory-job-processor';
 import {
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
@@ -322,6 +323,8 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(() => {});
   } catch (e) {
     if (
       (e as Error).message === 'invalid_milestone' ||
@@ -361,6 +364,7 @@ trajectoryRouter.patch('/skills', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });

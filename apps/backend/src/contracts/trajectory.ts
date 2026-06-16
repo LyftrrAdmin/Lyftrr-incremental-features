@@ -190,11 +190,23 @@ const sseRoiUpdated = z.object({
   sessionsContributionInr: z.number().int().nonnegative(),
 });
 
+const sseFocusUpdated = z.object({
+  type: z.literal('focus_updated'),
+  thisWeekActions: z.array(
+    z.object({
+      action: z.string(),
+      stageName: z.string(),
+      stageNumber: z.number().int().positive(),
+    }),
+  ),
+});
+
 export const trajectoryUpdatesSseSchema = z.discriminatedUnion('type', [
   sseMilestoneUpdated,
   sseSkillUpdated,
   sseStatsUpdated,
   sseRoiUpdated,
+  sseFocusUpdated,
 ]);
 
 export type TrajectoryUpdatesSse = z.infer<typeof trajectoryUpdatesSseSchema>;
