@@ -11,6 +11,7 @@ import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
+import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { callbackRouter } from './routes/auth/callback';
@@ -27,10 +28,22 @@ import { schedulePlanSelectionsCleanup } from './workers';
 import { getTrajectoryQueue } from './workers/trajectory.queue';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { skillsRouter } from './routes/skills';
+import { dashboardRouter } from './routes/dashboard';
+import { connectRouter } from './routes/connect';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
+
+// Safety net: Node >=15 terminates the process on an unhandled promise
+// rejection. A stray rejection (e.g. a fire-and-forget Redis/DB call that
+// fails) should be logged loudly, not take the whole API down. We log and keep
+// serving — the underlying cause should still be fixed when one shows up.
+// (uncaughtException is intentionally NOT swallowed: continuing after a true
+// uncaught exception risks an undefined process state.)
+process.on('unhandledRejection', (reason) => {
+  console.error('[lyftrr-api] unhandledRejection (server kept alive):', reason);
+});
 
 const app = express();
 
@@ -73,6 +86,7 @@ app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
+app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
@@ -81,6 +95,18 @@ app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/skills', skillsRouter);
+app.use('/api/dashboard', dashboardRouter);
+app.use('/api/connect', connectRouter);
+
+// Catch-all for async route errors that call next(err) or bubble up unhandled.
+// Must be defined with 4 args so Express recognises it as an error handler.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[lyftrr-api] unhandled route error:', err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'internal_server_error' });
+  }
+});
 
 let server: ReturnType<typeof app.listen>;
 
@@ -177,3 +203,9 @@ function shutdown(signal: string) {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Prevent unhandled async rejections from crashing the process.
+// Routes should call next(err) — this is the last-resort safety net.
+process.on('unhandledRejection', (reason) => {
+  console.error('[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):', reason);
+});

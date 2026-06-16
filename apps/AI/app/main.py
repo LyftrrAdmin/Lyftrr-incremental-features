@@ -35,7 +35,11 @@ _configure_app_logging()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    await get_pool()
+    pool = await get_pool()
+    from .services.taxonomy.loader import load_taxonomy
+
+    async with pool.acquire() as conn:
+        await load_taxonomy(conn)
     yield
     await close_store_redis()
     await close_pool()

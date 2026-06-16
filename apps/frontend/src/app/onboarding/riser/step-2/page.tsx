@@ -1,10 +1,13 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+// eslint-disable-next-line no-restricted-imports
+import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { SKILLS } from '@lyftrr/constants';
+import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
@@ -25,6 +28,7 @@ const SOURCE_COLORS: Record<SkillSource, string> = {
 
 export default function RiserStep2Page() {
   const { store, userId } = useHydrateOnboardingStore();
+  const { getToken } = useAuth();
   const router = useRouter();
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
@@ -32,31 +36,107 @@ export default function RiserStep2Page() {
     EMPTY_STATE_FN,
   );
 
+  const skillsFromResume = Boolean(state.riserData?.skills_from_resume);
+  const riserSkillKeys =
+    (state.riserData?.skills as string[] | undefined)
+    ?? (state.riserData?.current_skills as string[] | undefined)
+    ?? [];
+
   const [skills, setSkills] = useState<SelectedSkill[]>(
-    ((state.riserData?.skills as string[]) ?? []).map((k) => ({ key: k, source: 'linkedin' as SkillSource }))
+    riserSkillKeys.map((k) => ({
+      key: k,
+      source: (skillsFromResume ? 'resume' : 'linkedin') as SkillSource,
+    })),
   );
   const [industry, setIndustry] = useState<string>((state.riserData?.industry as string) ?? '');
   const [fn, setFn] = useState<string>((state.riserData?.professional_function as string) ?? '');
-  const [search, setSearch] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  const allSkillKeys = Object.keys(SKILLS);
-  const filtered = search
-    ? allSkillKeys.filter((k) => k.toLowerCase().includes(search.toLowerCase())).slice(0, 12)
-    : allSkillKeys.slice(0, 20);
+  // Sync when resume data is saved on step-1 or store rehydrates
+  useEffect(() => {
+    const keys =
+      (state.riserData?.skills as string[] | undefined)
+      ?? (state.riserData?.current_skills as string[] | undefined);
+    if (!keys?.length) return;
+
+    const fromResume = Boolean(state.riserData?.skills_from_resume);
+    setSkills((prev) => {
+      const existing = new Set(prev.map((s) => s.key));
+      const merged = [...prev];
+      for (const key of keys) {
+        if (!existing.has(key)) {
+          merged.push({ key, source: fromResume ? 'resume' : 'linkedin' });
+        }
+      }
+      return merged;
+    });
+  }, [state.riserData?.skills, state.riserData?.current_skills, state.riserData?.skills_from_resume]);
+
+  useEffect(() => {
+    const nextIndustry = state.riserData?.industry as string | undefined;
+    if (nextIndustry) setIndustry(nextIndustry);
+    const nextFn = state.riserData?.professional_function as string | undefined;
+    if (nextFn) setFn(nextFn);
+  }, [state.riserData?.industry, state.riserData?.professional_function]);
+  const [search, setSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<{ key: string; name: string; label: string }[]>([]);
+  const [loadingSkills, setLoadingSkills] = useState(false);
+  
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        setLoadingSkills(true);
+
+        const token = await getToken();
+        if (!token) return;
+
+        const res = await fetch(
+          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(trimmed)}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+
+        if (!res.ok) return;
+
+        const data = await res.json();
+        setSearchResults(data.results || []);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingSkills(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [search, getToken]);
+
+  
 
   function toggleSkill(key: string, source: SkillSource = 'manual') {
+    let added = false;
     setSkills((prev) => {
       if (prev.find((s) => s.key === key)) return prev.filter((s) => s.key !== key);
       if (prev.length >= MAX_SKILLS) return prev;
+      added = true;
       return [...prev, { key, source }];
     });
+    if (added) {
+      setSearch('');
+      setSearchResults([]);
+    }
   }
 
   function handleContinue() {
     if (!store || !userId || skills.length < MIN_SKILLS) return;
+    const skillKeys = skills.map((s) => s.key);
     store.updateRiserData({
-      skills: skills.map((s) => s.key),
+      skills: skillKeys,
+      current_skills: skillKeys,
       industry,
       professional_function: fn,
     } as Parameters<typeof store.updateRiserData>[0]);
@@ -161,31 +241,41 @@ export default function RiserStep2Page() {
                   placeholder="Search skills..."
                   className="w-full bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg pl-10 pr-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
                 />
+                {search.trim().length > 0 && search.trim().length < 2 && (
+                  <p className="text-xs text-zinc-600 mt-2">
+                    Type atleast 2 letters to search...
+                  </p>
+                )}
               </div>
 
               {/* Skill chips */}
               <div className="flex flex-wrap gap-2">
-                {filtered.map((key) => {
-                  const sel = skills.find((s) => s.key === key);
-                  const isDisabled = !sel && skills.length >= MAX_SKILLS;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => toggleSkill(key)}
-                      className={[
-                        'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all disabled:opacity-30',
-                        sel
-                          ? `${SOURCE_COLORS[sel.source]} shadow-[0_0_8px_rgba(78,205,196,0.2)]`
-                          : 'border-zinc-800 text-zinc-400 bg-base hover:border-accent-cyan/40 hover:text-white',
-                      ].join(' ')}
-                    >
-                      {SKILLS[key]?.label ?? key}
-                    </button>
-                  );
-                })}
-              </div>
+  {loadingSkills ? (
+    <p className="text-xs text-zinc-500">Searching...</p>
+  ) : (
+    searchResults.map((skill) => {
+      const sel = skills.find((s) => s.key === skill.key);
+      const isDisabled = !sel && skills.length >= MAX_SKILLS;
+
+      return (
+        <button
+          key={skill.key}
+          type="button"
+          disabled={isDisabled}
+          onClick={() => toggleSkill(skill.key)}
+          className={[
+            'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all disabled:opacity-30',
+            sel
+              ? `${SOURCE_COLORS[sel.source]} shadow-[0_0_8px_rgba(78,205,196,0.2)]`
+              : 'border-zinc-800 text-zinc-400 bg-base hover:border-accent-cyan/40 hover:text-white',
+          ].join(' ')}
+        >
+          {skill.label}
+        </button>
+      );
+    })
+  )}
+</div>
 
               {/* Industry */}
               <div className="flex flex-col gap-1.5">

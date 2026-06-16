@@ -41,6 +41,8 @@ services:
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       # Vertex / resume parser: JSON key is bind-mounted from the host (set GOOGLE_CREDENTIALS_HOST_FILE_BACKEND in infra/.env).
       - GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/lyftrr-vertex-sa.json
+      # Public GCS bucket for user uploads (profile pictures); auth via the SA above. Override per-env in infra/.env.
+      - GCS_BUCKET=${GCS_BUCKET:-lyftrr-uploads-dev}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -170,11 +172,15 @@ services:
       REDIS_URL: redis://127.0.0.1:6379/0
       CELERY_BROKER_URL: redis://127.0.0.1:6379/0
       CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/1
+      # Migrations run once in the `ai` entrypoint; parallel runs race on 005 (HNSW index).
+      SKIP_DB_MIGRATIONS: "1"
     volumes:
       - "${GOOGLE_CREDENTIALS_HOST_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/secrets/google-credentials.json:ro"
     depends_on:
       redis:
         condition: service_healthy
+      ai:
+        condition: service_started
     logging: *default-logging
 
   # Reverse proxy — Caddyfile.prod: dev-app, dev-api (Node), dev-ai (FastAPI) — profile `ai` for dev-ai upstream.

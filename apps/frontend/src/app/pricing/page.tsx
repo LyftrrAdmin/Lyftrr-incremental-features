@@ -3,9 +3,16 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
+import { useAuth, useUser } from '@clerk/nextjs';
 import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from '@/config/pricing';
+import {
+  createOrder,
+  openOrderCheckout,
+  verifyPayment,
+  fetchMyPlanStatus,
+  PlanStatus,
+} from '@/lib/razorpay-checkout';
 
 interface LivePlan {
   slug: string;
@@ -36,27 +43,113 @@ function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
   return { tiers, isPriceLoading };
 }
 
+function fmt(dateStr: string | null | undefined): string {
+  if (!dateStr) return '';
+  return new Date(dateStr).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function baseTier(slug: string) {
+  return slug.replace(/-monthly$|-yearly$/, '');
+}
+
 function PricingPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, getToken, userId } = useAuth();
+  const { user } = useUser();
   const [isAnnual, setIsAnnual] = useState(false);
   const { tiers, isPriceLoading } = useLivePricing();
+  const [payingTier, setPayingTier] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [stackedInfo, setStackedInfo] = useState<{ activeUntil: string; startsOn: string; endsOn: string; planSlug: string } | null>(null);
 
   const returnTo = searchParams.get('returnTo') ?? '';
 
-  function handleCta(tierId: string) {
+  // Load current plan status for signed-in users
+  useEffect(() => {
+    if (!isSignedIn) return;
+    getToken().then(token => {
+      if (!token) return;
+      fetchMyPlanStatus(token).then(setPlanStatus).catch(() => {});
+    }).catch(() => {});
+  }, [isSignedIn, getToken]);
+
+  async function handleCta(tierId: string) {
     if (tierId === 'discover') {
       router.push(returnTo || '/rise');
       return;
     }
     const slug = isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
-    const returnParam = returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : '';
     if (!isSignedIn) {
-      router.push(`/sign-in?redirect=/checkout?plan=${slug}${returnParam}`);
+      router.push(`/sign-in?redirect=/pricing${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`);
       return;
     }
-    router.push(`/checkout?plan=${slug}${returnParam}`);
+    if (!user || !userId) return;
+    setPayingTier(tierId);
+    setPayError(null);
+    setStackedInfo(null);
+    try {
+      const token = await getToken();
+      const orderResult = await createOrder(slug, userId, token ?? undefined);
+      const { orderId, planDisplayName, priceInr, activeUntil, stackedPeriodStart, stackedPeriodEnd } = orderResult;
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
+        planDisplayName,
+        userName: user.fullName ?? '',
+        userEmail: user.primaryEmailAddress?.emailAddress ?? '',
+        onSuccess: async (response) => {
+          try {
+            const result = await verifyPayment(
+              response.razorpay_order_id!,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            if (result.isStacked) {
+              setStackedInfo({
+                activeUntil: activeUntil ?? result.activeUntil ?? '',
+                startsOn: stackedPeriodStart ?? result.stackedPeriodStart ?? '',
+                endsOn: stackedPeriodEnd ?? result.stackedPeriodEnd ?? '',
+                planSlug: result.planSlug,
+              });
+              setPayingTier(null);
+              // Refresh plan status
+              if (token) fetchMyPlanStatus(token).then(setPlanStatus).catch(() => {});
+            } else {
+              router.push(returnTo || '/rise');
+            }
+          } catch {
+            setPayError('Payment succeeded but activation failed. Please contact support.');
+            setPayingTier(null);
+          }
+        },
+        onDismiss: () => {
+          setPayingTier(null);
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Payment failed. Please try again.';
+      setPayError(msg);
+      setPayingTier(null);
+    }
+  }
+
+  function getCtaLabel(tierId: string): string {
+    if (payingTier === tierId) return 'Opening payment…';
+    if (!planStatus || tierId === 'discover') return tiers.find(t => t.id === tierId)?.ctaLabel ?? '';
+    const activeTier = planStatus.active ? baseTier(planStatus.active.planSlug) : null;
+    const queuedTier = planStatus.queued ? baseTier(planStatus.queued.planSlug) : null;
+    if (activeTier === tierId && queuedTier === tierId) return 'Renew Again';
+    if (activeTier === tierId) return 'Renew / Extend';
+    if (queuedTier === tierId) return 'Already Queued';
+    return tiers.find(t => t.id === tierId)?.ctaLabel ?? '';
+  }
+
+  function isCtaDisabled(tierId: string, isFree: boolean, priceReady: boolean): boolean {
+    if (!isFree && (!priceReady || payingTier === tierId)) return true;
+    if (planStatus?.queued && baseTier(planStatus.queued.planSlug) === tierId) return true;
+    return false;
   }
 
   return (
@@ -68,6 +161,26 @@ function PricingPageInner() {
             Start free. Upgrade when you&apos;re ready to go deeper on your trajectory.
           </p>
         </div>
+
+        {/* Current plan status banner */}
+        {planStatus?.active && (
+          <div className="mb-8 mx-auto max-w-2xl rounded-xl border border-accent-cyan/20 bg-accent-cyan/5 px-5 py-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-0.5">Current Plan</p>
+                <p className="text-sm text-white font-semibold capitalize">{baseTier(planStatus.active.planSlug)}</p>
+                <p className="text-xs text-zinc-400">Active until {fmt(planStatus.active.periodEnd)}</p>
+              </div>
+              {planStatus.queued && (
+                <div className="sm:text-right">
+                  <p className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-0.5">Queued Renewal</p>
+                  <p className="text-sm text-white font-semibold capitalize">{baseTier(planStatus.queued.planSlug)}</p>
+                  <p className="text-xs text-zinc-400">{fmt(planStatus.queued.periodStart)} → {fmt(planStatus.queued.periodEnd)}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center justify-center gap-4 mb-10">
           <button
@@ -189,8 +302,8 @@ function PricingPageInner() {
                 </ul>
 
                 <button
-                  onClick={() => handleCta(tier.id)}
-                  disabled={!isFree && !priceReady}
+                  onClick={() => void handleCta(tier.id)}
+                  disabled={isCtaDisabled(tier.id, isFree, priceReady)}
                   className={[
                     'w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed',
                     tier.ctaVariant === 'brand'
@@ -200,12 +313,37 @@ function PricingPageInner() {
                       : 'border border-zinc-700 text-white hover:border-zinc-500',
                   ].join(' ')}
                 >
-                  {tier.ctaLabel}
+                  {getCtaLabel(tier.id)}
                 </button>
               </div>
             );
           })}
         </div>
+
+        {/* Stacked payment confirmation banner */}
+        {stackedInfo && (
+          <div className="mt-8 mx-auto max-w-2xl rounded-xl border border-amber-400/30 bg-amber-400/5 px-5 py-5">
+            <p className="text-sm font-bold text-amber-400 mb-1">Renewal queued successfully</p>
+            <p className="text-sm text-zinc-300">
+              Your current plan stays active until <span className="text-white font-semibold">{fmt(stackedInfo.activeUntil)}</span>.
+              Your next <span className="text-white font-semibold capitalize">{baseTier(stackedInfo.planSlug)}</span> period
+              starts on <span className="text-white font-semibold">{fmt(stackedInfo.startsOn)}</span> and
+              runs until <span className="text-white font-semibold">{fmt(stackedInfo.endsOn)}</span>.
+            </p>
+            <button
+              onClick={() => router.push(returnTo || '/rise')}
+              className="mt-3 text-xs text-accent-cyan hover:underline"
+            >
+              Back to dashboard →
+            </button>
+          </div>
+        )}
+
+        {payError && (
+          <div className="mt-6 mx-auto max-w-md rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-center">
+            <p className="text-xs text-red-400">{payError}</p>
+          </div>
+        )}
 
         <div className="mt-8 flex flex-col items-center gap-2">
           <p className="text-xs text-zinc-500 flex items-center gap-2">

@@ -3,7 +3,7 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import type { LifterStepData } from '@lyftrr/types';
+import { EXPERIENCE_BANDS, type LifterStepData } from '@lyftrr/types';
 
 interface ExperienceLinkedInStepProps {
   onComplete: (data: Partial<LifterStepData>) => void;
@@ -12,7 +12,7 @@ interface ExperienceLinkedInStepProps {
 }
 
 const schema = z.object({
-  years_experience: z.number({ error: 'Must be a number' }).min(0, 'Cannot be negative'),
+  years_experience: z.enum(EXPERIENCE_BANDS, { error: 'Select your experience' }),
   linkedin_url: z
     .string()
     .optional()
@@ -32,7 +32,7 @@ export function ExperienceLinkedInStep({ onComplete, onBack, defaultValues }: Ex
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
-      years_experience: defaultValues?.years_experience ?? 0,
+      years_experience: defaultValues?.years_experience ?? EXPERIENCE_BANDS[0],
       linkedin_url: defaultValues?.linkedin_url ?? '',
     },
   });
@@ -45,13 +45,17 @@ export function ExperienceLinkedInStep({ onComplete, onBack, defaultValues }: Ex
           <label htmlFor="years_experience" className="text-sm font-medium text-text-primary">
             Years of Experience
           </label>
-          <input
+          <select
             id="years_experience"
-            type="number"
-            min={0}
-            {...register('years_experience', { valueAsNumber: true })}
+            {...register('years_experience')}
             className="input"
-          />
+          >
+            {EXPERIENCE_BANDS.map((band) => (
+              <option key={band} value={band}>
+                {band} yrs
+              </option>
+            ))}
+          </select>
           {errors.years_experience && (
             <p className="text-xs text-red-400">{errors.years_experience.message}</p>
           )}

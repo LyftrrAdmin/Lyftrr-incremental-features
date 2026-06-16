@@ -1,0 +1,223 @@
+import { eq } from 'drizzle-orm';
+import { getDb } from '../db';
+import { profiles, users } from '../db/schema';
+import type {
+  PatchUserProfileRequest,
+  UserProfileResponse,
+} from '../contracts/user-profile';
+import {
+  PROFILE_SKILLS_MIN,
+  ProfileSkillValidationError,
+  validateProfileSkillKeys,
+} from './skills-validation.service';
+
+type ProfileRow = typeof profiles.$inferSelect;
+type UserRow = typeof users.$inferSelect;
+type UserType = UserRow['user_type'];
+
+/** Editable by every role. */
+const SHARED_PATCH_KEYS = [
+  'name',
+  'photoUrl',
+  'bio',
+  'currentRole',
+  'currentCompany',
+  'yearsExperience',
+  'industry',
+] as const satisfies readonly (keyof PatchUserProfileRequest)[];
+
+/** Riser and both only. */
+const RISER_PATCH_KEYS = [
+  'skills',
+  'function',
+  'targetRole',
+  'careerAmbition',
+] as const satisfies readonly (keyof PatchUserProfileRequest)[];
+
+/** Lifter and both only. */
+const LIFTER_PATCH_KEYS = [
+  'keyAchievements',
+  'certifications',
+  'expertiseAreas',
+] as const satisfies readonly (keyof PatchUserProfileRequest)[];
+
+export function getAllowedPatchKeys(userType: UserType): Set<keyof PatchUserProfileRequest> {
+  const allowed = new Set<keyof PatchUserProfileRequest>(SHARED_PATCH_KEYS);
+  if (userType === 'riser' || userType === 'both') {
+    for (const key of RISER_PATCH_KEYS) allowed.add(key);
+  }
+  if (userType === 'lifter' || userType === 'both') {
+    for (const key of LIFTER_PATCH_KEYS) allowed.add(key);
+  }
+  return allowed;
+}
+
+export function findForbiddenPatchKeys(
+  userType: UserType,
+  patch: PatchUserProfileRequest,
+): (keyof PatchUserProfileRequest)[] {
+  const allowed = getAllowedPatchKeys(userType);
+  return (Object.keys(patch) as (keyof PatchUserProfileRequest)[]).filter(
+    (key) => !allowed.has(key),
+  );
+}
+
+function mapToResponse(user: UserRow, profile: ProfileRow | null): UserProfileResponse {
+  return {
+    userId: user.id,
+    userType: user.user_type,
+    name: user.name,
+    photoUrl: user.avatar_url ?? null,
+    bio: profile?.bio ?? null,
+    currentRole: profile?.current_role ?? null,
+    currentCompany: profile?.current_company ?? null,
+    yearsExperience: profile?.years_experience ?? null,
+    skills: (profile?.skills as string[] | null) ?? [],
+    expertiseAreas: (profile?.expertise_areas as string[] | null) ?? [],
+    keyAchievements: profile?.key_achievements ?? null,
+    industry: profile?.industry ?? null,
+    function: profile?.professional_function ?? null,
+    targetRole: profile?.target_role ?? null,
+    careerAmbition: profile?.career_ambition ?? null,
+    certifications: profile?.certifications ?? [],
+  };
+}
+
+export async function getUserProfile(
+  userId: string,
+): Promise<UserProfileResponse | null> {
+  const db = getDb();
+
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!user) return null;
+
+  const [profile] = await db
+    .select()
+    .from(profiles)
+    .where(eq(profiles.user_id, userId))
+    .limit(1);
+
+  return mapToResponse(user, profile ?? null);
+}
+
+export async function patchUserProfile(
+  userId: string,
+  patch: PatchUserProfileRequest,
+): Promise<UserProfileResponse> {
+  const db = getDb();
+
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!user) {
+    throw new UserProfileNotFoundError();
+  }
+
+  const forbidden = findForbiddenPatchKeys(user.user_type, patch);
+  if (forbidden.length > 0) {
+    throw new RoleFieldForbiddenError(forbidden);
+  }
+
+  let validatedSkills: string[] | undefined;
+  if (patch.skills !== undefined) {
+    validatedSkills = await validateProfileSkillKeys(db, patch.skills, {
+      minCount: PROFILE_SKILLS_MIN,
+    });
+  }
+
+  let validatedExpertiseAreas: string[] | undefined;
+  if (patch.expertiseAreas !== undefined) {
+    validatedExpertiseAreas = await validateProfileSkillKeys(db, patch.expertiseAreas, {
+      minCount: 0,
+    });
+  }
+
+  const userUpdates: Partial<typeof users.$inferInsert> = {};
+  if (patch.name !== undefined) userUpdates.name = patch.name;
+  if (patch.photoUrl !== undefined) userUpdates.avatar_url = patch.photoUrl;
+  if (Object.keys(userUpdates).length > 0) {
+    userUpdates.updated_at = new Date();
+  }
+
+  const profileUpdates: Partial<typeof profiles.$inferInsert> = {};
+  if (patch.bio !== undefined) profileUpdates.bio = patch.bio;
+  if (patch.currentRole !== undefined) profileUpdates.current_role = patch.currentRole;
+  if (patch.currentCompany !== undefined) {
+    profileUpdates.current_company = patch.currentCompany;
+  }
+  if (patch.yearsExperience !== undefined) {
+    profileUpdates.years_experience = patch.yearsExperience;
+  }
+  if (validatedSkills !== undefined) profileUpdates.skills = validatedSkills;
+  if (validatedExpertiseAreas !== undefined) {
+    profileUpdates.expertise_areas = validatedExpertiseAreas;
+  }
+  if (patch.keyAchievements !== undefined) {
+    profileUpdates.key_achievements = patch.keyAchievements;
+  }
+  if (patch.industry !== undefined) profileUpdates.industry = patch.industry;
+  if (patch.function !== undefined) profileUpdates.professional_function = patch.function;
+  if (patch.targetRole !== undefined) profileUpdates.target_role = patch.targetRole;
+  if (patch.careerAmbition !== undefined) {
+    profileUpdates.career_ambition = patch.careerAmbition;
+  }
+  if (patch.certifications !== undefined) {
+    profileUpdates.certifications = patch.certifications;
+  }
+
+  await db.transaction(async (tx) => {
+    if (Object.keys(userUpdates).length > 0) {
+      await tx.update(users).set(userUpdates).where(eq(users.id, userId));
+    }
+
+    if (Object.keys(profileUpdates).length === 0) return;
+
+    const [existing] = await tx
+      .select({ userId: profiles.user_id })
+      .from(profiles)
+      .where(eq(profiles.user_id, userId))
+      .limit(1);
+
+    if (existing) {
+      await tx.update(profiles).set(profileUpdates).where(eq(profiles.user_id, userId));
+    } else {
+      await tx.insert(profiles).values({
+        user_id: userId,
+        ...profileUpdates,
+      });
+    }
+  });
+
+  const updated = await getUserProfile(userId);
+  if (!updated) {
+    throw new UserProfileNotFoundError();
+  }
+  return updated;
+}
+
+export class UserProfileNotFoundError extends Error {
+  constructor() {
+    super('user_not_found');
+    this.name = 'UserProfileNotFoundError';
+  }
+}
+
+export class RoleFieldForbiddenError extends Error {
+  readonly fields: (keyof PatchUserProfileRequest)[];
+
+  constructor(fields: (keyof PatchUserProfileRequest)[]) {
+    super('forbidden_fields');
+    this.name = 'RoleFieldForbiddenError';
+    this.fields = fields;
+  }
+}
+
+export { ProfileSkillValidationError };

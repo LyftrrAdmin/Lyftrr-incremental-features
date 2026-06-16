@@ -1,13 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 // eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
+import { useUser } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { config } from '@/config';
 import { getDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
+import { authedFetch } from '@/lib/authed-fetch';
 import type { OnboardingPath, PlanTier } from '@lyftrr/types';
 
 const ROLE_ENUM_MAP: Record<string, 'RISER' | 'LIFTER' | 'BOTH'> = {
@@ -61,10 +62,19 @@ const ROLES = [
 
 export default function RolePage() {
   const { store, userId } = useHydrateOnboardingStore();
-  const { getToken } = useAuth();
+  const { user } = useUser();
   const router = useRouter();
   const [isPersisting, setIsPersisting] = useState(false);
   const [persistError, setPersistError] = useState<string | null>(null);
+  const [redirectToast, setRedirectToast] = useState(false);
+
+  useEffect(() => {
+    if (user?.publicMetadata?.onboardingComplete) {
+      setRedirectToast(true);
+      const t = setTimeout(() => router.replace('/rise'), 2000);
+      return () => clearTimeout(t);
+    }
+  }, [user, router]);
   const [resumePrompt, setResumePrompt] = useState<{
     draft: OnboardingDraft;
     href: string;
@@ -95,15 +105,9 @@ export default function RolePage() {
     const path: OnboardingPath = role.id === 'both' ? 'both_riser_phase' : role.id;
 
     try {
-      const token = await getToken();
-      if (!token) throw new Error('No auth token available');
-
-      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/users/${userId}/role`, {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/role`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: ROLE_ENUM_MAP[path] }),
       });
 
@@ -154,6 +158,11 @@ export default function RolePage() {
 
   return (
     <>
+    {redirectToast && (
+      <div className="fixed top-4 right-4 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg bg-zinc-800 text-zinc-200 border border-zinc-700">
+        You&apos;ve already completed onboarding — redirecting to your dashboard…
+      </div>
+    )}
     {resumePrompt && (
       <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 px-4">
         <div className="bg-zinc-900 border border-zinc-700 rounded-2xl p-8 max-w-md w-full">

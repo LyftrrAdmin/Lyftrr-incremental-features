@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
-import { fetchSse } from '@/lib/fetch-sse';
+import { authedFetch } from '@/lib/authed-fetch';
+import { pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -21,7 +23,26 @@ const DID_YOU_KNOW = [
   'Skills from multiple sources produce trajectories with 40% higher confidence scores.',
 ];
 
-type Phase = 'loading' | 'selecting' | 'done';
+type Phase = 'loading' | 'selecting' | 'paths' | 'done';
+
+interface PathOption {
+  id: string;
+  pathName: string;
+  salaryLpa: number;
+  timelineLabel: string;
+  roiIndicator: string;
+  effortLevel: string;
+  whyThisPath: string;
+  skillGapCount: number;
+  matchScorePct: number;
+  isBestMatch: boolean;
+}
+
+const EFFORT_LABEL: Record<string, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+};
 
 export default function TrajectoryGeneratingPage() {
   const router = useRouter();
@@ -33,9 +54,13 @@ export default function TrajectoryGeneratingPage() {
   const [factIndex, setFactIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [timedOut, setTimedOut] = useState(false);
+  const [paths, setPaths] = useState<PathOption[]>([]);
+  const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
+  // const abortRef = useRef<AbortController | null>(null);
   const startedAt = useRef<number>(0);
+  const pathsShownRef = useRef(false);
+  const doneRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -44,22 +69,93 @@ export default function TrajectoryGeneratingPage() {
       setFactIndex(i => (i + 1) % DID_YOU_KNOW.length);
     }, 10_000);
 
+    const ctrl = new AbortController();
+    // abortRef.current = ctrl;
+    const pollCtrl = new AbortController();
+
+    // Timeout guard — 60 seconds
     const timeoutTimer = setTimeout(() => {
       setTimedOut(true);
-      abortRef.current?.abort();
+      ctrl.abort();
+      pollCtrl.abort();
     }, 60_000);
 
-    void (async () => {
-      try {
-        const token = await getToken();
-        if (!token) return;
+    function showPaths(rawPaths: PathOption[]) {
+      if (pathsShownRef.current) return;
+      pathsShownRef.current = true;
+      pollCtrl.abort();
+      setPaths(rawPaths);
+      setProgressPct(100);
+      setPhase('paths');
+      clearTimeout(timeoutTimer);
+    }
 
-        // POST generate first
-        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
+    function handleData(raw: string) {
+      let msg: Record<string, unknown>;
+      try { msg = JSON.parse(raw) as Record<string, unknown>; }
+      catch { return; }
+
+      const type = msg['type'] as string;
+
+      if (type === 'queued') {
+        setStatusMsg('Queued — starting generation…');
+        setProgressPct(5);
+      }
+
+      if (type === 'progress') {
+        const pct = msg['pct'] as number | undefined;
+        const message = msg['message'] as string | undefined;
+        if (pct != null) setProgressPct(Math.min(95, pct));
+        if (message) setStatusMsg(message);
+      }
+
+      if (type === 'retrying') {
+        const message = msg['message'] as string | undefined;
+        if (message) setStatusMsg(message);
+        // Do not show error — worker is still processing
+      }
+
+      if (type === 'paths_ready') {
+        showPaths((msg['paths'] as PathOption[]) ?? []);
+      }
+
+      if (type === 'complete') {
+        if (doneRef.current) return;
+        doneRef.current = true;
+        setProgressPct(100);
+        setPhase('done');
+        ctrl.abort();
+        pollCtrl.abort();
+        clearTimeout(timeoutTimer);
+        setTimeout(() => router.push('/dashboardrise'), 400);
+      }
+    }
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* handled below */ }
+
+      // Open the authenticated stream first (don't await — it resolves on close).
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => handleData(ev.data),
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff;
+          // a hard failure is surfaced by the 60s timeout guard.
+        },
+      }).catch(() => { /* aborted or fatal — UI handles via timeout */ });
+
+      // Kick off generation now that the stream is opening.
+      let generationId: string | null = null;
+      try {
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
           },
           body: JSON.stringify({}),
         });
@@ -69,67 +165,162 @@ export default function TrajectoryGeneratingPage() {
             setError(`Generation failed: ${data.error ?? 'unknown error'}`);
             return;
           }
+          // A previous run owns the job (e.g. page refresh mid-generation).
+          // Its paths_ready event may have fired before this stream connected,
+          // so the recovery poll below is the only way to reach the cards.
+        } else {
+          const data = await res.json() as { generationId?: string };
+          generationId = data.generationId ?? null;
         }
-
-        // Open SSE stream with auth via fetch
-        const ac = new AbortController();
-        abortRef.current = ac;
-
-        const handleMessage = (raw: string) => {
-          let msg: Record<string, unknown>;
-          try { msg = JSON.parse(raw) as Record<string, unknown>; }
-          catch { return; }
-
-          const type = msg['type'] as string;
-
-          if (type === 'queued') {
-            setStatusMsg('Queued — starting generation…');
-            setProgressPct(5);
-          }
-          if (type === 'progress') {
-            const pct = msg['pct'] as number | undefined;
-            const message = msg['message'] as string | undefined;
-            if (pct != null) setProgressPct(Math.min(95, pct));
-            if (message) setStatusMsg(message);
-          }
-          if (type === 'retrying') {
-            const message = msg['message'] as string | undefined;
-            if (message) setStatusMsg(message);
-          }
-          if (type === 'paths_ready') {
-            setProgressPct(100);
-            clearTimeout(timeoutTimer);
-            ac.abort();
-            router.push('/trajectory/options');
-          }
-          if (type === 'complete') {
-            setProgressPct(100);
-            setPhase('done');
-            clearTimeout(timeoutTimer);
-            ac.abort();
-            setTimeout(() => router.push('/rise'), 400);
-          }
-        };
-
-        await fetchSse(
-          `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`,
-          token,
-          handleMessage,
-          ac.signal,
-        );
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
         setError('Could not reach the server. Please check your connection.');
+        return;
       }
+
+      // Backstop racing the SSE stream: resolves from GET /paths if the
+      // paths_ready event was missed. Scoped to this run's generationId when
+      // we started a fresh one, so stale results are never shown.
+      if (!token) return;
+      const snapshot = await pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal });
+      if (snapshot) showPaths(snapshot.paths as PathOption[]);
     })();
 
     return () => {
       clearInterval(factTimer);
       clearTimeout(timeoutTimer);
-      abortRef.current?.abort();
+      ctrl.abort();
+      pollCtrl.abort();
     };
   }, [userId, router, getToken]);
 
+  async function handleSelectPath(pathId: string) {
+    if (!userId || selectedPathId) return;
+    setSelectedPathId(pathId);
+    setPhase('selecting');
+    setProgressPct(10);
+    setStatusMsg('Building your personalised roadmap…');
+
+    try {
+      const res = await authedFetch(
+        `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(pathId)}/select`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        }
+      );
+      if (!res.ok) {
+        const data = await res.json() as { error?: string };
+        setError(`Path selection failed: ${data.error ?? 'unknown error'}`);
+        setPhase('paths');
+        setSelectedPathId(null);
+        return;
+      }
+    } catch {
+      setError('Could not reach the server. Please try again.');
+      setPhase('paths');
+      setSelectedPathId(null);
+      return;
+    }
+
+    // The SSE stream fires progress + complete, but the milestone job often
+    // finishes (~1–3s) before events can reach a freshly opened stream — this
+    // bounded poll resolves the screen when `complete` was missed.
+    const token = await getToken();
+    if (!token) return;
+    const outcome = await pollTrajectoryStatus(token);
+    if (doneRef.current) return;
+    if (outcome === 'complete') {
+      doneRef.current = true;
+      setProgressPct(100);
+      setPhase('done');
+      setTimeout(() => router.push('/dashboardrise'), 400);
+    } else if (outcome === 'failed') {
+      setError('We could not build this roadmap. Please try again.');
+      setPhase('paths');
+      setSelectedPathId(null);
+    } else {
+      setTimedOut(true);
+    }
+  }
+
+  // ── Path selection screen ──────────────────────────────────────────────────
+  if (phase === 'paths') {
+    return (
+      <div className="min-h-screen bg-base flex flex-col items-center px-6 py-12">
+        <div className="w-full max-w-2xl">
+          <div className="mb-8 text-center">
+            <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-2">Step 4 of 4</p>
+            <h1 className="text-2xl font-bold text-white mb-2">Choose your trajectory</h1>
+            <p className="text-sm text-zinc-400">Our AI found {paths.length} paths. Pick the one that fits your ambition.</p>
+          </div>
+
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3">
+              <p className="text-sm text-red-400">{error}</p>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-4">
+            {paths.map(path => (
+              <button
+                key={path.id}
+                onClick={() => void handleSelectPath(path.id)}
+                className={[
+                  'text-left w-full bg-zinc-900 border rounded-xl p-5 transition-all hover:border-accent-cyan/60 hover:bg-zinc-800/60 active:scale-[0.99]',
+                  path.isBestMatch ? 'border-accent-cyan/40' : 'border-zinc-800',
+                ].join(' ')}
+              >
+                <div className="flex items-start justify-between gap-4 mb-3">
+                  <div>
+                    {path.isBestMatch && (
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5 mb-2">
+                        Best Match
+                      </span>
+                    )}
+                    <h2 className="text-base font-bold text-white">{path.pathName}</h2>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-2xl font-bold text-accent-cyan">{path.matchScorePct}%</p>
+                    <p className="text-[10px] text-zinc-500">match</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-3">
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Salary</p>
+                    <p className="text-white font-medium">₹{path.salaryLpa} LPA</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Timeline</p>
+                    <p className="text-white font-medium">{path.timelineLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">ROI</p>
+                    <p className="text-white font-medium">{path.roiIndicator}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Effort</p>
+                    <p className="text-white font-medium">{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</p>
+                  </div>
+                </div>
+
+                <p className="text-xs text-zinc-400 leading-relaxed">{path.whyThisPath}</p>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <span className="text-xs text-zinc-600">{path.skillGapCount} skill gaps to close</span>
+                  <span className="text-xs font-semibold text-accent-cyan">Choose this path →</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Loading / selecting screen (spinner) ──────────────────────────────────
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
       <div className="relative w-48 h-48 mb-8">

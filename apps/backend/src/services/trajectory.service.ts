@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { EXPERIENCE_BAND_YEARS, type ExperienceBand } from '@lyftrr/types';
 import { getDb } from '../db';
 import {
   legacyTrajectories,
@@ -21,6 +22,7 @@ import {
   bullMqJobIdFromPublicJobId,
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
+import { recalculateAndCacheRoi } from './roi-cache';
 import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
@@ -69,10 +71,13 @@ export async function loadProfileSnapshot(userId: string) {
     };
   }
   const sk = (p.skills as string[] | null) ?? [];
+  // AI contract is numeric: convert the canonical band → representative int here,
+  // at the BFF boundary, so the worker/Python payload stays unchanged.
+  const band = p.years_experience as ExperienceBand | null;
   return {
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
-    years_experience: p.years_experience ?? 0,
+    years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
@@ -511,10 +516,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
       | undefined) ?? [];
-  const thisWeekActions =
+  // Prefer the dedicated column (kept in sync by refreshThisWeekActions).
+  // Fall back to details_cache for trajectories that pre-date the column.
+  const thisWeekActions = (
+    (rt.this_week_actions as
+      | { action: string; stageName: string; stageNumber: number }[]
+      | null) ??
     (details.thisWeekActions as
       | { action: string; stageName: string; stageNumber: number }[]
-      | undefined) ?? [];
+      | undefined) ??
+    []
+  );
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -540,12 +552,18 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
           },
-          skillProgress: skillProgress.slice(0, 3),
-          thisWeekActions: thisWeekActions.slice(0, 3),
+          skillProgress: isGated ? [] : skillProgress.slice(0, 3),
+          thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
-          stages: stageDtos.map(({ _stagePct: _a, ...rest }) => rest),
+          // Discover (free) gets stage shells only — name, timeline, milestone
+          // count — so W11 renders. Milestone/skill details are the paid
+          // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
+          // arrays.
+          stages: stageDtos.map(({ _stagePct: _a, ...rest }) =>
+            isGated ? { ...rest, milestones: [], skills: [] } : rest,
+          ),
           detailedInsights:
             isGated || (skillGaps.length === 0 && yearByYear.length === 0)
               ? undefined
@@ -919,7 +937,8 @@ export async function patchMilestone(
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
 
-  const newPct = status === 'done' ? 100 : milestoneRow.completion_percent;
+  const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
+  const newPct = COMPLETED_STATUSES.has(status) ? 100 : milestoneRow.completion_percent;
   await db
     .update(trajectoryMilestones)
     .set({ status, updated_at: new Date(), completion_percent: newPct })
@@ -1014,6 +1033,27 @@ export async function patchMilestone(
       estCompletionMonths: agg.estCompletionMonths,
     },
   });
+
+  // Refresh the cached ROI total and (only if it changed) emit roi_updated so
+  // the dashboard ROI card updates live. Reuse the milestones already loaded
+  // above — no extra query. This must not block the PATCH response: give the
+  // recalc a 100ms head start, and if Redis is slow let it finish in the
+  // background (well within the 5s freshness budget). A failed refresh is
+  // swallowed — a stale cache self-heals on the next status change / TTL.
+  const userMilestones = allM.map((r) => r.trajectory_milestones);
+  const recalc = recalculateAndCacheRoi(ctx.userId, userMilestones).catch(
+    (err: unknown) => {
+      console.warn(
+        '[roi-cache] recalc failed for',
+        ctx.userId,
+        (err as Error).message,
+      );
+    },
+  );
+  await Promise.race([
+    recalc,
+    new Promise<void>((resolve) => setTimeout(resolve, 100)),
+  ]);
 
   return {
     id: externalMilestoneId,

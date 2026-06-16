@@ -2,7 +2,9 @@
 
 import { useRef } from 'react';
 import { useForm } from 'react-hook-form';
-import type { RiserStepData } from '@lyftrr/types';
+import { EXPERIENCE_BANDS, type RiserStepData, type ExperienceBand } from '@lyftrr/types';
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 
 interface RoleCompanyStepProps {
   onComplete: (data: Partial<RiserStepData>) => void;
@@ -13,7 +15,7 @@ interface RoleCompanyStepProps {
 interface RoleCompanyForm {
   current_role: string;
   current_company: string;
-  years_experience?: number;
+  years_experience?: ExperienceBand;
   resume_url?: string;
 }
 
@@ -37,7 +39,7 @@ export function RoleCompanyStep({ onComplete, onBack, defaultValues }: RoleCompa
     formData.append('resume', file);
 
     try {
-      const res = await fetch('/api/onboarding/parse-resume', {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/parse-resume`, {
         method: 'POST',
         body: formData,
       });
@@ -88,14 +90,19 @@ export function RoleCompanyStep({ onComplete, onBack, defaultValues }: RoleCompa
           <label htmlFor="years_experience" className="text-sm font-medium text-text-primary">
             Years of Experience
           </label>
-          <input
+          <select
             id="years_experience"
-            type="number"
-            min={0}
-            placeholder="e.g. 3"
-            {...register('years_experience', { valueAsNumber: true })}
+            defaultValue=""
+            {...register('years_experience')}
             className="input"
-          />
+          >
+            <option value="" disabled>Select experience</option>
+            {EXPERIENCE_BANDS.map((band) => (
+              <option key={band} value={band}>
+                {band} yrs
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="flex flex-col gap-2">

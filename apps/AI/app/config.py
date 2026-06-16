@@ -81,6 +81,26 @@ class Settings(BaseSettings):
         default="",
         validation_alias="LYFTRR_INTERNAL_API_KEY",
     )
+    # Role taxonomy: postgres (when role_* tables populated) or json file fallback.
+    taxonomy_source: str = "postgres"
+    taxonomy_json_path: str = ""
+    # Hybrid retrieval: reciprocal rank fusion constant (default 60).
+    retrieval_rrf_k: int = 60
+    # BFF path cards: minimum retrieval rank before LLM fallback (0 = disabled).
+    trajectory_bff_min_rank: float = 40.0
+    # BFF path cards: minimum profile-fit score (0–100) before LLM fallback (0 = disabled).
+    trajectory_bff_min_profile_fit: float = 60.0
+    # BFF: LLM fallback when target_role does not resolve in role taxonomy.
+    trajectory_bff_fallback_on_unknown_target: bool = True
+    # BFF: call LLM to generate catalog row when retrieval is empty/weak.
+    trajectory_bff_llm_fallback: bool = True
+    # SPLADE sparse retrieval (requires pgvector sparsevec + torch at runtime).
+    splade_enabled: bool = False
+    splade_model: str = "naver/splade-cocondenser-ensembledistil"
+    splade_top_k: int = 256
+    splade_rrf_weight: float = 1.0
+    dense_rrf_weight: float = 1.0
+    lexical_rrf_weight: float = 1.0
 
     @model_validator(mode="after")
     def _embedding_dimension_alignment(self):

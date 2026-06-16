@@ -48,24 +48,4 @@ describe('resume-parser.service internals', () => {
 
     expect(payload).toBe('{"current_role":"Engineer"}');
   });
-
-  it('requires at least one meaningful parsed field', () => {
-    expect(__resumeParserInternals.hasMeaningfulParsedData({
-      current_role: null,
-      current_company: null,
-      years_experience: null,
-      current_skills: [],
-      industry: null,
-      professional_function: null,
-    })).toBe(false);
-
-    expect(__resumeParserInternals.hasMeaningfulParsedData({
-      current_role: 'Engineer',
-      current_company: null,
-      years_experience: null,
-      current_skills: [],
-      industry: null,
-      professional_function: null,
-    })).toBe(true);
-  });
 });

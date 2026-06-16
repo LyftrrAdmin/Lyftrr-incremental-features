@@ -1,6 +1,67 @@
-import { Router } from 'express';
-import { eq } from 'drizzle-orm';
+import { Router, Request, Response, NextFunction } from 'express';
+import multer from 'multer';
+import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
+import { profiles, subscriptionRecords, users } from '../db/schema';
+import { isGcsConfigured, uploadPublicObject } from '../lib/gcs';
+import {
+  patchUserProfileRequestSchema,
+  userProfileResponseSchema,
+} from '../contracts/user-profile';
+import { sendValidationError } from '../lib/api-errors';
+import { businessLogger } from '../lib/business-log';
+import { verifiedClerkUserId } from '../lib/clerk-auth';
+import {
+  authenticateTrajectoryRequest,
+  requireRiserOrBoth,
+} from '../middleware/trajectory-auth';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { roiResponseSchema } from '../contracts/roi';
+import { getRoi } from '../services/roi.service';
+import {
+  patchUserSettingsRequestSchema,
+  userSettingsResponseSchema,
+} from '../contracts/user-settings';
+import {
+  getUserProfile,
+  patchUserProfile,
+  ProfileSkillValidationError,
+  RoleFieldForbiddenError,
+  UserProfileNotFoundError,
+} from '../services/user-profile.service';
+import {
+  getUserSettings,
+  patchUserSettings,
+  UserSettingsNotFoundError,
+} from '../services/user-settings.service';
+import {
+  requireAdminUserReset,
+  requireSelfUserReset,
+} from '../lib/require-user-reset';
+import {
+  resetUserData,
+  resolveUserByIdentifier,
+  UserNotFoundForResetError,
+} from '../services/user-reset.service';
+
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
+}
+
+async function verifyClerkToken(authHeader: string | undefined): Promise<string | null> {
+  if (!authHeader?.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) return null;
+  try {
+    const { verifyToken } = await import('@clerk/backend');
+    const payload = await verifyToken(token, { secretKey: process.env['CLERK_SECRET_KEY'] });
+    return payload?.sub ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export const usersRouter = Router();
 
@@ -12,53 +73,354 @@ const ROLE_MAP = {
 
 type RoleInput = keyof typeof ROLE_MAP;
 
+// GET /api/users/me
+usersRouter.get('/me', asyncRoute(async (req, res) => {
+  const clerkUserId = await verifyClerkToken(req.headers['authorization']);
+  if (!clerkUserId) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const db = getDb();
+  const [user] = await db.select().from(users).where(eq(users.clerk_id, clerkUserId)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const [profile] = await db.select().from(profiles).where(eq(profiles.user_id, user.id)).limit(1);
+
+  const subs = await db
+    .select()
+    .from(subscriptionRecords)
+    .where(eq(subscriptionRecords.user_id, user.id))
+    .orderBy(desc(subscriptionRecords.created_at));
+
+  res.json({
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      avatarUrl: user.avatar_url,
+      userType: user.user_type,
+      plan: user.plan,
+    },
+    profile: profile ? {
+      bio: profile.bio,
+      currentRole: profile.current_role,
+      currentCompany: profile.current_company,
+      yearsExperience: profile.years_experience,
+      skills: profile.skills ?? [],
+      targetRole: profile.target_role,
+      industry: profile.industry,
+      careerAmbition: profile.career_ambition,
+      linkedinUrl: profile.linkedin_url,
+    } : null,
+    subscriptions: subs.map((s) => ({
+      id: s.id,
+      planSlug: s.plan_slug,
+      status: s.status,
+      currentPeriodStart: s.current_period_start,
+      currentPeriodEnd: s.current_period_end,
+      guaranteeStartAt: s.guarantee_start_at,
+      cancelledAt: s.cancelled_at,
+      createdAt: s.created_at,
+    })),
+  });
+}));
+
+// DELETE /api/users/me/reset — wipe all user-linked data; identity row kept (QA/dev).
+usersRouter.delete('/me/reset', asyncRoute(async (req, res) => {
+  const caller = await authenticateTrajectoryRequest(req);
+  if (!caller) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const auth = await requireSelfUserReset(req, res, caller.userId);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(getDb(), auth.userId, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// DELETE /api/users/:userId/reset — internal UUID or Clerk id; admin only.
+usersRouter.delete('/:userId/reset', asyncRoute(async (req, res) => {
+  const userIdParam = req.params['userId'];
+  if (typeof userIdParam !== 'string' || !userIdParam) {
+    res.status(400).json({ error: 'invalid_user_id' });
+    return;
+  }
+
+  const db = getDb();
+  const target = await resolveUserByIdentifier(db, userIdParam);
+  if (!target) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const auth = await requireAdminUserReset(req, res);
+  if (!auth) return;
+
+  try {
+    const result = await resetUserData(db, target.id, {
+      actorUserId: auth.userId,
+    });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundForResetError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+async function authOr401(req: Request, res: Response) {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+  return ctx;
+}
+
+// ── Avatar upload ───────────────────────────────────────────────────────────
+const AVATAR_MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+// POST /api/users/me/avatar — multipart field "avatar". Uploads to the public
+// GCS bucket and stores the resulting URL on the caller's user row.
+usersRouter.post('/me/avatar', (req, res) => {
+  avatarUpload.single('avatar')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code = uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+          ? 'file_too_large'
+          : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const ctx = await authOr401(req, res);
+      if (!ctx) return;
+
+      if (!isGcsConfigured()) {
+        res.status(503).json({ error: 'storage_not_configured' });
+        return;
+      }
+
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'no_file' });
+        return;
+      }
+
+      const ext = AVATAR_MIME_EXT[file.mimetype];
+      if (!ext) {
+        res.status(400).json({ error: 'unsupported_type', message: 'Only JPEG, PNG, or WebP images are allowed' });
+        return;
+      }
+
+      try {
+        // Stable key per user — overwrites the previous avatar, so no orphans
+        // accumulate. A version query param busts the CDN/browser cache.
+        const key = `avatars/${ctx.userId}.${ext}`;
+        const baseUrl = await uploadPublicObject({
+          key,
+          buffer: file.buffer,
+          contentType: file.mimetype,
+        });
+        const avatarUrl = `${baseUrl}?v=${Date.now()}`;
+
+        await getDb()
+          .update(users)
+          .set({ avatar_url: avatarUrl, updated_at: new Date() })
+          .where(eq(users.id, ctx.userId));
+
+        businessLogger(req)?.info({ event: 'user.avatar.updated' });
+        res.json({ avatarUrl });
+      } catch (err) {
+        console.error('[users] avatar upload failed', err);
+        res.status(502).json({ error: 'upload_failed' });
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
+
+// ── Self-scoped profile / settings / roi ───────────────────────────────────
+// The caller is resolved from the verified Clerk token (ctx.userId), so these
+// take no id in the path — the client never needs the internal user id.
+
+// GET /api/users/me/profile
+usersRouter.get('/me/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const profile = await getUserProfile(ctx.userId);
+  if (!profile) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userProfileResponseSchema.safeParse(profile);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/me/profile
+usersRouter.patch('/me/profile', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const parsed = patchUserProfileRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserProfile(ctx.userId, parsed.data);
+    const validated = userProfileResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserProfileNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    if (err instanceof ProfileSkillValidationError) {
+      sendValidationError(res, err.code, err.invalidKeys, 422);
+      return;
+    }
+    if (err instanceof RoleFieldForbiddenError) {
+      res.status(403).json({ error: 'forbidden_fields', fields: err.fields });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// GET /api/users/me/settings
+usersRouter.get('/me/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const settings = await getUserSettings(ctx.userId);
+  if (!settings) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const validated = userSettingsResponseSchema.safeParse(settings);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  res.json(validated.data);
+}));
+
+// PATCH /api/users/me/settings
+usersRouter.patch('/me/settings', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const parsed = patchUserSettingsRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const updated = await patchUserSettings(ctx.userId, parsed.data);
+    const validated = userSettingsResponseSchema.safeParse(updated);
+    if (!validated.success) {
+      res.status(500).json({ error: 'invalid_response' });
+      return;
+    }
+    res.json(validated.data);
+  } catch (err) {
+    if (err instanceof UserSettingsNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    throw err;
+  }
+}));
+
+// GET /api/users/me/roi — ROI Tracker (P2-BE-07). Riser-only.
+// Total career value for all tiers; breakdown/history/comparison gated for
+// discover. Formula lives in roi-formula.ts (pending Santosh sign-off).
+usersRouter.get('/me/roi', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+
+  const roi = await getRoi(ctx.userId, plan);
+  if (!roi) {
+    res.status(404).json({ error: 'no_trajectory' });
+    return;
+  }
+
+  const validated = roiResponseSchema.safeParse(roi);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+
+  businessLogger(req)?.info({
+    event: 'roi.fetched',
+    userId: ctx.userId,
+    plan: ctx.plan,
+  });
+  res.json(validated.data);
+}));
+
 // POST /api/users/:id/role
 usersRouter.post('/:id/role', async (req, res): Promise<void> => {
   try {
-    const userId = req.params['id'];
-
-    if (!userId) {
-      res.status(400).json({ success: false, error: 'user_id_required' });
-      return;
-    }
-
-    const authHeader = req.headers['authorization'];
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ success: false, error: 'unauthorized' });
-      return;
-    }
-
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (!token) {
-      res.status(401).json({ success: false, error: 'unauthorized' });
-      return;
-    }
-
-    const { verifyToken } = await import('@clerk/backend');
-    let clerkUserId: string | undefined;
-    try {
-      const payload = await verifyToken(token, {
-        secretKey: process.env['CLERK_SECRET_KEY'],
-      });
-      clerkUserId = payload?.sub;
-    } catch {
-      res.status(401).json({ success: false, error: 'unauthorized' });
-      return;
-    }
-
+    const clerkUserId = await verifiedClerkUserId(req);
     if (!clerkUserId) {
       res.status(401).json({ success: false, error: 'unauthorized' });
       return;
     }
 
-    // URL param is the Clerk user ID — verify it matches the token owner
-    if (userId !== clerkUserId) {
-      res.status(403).json({ success: false, error: 'forbidden' });
-      return;
-    }
-
     const rawRole = req.body?.role;
-
     if (typeof rawRole !== 'string' || !(rawRole in ROLE_MAP)) {
       res.status(400).json({ success: false, error: 'invalid_role' });
       return;
@@ -73,7 +435,52 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
         user_type: role,
         updated_at: new Date(),
       })
-      .where(eq(schema.users.clerk_id, userId))
+      .where(eq(schema.users.clerk_id, clerkUserId))
+      .returning({
+        id: schema.users.id,
+        user_type: schema.users.user_type,
+      });
+
+    if (updated.length === 0) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      userId: updated[0].id,
+      userType: updated[0].user_type,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+});
+
+usersRouter.post('/role', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const clerkUserId = await verifiedClerkUserId(req);
+    if (!clerkUserId) {
+      res.status(401).json({ success: false, error: 'unauthorized' });
+      return;
+    }
+
+    const rawRole = req.body?.role;
+    if (typeof rawRole !== 'string' || !(rawRole in ROLE_MAP)) {
+      res.status(400).json({ success: false, error: 'invalid_role' });
+      return;
+    }
+
+    const role = ROLE_MAP[rawRole as RoleInput];
+
+    const db = getDb();
+    const updated = await db
+      .update(schema.users)
+      .set({
+        user_type: role,
+        updated_at: new Date(),
+      })
+      .where(eq(schema.users.clerk_id, clerkUserId))
       .returning({
         id: schema.users.id,
         user_type: schema.users.user_type,

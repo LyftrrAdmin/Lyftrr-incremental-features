@@ -2,6 +2,8 @@
 
 Career trajectory **search**, **RAG** answers, **batch lookup**, and optional **background RAG jobs** (enqueue → poll → retry). Catalog rows also store **pgvector** embeddings (cosine / HNSW) — see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md) and `scripts/backfill_trajectory_embeddings.py`.
 
+**Role taxonomy & product retrieval:** isolated career levels live in `taxonomy/v1/taxonomy.json` (or Postgres `role_*` tables via migration `006_role_taxonomy.sql`). The BFF path (`/internal/trajectory/generate-paths`) classifies movement, merges lexical + dense with RRF, and can LLM-generate catalog rows on miss — see [`docs/improvements.md`](../docs/improvements.md). Optional SPLADE sparse vectors need pgvector **0.7+** (`sparsevec` type + HNSW `sparsevec_cosine_ops`; migration `007_*`) and `SPLADE_ENABLED=1`.
+
 | | |
 |--|--|
 | **Default base URL (local)** | `http://127.0.0.1:8000` |
@@ -34,123 +36,20 @@ Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service
 | `GET` | `/trajectories/rag/jobs/{job_id}` | `RAGJobStatusResponse` |
 | `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
+| `POST` | `/internal/trajectory/generate-paths` | ad hoc `{ paths: PathCard[] }` |
+| `POST` | `/internal/trajectory/generate-milestones` | ad hoc `{ stages, detailsCache }` |
+| `POST` | `/internal/trajectory/refine` | ad hoc `{ stages, detailsCache }` (same as generate-milestones) |
 
-### Internal-only (Node BFF / worker)
+**Internal routes** (`/internal/trajectory/*`) require header **`X-Internal-Api-Key`** and are documented in full below. They are for the Node BFF/worker only — not for browsers.
 
-Requires header **`X-Internal-Api-Key`** matching **`LYFTRR_INTERNAL_API_KEY`** on the AI service. Not for browser clients.
+Field-level Pydantic models for **public** `/trajectories/*` live in **`app/schemas.py`**. Internal request models live in **`app/routers/internal_trajectory.py`**. Examples below are **illustrative** (your DB and LLM output will vary).
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| `POST` | `/internal/trajectory/generate-paths` | Path cards from lexical (+ optional dense) catalog retrieval |
-| `POST` | `/internal/trajectory/generate-milestones` | Map catalog `document` → `stages` + `detailsCache` for a selected path |
-| `POST` | `/internal/trajectory/refine` | In-place milestone/detail refinement (same response shape as generate-milestones) |
-
-**Auth:** every internal route requires header **`X-Internal-Api-Key`** equal to **`LYFTRR_INTERNAL_API_KEY`** in `apps/AI/.env` (must match **`AI_INTERNAL_API_KEY`** in `apps/backend/.env` when the Node worker calls here). **Not for browsers.**
-
-| HTTP | Meaning |
-|------|---------|
-| `401` | Missing or wrong `X-Internal-Api-Key` |
-| `503` | `LYFTRR_INTERNAL_API_KEY` unset on the AI service |
-| `404` | `POST .../generate-milestones` — unknown `catalogTrajectoryId` |
-
-Request bodies use **snake_case** for `profile` (as the worker sends). **`catalogTrajectoryId`** accepts camelCase (Pydantic alias on generate-milestones).
-
-Replace `BASE` and `KEY` for your environment (local default **`BASE=http://127.0.0.1:8000`**).
+For local curl examples against internal routes:
 
 ```bash
 export BASE=http://127.0.0.1:8000
-export KEY='your-lyftrr-internal-api-key'
+export KEY='your-lyftrr-internal-api-key'   # LYFTRR_INTERNAL_API_KEY in apps/AI/.env
 ```
-
-### `POST /internal/trajectory/generate-paths`
-
-Returns `{ "paths": [ ... ] }` — BFF path cards (names, match %, salary LPA string, etc.). Catalog + retrieval must be configured; otherwise behavior depends on data/LLM settings.
-
-```bash
-curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
-  -H "Content-Type: application/json" \
-  -H "X-Internal-Api-Key: $KEY" \
-  -d '{
-    "profile": {
-      "current_role": "Senior Software Engineer",
-      "target_role": "Engineering Manager",
-      "years_experience": 8,
-      "skills": ["Python", "system design"],
-      "industry": "Information Technology",
-      "career_ambition": "People leadership",
-      "target_timeline": "24 months"
-    }
-  }' | jq .
-```
-
-### `POST /internal/trajectory/generate-milestones`
-
-Body: **`catalogTrajectoryId`** (UUID string stored as `career_trajectories.trajectory_id`) + **`profile`**. Response: **`stages`** (UI roadmap tree) and **`detailsCache`** (insights / this-week actions, etc.). Use an id from **`GET /trajectories/search`** or **`GET /trajectories/{trajectory_id}`**.
-
-```bash
-curl -s -X POST "$BASE/internal/trajectory/generate-milestones" \
-  -H "Content-Type: application/json" \
-  -H "X-Internal-Api-Key: $KEY" \
-  -d '{
-    "catalogTrajectoryId": "REPLACE_WITH_REAL_TRAJECTORY_ID",
-    "profile": {
-      "current_role": "Senior Software Engineer",
-      "target_role": "Engineering Manager",
-      "years_experience": 8,
-      "skills": ["Python"],
-      "industry": "Information Technology"
-    }
-  }' | jq .
-```
-
-### `POST /internal/trajectory/refine`
-
-In-place adjustment only (no new path cards). Body: **`profile`** (same shape), **`refinementRequest`** (optional fields: `freeTextRequest`, `timelineMonths`, `stageOrder`, `skillPriorities`), **`currentTrajectory`** — object with at least **`stages`** (and usually **`detailsCache`**), matching the generate-milestones output shape. Response matches generate-milestones: **`stages`** + **`detailsCache`**.
-
-```bash
-curl -s -X POST "$BASE/internal/trajectory/refine" \
-  -H "Content-Type: application/json" \
-  -H "X-Internal-Api-Key: $KEY" \
-  -d '{
-    "profile": {
-      "current_role": "Senior Software Engineer",
-      "target_role": "Engineering Manager",
-      "years_experience": 8,
-      "skills": ["Python"],
-      "industry": "Information Technology"
-    },
-    "refinementRequest": {
-      "freeTextRequest": "Prioritize stakeholder communication this month",
-      "timelineMonths": 18,
-      "stageOrder": ["Foundation", "Growth"],
-      "skillPriorities": [{ "skill": "Communication", "priority": "priority" }]
-    },
-    "currentTrajectory": {
-      "catalogTrajectoryId": "optional-echo-id",
-      "stages": [
-        {
-          "number": 1,
-          "name": "Growth",
-          "timelineLabel": "6m",
-          "milestones": [],
-          "skills": []
-        },
-        {
-          "number": 2,
-          "name": "Foundation",
-          "timelineLabel": "6m",
-          "milestones": [],
-          "skills": []
-        }
-      ],
-      "detailsCache": {}
-    }
-  }' | jq .
-```
-
-Optional: pass **`X-Correlation-Id`** (same as the Node worker) for log correlation.
-
-Field-level schemas for **public** `/trajectories/*` live in **`app/schemas.py`**. Public examples below are **illustrative** (your DB and LLM output will vary).
 
 ---
 
@@ -179,7 +78,18 @@ Lexical / fuzzy search over the trajectory catalog.
 
 **Architecture (indexing, SQL, caps, RAG relationship):** see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
 
-**Query parameters** (all optional except using at least `q` for meaningful results): `q`, `industry`, `transition_type`, `career_stage`, `tags` (repeatable / array per client), `limit` (1–50, default 20).
+**Product path retrieval (`POST /internal/trajectory/generate-paths`) differs from this endpoint:** the BFF resolves profile roles through the **role taxonomy**, classifies movement (vertical / horizontal / lateral), filters candidates, and merges **lexical + dense (+ optional SPLADE)** ranked lists with **RRF**. This public search endpoint applies filters directly against catalog columns (`transition_type`, etc.) and does not run movement classification or hybrid RRF.
+
+**Query parameters** (all optional except using at least `q` for meaningful results):
+
+| Parameter | Type | Default | Notes |
+|-----------|------|---------|--------|
+| `q` | string | — | Free-text query; **`augment_query_for_retrieval`** expands aliases via role taxonomy when tokens match known levels |
+| `industry` | string | — | Case-insensitive substring (`ILIKE '%value%'`) |
+| `transition_type` | string | — | Exact match on catalog column: `vertical_growth`, `horizontal_pivot`, `ic_to_management`, `company_type_switch` |
+| `career_stage` | string | — | Exact match on catalog column |
+| `tags` | string[] | — | Repeat query param per tag; row must contain all listed tags |
+| `limit` | int | 20 | 1–50 |
 
 **200 — `TrajectorySearchResponse`**
 
@@ -217,13 +127,31 @@ Lexical / fuzzy search over the trajectory catalog.
 }
 ```
 
-`document` is the full catalog JSON object (large). **`rank`** is the fused retrieval score used for ordering.
+`document` is the full catalog JSON object (large). **`rank`** is the fused retrieval score used for ordering (0–100 scale from FTS + fuzzy re-rank).
+
+**`TrajectorySearchItem`** (each entry in `results[]`):
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `trajectory_id` | string | Primary key |
+| `title` | string | Display title |
+| `subtitle` | string \| null | Short description |
+| `start_title` | string \| null | Start role title |
+| `target_title` | string \| null | Target role title |
+| `alternate_titles` | object | `{ start: string[], target: string[] }` alias arrays |
+| `industry` | string \| null | |
+| `function` | string \| null | |
+| `transition_type` | string \| null | Catalog transition label |
+| `career_stage` | string \| null | |
+| `tags` | string[] | |
+| `rank` | float | Retrieval score for ordering |
+| `document` | object | Full catalog JSON (same as `GET /trajectories/{id}`) |
 
 ```bash
 curl -s "http://127.0.0.1:8000/trajectories/search?q=engineering%20manager&limit=2" | jq .
 ```
 
-Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value).
+Filters (optional): `industry`, `transition_type`, `career_stage`, `tags` (repeat parameter for each tag value). **`industry`** uses case-insensitive substring matching (`ILIKE '%value%'`), so onboarding values such as `Technology` match catalog rows labeled `Information Technology`.
 
 ```bash
 curl -sG "http://127.0.0.1:8000/trajectories/search" \
@@ -278,6 +206,8 @@ Fetch **full** trajectory rows by primary key (same shape as legacy RAG `sources
 
 Unknown IDs are **omitted**; `retrieval_count` is the number of rows returned.
 
+**422** — empty `trajectory_ids`, more than 50 ids, or validation failure.
+
 ```bash
 curl -s -X POST http://127.0.0.1:8000/trajectories/batch \
   -H "Content-Type: application/json" \
@@ -290,7 +220,7 @@ curl -s -X POST http://127.0.0.1:8000/trajectories/batch \
 
 Synchronous RAG: retrieve → optional generated trajectory row → LLM answer in **one** request.
 
-Retrieval uses the same lexical pipeline as `/search`; see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md).
+Retrieval uses the same lexical pipeline as `/search` (including taxonomy alias expansion on `q`); see [`docs/trajectory-lexical-retrieval.md`](docs/trajectory-lexical-retrieval.md). RAG does **not** use BFF hybrid RRF or movement classification — only the lexical (+ optional generate-on-miss) path.
 
 **Request body — `TrajectoryRAGRequest`**
 
@@ -506,6 +436,675 @@ curl -s http://127.0.0.1:8000/trajectories/traj_eng_senior_swe_to_engineering_ma
 
 ---
 
+## Internal routes (`/internal/trajectory/*`)
+
+Node BFF / worker only. Every request requires:
+
+| Header | Value |
+|--------|--------|
+| `Content-Type` | `application/json` |
+| `X-Internal-Api-Key` | Must equal **`LYFTRR_INTERNAL_API_KEY`** in `apps/AI/.env` (same value as **`AI_INTERNAL_API_KEY`** in `apps/backend/.env`) |
+
+Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
+
+**Endpoints**
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/trajectory/generate-paths` | 3–4 path cards for selection UI |
+| `POST` | `/internal/trajectory/generate-milestones` | Full roadmap from catalog id |
+| `POST` | `/internal/trajectory/refine` | In-place roadmap adjustment |
+| `POST` | `/internal/trajectory/curate-focus` | Exactly 3 ranked focus actions only |
+| `POST` | `/internal/trajectory/scoped-recalc` | Recalculate one stage after an event |
+| `POST` | `/internal/trajectory/drift-regen` | Full regen with drift metadata |
+
+| HTTP | Meaning (all internal routes) |
+|------|-------------------------------|
+| `401` | Missing or wrong `X-Internal-Api-Key` |
+| `503` | `LYFTRR_INTERNAL_API_KEY` unset on the AI service |
+
+**Request body casing**
+
+- `profile` fields use **snake_case** (`current_role`, `target_role`, …).
+- Top-level BFF fields accept **camelCase** via Pydantic aliases:
+
+| camelCase (client) | Used on |
+|--------------------|---------|
+| `catalogTrajectoryId` | generate-milestones, drift-regen |
+| `refinementRequest`, `currentTrajectory` | refine |
+| `detailsCache` | curate-focus |
+| `currentStageNumber`, `trajectoryProgressPct`, `sessionsCount`, `estCompletionMonths` | curate-focus `pace` |
+| `stageNumber`, `stageName` | scoped-recalc `scope` |
+| `eventContext`, `milestoneName`, `skillName`, `sessionId` | scoped-recalc |
+| `detailsCachePatch` | scoped-recalc response |
+| `driftContext`, `sinceGeneratedAt`, `sessionsSinceLastRun`, `milestonesCompleted`, `skillsAcquired`, `stageDeltas`, `trajectoryProgressPct` | drift-regen |
+
+**Focus action curation** (generate-milestones, refine, curate-focus, scoped-recalc, drift-regen)
+
+`detailsCache.thisWeekActions` is always **exactly 3** items: `{ action, stageName, stageNumber }` (action text max **200** chars).
+
+Ranking is deterministic (no LLM on the default path):
+
+1. Collect candidates from **open** milestones (`status` not `done` / `completed`).
+2. Prefer `recommendedActions[0]`, else milestone `name`.
+3. Score by stage proximity to `pace.currentStageNumber`, `in_progress` > `not_started`, and whether the user is behind/ahead of `pace.trajectoryProgressPct`.
+4. Dedupe by action text; fill remaining slots with safe stage-aware fallbacks.
+
+Pass milestone `status` on `stages[].milestones[]` when the Node worker has progress data.
+
+**Structured errors** (scoped-recalc, drift-regen)
+
+Fatal errors return **422** (or **404** for missing catalog). Transient LLM/provider failures return **503** with `retryable: true`.
+
+| `errorCode` | HTTP | `retryable` | When |
+|-------------|------|-------------|------|
+| `INVALID_SCOPE` | 422 | false | scoped-recalc: no stage matched `scope` |
+| `TRAJECTORY_EMPTY` | 422 | false | scoped-recalc: `currentTrajectory.stages` missing/empty |
+| `INVALID_CATALOG_ID` | 422 | false | drift-regen: empty `catalogTrajectoryId` |
+| `CATALOG_NOT_FOUND` | 404 | false | drift-regen: unknown catalog id |
+| `LLM_UNAVAILABLE` | 503 | true | LLM timeout/rate-limit after retries |
+
+Envelope:
+
+```json
+{
+  "detail": {
+    "errorCode": "INVALID_SCOPE",
+    "retryable": false,
+    "message": "No stage matched the provided scope"
+  }
+}
+```
+
+---
+
+## `POST /internal/trajectory/generate-paths`
+
+Return **3–4 path cards** for onboarding / trajectory selection UI. Retrieval pipeline:
+
+1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (alias expansion).
+2. Classify movement → infer `transition_type` filter for catalog candidates.
+3. Lexical search (`fetch_trajectory_search`) + optional dense ANN + optional SPLADE sparse leg.
+4. **RRF merge** (`RETRIEVAL_RRF_K`, per-leg weights) → re-rank with profile-aware scoring.
+5. **Retrieval gate**: if retrieval is empty, target role is unknown in taxonomy, or top hit is below **`TRAJECTORY_BFF_MIN_RANK`** / **`TRAJECTORY_BFF_MIN_PROFILE_FIT`**, optional LLM catalog fallback (`TRAJECTORY_BFF_LLM_FALLBACK`).
+
+Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: true`**.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | See **`ProfileSnapshot`** below |
+
+**`ProfileSnapshot`** (all fields optional except typical product usage of roles):
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `current_role` | string | `""` | Resolved through taxonomy aliases (e.g. `SDE-1` → IC level) |
+| `target_role` | string | `""` | Target role title |
+| `years_experience` | int | `0` | Used in profile scoring |
+| `skills` | string[] | `[]` | Drives `skillGapCount` on path cards |
+| `industry` | string | `""` | Substring match on catalog `industry` |
+| `career_ambition` | string \| null | null | Included in search query shaping |
+| `target_timeline` | string \| null | null | Included in search query shaping |
+
+**200 — response body**
+
+```json
+{
+  "paths": [
+    {
+      "pathName": "Senior Software Engineer to Staff Engineer",
+      "matchScorePct": 100,
+      "isBestMatch": true,
+      "roiIndicator": "2.3x",
+      "salaryLpa": "28-50",
+      "timelineLabel": "3-5 years",
+      "skillGapCount": 5,
+      "effortLevel": "high",
+      "whyThisPath": "A 3-5 year deep technical leadership journey in technology",
+      "isSelected": false,
+      "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer"
+    }
+  ]
+}
+```
+
+**Path card fields**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `pathName` | string | Display title (≤120 chars) |
+| `matchScorePct` | int | 0–100 profile-aware match score |
+| `isBestMatch` | bool | `true` for the top-ranked card only |
+| `roiIndicator` | string | From catalog `roi_summary.salary_growth_multiplier`, e.g. `"2.3x"`, or `"—"` |
+| `salaryLpa` | string | LPA range string derived from catalog salary tiers |
+| `timelineLabel` | string | Human-readable duration, e.g. `"3-5 years"` |
+| `skillGapCount` | int | Estimated missing target-role skills vs `profile.skills` |
+| `effortLevel` | string | `"low"` \| `"medium"` \| `"high"` \| `"very_high"` (from catalog `difficulty`) |
+| `whyThisPath` | string | Subtitle or generated rationale |
+| `isSelected` | bool | Always `false` from AI (UI sets on selection) |
+| `catalogTrajectoryId` | string | `career_trajectories.trajectory_id` — pass to **generate-milestones** |
+
+When the catalog is empty/unreadable, stub cards may omit **`catalogTrajectoryId`**.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "SDE-1",
+      "target_role": "Staff Engineer",
+      "years_experience": 2,
+      "skills": ["Python"],
+      "industry": "Technology"
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/generate-milestones`
+
+Map a selected catalog trajectory into the **roadmap UI shape** (`stages` + `detailsCache`). Does not call the LLM. Applies **focus action curation** so `detailsCache.thisWeekActions` always contains exactly **3** ranked items.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `catalogTrajectoryId` | string | yes | Primary key from path card or `GET /trajectories/search` |
+| `profile` | object | yes | Same **`ProfileSnapshot`** as generate-paths (drives skill gaps / this-week actions) |
+
+**200 — response body**
+
+```json
+{
+  "stages": [
+    {
+      "number": 1,
+      "name": "Own a Domain and Build Technical Depth",
+      "timelineLabel": "12–18 months",
+      "milestones": [
+        {
+          "sortOrder": 1,
+          "name": "Author and drive adoption of at least 2 technical design documents (RFCs)...",
+          "description": "Published RFCs with review comments and implementation links",
+          "rationale": "Become the recognized technical authority in one specific domain...",
+          "recommendedActions": [
+            "Complete Designing Data-Intensive Applications...",
+            "Write one RFC per quarter for your team..."
+          ],
+          "careerValueInr": 220000
+        }
+      ],
+      "skills": [{ "name": "Distributed Systems Design" }]
+    }
+  ],
+  "detailsCache": {
+    "skillGaps": [{ "name": "System Design", "criticality": "critical" }],
+    "yearByYear": [{ "label": "Stage 1", "salaryLpa": "22-28", "growthPct": 15 }],
+    "skillProgress": [{ "skill": "Distributed Systems Design", "acquiredPct": 42, "etaLabel": "~4 months" }],
+    "thisWeekActions": [
+      { "action": "Write one RFC per quarter for your team...", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 },
+      { "action": "Complete Designing Data-Intensive Applications...", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 },
+      { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Own a Domain and Build Technical Depth", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**`stages[]`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `number` | int | Stage order (from catalog `stage_number`) |
+| `name` | string | Stage title |
+| `timelineLabel` | string | Duration label, e.g. `"12–18 months"` |
+| `milestones` | array | Up to 8 milestone objects per stage |
+| `skills` | array | `{ "name": string }` items to acquire in this stage |
+
+**`milestones[]`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `sortOrder` | int | 1-based order within the stage |
+| `name` | string | Milestone title |
+| `description` | string | Evidence / detail text |
+| `rationale` | string | Stage objective excerpt |
+| `recommendedActions` | string[] | Action hints from catalog `skills_to_acquire` |
+| `careerValueInr` | int | INR career-value estimate from salary tier medians |
+
+**`detailsCache`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `skillGaps` | array | Target-role skills missing from `profile.skills`; `{ name, criticality }` where criticality is `"critical"` \| `"important"` |
+| `yearByYear` | array | `{ label, salaryLpa, growthPct }` salary progression rows |
+| `skillProgress` | array | `{ skill, acquiredPct, etaLabel }` progress hints |
+| `thisWeekActions` | array | Exactly **3** curated `{ action, stageName, stageNumber }` focus actions ranked from open milestones and pace context |
+
+**404** — `{"detail":"Catalog trajectory not found"}` when `catalogTrajectoryId` is unknown.
+
+**422** — invalid body (missing `catalogTrajectoryId`).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/generate-milestones" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer",
+    "profile": {
+      "current_role": "SDE-1",
+      "target_role": "Staff Engineer",
+      "years_experience": 2,
+      "skills": ["Python"],
+      "industry": "Technology"
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/refine`
+
+Deterministic reorder/timeline/skill-priority edits, then LLM enrichment (with offline fallback) for **new stages** and **free-text** requests. **Does not** generate new path cards. Response shape matches **generate-milestones**, including exactly **3** re-curated `thisWeekActions` after enrichment.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | Same **`ProfileSnapshot`** (logged; refinement is driven by other fields) |
+| `refinementRequest` | object | yes | Constraints to apply (all sub-fields optional) |
+| `currentTrajectory` | object | yes | Prior generate-milestones output (at minimum `stages`; usually includes `detailsCache`) |
+
+**`refinementRequest`**
+
+| Field | Type | Effect |
+|-------|------|--------|
+| `freeTextRequest` | string | Interprets intent: adds milestones/skills to relevant stage(s), may update `skillGaps`, then re-curates exactly **3** focus actions |
+| `timelineMonths` | int | Rewrites each stage `timelineLabel` to equal blocks totaling ~N months |
+| `stageOrder` | string[] | Reorders `stages` by matching `name` (case-insensitive) |
+| `skillPriorities` | array | `{ skill, priority }` — skills with `priority: "priority"` sort first within each stage |
+
+**200 — response body**
+
+Same shape as **generate-milestones**: `{ "stages": [...], "detailsCache": {...} }`.
+
+```json
+{
+  "stages": [
+    {
+      "number": 1,
+      "name": "Foundation",
+      "timelineLabel": "~6 mo blocks (~18 mo total)",
+      "milestones": [],
+      "skills": [{ "name": "Communication" }]
+    }
+  ],
+  "detailsCache": {
+    "skillGaps": [],
+    "yearByYear": [],
+    "skillProgress": [],
+    "thisWeekActions": [
+      { "action": "Prioritize stakeholder communication this month", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Block focus time for your top milestone in Foundation", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Discuss next steps toward Engineering Manager with your manager", "stageName": "Foundation", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**422** — invalid body shape.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/refine" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Engineering Manager",
+      "years_experience": 8,
+      "skills": ["Python"],
+      "industry": "Information Technology"
+    },
+    "refinementRequest": {
+      "freeTextRequest": "Prioritize stakeholder communication this month",
+      "timelineMonths": 18,
+      "stageOrder": ["Foundation", "Growth"],
+      "skillPriorities": [{ "skill": "Communication", "priority": "priority" }]
+    },
+    "currentTrajectory": {
+      "stages": [
+        { "number": 1, "name": "Growth", "timelineLabel": "6m", "milestones": [], "skills": [] },
+        { "number": 2, "name": "Foundation", "timelineLabel": "6m", "milestones": [], "skills": [] }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/curate-focus`
+
+Return exactly **3** ranked focus actions for the current trajectory state **without** regenerating milestones. Use when the Node worker needs to refresh focus actions after progress events without calling generate-milestones or refine.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `stages` | array | yes | Current roadmap stages; milestones may include `status` |
+| `detailsCache` | object | no | Existing cache; optional seed `thisWeekActions` are deduped then re-ranked |
+| `pace` | object | no | Progress context for ranking (see below) |
+
+**`pace`**
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `currentStageNumber` | int | `1` | Stage the user is working in |
+| `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
+| `sessionsCount` | int | `0` | Completed sessions (logged; ranking uses progress %) |
+| `estCompletionMonths` | int \| null | null | Optional ETA hint |
+
+**200 — response body**
+
+```json
+{
+  "thisWeekActions": [
+    { "action": "Finish stakeholder review", "stageName": "Foundation", "stageNumber": 1 },
+    { "action": "Draft growth plan", "stageName": "Growth", "stageNumber": 2 },
+    { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Foundation", "stageNumber": 1 }
+  ]
+}
+```
+
+**`thisWeekActions[]`** — always length **3**; see **Focus action curation** above.
+
+**422** — invalid body (e.g. malformed `pace` values).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/curate-focus" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5,
+      "skills": ["Python"],
+      "industry": "Technology"
+    },
+    "stages": [
+      {
+        "number": 1,
+        "name": "Foundation",
+        "milestones": [
+          {
+            "name": "Ship RFC",
+            "status": "in_progress",
+            "recommendedActions": ["Finish stakeholder review"]
+          }
+        ],
+        "skills": []
+      }
+    ],
+    "pace": {
+      "currentStageNumber": 1,
+      "trajectoryProgressPct": 12.5,
+      "sessionsCount": 2
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/scoped-recalc`
+
+Recalculate **one stage/section** after a user event (Type 2). Returns only the updated stage plus a `detailsCachePatch` — sibling stages are **not** returned and must not be overwritten by the caller.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `scope` | object | yes | Exactly one of `stageNumber` or `stageName` (case-insensitive name match) |
+| `trigger` | string | no | `milestone_done` \| `skill_acquired` \| `session_completed` \| `manual` (default) |
+| `currentTrajectory` | object | yes | Prior generate-milestones/refine payload (`stages`, `detailsCache`) |
+| `eventContext` | object | no | Event metadata for the trigger |
+
+**`scope`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `stageNumber` | int | 1-based stage number |
+| `stageName` | string | Exact stage title match (case-insensitive) |
+
+**`eventContext`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `milestoneName` | string | Completed or targeted milestone (for `milestone_done`) |
+| `skillName` | string | Acquired skill (for `skill_acquired`) |
+| `sessionId` | string | Session reference (for `session_completed`) |
+
+**200 — response body**
+
+```json
+{
+  "stage": {
+    "number": 1,
+    "name": "Foundation",
+    "timelineLabel": "6m",
+    "milestones": [
+      {
+        "sortOrder": 1,
+        "name": "Build on: Completed item",
+        "description": "Follow-up actions after completing Completed item.",
+        "rationale": "Maintain momentum after milestone completion.",
+        "recommendedActions": [
+          "Document learnings from Completed item",
+          "Share outcomes with your manager"
+        ],
+        "careerValueInr": 400000
+      }
+    ],
+    "skills": [{ "name": "Python" }, { "name": "Execution & Delivery" }]
+  },
+  "detailsCachePatch": {
+    "thisWeekActions": [
+      { "action": "Document learnings from Completed item", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Share outcomes with your manager", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**Behavior**
+
+- Uses LLM when chat provider is configured; otherwise deterministic fallback (same helpers as refine).
+- Re-curates exactly **3** `thisWeekActions` into `detailsCachePatch` when focus actions change.
+- Backend merges `stage` into the matching row and applies `detailsCachePatch` to `details_cache` (not implemented in AI service).
+
+**422 / 503** — structured error envelope (see **Structured errors** above).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/scoped-recalc" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "profile": {
+      "current_role": "Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5,
+      "skills": ["Python"],
+      "industry": "Technology"
+    },
+    "scope": { "stageNumber": 1 },
+    "trigger": "milestone_done",
+    "eventContext": { "milestoneName": "Ship RFC" },
+    "currentTrajectory": {
+      "stages": [
+        {
+          "number": 1,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [
+            {
+              "sortOrder": 1,
+              "name": "Ship RFC",
+              "status": "done",
+              "recommendedActions": ["Document learnings"]
+            }
+          ],
+          "skills": [{ "name": "Python" }]
+        }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+---
+
+## `POST /internal/trajectory/drift-regen`
+
+Regenerate a **full milestones payload** using drift metadata since the last run (Type 3). Response shape matches **generate-milestones**. Backend owns merging milestone/skill **status** after regen; pass `status` on `currentTrajectory` so AI can preserve names for completed items.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `catalogTrajectoryId` | string | yes | Catalog trajectory primary key |
+| `profile` | object | yes | Same **`ProfileSnapshot`** |
+| `driftContext` | object | yes | Delta since last generation/regen |
+| `currentTrajectory` | object | yes | Current roadmap snapshot (`stages`, `detailsCache`) |
+
+**`driftContext`**
+
+| Field | Type | Default | Notes |
+|-------|------|---------|--------|
+| `sinceGeneratedAt` | string \| null | null | ISO timestamp of last generation |
+| `sessionsSinceLastRun` | int | `0` | Sessions completed since last regen |
+| `milestonesCompleted` | string[] | `[]` | Milestone names completed since last run |
+| `skillsAcquired` | string[] | `[]` | Skills marked acquired since last run |
+| `stageDeltas` | array | `[]` | Per-stage delta objects (see below) |
+| `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
+
+**`stageDeltas[]`**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `stageNumber` | int | Stage order |
+| `stageName` | string | Stage title |
+| `milestonesCompleted` | int | Count completed in this stage since last run |
+| `milestonesAdded` | int | Count added in this stage since last run |
+
+**200 — response body**
+
+Same shape as **generate-milestones**:
+
+```json
+{
+  "stages": [
+    {
+      "number": 1,
+      "name": "Foundation",
+      "timelineLabel": "6m",
+      "milestones": [
+        {
+          "sortOrder": 1,
+          "name": "Completed item",
+          "description": "Already done",
+          "rationale": "Prior progress retained",
+          "recommendedActions": ["Document learnings"],
+          "careerValueInr": 400000,
+          "status": "done"
+        },
+        {
+          "sortOrder": 2,
+          "name": "Next focus milestone",
+          "description": "Adjusted after drift regen",
+          "rationale": "Accounts for recent session activity",
+          "recommendedActions": ["Schedule deep work block"],
+          "careerValueInr": 400000
+        }
+      ],
+      "skills": [{ "name": "Python" }, { "name": "Leadership" }]
+    }
+  ],
+  "detailsCache": {
+    "skillGaps": [{ "name": "System Design", "criticality": "important" }],
+    "yearByYear": [],
+    "skillProgress": [],
+    "thisWeekActions": [
+      { "action": "Schedule deep work block", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Document learnings", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
+    ]
+  }
+}
+```
+
+**Fallback policy**
+
+1. Try LLM drift-aware regen when chat provider is configured (`llm_chat_provider` not `mock`).
+2. On LLM failure, malformed JSON, or mock provider → catalog **`generate-milestones`** mapping for `catalogTrajectoryId`.
+3. Merge `status` / `_prevStatus` from `currentTrajectory` onto matching milestone names.
+4. Always re-curate exactly **3** `thisWeekActions` before returning.
+
+**404 / 422 / 503** — structured error envelope (see **Structured errors** above).
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/drift-regen" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 8,
+      "skills": ["Python", "System Design"],
+      "industry": "Technology"
+    },
+    "driftContext": {
+      "sinceGeneratedAt": "2026-01-01T00:00:00Z",
+      "sessionsSinceLastRun": 2,
+      "milestonesCompleted": ["Ship RFC"],
+      "skillsAcquired": ["Leadership"],
+      "trajectoryProgressPct": 35.0,
+      "stageDeltas": [
+        {
+          "stageNumber": 1,
+          "stageName": "Foundation",
+          "milestonesCompleted": 1,
+          "milestonesAdded": 0
+        }
+      ]
+    },
+    "currentTrajectory": {
+      "stages": [
+        {
+          "number": 1,
+          "name": "Foundation",
+          "timelineLabel": "6m",
+          "milestones": [
+            { "sortOrder": 1, "name": "Ship RFC", "status": "done" }
+          ],
+          "skills": [{ "name": "Python" }]
+        }
+      ],
+      "detailsCache": {}
+    }
+  }' | jq .
+```
+
+---
+
 ## Deduped on-demand rows
 
 If lexical retrieval returns nothing, the service may **generate** a trajectory and persist it. The same **normalized** question reuses the row via **`document.rag_query_fingerprint`** (see `normalize_rag_query_fingerprint` in code).
@@ -514,4 +1113,22 @@ If lexical retrieval returns nothing, the service may **generate** a trajectory 
 
 ## Related environment variables
 
-See **`apps/AI/.env.example`**: `TRAJECTORY_RAG_MIN_RANK`, `RAG_TOON_TOKEN_STATS`, embedding/chat providers, GCP / Vertex, etc.
+See **`apps/AI/.env.example`** for full list. Key flags for **product path retrieval** (BFF) vs **RAG**:
+
+| Variable | Default | Scope | Purpose |
+|----------|---------|-------|---------|
+| `TAXONOMY_SOURCE` | `postgres` | BFF + RAG query expansion | `postgres` (migration `006_role_taxonomy.sql`) or `json` (`taxonomy/v1/taxonomy.json`) |
+| `TAXONOMY_JSON_PATH` | *(auto)* | Taxonomy loader | Override path to taxonomy JSON when `TAXONOMY_SOURCE=json` |
+| `RETRIEVAL_RRF_K` | `60` | BFF only | RRF constant when merging lexical + dense (+ optional SPLADE) ranked lists |
+| `LEXICAL_RRF_WEIGHT` / `DENSE_RRF_WEIGHT` / `SPLADE_RRF_WEIGHT` | `1.0` each | BFF hybrid | Per-leg weight in RRF merge (`hybrid.rrf` log event) |
+| `TRAJECTORY_BFF_MIN_RANK` | `40` | BFF only | Min retrieval score (0–100); LLM fallback when top hit is below |
+| `TRAJECTORY_BFF_MIN_PROFILE_FIT` | `60` | BFF only | Min profile-fit score (0–100); LLM fallback when top hit is below |
+| `TRAJECTORY_BFF_FALLBACK_ON_UNKNOWN_TARGET` | `true` | BFF only | LLM fallback when `target_role` does not resolve in role taxonomy |
+| `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when gate fails; also enables milestone LLM fallback |
+| `TRAJECTORY_RAG_MIN_RANK` | `0` | RAG only | Same rank gate semantics for `/trajectories/rag` (lexical-only retrieval) |
+| `SPLADE_ENABLED` | `false` | BFF (T5) | Third sparse leg; requires migration `007_*` and `torch` at runtime |
+| `SPLADE_MODEL` / `SPLADE_TOP_K` | see `.env.example` | BFF (T5) | SPLADE encoder model and sparse vector truncation |
+
+**Movement classification** (vertical / horizontal / lateral / unknown) is automatic from resolved profile roles — no env flag. Structured log events: `taxonomy.lookup`, `movement.classified`, `hybrid.rrf`, `bff.fallback_gate`, `bff.llm_fallback`, `bff.milestones.fallback`.
+
+Other common vars: `TRAJECTORY_RAG_MIN_RANK`, `RAG_TOON_TOKEN_STATS`, embedding/chat providers, GCP / Vertex, Redis/Celery for background RAG jobs.

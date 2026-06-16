@@ -6,9 +6,21 @@ import json
 import re
 import uuid
 from datetime import date
-from typing import Any, List
+from typing import Any, List, Optional, TYPE_CHECKING
 
 from ..llm.base import ChatProvider
+
+if TYPE_CHECKING:
+    from .trajectory_catalog_fallback import ProfileFallbackContext
+
+ALLOWED_TRANSITION_TYPES = frozenset(
+    {
+        "vertical_growth",
+        "horizontal_pivot",
+        "ic_to_management",
+        "company_type_switch",
+    }
+)
 
 _GEN_SYSTEM = """You author Lyftrr career trajectory catalog entries (JSON v2.0).
 The object must match the same schema as seeded catalog items: include at minimum:
@@ -71,6 +83,9 @@ def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any
         raise ValueError("target_role.title required")
     if not doc.get("title"):
         doc["title"] = f"{sr['title']} to {tr['title']}"
+    tt = (doc.get("transition_type") or "").strip()
+    if tt and tt not in ALLOWED_TRANSITION_TYPES:
+        doc["transition_type"] = "horizontal_pivot"
     stages = doc.get("stages")
     if not isinstance(stages, list) or len(stages) < 1:
         raise ValueError("stages must be a non-empty array")
@@ -90,6 +105,53 @@ async def generate_trajectory_document(user_question: str, chat: ChatProvider) -
             "role": "user",
             "content": f"Build one trajectory JSON for this request:\n{user_question.strip()}",
         },
+    ]
+    text = await chat.complete(messages, temperature=0.35)
+    raw = _extract_json_object(text)
+    tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
+    return _finalize_document(raw, tid)
+
+
+def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
+    lines = [
+        "Build one trajectory JSON for this user profile:",
+        f"- Current role: {ctx.current_role or 'unknown'}",
+        f"- Target role: {ctx.target_role or 'unknown'}",
+        f"- Industry: {ctx.industry or 'Technology'}",
+    ]
+    if ctx.career_ambition:
+        lines.append(f"- Career ambition: {ctx.career_ambition}")
+    if ctx.movement is not None:
+        lines.append(f"- Movement class: {ctx.movement.value}")
+    if ctx.start_level_id:
+        lines.append(f"- Start level id (taxonomy): {ctx.start_level_id}")
+    if ctx.target_level_id:
+        lines.append(f"- Target level id (taxonomy): {ctx.target_level_id}")
+    if ctx.near_miss_titles:
+        lines.append(
+            "- Near-miss catalog paths (for differentiation): "
+            + "; ".join(ctx.near_miss_titles[:6])
+        )
+    lines.append(
+        "Set transition_type to one of: vertical_growth, horizontal_pivot, "
+        "ic_to_management, company_type_switch."
+    )
+    return "\n".join(lines)
+
+
+async def generate_trajectory_from_profile(
+    user_question: str,
+    chat: ChatProvider,
+    *,
+    profile_ctx: "ProfileFallbackContext",
+) -> dict[str, Any]:
+    """Generate catalog JSON from structured profile context (BFF product fallback)."""
+    prompt = _profile_prompt(profile_ctx)
+    if user_question.strip():
+        prompt = f"{prompt}\n\nAdditional context:\n{user_question.strip()}"
+    messages: List[dict] = [
+        {"role": "system", "content": _GEN_SYSTEM},
+        {"role": "user", "content": prompt},
     ]
     text = await chat.complete(messages, temperature=0.35)
     raw = _extract_json_object(text)

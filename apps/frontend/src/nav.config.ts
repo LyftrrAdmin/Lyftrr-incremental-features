@@ -35,21 +35,24 @@ export function validateNavConfig(config: NavConfig): void {
   }
 }
 
+// Hrefs must point at routes that exist — this config is consumed by
+// DashboardSidebar. /dashboardrise and /dashboardprofile are interim names:
+// when the wired /rise and /profile pages migrate into the dashboard shell,
+// these hrefs revert to /rise and /profile and the duplicates are deleted.
+// Sessions returns in P3 when the /sessions route ships.
 export const navConfig: NavConfig = {
   sidebar: [
-    { id: 'home',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['all'] },
-    { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: '/rise',    roles: ['riser', 'both'] },
-    { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/rise',    roles: ['lifter', 'both'] },
-    { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect', roles: ['all'] },
-    { id: 'sessions',icon: 'Calendar',label: 'Sessions',href: '/sessions',roles: ['all'] },
-    { id: 'profile', icon: 'User',    label: 'Profile', href: '/profile', roles: ['all'] },
-    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings',roles: ['all'] },
+    { id: 'home',    icon: 'Home',    label: 'Home',    href: '/dashboard',        roles: ['all'] },
+    { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: '/dashboardrise',    roles: ['riser', 'both'] },
+    { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/rise',             roles: ['lifter', 'both'] },
+    { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect',          roles: ['all'] },
+    { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboardprofile', roles: ['all'] },
+    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings',         roles: ['all'] },
   ],
   bottomNav: [
-    { id: 'home-m',    icon: 'Home',     label: 'Home',    href: '/home',    roles: ['all'] },
-    { id: 'rise-m',    icon: 'TrendingUp',label:'Rise',    href: '/rise',    roles: ['riser', 'both'] },
-    { id: 'connect-m', icon: 'Users',    label: 'Connect', href: '/connect', roles: ['all'] },
-    { id: 'sessions-m',icon: 'Calendar', label: 'Sessions',href: '/sessions',roles: ['all'] },
-    { id: 'profile-m', icon: 'User',     label: 'Profile', href: '/profile', roles: ['all'] },
+    { id: 'home-m',    icon: 'Home',     label: 'Home',    href: '/dashboard',        roles: ['all'] },
+    { id: 'rise-m',    icon: 'TrendingUp',label:'Rise',    href: '/dashboardrise',    roles: ['riser', 'both'] },
+    { id: 'connect-m', icon: 'Users',    label: 'Connect', href: '/connect',          roles: ['all'] },
+    { id: 'profile-m', icon: 'User',     label: 'Profile', href: '/dashboardprofile', roles: ['all'] },
   ],
 };

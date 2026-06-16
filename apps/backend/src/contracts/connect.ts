@@ -1,0 +1,91 @@
+import { z } from 'zod';
+
+export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
+
+/** Treat blank / whitespace-only query strings as "not provided" rather than a 400. */
+const blankToUndefined = (v: unknown) =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
+export const liftersQuerySchema = z.object({
+  page:       z.coerce.number().int().min(1).default(1),
+  limit:      z.coerce.number().int().min(1).max(50).default(20),
+  industry:   z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+  experience: z.enum(EXPERIENCE_BANDS).optional(),
+  price_min:  z.coerce.number().int().min(0).optional(),
+  price_max:  z.coerce.number().int().min(0).optional(),
+  // Free-text keyword search (FR-003). Tokenized on whitespace; each token must
+  // match name, role, company, or an expertise tag (token-AND). This is the
+  // deterministic literal-text filter — AI relevance ranking is a separate layer.
+  // A blank/whitespace-only value is ignored (cleared search box), not rejected.
+  q:          z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+});
+
+export const lifterPriceSchema = z.object({
+  min_inr: z.number().int().nonnegative(),
+  max_inr: z.number().int().nonnegative(),
+});
+
+export const lifterCardSchema = z.object({
+  lifter_id: z.string().uuid(),
+  name: z.string(),
+  title: z.string(),
+  years_experience: z.enum(EXPERIENCE_BANDS).nullable(),
+  expertise_tags: z.array(z.string()),
+  rating: z.number().min(1).max(5).nullable(),
+  review_count: z.number().int().nonnegative(),
+  price: lifterPriceSchema.nullable(),
+  photo_url: z.string().nullable(),
+  bookable: z.boolean(),
+  match_score: z.null(),
+});
+
+export const liftersResponseSchema = z.object({
+  lifters: z.array(lifterCardSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().min(1),
+  limit: z.number().int().min(1),
+});
+
+export type LiftersQuery = z.infer<typeof liftersQuerySchema>;
+export type LifterCard = z.infer<typeof lifterCardSchema>;
+export type LiftersResponse = z.infer<typeof liftersResponseSchema>;
+
+// ─── Lifter full profile ──────────────────────────────────────────────────────
+
+export const certificationSchema = z.object({
+  name:   z.string(),
+  issuer: z.string().optional(),
+  year:   z.number().int().optional(),
+});
+
+export const serviceOfferingSchema = z.object({
+  id:               z.string().uuid(),
+  title:            z.string(),
+  category:         z.string(),
+  duration_minutes: z.number().int(),
+  price_inr:        z.number().int(),
+  description:      z.string(),
+  delivery_format:  z.string(),
+});
+
+export const lifterProfileSchema = z.object({
+  lifter_id:        z.string().uuid(),
+  name:             z.string(),
+  photo_url:        z.string().nullable(),
+  title:            z.string(),
+  bio:              z.string().nullable(),
+  linkedin_url:     z.string().nullable(),
+  industry:         z.string().nullable(),
+  years_experience: z.enum(EXPERIENCE_BANDS).nullable(),
+  expertise_tags:   z.array(z.string()),
+  key_achievements: z.string().nullable(),
+  certifications:   z.array(certificationSchema),
+  verified:         z.boolean(),
+  session_count:    z.number().int().nonnegative(),
+  rating:           z.number().min(1).max(5).nullable(),
+  review_count:     z.number().int().nonnegative(),
+  bookable:         z.boolean(),
+  offerings:        z.array(serviceOfferingSchema),
+});
+
+export type LifterProfile = z.infer<typeof lifterProfileSchema>;

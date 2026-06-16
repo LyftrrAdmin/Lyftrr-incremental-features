@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
@@ -51,9 +51,12 @@ export default function TrajectoryRefinePage() {
   const [toast, setToast] = useState<ToastState>(null);
 
   const [freeText, setFreeText] = useState('');
-  const [timelineMonths, setTimelineMonths] = useState(24);
+  const [timelineMonths, setTimelineMonths] = useState(60);
   const [stages, setStages] = useState<StageItem[]>([]);
   const [skillPriorities, setSkillPriorities] = useState<SkillPriority[]>([]);
+  const [diff, setDiff] = useState<{ added: string[]; removed: string[] } | null>(null);
+  // Snapshot of stages at page load — used for diff so user edits don't pollute the comparison
+  const originalStageNames = useRef<string[]>([]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -80,6 +83,7 @@ export default function TrajectoryRefinePage() {
           setUserPlan(data.userPlan ?? 'discover');
           const initialStages = data.trajectory.stages ?? [];
           setStages(initialStages);
+          originalStageNames.current = initialStages.map(s => s.name);
           const allSkills: SkillPriority[] = [];
           for (const s of initialStages) {
             for (const sk of s.skills ?? []) {
@@ -113,6 +117,29 @@ export default function TrajectoryRefinePage() {
     setTimeout(() => setToast(null), 3000);
   }
 
+  const dragIndex = useRef<number | null>(null);
+
+  function onDragStart(index: number) {
+    dragIndex.current = index;
+  }
+
+  function onDragOver(e: React.DragEvent, index: number) {
+    e.preventDefault();
+    const from = dragIndex.current;
+    if (from === null || from === index) return;
+    setStages(prev => {
+      const next = [...prev];
+      const [item] = next.splice(from, 1);
+      next.splice(index, 0, item!);
+      return next;
+    });
+    dragIndex.current = index;
+  }
+
+  function onDragEnd() {
+    dragIndex.current = null;
+  }
+
   function moveStageUp(index: number) {
     if (index === 0) return;
     setStages(prev => {
@@ -135,6 +162,25 @@ export default function TrajectoryRefinePage() {
     });
   }
 
+  function deleteStage(index: number) {
+    setStages(prev => {
+      if (prev.length <= 2) return prev;
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
+  const [newStageName, setNewStageName] = useState('');
+
+  function addCustomStage() {
+    const name = newStageName.trim();
+    if (!name) return;
+    setStages(prev => [
+      ...prev,
+      { id: `custom-${Date.now()}`, number: prev.length + 1, name, skills: [] },
+    ]);
+    setNewStageName('');
+  }
+
   function toggleSkillPriority(skill: string) {
     setSkillPriorities(prev =>
       prev.map(p =>
@@ -145,8 +191,32 @@ export default function TrajectoryRefinePage() {
     );
   }
 
-  async function submitRefine(acceptAndGenerate: boolean) {
+  async function pollUntilComplete(token: string): Promise<boolean> {
+    const maxAttempts = 30;
+    for (let i = 0; i < maxAttempts; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      try {
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { status: string };
+          if (data.status === 'complete') return true;
+          if (data.status === 'failed') return false;
+        }
+      } catch {
+        // network hiccup — keep polling
+      }
+    }
+    return false;
+  }
+
+  async function submitRefine() {
     if (!refinementStatus?.canRefine) return;
+    if (stages.length < 2) {
+      showToast('At least 2 stages are required.', 'error');
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -154,7 +224,7 @@ export default function TrajectoryRefinePage() {
       const body: Record<string, unknown> = {
         freeTextRequest: freeText.trim() || undefined,
         timelineMonths,
-        stageOrder: stages.map(s => s.id),
+        stageOrder: stages.map(s => s.name),
         skillPriorities,
         resetToOriginal: false,
       };
@@ -172,12 +242,36 @@ export default function TrajectoryRefinePage() {
         return;
       }
 
-      if (acceptAndGenerate) {
-        router.push('/trajectory/summary');
-      } else {
-        showToast('Changes queued', 'success');
+      // Job is enqueued — poll until trajectory generation is complete
+      const ok = await pollUntilComplete(token ?? '');
+      if (!ok) {
+        showToast('Generation timed out. Please check back shortly.', 'error');
         setSubmitting(false);
+        return;
       }
+
+      // Fetch updated trajectory and compute stage diff before navigating
+      try {
+        const newRes = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (newRes.ok) {
+          const newData = (await newRes.json()) as TrajectoryResponse;
+          const oldNames = new Set(originalStageNames.current);
+          const newNames = new Set(newData.trajectory.stages.map(s => s.name));
+          const added = newData.trajectory.stages.map(s => s.name).filter(n => !oldNames.has(n));
+          const removed = originalStageNames.current.filter(n => !newNames.has(n));
+          if (added.length > 0 || removed.length > 0) {
+            setDiff({ added, removed });
+            setSubmitting(false);
+            return; // Show diff banner first; user clicks "Continue" to navigate
+          }
+        }
+      } catch {
+        // diff is optional — proceed to navigate even if it fails
+      }
+
+      router.push('/trajectory/summary');
     } catch {
       showToast('Could not reach the server.', 'error');
       setSubmitting(false);
@@ -266,32 +360,40 @@ export default function TrajectoryRefinePage() {
               <div className="flex items-center gap-4">
                 <input
                   type="range"
-                  min={12}
-                  max={60}
+                  min={36}
+                  max={120}
                   step={6}
                   value={timelineMonths}
                   onChange={e => setTimelineMonths(Number(e.target.value))}
                   className="flex-1 accent-cyan-400"
                 />
                 <span className="text-sm font-semibold text-accent-cyan w-20 text-right">
-                  {timelineMonths >= 12 ? `${Math.round(timelineMonths / 12)} year${timelineMonths >= 24 ? 's' : ''}` : `${timelineMonths} mo`}
+                  {Math.round(timelineMonths / 12)} years
                 </span>
               </div>
               <div className="flex justify-between text-[10px] text-zinc-600 mt-1">
-                <span>1 year</span>
-                <span>5 years</span>
+                <span>3 years</span>
+                <span>10 years</span>
               </div>
             </div>
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-bold text-white mb-3">Stage Order</h2>
-              <p className="text-[10px] text-zinc-600 mb-3">Drag to reorder</p>
-              <ul className="space-y-2">
+              <h2 className="text-sm font-bold text-white mb-1">Stage Order</h2>
+              <p className="text-[10px] text-zinc-500 mb-3">Reorder, delete (min 2), or add custom stages</p>
+              <ul className="space-y-2 mb-4">
                 {stages.map((stage, i) => (
-                  <li key={stage.id} className="flex items-center gap-3 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2">
+                  <li
+                    key={stage.id}
+                    draggable
+                    onDragStart={() => onDragStart(i)}
+                    onDragOver={e => onDragOver(e, i)}
+                    onDragEnd={onDragEnd}
+                    className="flex items-center gap-3 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 cursor-grab active:cursor-grabbing active:opacity-60 transition-opacity"
+                  >
+                    <span className="text-zinc-600 text-sm select-none">⠿</span>
                     <span className="text-xs font-bold text-zinc-500 w-4">{i + 1}</span>
-                    <span className="text-sm text-zinc-300 flex-1">{stage.name}</span>
-                    <div className="flex gap-1">
+                    <span className="text-sm text-zinc-300 flex-1 select-none">{stage.name}</span>
+                    <div className="flex gap-1 items-center">
                       <button
                         onClick={() => moveStageUp(i)}
                         disabled={i === 0}
@@ -306,10 +408,35 @@ export default function TrajectoryRefinePage() {
                       >
                         ↓
                       </button>
+                      <button
+                        onClick={() => deleteStage(i)}
+                        disabled={stages.length <= 2}
+                        title={stages.length <= 2 ? 'Minimum 2 stages required' : 'Remove stage'}
+                        className="text-zinc-600 hover:text-red-400 disabled:opacity-20 text-xs px-1 ml-1"
+                      >
+                        ✕
+                      </button>
                     </div>
                   </li>
                 ))}
               </ul>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newStageName}
+                  onChange={e => setNewStageName(e.target.value.slice(0, 60))}
+                  onKeyDown={e => e.key === 'Enter' && addCustomStage()}
+                  placeholder="Add custom stage…"
+                  className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-cyan"
+                />
+                <button
+                  onClick={addCustomStage}
+                  disabled={!newStageName.trim()}
+                  className="px-3 py-2 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-30 text-white text-xs font-semibold rounded-lg"
+                >
+                  + Add
+                </button>
+              </div>
             </div>
 
             {skillPriorities.length > 0 && (
@@ -336,22 +463,60 @@ export default function TrajectoryRefinePage() {
               </div>
             )}
 
+            {diff && (
+              <div className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-widest text-white">Changes from refinement</p>
+                {diff.added.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-green-400 uppercase tracking-wider mb-1">Stages added</p>
+                    <ul className="space-y-1">
+                      {diff.added.map(n => (
+                        <li key={n} className="text-xs text-green-300 flex items-center gap-2">
+                          <span className="text-green-500">+</span>{n}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {diff.removed.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-red-400 uppercase tracking-wider mb-1">Stages removed</p>
+                    <ul className="space-y-1">
+                      {diff.removed.map(n => (
+                        <li key={n} className="text-xs text-red-300 flex items-center gap-2">
+                          <span className="text-red-500">−</span>{n}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <button
+                  onClick={() => router.push('/trajectory/summary')}
+                  className="w-full py-2.5 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm mt-2"
+                >
+                  View Updated Roadmap →
+                </button>
+              </div>
+            )}
+
+            {!diff && (
             <div className="flex gap-3">
               <button
-                onClick={() => void submitRefine(false)}
-                disabled={!canRefine || submitting}
+                onClick={() => router.back()}
+                disabled={submitting}
                 className="flex-1 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500 text-sm font-semibold disabled:opacity-40"
               >
-                Apply Changes
+                Cancel
               </button>
               <button
-                onClick={() => void submitRefine(true)}
+                onClick={() => void submitRefine()}
                 disabled={!canRefine || submitting}
                 className="flex-1 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm disabled:opacity-40"
               >
-                Accept and Generate Roadmap
+                Refine &amp; Generate
               </button>
             </div>
+            )}
           </div>
 
           <div className="lg:w-1/3">

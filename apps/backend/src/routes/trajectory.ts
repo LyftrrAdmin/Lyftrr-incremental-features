@@ -24,6 +24,7 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
+import { refreshThisWeekActions, runScopedRecalc } from '../services/trajectory-job-processor';
 import {
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
@@ -38,8 +39,11 @@ import {
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
+import { roadmapRouter } from './roadmap';
 
 export const trajectoryRouter = Router();
+
+trajectoryRouter.use('/roadmap', roadmapRouter);
 
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
@@ -134,7 +138,10 @@ trajectoryRouter.get('/events', async (req, res) => {
   req.on('close', () => {
     clearInterval(ping);
     sub.off('message', onMessage);
-    void sub.unsubscribe(channel);
+    // disconnect() aborts the in-flight unsubscribe, rejecting it with
+    // "Connection is closed". Catch that so it isn't an unhandled rejection
+    // (which crashes the process on Node >=15).
+    sub.unsubscribe(channel).catch(() => {});
     sub.disconnect();
   });
 });
@@ -164,7 +171,10 @@ trajectoryRouter.get('/updates', async (req, res) => {
   req.on('close', () => {
     clearInterval(ping);
     sub.off('message', onMessage);
-    void sub.unsubscribe(channel);
+    // disconnect() aborts the in-flight unsubscribe, rejecting it with
+    // "Connection is closed". Catch that so it isn't an unhandled rejection
+    // (which crashes the process on Node >=15).
+    sub.unsubscribe(channel).catch(() => {});
     sub.disconnect();
   });
 });
@@ -313,6 +323,8 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(() => {});
   } catch (e) {
     if (
       (e as Error).message === 'invalid_milestone' ||
@@ -352,6 +364,7 @@ trajectoryRouter.patch('/skills', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });

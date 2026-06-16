@@ -7,6 +7,7 @@ Lexical retrieval: ``trajectory_retrieval.fetch_trajectory_search`` (see
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import List, Optional, Tuple
@@ -20,13 +21,11 @@ from ..llm.factory import get_chat_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectoryRAGHit, TrajectoryRAGRequest, TrajectoryRAGResponse, TrajectorySearchItem
 from ..services.query_normalize import normalize_rag_query_fingerprint, rag_level_hints
+from ..services.taxonomy.loader import resolve_profile_roles
 from ..services.rag_toon_context import build_rag_context_block
-from ..services.trajectory_generation import generate_trajectory_document
-from ..services.trajectory_persist import upsert_trajectory_document
+from ..services.trajectory_catalog_fallback import ensure_catalog_entry_for_query
 from ..services.trajectory_retrieval import (
-    fetch_generated_by_rag_fingerprint,
     fetch_trajectory_search,
-    trajectory_item_from_document,
 )
 
 ProgressFn = Optional[Callable[[int, str], Awaitable[None]]]
@@ -142,12 +141,24 @@ async def run_rag_pipeline(
 
         await p(10, "Searching career trajectory catalog")
         pool = await get_pool()
+        transition_type = body.transition_type
+        if not transition_type and (body.q or "").strip():
+            from ..services.movement_classify import (
+                classify_movement,
+                movement_to_transition_type,
+            )
+
+            parts = re.split(r"\b(?:to|towards?|into|→)\b", body.q, maxsplit=1, flags=re.I)
+            if len(parts) == 2:
+                roles = resolve_profile_roles(parts[0].strip(), parts[1].strip())
+                mov = classify_movement(roles.start, roles.target)
+                transition_type = movement_to_transition_type(mov, roles)
         async with pool.acquire() as conn:
             q_trim, sources, chunks = await fetch_trajectory_search(
                 conn,
                 q=body.q,
                 industry=body.industry,
-                transition_type=body.transition_type,
+                transition_type=transition_type,
                 career_stage=body.career_stage,
                 tags=body.tags,
                 limit=body.limit,
@@ -197,62 +208,35 @@ async def run_rag_pipeline(
         if not sources and query_effective:
             await p(32, "Checking for existing generated path (deduplication)")
             fp = normalize_rag_query_fingerprint(query_effective)
-            reuse: Optional[Tuple[TrajectorySearchItem, List[str]]] = None
-            async with pool.acquire() as conn:
-                reuse = await fetch_generated_by_rag_fingerprint(conn, fp)
-
-            stage_ms, elapsed_ms = _span()
-            emit_json(
-                log,
-                logging.INFO,
-                "rag.step_dedup_lookup",
-                stage_ms=stage_ms,
-                elapsed_ms=elapsed_ms,
-                fingerprint_len=len(fp),
-                reuse_hit=reuse is not None,
-            )
-
-            if reuse is not None:
-                hit_item, chunks = reuse
-                sources = [hit_item]
-                gen_branch = "reused_generated"
-                await p(44, "Reusing saved trajectory for your question")
-            else:
-                await p(40, "Generating career path catalog entry (structure LLM)")
-                chat = get_chat_provider()
-                try:
-                    doc = await generate_trajectory_document(query_effective, chat)
-                except httpx.HTTPError as e:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f"Could not reach LLM for trajectory generation ({prov}): {e!s}",
-                    ) from e
-                except ValueError as e:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f"Trajectory generation returned invalid data: {e!s}",
-                    ) from e
-                doc["rag_query_fingerprint"] = fp
-                stage_ms, elapsed_ms = _span()
-                emit_json(
-                    log,
-                    logging.INFO,
-                    "rag.step_catalog_generation",
-                    stage_ms=stage_ms,
-                    elapsed_ms=elapsed_ms,
-                    trajectory_id=str(doc.get("trajectory_id") or ""),
-                )
-                await p(48, "Saving new trajectory to database")
+            await p(40, "Generating or reusing career path catalog entry")
+            try:
                 async with pool.acquire() as conn:
-                    await upsert_trajectory_document(conn, doc, is_generated=True)
-                sources = [trajectory_item_from_document(doc, 0.0)]
-                et = (doc.get("embedding_text") or "").strip()
-                title = str(doc.get("title") or "")
-                subt = str(doc.get("subtitle") or "")
-                chunk = et if et else f"{title}. {subt}".strip()
-                tid = str(doc["trajectory_id"])
-                chunks = [f"[{tid}] {chunk}"]
-                gen_branch = "generated_new"
+                    hit_item = await ensure_catalog_entry_for_query(
+                        conn,
+                        query_effective,
+                        rag_fingerprint=fp,
+                    )
+            except RuntimeError as e:
+                raise HTTPException(status_code=502, detail=str(e)) from e
+            except httpx.HTTPError as e:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Could not reach LLM for trajectory generation ({prov}): {e!s}",
+                ) from e
+            except ValueError as e:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Trajectory generation returned invalid data: {e!s}",
+                ) from e
+            sources = [hit_item]
+            et = (hit_item.document or {}).get("embedding_text") or ""
+            et = str(et).strip()
+            title = hit_item.title or ""
+            subt = hit_item.subtitle or ""
+            chunk = et if et else f"{title}. {subt}".strip()
+            tid = str(hit_item.trajectory_id)
+            chunks = [f"[{tid}] {chunk}"]
+            gen_branch = "catalog_fallback"
         elif not query_effective and not sources:
             gen_branch = "empty_query_no_sources"
 

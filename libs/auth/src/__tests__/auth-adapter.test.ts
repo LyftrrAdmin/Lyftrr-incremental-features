@@ -8,6 +8,13 @@ describe('StubAuthAdapter — setOnboardingComplete', () => {
   });
 });
 
+describe('StubAuthAdapter — clearOnboardingComplete', () => {
+  it('resolves without error for a valid userId', async () => {
+    const adapter = new StubAuthAdapter(null);
+    await expect(adapter.clearOnboardingComplete('user_abc123')).resolves.toBeUndefined();
+  });
+});
+
 describe('StubAuthAdapter — logAuthEvent', () => {
   let adapter: StubAuthAdapter;
 

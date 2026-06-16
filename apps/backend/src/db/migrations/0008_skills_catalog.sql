@@ -1,4 +1,4 @@
-CREATE TABLE "skills" (
+CREATE TABLE IF NOT EXISTS "skills" (
 	"key" text PRIMARY KEY NOT NULL,
 	"label" text NOT NULL,
 	"category" text NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE "skills" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "skills_catalog_meta" (
+CREATE TABLE IF NOT EXISTS "skills_catalog_meta" (
 	"id" integer PRIMARY KEY DEFAULT 1 NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
 	"source" text,
