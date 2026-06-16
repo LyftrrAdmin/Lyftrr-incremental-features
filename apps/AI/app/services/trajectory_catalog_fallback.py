@@ -37,6 +37,7 @@ class ProfileFallbackContext:
     start_level_id: str | None = None
     target_level_id: str | None = None
     near_miss_titles: List[str] | None = None
+    skill_keys: List[str] | None = None
 
 
 def normalize_profile_fingerprint(
@@ -51,6 +52,8 @@ def normalize_profile_fingerprint(
         mov,
         (ctx.industry or "").lower().strip(),
     ]
+    if ctx.skill_keys:
+        parts.append(",".join(sorted(ctx.skill_keys)))
     return "|".join(" ".join(p.split()) for p in parts if p)
 
 

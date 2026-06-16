@@ -82,6 +82,25 @@ def test_low_profile_fit_triggers_fallback() -> None:
     assessment = assess_bff_retrieval_sufficiency(profile, merged, _settings())
     assert not assessment.sufficient
     assert assessment.reason == FallbackReason.LOW_PROFILE_FIT
+    assert assessment.top_profile_fit == 50.0
+
+
+def test_combined_fit_below_threshold_triggers_low_profile_fit() -> None:
+    """Gate uses combined_fit in merged tuple — low combined score triggers fallback."""
+    profile = make_profile(
+        current_role="Software Engineer",
+        target_role="Staff Engineer",
+        skills=("fintech", "stakeholder_mgmt"),
+    )
+    item = make_trajectory_item(
+        trajectory_id="traj_eng",
+        title="SWE to Staff",
+        rank=85.0,
+    )
+    merged = [(item, 35.0)]
+    assessment = assess_bff_retrieval_sufficiency(profile, merged, _settings())
+    assert not assessment.sufficient
+    assert assessment.reason == FallbackReason.LOW_PROFILE_FIT
 
 
 def test_all_checks_pass_is_sufficient() -> None:

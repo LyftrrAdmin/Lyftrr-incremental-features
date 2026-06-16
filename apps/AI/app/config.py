@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     # Role taxonomy: postgres (when role_* tables populated) or json file fallback.
     taxonomy_source: str = "postgres"
     taxonomy_json_path: str = ""
+    # Skills catalog: postgres (shared skills table) or json file fallback.
+    skills_source: str = "postgres"
+    skills_json_path: str = ""
     # Hybrid retrieval: reciprocal rank fusion constant (default 60).
     retrieval_rrf_k: int = 60
     # BFF path cards: minimum retrieval rank before LLM fallback (0 = disabled).

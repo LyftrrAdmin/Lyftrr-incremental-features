@@ -1,0 +1,293 @@
+{
+  "version": "constants-fallback",
+  "skills": [
+    {
+      "key": "sql",
+      "label": "SQL",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "python",
+      "label": "Python",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "javascript",
+      "label": "JavaScript",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "typescript",
+      "label": "TypeScript",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "react",
+      "label": "React",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "nodejs",
+      "label": "Node.js",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "java",
+      "label": "Java",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "golang",
+      "label": "Go",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "data_analysis",
+      "label": "Data Analysis",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "machine_learning",
+      "label": "Machine Learning",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "cloud_aws",
+      "label": "AWS",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "cloud_gcp",
+      "label": "GCP",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "devops",
+      "label": "DevOps",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "system_design",
+      "label": "System Design",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "api_design",
+      "label": "API Design",
+      "category": "technical",
+      "aliases": []
+    },
+    {
+      "key": "product_management",
+      "label": "Product Management",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "project_management",
+      "label": "Project Management",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "team_leadership",
+      "label": "Team Leadership",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "strategic_thinking",
+      "label": "Strategic Thinking",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "decision_making",
+      "label": "Decision Making",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "stakeholder_mgmt",
+      "label": "Stakeholder Management",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "change_management",
+      "label": "Change Management",
+      "category": "leadership",
+      "aliases": []
+    },
+    {
+      "key": "fintech",
+      "label": "Fintech",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "healthtech",
+      "label": "Healthtech",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "edtech",
+      "label": "EdTech",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "ecommerce",
+      "label": "E-Commerce",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "saas",
+      "label": "SaaS",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "b2b_sales",
+      "label": "B2B Sales",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "marketing",
+      "label": "Digital Marketing",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "growth_hacking",
+      "label": "Growth Hacking",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "ux_design",
+      "label": "UX Design",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "business_dev",
+      "label": "Business Development",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "fundraising",
+      "label": "Fundraising",
+      "category": "domain",
+      "aliases": []
+    },
+    {
+      "key": "communication",
+      "label": "Communication",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "public_speaking",
+      "label": "Public Speaking",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "negotiation",
+      "label": "Negotiation",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "critical_thinking",
+      "label": "Critical Thinking",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "problem_solving",
+      "label": "Problem Solving",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "time_management",
+      "label": "Time Management",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "adaptability",
+      "label": "Adaptability",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "emotional_intelligence",
+      "label": "Emotional Intelligence",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "networking",
+      "label": "Networking",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "mentoring",
+      "label": "Mentoring",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "writing",
+      "label": "Business Writing",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "analytics_thinking",
+      "label": "Analytical Thinking",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "creativity",
+      "label": "Creativity",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "collaboration",
+      "label": "Collaboration",
+      "category": "soft",
+      "aliases": []
+    },
+    {
+      "key": "resilience",
+      "label": "Resilience",
+      "category": "soft",
+      "aliases": []
+    }
+  ]
+}

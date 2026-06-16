@@ -100,9 +100,11 @@ class FakePoolContext:
 
 @pytest.fixture(autouse=True)
 def load_taxonomy_for_tests() -> None:
+    from app.services.skills.loader import load_skills_from_json
     from app.services.taxonomy.loader import load_taxonomy_from_json
 
     load_taxonomy_from_json()
+    load_skills_from_json()
 
 
 @pytest.fixture
