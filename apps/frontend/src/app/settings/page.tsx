@@ -176,7 +176,7 @@ const neutralButtonClass =
   'w-fit rounded-lg border border-divider bg-surface px-6 py-2.5 text-sm font-semibold text-text-muted disabled:cursor-not-allowed';
 
 export default function SubscriptionSettingsPage() {
-  const { isLoaded, isSignedIn, getToken, userId } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, number>>(PLAN_PRICES);
@@ -212,14 +212,15 @@ export default function SubscriptionSettingsPage() {
   }, [isSignedIn, getToken]);
 
   async function handleUpgrade(tier: string) {
-    if (!isSignedIn || !userId || !user) return;
+    if (!isSignedIn || !user) return;
     setPaying(tier);
     setPayError(null);
     setPaySuccess(false);
     try {
       const token = await getToken();
+      if (!token) { setPayError('Session expired — please sign in again.'); setPaying(null); return; }
       const slug = `${tier}-monthly`;
-      const { orderId, planDisplayName, priceInr } = await createOrder(slug, userId, token ?? undefined);
+      const { orderId, planDisplayName, priceInr } = await createOrder(slug, token);
       await openOrderCheckout({
         orderId,
         amountPaise: priceInr * 100,
