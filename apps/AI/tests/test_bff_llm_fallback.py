@@ -175,6 +175,45 @@ async def test_low_rank_triggers_llm_fallback() -> None:
 
 
 @pytest.mark.asyncio
+async def test_unknown_target_llm_failure_uses_profile_stub_not_catalog_slice() -> None:
+    profile = ProfileFields(
+        current_role="Senior Software Engineer",
+        target_role="Chief Financial Officer",
+        industry="Information Technology",
+    )
+    hit = make_trajectory_item(
+        trajectory_id="traj_hit",
+        title="Senior Software Engineer to Staff Engineer",
+        rank=90.0,
+    )
+
+    with patch(
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
+        new=AsyncMock(return_value=[(hit, 90.0)]),
+    ), patch(
+        "app.services.bff_retrieval_gate.resolve_profile_roles",
+    ) as mock_roles, patch(
+        "app.services.bff_trajectory_catalog.get_pool",
+        new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
+    ), patch(
+        "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
+        new=AsyncMock(side_effect=RuntimeError("persist failed")),
+    ), patch(
+        "app.services.bff_trajectory_catalog.paths_from_catalog_slice",
+        new=AsyncMock(),
+    ) as mock_slice, patch(
+        "app.services.bff_trajectory_catalog.get_settings",
+        return_value=_default_settings(),
+    ):
+        mock_roles.return_value = SimpleNamespace(start=object(), target=None)
+        out = await generate_path_cards_for_profile(profile)
+
+    mock_slice.assert_not_called()
+    assert len(out) >= 1
+    assert "Chief Financial Officer" in out[0]["pathName"]
+
+
+@pytest.mark.asyncio
 async def test_sufficient_retrieval_returns_catalog_without_llm() -> None:
     profile = ProfileFields(
         current_role="SDE-1",

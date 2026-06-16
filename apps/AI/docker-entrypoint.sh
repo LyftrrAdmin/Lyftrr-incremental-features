@@ -51,4 +51,9 @@ do
   fi
 done
 
+if [ -f /app/scripts/seed_role_taxonomy.py ]; then
+  echo "Seeding role taxonomy (role_tracks / role_levels / role_aliases)..."
+  python /app/scripts/seed_role_taxonomy.py
+fi
+
 exec "$@"
