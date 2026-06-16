@@ -38,6 +38,7 @@ from .trajectory_catalog_fallback import (
     ensure_catalog_entry_for_query,
 )
 from .bff_retrieval_gate import (
+    FallbackReason,
     assess_bff_retrieval_sufficiency,
     collect_near_miss_titles,
 )
@@ -670,6 +671,15 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
             merged = []
 
     if not merged:
+        if assessment.reason == FallbackReason.UNKNOWN_TARGET_ROLE:
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.stub_fallback",
+                reason="unknown_target_llm_failed",
+                target_role=(profile.target_role or "").strip(),
+            )
+            return stub_paths_from_profile(profile)
         try:
             slice_paths = await paths_from_catalog_slice(
                 profile, limit=max(MAX_PATH_CARDS, 2)
