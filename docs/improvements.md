@@ -325,6 +325,8 @@ Hybrid search **stays**; movement rules replace one-size-fits-all ordinal filter
 
 Skills are **not** a hard classifier (“4/5 = this role”). They are a **soft, structured signal** layered on top of title-based taxonomy lookup — used to disambiguate messy input, strengthen trajectory match, assess readiness, and **personalize** the roadmap the user actually walks.
 
+> **Implementation status (2026-06-16):** S0–S4 below are largely **not yet built** — `role_level_skills` is schema-only, role resolution ignores skills, and there is no structured skill-overlap matching leg. See [Skill ↔ trajectory gaps](./skill-trajectory-gaps.md) for the grounded gap analysis with code references.
+
 **Prerequisite:** `role_level_skills` (see [data model](./data-model-skills-roles-trajectories.md)) — each `level_id` declares expected skills with `importance` (`core` / `nice_to_have`) and `proficiency`. Profile skills are already catalog keys (`python`, `system_design`, …).
 
 #### 1. Role resolution (soft, alongside title)
@@ -640,7 +642,8 @@ Not monolith-breaking, but completes the AI story:
 ## Related reading
 
 - [Skills, roles & trajectories data model](./data-model-skills-roles-trajectories.md)
-- Incremental DDL: `infra/sql/006_taxonomy_and_trajectory_skill_links.sql`
+- [Skill ↔ trajectory gaps](./skill-trajectory-gaps.md) — what's built vs proposed (S0–S4)
+- Incremental DDL: `infra/sql/008_taxonomy_and_trajectory_skill_links.sql`
 - AI service: `apps/AI/README.md`
 - Docker profiles (web vs ai): `infra/docker-compose.yml`
 - Trajectory job processor: `apps/backend/src/services/trajectory-job-processor.ts`
