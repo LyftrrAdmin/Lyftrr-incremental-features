@@ -55,7 +55,7 @@ function baseTier(slug: string) {
 function PricingPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { isSignedIn, getToken, userId } = useAuth();
+  const { isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const [isAnnual, setIsAnnual] = useState(false);
   const { tiers, isPriceLoading } = useLivePricing();
@@ -85,13 +85,14 @@ function PricingPageInner() {
       router.push(`/sign-in?redirect=/pricing${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''}`);
       return;
     }
-    if (!user || !userId) return;
+    if (!user) return;
     setPayingTier(tierId);
     setPayError(null);
     setStackedInfo(null);
     try {
       const token = await getToken();
-      const orderResult = await createOrder(slug, userId, token ?? undefined);
+      if (!token) { setPayError('Session expired — please sign in again.'); setPayingTier(null); return; }
+      const orderResult = await createOrder(slug, token);
       const { orderId, planDisplayName, priceInr, activeUntil, stackedPeriodStart, stackedPeriodEnd } = orderResult;
       await openOrderCheckout({
         orderId,

@@ -138,18 +138,15 @@ export async function fetchMyPlanStatus(sessionToken: string): Promise<PlanStatu
 
 export async function createOrder(
   planSlug: string,
-  userId: string,
-  sessionToken?: string,
+  sessionToken: string,
   promoCode?: string,
 ): Promise<{ orderId: string; razorpayKeyId: string; planDisplayName: string; priceInr: number; isStacked: boolean; activeUntil: string | null; stackedPeriodStart: string | null; stackedPeriodEnd: string | null }> {
   const apiUrl = config.NEXT_PUBLIC_API_URL;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
 
   const res = await fetch(`${apiUrl}/api/payments/create-order`, {
     method:  'POST',
-    headers,
-    body:    JSON.stringify({ userId, planSlug, promoCode }),
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sessionToken}` },
+    body:    JSON.stringify({ planSlug, promoCode }),
   });
 
   if (!res.ok) {
