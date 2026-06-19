@@ -23,7 +23,7 @@ export const PLAN_LIMITS: Record<
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
   HOME:         '/home',
-  RISE:         '/rise',
+  RISE:         '/dashboardrise',
   LINK_ACCOUNT: '/auth/link-account',
   AUTH_ERROR:   '/auth/error',
   UPGRADE:      '/upgrade',

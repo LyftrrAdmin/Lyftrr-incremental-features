@@ -10,9 +10,9 @@ import { Avatar } from "./Avatar";
 
 // Sessions returns in P3 when the /sessions route ships.
 const NAV_ITEMS = [
-  { label: "Rise",     href: "/rise",     match: ["/rise", "/trajectory"] },
-  { label: "Connect",  href: "/connect",  match: ["/connect"] },
-  { label: "Profile",  href: "/profile",  match: ["/profile"] },
+  { label: "Rise",     href: "/dashboardrise",     match: ["/dashboardrise", "/trajectory"] },
+  { label: "Connect",  href: "/connect",           match: ["/connect"] },
+  { label: "Profile",  href: "/dashboardprofile",  match: ["/dashboardprofile"] },
 ];
 
 export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
@@ -52,7 +52,7 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
             LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
           </span>
         ) : (
-          <Link href="/rise" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
+          <Link href="/dashboard" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
             LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
           </Link>
         )}
@@ -99,7 +99,7 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
 
                 <div className="py-1">
                   <Link
-                    href="/rise"
+                    href="/dashboard"
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
                   >

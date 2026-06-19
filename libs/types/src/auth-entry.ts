@@ -33,7 +33,7 @@ export const AuthCallbackOutcomeSchema = z.discriminatedUnion('outcome', [
   }),
   z.object({
     outcome:    z.literal('returning_user'),
-    redirectTo: z.union([z.literal('/home'), z.literal('/rise')]),
+    redirectTo: z.union([z.literal('/home'), z.literal('/dashboardrise')]),
     userType:   UserTypeAuthSchema,
   }),
   z.object({
@@ -66,7 +66,7 @@ export type LinkAccountConfirmRequest = z.infer<typeof LinkAccountConfirmRequest
 export const LinkAccountConfirmResponseSchema = z.object({
   success:        z.literal(true),
   linkedProvider: OAuthProviderSchema,
-  redirectTo:     z.union([z.literal('/home'), z.literal('/rise')]),
+  redirectTo:     z.union([z.literal('/home'), z.literal('/dashboardrise')]),
 });
 export type LinkAccountConfirmResponse = z.infer<typeof LinkAccountConfirmResponseSchema>;
 

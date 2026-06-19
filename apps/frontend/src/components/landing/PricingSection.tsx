@@ -118,7 +118,7 @@ function PricingSectionInner() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? "/rise?subscribed=true" : "/onboarding?subscribed=true"));
+          router.push(returnTo || (onboarded ? "/dashboardrise?subscribed=true" : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -196,7 +196,7 @@ function PricingSectionInner() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? "/rise?subscribed=true" : "/onboarding?subscribed=true"));
+          router.push(returnTo || (onboarded ? "/dashboardrise?subscribed=true" : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);

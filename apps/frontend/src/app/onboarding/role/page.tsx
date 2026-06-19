@@ -71,7 +71,7 @@ export default function RolePage() {
   useEffect(() => {
     if (user?.publicMetadata?.onboardingComplete) {
       setRedirectToast(true);
-      const t = setTimeout(() => router.replace('/rise'), 2000);
+      const t = setTimeout(() => router.replace('/dashboardrise'), 2000);
       return () => clearTimeout(t);
     }
   }, [user, router]);

@@ -68,7 +68,7 @@ linkConfirmRouter.post('/', async (req, res): Promise<void> => {
     return;
   }
 
-  const redirectTo = user.user_type === 'lifter' ? '/rise' : '/home';
+  const redirectTo = user.user_type === 'lifter' ? '/dashboardrise' : '/home';
   const response: LinkAccountConfirmResponse = {
     success:        true,
     linkedProvider: pendingProvider,

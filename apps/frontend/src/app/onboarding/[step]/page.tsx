@@ -155,7 +155,7 @@ export default function OnboardingStepPage() {
                 store.getState().transitionToBothLifterPhase();
                 router.push('/onboarding/2');
               } else {
-                router.push('/rise/loading');
+                router.push('/trajectory/generating');
               }
             }}
           />
