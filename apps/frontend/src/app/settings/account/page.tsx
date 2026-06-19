@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import {
@@ -35,7 +34,6 @@ function Field({
 }
 
 export default function AccountSettingsPage() {
-  const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [draft, setDraft] = useState<UserProfile | null>(null);
@@ -106,13 +104,14 @@ export default function AccountSettingsPage() {
     setResetError(null);
     try {
       await resetMyAccount();
-      router.replace('/onboarding');
+      // Hard navigation so Clerk re-fetches the session token with onboardingComplete cleared.
+      window.location.replace('/onboarding');
     } catch {
       setResetError('Reset failed. Please try again.');
       setResetting(false);
       setConfirmReset(false);
     }
-  }, [router]);
+  }, []);
 
   if (!isLoaded || (isSignedIn && loading && !profile)) {
     return (
