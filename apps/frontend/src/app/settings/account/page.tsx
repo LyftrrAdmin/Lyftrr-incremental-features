@@ -7,9 +7,11 @@ import {
   experienceLabel,
   fetchUserProfile,
   patchUserProfile,
+  resetMyAccount,
   type ExperienceBand,
   type UserProfile,
 } from '@/lib/user-profile';
+import { config } from '@/config';
 
 const EXPERIENCE_OPTIONS: ExperienceBand[] = ['0-2', '3-5', '6-10', '10-15', '15+'];
 
@@ -40,6 +42,9 @@ export default function AccountSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -93,6 +98,20 @@ export default function AccountSettingsPage() {
       setSaving(false);
     }
   }, [draft, skillsText]);
+
+  const handleReset = useCallback(async () => {
+    setResetting(true);
+    setResetError(null);
+    try {
+      await resetMyAccount();
+      // Hard navigation so Clerk re-fetches the session token with onboardingComplete cleared.
+      window.location.replace('/onboarding');
+    } catch {
+      setResetError('Reset failed. Please try again.');
+      setResetting(false);
+      setConfirmReset(false);
+    }
+  }, []);
 
   if (!isLoaded || (isSignedIn && loading && !profile)) {
     return (
@@ -269,6 +288,61 @@ export default function AccountSettingsPage() {
             Open full profile editor →
           </Link>
         </div>
+      </section>
+
+      <section className="mt-8 max-w-xl rounded-card border border-accent-red/30 bg-surface p-5">
+        <div className="mb-1 flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-accent-red">Danger zone</h2>
+          {config.NODE_ENV !== 'production' && (
+            <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-yellow-400">
+              Dev only
+            </span>
+          )}
+        </div>
+        <p className="mb-4 text-xs text-text-muted">
+          Resets all your career data — trajectories, profile, preferences, and consents. Your login
+          and email are preserved. This cannot be undone.
+        </p>
+
+        {resetError && (
+          <p className="mb-3 text-xs text-accent-red" role="alert">
+            {resetError}
+          </p>
+        )}
+
+        {!confirmReset ? (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="rounded-lg border border-accent-red/50 px-4 py-2 text-sm font-medium text-accent-red transition-colors hover:bg-accent-red/10"
+          >
+            Reset account
+          </button>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-accent-red">
+              Are you sure? All career data will be permanently deleted.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleReset()}
+                className="rounded-lg bg-accent-red px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {resetting ? 'Resetting…' : 'Yes, reset my account'}
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setConfirmReset(false)}
+                className="rounded-lg border border-white/10 px-4 py-2 text-sm text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
