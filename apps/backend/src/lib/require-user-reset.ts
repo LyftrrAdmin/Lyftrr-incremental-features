@@ -1,5 +1,4 @@
 import type { Request, Response } from 'express';
-import { config } from '../config';
 import {
   authenticateTrajectoryRequest,
   type TrajectoryAuthContext,
@@ -26,12 +25,6 @@ export async function requireSelfUserReset(
   }
 
   const isAdmin = await checkIsAdmin(req);
-  const isProduction = config.NODE_ENV === 'production';
-
-  if (isProduction && !isAdmin) {
-    res.status(403).json({ error: 'forbidden' });
-    return null;
-  }
 
   if (caller.userId !== targetUserId) {
     res.status(403).json({ error: 'forbidden' });

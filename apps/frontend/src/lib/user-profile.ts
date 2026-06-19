@@ -157,6 +157,15 @@ export async function fetchUserProfile(signal?: AbortSignal): Promise<UserProfil
   return res.json() as Promise<UserProfile>;
 }
 
+export async function resetMyAccount(): Promise<void> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/reset`, {
+    method: 'DELETE',
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('forbidden');
+  if (!res.ok) throw new Error(`reset_${res.status}`);
+}
+
 export async function patchUserProfile(body: PatchUserProfile): Promise<UserProfile> {
   const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/profile`, {
     method: 'PATCH',
