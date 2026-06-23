@@ -10,7 +10,7 @@ from .db import close_pool, get_pool
 from .services.rag_job_store import close_store_redis
 from .middleware.correlation import CorrelationContextMiddleware
 from .middleware.request_logging import RequestLoggingMiddleware
-from .routers import health, internal_trajectory, trajectories
+from .routers import health, internal_baseline, internal_trajectory, trajectories
 
 
 def _configure_app_logging() -> None:
@@ -63,5 +63,6 @@ app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(CorrelationContextMiddleware)
 
 app.include_router(health.router)
+app.include_router(internal_baseline.router)
 app.include_router(internal_trajectory.router)
 app.include_router(trajectories.router)

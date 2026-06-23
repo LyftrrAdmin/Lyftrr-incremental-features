@@ -104,6 +104,15 @@ class Settings(BaseSettings):
     splade_rrf_weight: float = 1.0
     dense_rrf_weight: float = 1.0
     lexical_rrf_weight: float = 1.0
+    # Web search — duckduckgo (default) or self-hosted searxng
+    web_search_enabled: bool = True
+    web_search_provider: str = "duckduckgo"
+    searxng_base_url: Optional[str] = Field(default=None, validation_alias="SEARXNG_BASE_URL")
+    # BARS baseline anchor cache (Redis)
+    bars_anchor_cache_ttl_seconds: int = 2_592_000
+    bars_taxonomy_version: str = "v1"
+    # Grounded salary extraction for LLM catalog fallback
+    trajectory_grounded_salary_enabled: bool = True
 
     @model_validator(mode="after")
     def _embedding_dimension_alignment(self):

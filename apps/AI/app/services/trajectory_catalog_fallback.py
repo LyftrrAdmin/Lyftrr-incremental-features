@@ -8,13 +8,16 @@ from typing import Any, List, Optional
 
 import httpx
 
+from ..config import get_settings
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from ..schemas import TrajectorySearchItem
 from .query_normalize import normalize_rag_query_fingerprint
 from .trajectory_generation import (
     generate_trajectory_document,
+    generate_trajectory_document_grounded,
     generate_trajectory_from_profile,
+    generate_trajectory_from_profile_grounded,
 )
 from .trajectory_persist import upsert_trajectory_document
 from .trajectory_retrieval import (
@@ -80,16 +83,48 @@ async def ensure_catalog_entry_for_query(
             emit_json(log, logging.INFO, "rag.llm_fallback", branch="reused_query", fingerprint_len=len(fp))
             return item
 
+    settings = get_settings()
+    use_grounded = settings.trajectory_grounded_salary_enabled
     chat = get_chat_provider()
     try:
         if profile_ctx is not None:
-            doc = await generate_trajectory_from_profile(query, chat, profile_ctx=profile_ctx)
+            if use_grounded:
+                doc = await generate_trajectory_from_profile_grounded(
+                    query,
+                    chat,
+                    profile_ctx=profile_ctx,
+                )
+            else:
+                doc = await generate_trajectory_from_profile(query, chat, profile_ctx=profile_ctx)
             doc["profile_fingerprint"] = normalize_profile_fingerprint(profile_ctx)
         else:
-            doc = await generate_trajectory_document(query, chat)
+            if use_grounded:
+                doc = await generate_trajectory_document_grounded(
+                    query,
+                    chat,
+                    industry="",
+                )
+            else:
+                doc = await generate_trajectory_document(query, chat)
             doc["rag_query_fingerprint"] = fp
     except httpx.HTTPError as e:
         raise RuntimeError(f"LLM unreachable for catalog generation: {e!s}") from e
+    except Exception as e:
+        if use_grounded:
+            emit_json(
+                log,
+                logging.WARNING,
+                "grounded.salary_fallback",
+                error=str(e),
+            )
+            if profile_ctx is not None:
+                doc = await generate_trajectory_from_profile(query, chat, profile_ctx=profile_ctx)
+                doc["profile_fingerprint"] = normalize_profile_fingerprint(profile_ctx)
+            else:
+                doc = await generate_trajectory_document(query, chat)
+                doc["rag_query_fingerprint"] = fp
+        else:
+            raise
 
     if profile_ctx:
         if profile_ctx.start_level_id:
