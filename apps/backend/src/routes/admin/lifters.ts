@@ -148,10 +148,8 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
   const offset = (page - 1) * limit;
 
   const statusWhere = status
-    ? status === 'pending'
-      ? or(isNull(verificationStatus.status), eq(verificationStatus.status, 'pending'))!
-      : eq(verificationStatus.status, status)
-    : or(isNull(verificationStatus.status), inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]))!;
+    ? eq(verificationStatus.status, status)
+    : inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]);
 
   const finalWhere = and(LIFTER_TYPES, statusWhere);
 
@@ -163,7 +161,7 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
         .select({ total: count() })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
-        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .innerJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
         .where(finalWhere),
 
       db
@@ -188,7 +186,7 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
-        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .innerJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
         .where(finalWhere)
         .orderBy(asc(users.created_at))
         .limit(limit)
@@ -406,7 +404,7 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
     const [lifter] = await db
       .select({ id: users.id, currentStatus: verificationStatus.status })
       .from(users)
-      .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+      .innerJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
       .where(and(eq(users.id, lifterId), LIFTER_TYPES))
       .limit(1);
 
@@ -415,7 +413,7 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
       return;
     }
 
-    const previousStatus = lifter.currentStatus ?? 'pending';
+    const previousStatus = lifter.currentStatus;
 
     if (!VERIFICATION_ACTIVE_STATES.includes(previousStatus as typeof VERIFICATION_ACTIVE_STATES[number])) {
       res.status(409).json({ error: 'already_reviewed', status: previousStatus });
