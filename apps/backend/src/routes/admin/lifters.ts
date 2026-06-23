@@ -1,84 +1,218 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
 import { getDb } from '../../db';
-import { users, profiles, verificationStatus, auditLogs } from '../../db/schema';
+import {
+  users,
+  profiles,
+  verificationStatus,
+  serviceOfferings,
+  availabilityPreferences,
+  auditLogs,
+} from '../../db/schema';
 import { requireAdminUser } from '../../lib/require-admin';
-import { VERIFICATION_DECISIONS } from '@lyftrr/constants';
+import { VERIFICATION_DECISIONS, VERIFICATION_ACTIVE_STATES } from '@lyftrr/constants';
 
 export const adminLiftersRouter = Router();
 
 const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
 
-// GET /api/admin/lifters?status=pending|approved|rejected
-// Admin-only. Lists Lifter applications for the manual review queue with the
-// profile fields a reviewer needs. A Lifter with no verification_status row is
-// treated as 'pending'. Default (no status filter) returns pending first.
+function buildStatusWhere(status?: string): SQL {
+  if (!status) {
+    return or(
+      isNull(verificationStatus.status),
+      inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]),
+    )!;
+  }
+  if (status === 'pending') {
+    return or(
+      isNull(verificationStatus.status),
+      eq(verificationStatus.status, 'pending'),
+    )!;
+  }
+  return eq(
+    verificationStatus.status,
+    status as 'under_review' | 'changes_requested' | 'approved' | 'rejected',
+  );
+}
+
+const listQuerySchema = z.object({
+  status: z
+    .enum(['pending', 'under_review', 'changes_requested', 'approved', 'rejected'])
+    .optional(),
+  role:   z.enum(['lifter', 'both']).optional(),
+  search: z.string().max(200).optional(),
+  page:   z.coerce.number().int().min(1).default(1),
+  limit:  z.coerce.number().int().min(1).max(100).default(20),
+});
+
+// GET /api/admin/lifters — all Lifters, all statuses, paginated management list
 adminLiftersRouter.get('/', async (req, res) => {
   const admin = await requireAdminUser(req, res);
   if (!admin) return;
 
-  const statusParse = z.enum(['pending', 'approved', 'rejected']).optional().safeParse(req.query.status);
-  if (!statusParse.success) {
-    res.status(400).json({ error: 'invalid_status' });
+  const queryParse = listQuerySchema.safeParse(req.query);
+  if (!queryParse.success) {
+    res.status(400).json({ error: 'invalid_query', issues: queryParse.error.issues });
     return;
   }
-  const statusFilter = statusParse.data;
+  const { status, role, search, page, limit } = queryParse.data;
+  const offset = (page - 1) * limit;
 
   try {
     const db = getDb();
-    const rows = await db
-      .select({
-        id:               users.id,
-        clerk_id:         users.clerk_id,
-        name:             users.name,
-        email:            users.email,
-        avatar_url:       users.avatar_url,
-        user_type:        users.user_type,
-        created_at:       users.created_at,
-        current_role:     profiles.current_role,
-        current_company:  profiles.current_company,
-        years_experience: profiles.years_experience,
-        industry:         profiles.industry,
-        bio:              profiles.bio,
-        key_achievements: profiles.key_achievements,
-        expertise_areas:  profiles.expertise_areas,
-        status:           verificationStatus.status,
-        score:            verificationStatus.score,
-        reviewed_at:      verificationStatus.reviewed_at,
-      })
-      .from(users)
-      .leftJoin(profiles, eq(profiles.user_id, users.id))
-      .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
-      .where(LIFTER_TYPES)
-      .orderBy(desc(users.created_at));
 
-    const filtered = rows
-      .map((r) => ({ ...r, status: r.status ?? 'pending' }))
-      .filter((r) => !statusFilter || r.status === statusFilter);
+    const roleWhere  = role ? eq(users.user_type, role) : LIFTER_TYPES;
+    const statusWhere = status ? buildStatusWhere(status) : undefined;
+    const searchWhere = search
+      ? or(
+          ilike(users.name, `%${search}%`),
+          ilike(users.email, `%${search}%`),
+          ilike(profiles.current_company, `%${search}%`),
+        )
+      : undefined;
 
-    // LinkedIn "verified" is derived from Clerk (the source of truth for the
-    // OIDC connection) rather than stored — avoids a stale flag and a schema
-    // column. One lookup per listed application; the manual-review queue is
-    // small, and a Clerk hiccup degrades to linkedin_verified:false, never a
-    // failed list.
+    const finalWhere = and(roleWhere, statusWhere, searchWhere);
+
+    const [countResult, rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .where(finalWhere),
+
+      db
+        .select({
+          id:               users.id,
+          name:             users.name,
+          email:            users.email,
+          avatar_url:       users.avatar_url,
+          user_type:        users.user_type,
+          created_at:       users.created_at,
+          current_role:     profiles.current_role,
+          current_company:  profiles.current_company,
+          years_experience: profiles.years_experience,
+          industry:         profiles.industry,
+          status:           verificationStatus.status,
+          score:            verificationStatus.score,
+          reviewed_at:      verificationStatus.reviewed_at,
+        })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .where(finalWhere)
+        .orderBy(desc(users.created_at))
+        .limit(limit)
+        .offset(offset),
+    ]);
+
+    const total = countResult[0]?.total ?? 0;
+
+    res.json({
+      lifters: rows.map((r) => ({
+        ...r,
+        status:      r.status ?? 'pending',
+        created_at:  r.created_at?.toISOString() ?? null,
+        reviewed_at: r.reviewed_at?.toISOString() ?? null,
+      })),
+      count:      rows.length,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    });
+  } catch {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+const verificationQueueQuerySchema = z.object({
+  status: z.enum([...VERIFICATION_ACTIVE_STATES]).optional(),
+  page:   z.coerce.number().int().min(1).default(1),
+  limit:  z.coerce.number().int().min(1).max(100).default(20),
+});
+
+// GET /api/admin/lifters/verification-queue — active queue only (W40 screen)
+// Registered before /:id so "verification-queue" is not matched as a UUID param.
+adminLiftersRouter.get('/verification-queue', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+
+  const queryParse = verificationQueueQuerySchema.safeParse(req.query);
+  if (!queryParse.success) {
+    res.status(400).json({ error: 'invalid_query', issues: queryParse.error.issues });
+    return;
+  }
+  const { status, page, limit } = queryParse.data;
+  const offset = (page - 1) * limit;
+
+  const statusWhere = status
+    ? status === 'pending'
+      ? or(isNull(verificationStatus.status), eq(verificationStatus.status, 'pending'))!
+      : eq(verificationStatus.status, status)
+    : or(isNull(verificationStatus.status), inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]))!;
+
+  const finalWhere = and(LIFTER_TYPES, statusWhere);
+
+  try {
+    const db = getDb();
+
+    const [countResult, rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .where(finalWhere),
+
+      db
+        .select({
+          id:               users.id,
+          clerk_id:         users.clerk_id,
+          name:             users.name,
+          email:            users.email,
+          avatar_url:       users.avatar_url,
+          user_type:        users.user_type,
+          created_at:       users.created_at,
+          current_role:     profiles.current_role,
+          current_company:  profiles.current_company,
+          years_experience: profiles.years_experience,
+          industry:         profiles.industry,
+          expertise_areas:  profiles.expertise_areas,
+          key_achievements: profiles.key_achievements,
+          status:           verificationStatus.status,
+          score:            verificationStatus.score,
+          feedback:         verificationStatus.feedback,
+          reviewed_at:      verificationStatus.reviewed_at,
+        })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .where(finalWhere)
+        .orderBy(asc(users.created_at))
+        .limit(limit)
+        .offset(offset),
+    ]);
+
+    const total = countResult[0]?.total ?? 0;
+
     const { createClerkClient } = await import('@clerk/backend');
     const clerk = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
 
     const applications = await Promise.all(
-      filtered.map(async (r) => {
+      rows.map(async (r) => {
         let linkedin_verified = false;
         try {
           const cu = await clerk.users.getUser(r.clerk_id);
           linkedin_verified = cu.externalAccounts.some(
             (a) => a.provider.includes('linkedin') && a.verification?.status === 'verified',
           );
-        } catch {
-          // leave linkedin_verified = false
-        }
+        } catch { /* degrade to false */ }
         const { clerk_id: _clerk_id, ...rest } = r;
         return {
           ...rest,
+          status:      rest.status ?? 'pending',
           linkedin_verified,
           created_at:  r.created_at?.toISOString() ?? null,
           reviewed_at: r.reviewed_at?.toISOString() ?? null,
@@ -86,24 +220,163 @@ adminLiftersRouter.get('/', async (req, res) => {
       }),
     );
 
-    res.json({ applications, count: applications.length });
+    res.json({
+      applications,
+      count:      applications.length,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    });
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }
 });
 
-// `decision` is required; `score` (0–100) is an optional reviewer note.
+// GET /api/admin/lifters/:id — full detail for the review panel
+adminLiftersRouter.get('/:id', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+
+  const idParse = z.string().uuid().safeParse(req.params.id);
+  if (!idParse.success) {
+    res.status(400).json({ error: 'invalid_lifter_id' });
+    return;
+  }
+  const lifterId = idParse.data;
+
+  try {
+    const db = getDb();
+
+    const [profileRows, offeringRows, availabilityRows, historyRows] = await Promise.all([
+      db
+        .select({
+          id:               users.id,
+          clerk_id:         users.clerk_id,
+          name:             users.name,
+          email:            users.email,
+          avatar_url:       users.avatar_url,
+          user_type:        users.user_type,
+          created_at:       users.created_at,
+          current_role:     profiles.current_role,
+          current_company:  profiles.current_company,
+          years_experience: profiles.years_experience,
+          industry:         profiles.industry,
+          bio:              profiles.bio,
+          linkedin_url:     profiles.linkedin_url,
+          key_achievements: profiles.key_achievements,
+          certifications:   profiles.certifications,
+          expertise_areas:  profiles.expertise_areas,
+          vs_status:        verificationStatus.status,
+          vs_score:         verificationStatus.score,
+          vs_feedback:      verificationStatus.feedback,
+          vs_reviewed_by:   verificationStatus.reviewed_by,
+          vs_reviewed_at:   verificationStatus.reviewed_at,
+        })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .where(and(eq(users.id, lifterId), LIFTER_TYPES))
+        .limit(1),
+
+      db
+        .select({
+          id:               serviceOfferings.id,
+          title:            serviceOfferings.title,
+          category:         serviceOfferings.category,
+          duration_minutes: serviceOfferings.duration_minutes,
+          price_inr:        serviceOfferings.price_inr,
+          description:      serviceOfferings.description,
+          delivery_format:  serviceOfferings.delivery_format,
+          is_active:        serviceOfferings.is_active,
+        })
+        .from(serviceOfferings)
+        .where(eq(serviceOfferings.lifter_id, lifterId))
+        .orderBy(serviceOfferings.created_at),
+
+      db
+        .select({
+          days_of_week:          availabilityPreferences.days_of_week,
+          timezone:              availabilityPreferences.timezone,
+          max_sessions_per_week: availabilityPreferences.max_sessions_per_week,
+        })
+        .from(availabilityPreferences)
+        .where(eq(availabilityPreferences.user_id, lifterId))
+        .limit(1),
+
+      db
+        .select({
+          id:            auditLogs.id,
+          action:        auditLogs.action,
+          actor_user_id: auditLogs.actor_user_id,
+          metadata:      auditLogs.metadata,
+          created_at:    auditLogs.created_at,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entity_type, 'verification_status'),
+            eq(auditLogs.entity_id, lifterId),
+          ),
+        )
+        .orderBy(desc(auditLogs.created_at))
+        .limit(50),
+    ]);
+
+    const profile = profileRows[0];
+    if (!profile) {
+      res.status(404).json({ error: 'lifter_not_found' });
+      return;
+    }
+
+    let linkedin_verified = false;
+    try {
+      const { createClerkClient } = await import('@clerk/backend');
+      const clerk = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+      const cu = await clerk.users.getUser(profile.clerk_id);
+      linkedin_verified = cu.externalAccounts.some(
+        (a) => a.provider.includes('linkedin') && a.verification?.status === 'verified',
+      );
+    } catch { /* degrade to false */ }
+
+    const { clerk_id: _clerk_id, vs_status, vs_score, vs_feedback, vs_reviewed_by, vs_reviewed_at, ...rest } = profile;
+
+    res.json({
+      ...rest,
+      linkedin_verified,
+      created_at: profile.created_at?.toISOString() ?? null,
+      verification: {
+        status:      vs_status ?? 'pending',
+        score:       vs_score ?? null,
+        feedback:    vs_feedback ?? null,
+        reviewed_by: vs_reviewed_by ?? null,
+        reviewed_at: vs_reviewed_at?.toISOString() ?? null,
+      },
+      service_offerings: offeringRows,
+      availability:      availabilityRows[0] ?? null,
+      history: historyRows.map((h) => ({
+        ...h,
+        created_at: h.created_at.toISOString(),
+      })),
+    });
+  } catch {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
 const verifyBodySchema = z
   .object({
-    decision: z.enum(['approve', 'reject']),
+    decision: z.enum(['start_review', 'approve', 'request_changes', 'reject']),
     score:    z.number().min(0).max(100).optional(),
+    feedback: z.string().min(1).max(2000).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (d) => !['request_changes', 'reject'].includes(d.decision) || typeof d.feedback === 'string',
+    { message: 'feedback is required for request_changes and reject decisions', path: ['feedback'] },
+  );
 
-// POST /api/admin/lifters/:id/verify
-// Admin-only. Records a verification decision for a Lifter: sets
-// verification_status to 'approved'/'rejected', stamps reviewed_at, and writes
-// the matching VERIFICATION_APPROVED/REJECTED audit log.
+// POST /api/admin/lifters/:id/verify — record a verification decision
 adminLiftersRouter.post('/:id/verify', async (req, res) => {
   const admin = await requireAdminUser(req, res);
   if (!admin) return;
@@ -117,21 +390,21 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
 
   const bodyParse = verifyBodySchema.safeParse(req.body ?? {});
   if (!bodyParse.success) {
-    res.status(400).json({ error: 'validation_error', message: 'decision must be "approve" or "reject"; score must be 0–100' });
+    const firstIssue = bodyParse.error.issues[0];
+    res.status(400).json({
+      error:   'validation_error',
+      message: firstIssue?.message ?? 'Invalid request body',
+    });
     return;
   }
-  const { decision, score } = bodyParse.data;
+  const { decision, score, feedback } = bodyParse.data;
   const { status, action } = VERIFICATION_DECISIONS[decision];
 
   try {
     const db = getDb();
 
-    // One round-trip: confirm the target exists and is a Lifter (Risers have no
-    // verification to decide) and read its current status. LEFT JOIN because a
-    // Lifter may not have a verification_status row yet — a null status is
-    // treated as 'pending'.
     const [lifter] = await db
-      .select({ id: users.id, status: verificationStatus.status })
+      .select({ id: users.id, currentStatus: verificationStatus.status })
       .from(users)
       .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
       .where(and(eq(users.id, lifterId), LIFTER_TYPES))
@@ -142,21 +415,23 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
       return;
     }
 
-    const previousStatus = lifter.status ?? 'pending';
+    const previousStatus = lifter.currentStatus ?? 'pending';
 
-    // A decision is only valid while the Lifter is still pending — a finalized
-    // verification must not be re-decided or re-logged. The `setWhere` guard
-    // makes this atomic: on an existing row the update fires only when the
-    // status is still 'pending', so concurrent double-submits can't both win
-    // (the loser's update matches nothing and `.returning()` is empty). A
-    // missing row inserts straight to the decision — no row means pending.
+    if (!VERIFICATION_ACTIVE_STATES.includes(previousStatus as typeof VERIFICATION_ACTIVE_STATES[number])) {
+      res.status(409).json({ error: 'already_reviewed', status: previousStatus });
+      return;
+    }
+
     const reviewedAt = new Date();
+
     const [row] = await db
       .insert(verificationStatus)
       .values({
         user_id:     lifterId,
         status,
         score:       score ?? null,
+        feedback:    feedback ?? null,
+        reviewed_by: admin.userId,
         reviewed_at: reviewedAt,
       })
       .onConflictDoUpdate({
@@ -164,9 +439,11 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
         set: {
           status,
           score:       score ?? null,
+          feedback:    feedback ?? null,
+          reviewed_by: admin.userId,
           reviewed_at: reviewedAt,
         },
-        setWhere: eq(verificationStatus.status, 'pending'),
+        setWhere: inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]),
       })
       .returning();
 
@@ -187,6 +464,8 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
       lifter_id:   lifterId,
       status:      row.status,
       score:       row.score,
+      feedback:    row.feedback,
+      reviewed_by: row.reviewed_by,
       reviewed_at: row.reviewed_at?.toISOString() ?? null,
     });
   } catch {

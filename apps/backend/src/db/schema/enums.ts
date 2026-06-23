@@ -29,6 +29,8 @@ export const consentPurposeEnum = pgEnum('consent_purpose', [
 
 export const verificationStatusEnum = pgEnum('verification_status_state', [
   'pending',
+  'under_review',
+  'changes_requested',
   'approved',
   'rejected',
 ]);
@@ -76,7 +78,9 @@ export const auditActionEnum = pgEnum('audit_action', [
   'USER_UPDATED',
   'USER_DELETED',
   'VERIFICATION_SUBMITTED',
+  'VERIFICATION_UNDER_REVIEW',
   'VERIFICATION_APPROVED',
+  'VERIFICATION_CHANGES_REQUESTED',
   'VERIFICATION_REJECTED',
   'SESSION_CREATED',
   'SESSION_ACCEPTED',
