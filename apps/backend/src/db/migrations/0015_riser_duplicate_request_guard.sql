@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "sessions_riser_slot_active_idx" ON "sessions" USING btree ("riser_id","lifter_id","scheduled_at") WHERE "status" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND "scheduled_at" IS NOT NULL;

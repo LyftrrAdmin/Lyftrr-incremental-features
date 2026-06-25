@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, json, timestamp, pgEnum } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, timestamp, pgEnum } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const sessionStyleEnum = pgEnum('session_style', [
@@ -28,11 +28,6 @@ export const learningPreferences = pgTable('learning_preferences', {
   updated_at:           timestamp('updated_at').notNull().defaultNow(),
 });
 
-export const availabilityPreferences = pgTable('availability_preferences', {
-  user_id:               uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
-  days_of_week:          json('days_of_week').$type<DayOfWeek[]>().notNull().default([]),
-  timezone:              text('timezone').notNull(),
-  max_sessions_per_week: integer('max_sessions_per_week').notNull(),
-  created_at:            timestamp('created_at').notNull().defaultNow(),
-  updated_at:            timestamp('updated_at').notNull().defaultNow(),
-});
+// NOTE: availability_preferences was retired in migration 0016. timezone +
+// max_sessions_per_week moved to user_settings; days_of_week graduated into the
+// timed availability_windows table (see schema/availability.ts).

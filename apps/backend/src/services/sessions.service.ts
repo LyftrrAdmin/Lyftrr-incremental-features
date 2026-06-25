@@ -1,0 +1,383 @@
+import { and, count, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import { getDb } from '../db';
+import {
+  sessions,
+  serviceOfferings,
+  users,
+  profiles,
+  verificationStatus,
+  auditLogs,
+  userSettings,
+} from '../db/schema';
+import { buildLifterTitle, computeBookable } from './connect-lifters.service';
+import { getAvailability, timeToMinutes } from './availability.service';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+import type {
+  SessionView,
+  AlternativeLifter,
+  BookSessionRequest,
+  RescheduleRequest,
+} from '../contracts/sessions';
+
+const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
+const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
+const UNIQUE_VIOLATION = '23505'; // Postgres: double-booking guard tripped.
+
+// ─── Typed errors (mapped to HTTP status in the route) ────────────────────────
+
+export class TierForbiddenError extends Error { constructor() { super('accelerate_required'); } }
+export class SessionNotFoundError extends Error { constructor() { super('session_not_found'); } }
+export class SessionForbiddenError extends Error { constructor() { super('forbidden'); } }
+export class InvalidTransitionError extends Error { constructor(msg = 'invalid_transition') { super(msg); } }
+export class SlotUnavailableError extends Error { constructor() { super('slot_unavailable'); } }
+export class WeeklyCapReachedError extends Error { constructor() { super('weekly_cap_reached'); } }
+export class AlreadyRequestedError extends Error { constructor() { super('already_requested'); } }
+export class BookingValidationError extends Error { constructor(msg: string) { super(msg); } }
+
+// ─── State machine ────────────────────────────────────────────────────────────
+
+type SessionStatus = (typeof sessions.$inferSelect)['status'];
+
+// Generic transitions (accept/start/complete/cancel). decline + reschedule have
+// extra behaviour and are handled in their own functions.
+const TRANSITIONS: Record<string, {
+  from: SessionStatus[];
+  to: SessionStatus;
+  actor: 'lifter' | 'participant';
+  audit?: 'SESSION_ACCEPTED' | 'SESSION_COMPLETED' | 'SESSION_CANCELLED';
+}> = {
+  accept:   { from: ['PENDING'],                 to: 'ACCEPTED',    actor: 'lifter',      audit: 'SESSION_ACCEPTED' },
+  start:    { from: ['ACCEPTED', 'SCHEDULED'],    to: 'IN_PROGRESS', actor: 'lifter' },
+  complete: { from: ['IN_PROGRESS'],             to: 'COMPLETED',   actor: 'lifter',      audit: 'SESSION_COMPLETED' },
+  cancel:   { from: ['PENDING', 'ACCEPTED', 'SCHEDULED'], to: 'CANCELLED', actor: 'participant', audit: 'SESSION_CANCELLED' },
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function toView(row: typeof sessions.$inferSelect): SessionView {
+  return {
+    id:           row.id,
+    riser_id:     row.riser_id,
+    lifter_id:    row.lifter_id,
+    offering_id:  row.offering_id ?? null,
+    status:       row.status,
+    topic:        row.topic,
+    topic_notes:  row.topic_notes ?? null,
+    scheduled_at: row.scheduled_at ? row.scheduled_at.toISOString() : null,
+    created_at:   row.created_at.toISOString(),
+  };
+}
+
+function resolvePlan(ctx: TrajectoryAuthContext): PlanSlug {
+  const parsed = planSlugSchema.safeParse(ctx.plan);
+  return parsed.success ? parsed.data : 'discover';
+}
+
+/** Monday-anchored UTC week [start, endExclusive) containing the given instant. */
+export function weekRangeUtc(d: Date): { start: Date; endExclusive: Date } {
+  const dayIdx = (d.getUTCDay() + 6) % 7; // Monday = 0
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dayIdx));
+  const endExclusive = new Date(start);
+  endExclusive.setUTCDate(start.getUTCDate() + 7);
+  return { start, endExclusive };
+}
+
+async function getWeeklyCap(lifterId: string): Promise<number> {
+  const db = getDb();
+  const [row] = await db
+    .select({ cap: userSettings.max_sessions_per_week })
+    .from(userSettings)
+    .where(eq(userSettings.user_id, lifterId))
+    .limit(1);
+  return row?.cap ?? DEFAULT_MAX_SESSIONS_PER_WEEK;
+}
+
+async function assertSlotBookable(
+  lifterId: string,
+  proposedTime: Date,
+  durationMinutes: number,
+  excludeSessionId?: string,
+): Promise<void> {
+  const dateStr = proposedTime.toISOString().slice(0, 10);
+  const startMin = proposedTime.getUTCHours() * 60 + proposedTime.getUTCMinutes();
+  const endMin = startMin + durationMinutes;
+
+  const avail = await getAvailability(lifterId, { from: dateStr, to: dateStr, excludeSessionId });
+  const fits = (avail?.open_slots ?? []).some(
+    (s) => s.date === dateStr && timeToMinutes(s.start_time) <= startMin && endMin <= timeToMinutes(s.end_time),
+  );
+  if (!fits) throw new SlotUnavailableError();
+}
+
+async function assertUnderWeeklyCap(lifterId: string, proposedTime: Date): Promise<void> {
+  const db = getDb();
+  const { start, endExclusive } = weekRangeUtc(proposedTime);
+  const [{ cnt }] = await db
+    .select({ cnt: count() })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.lifter_id, lifterId),
+        inArray(sessions.status, [...ACTIVE_SESSION_STATUSES]),
+        gte(sessions.scheduled_at, start),
+        lt(sessions.scheduled_at, endExclusive),
+      ),
+    );
+  if (cnt >= (await getWeeklyCap(lifterId))) throw new WeeklyCapReachedError();
+}
+
+async function writeAudit(
+  actorUserId: string,
+  action: 'SESSION_CREATED' | 'SESSION_ACCEPTED' | 'SESSION_COMPLETED' | 'SESSION_CANCELLED',
+  sessionId: string,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  const db = getDb();
+  await db.insert(auditLogs).values({
+    actor_user_id: actorUserId,
+    action,
+    entity_type: 'session',
+    entity_id: sessionId,
+    metadata,
+  });
+}
+
+function mapsUniqueViolation(err: unknown): boolean {
+  const hasCode = (e: unknown): boolean =>
+    typeof e === 'object' && e !== null && (e as { code?: string }).code === UNIQUE_VIOLATION;
+  // Drizzle wraps the pg error in DrizzleQueryError; the real code is on `.cause`.
+  return hasCode(err) || hasCode((err as { cause?: unknown })?.cause);
+}
+
+// ─── Booking ──────────────────────────────────────────────────────────────────
+
+export async function bookSession(
+  ctx: TrajectoryAuthContext,
+  input: BookSessionRequest,
+): Promise<SessionView> {
+  if (!computeBookable(resolvePlan(ctx))) throw new TierForbiddenError();
+
+  const db = getDb();
+  const [offering] = await db
+    .select({
+      id:       serviceOfferings.id,
+      lifterId: serviceOfferings.lifter_id,
+      title:    serviceOfferings.title,
+      duration: serviceOfferings.duration_minutes,
+      isActive: serviceOfferings.is_active,
+    })
+    .from(serviceOfferings)
+    .where(eq(serviceOfferings.id, input.offering_id))
+    .limit(1);
+
+  if (!offering || !offering.isActive) throw new BookingValidationError('offering_not_found');
+  if (offering.lifterId === ctx.userId) throw new BookingValidationError('cannot_book_self');
+
+  const proposedTime = new Date(input.proposed_time);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  if (proposedTime.toISOString().slice(0, 10) < todayStr) {
+    throw new BookingValidationError('proposed_time_in_past');
+  }
+
+  await assertSlotBookable(offering.lifterId, proposedTime, offering.duration);
+  await assertUnderWeeklyCap(offering.lifterId, proposedTime);
+
+  // Reject a duplicate live request from the same Riser for this Lifter+time
+  // (e.g. an accidental double-click). The unique index is the race-proof backstop.
+  const [dupe] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.riser_id, ctx.userId),
+        eq(sessions.lifter_id, offering.lifterId),
+        eq(sessions.scheduled_at, proposedTime),
+        inArray(sessions.status, ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS']),
+      ),
+    )
+    .limit(1);
+  if (dupe) throw new AlreadyRequestedError();
+
+  let row: typeof sessions.$inferSelect;
+  try {
+    [row] = await db
+      .insert(sessions)
+      .values({
+        riser_id:     ctx.userId,
+        lifter_id:    offering.lifterId,
+        offering_id:  offering.id,
+        status:       'PENDING',
+        topic:        offering.title,
+        topic_notes:  input.topic_notes ?? null,
+        scheduled_at: proposedTime,
+      })
+      .returning();
+  } catch (err) {
+    if (mapsUniqueViolation(err)) throw new AlreadyRequestedError(); // lost the race
+    throw err;
+  }
+
+  await writeAudit(ctx.userId, 'SESSION_CREATED', row.id, { offering_id: offering.id });
+  return toView(row);
+}
+
+// ─── Generic transition (accept / start / complete / cancel) ──────────────────
+
+async function loadSessionForActor(
+  sessionId: string,
+  ctx: TrajectoryAuthContext,
+  actor: 'lifter' | 'participant',
+): Promise<typeof sessions.$inferSelect> {
+  const db = getDb();
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  if (!row) throw new SessionNotFoundError();
+
+  const allowed = actor === 'lifter'
+    ? row.lifter_id === ctx.userId
+    : row.lifter_id === ctx.userId || row.riser_id === ctx.userId;
+  if (!allowed) throw new SessionForbiddenError();
+  return row;
+}
+
+export async function transitionSession(
+  action: keyof typeof TRANSITIONS,
+  sessionId: string,
+  ctx: TrajectoryAuthContext,
+): Promise<SessionView> {
+  const rule = TRANSITIONS[action];
+  const row = await loadSessionForActor(sessionId, ctx, rule.actor);
+  if (!rule.from.includes(row.status)) {
+    throw new InvalidTransitionError(`cannot ${action} from ${row.status}`);
+  }
+
+  const db = getDb();
+  let updated: typeof sessions.$inferSelect;
+  try {
+    [updated] = await db
+      .update(sessions)
+      .set({ status: rule.to })
+      .where(eq(sessions.id, sessionId))
+      .returning();
+  } catch (err) {
+    if (mapsUniqueViolation(err)) throw new SlotUnavailableError(); // double-booked at this instant
+    throw err;
+  }
+
+  if (rule.audit) await writeAudit(ctx.userId, rule.audit, sessionId, { action, from: row.status, to: rule.to });
+  return toView(updated);
+}
+
+// ─── Decline (lifter) → cancel + alternative match suggestions ────────────────
+
+export async function declineSession(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+): Promise<{ session: SessionView; alternatives: AlternativeLifter[] }> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (!['PENDING', 'ACCEPTED', 'SCHEDULED'].includes(row.status)) {
+    throw new InvalidTransitionError(`cannot decline from ${row.status}`);
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(sessions)
+    .set({ status: 'CANCELLED' })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  await writeAudit(ctx.userId, 'SESSION_CANCELLED', sessionId, { reason: 'declined' });
+  const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
+  return { session: toView(updated), alternatives };
+}
+
+/** Other approved Lifters offering the same category — so a declined Riser isn't stuck. */
+export async function findAlternativeLifters(
+  declinedLifterId: string,
+  offeringId: string | null,
+  limit = 3,
+): Promise<AlternativeLifter[]> {
+  const db = getDb();
+
+  let category: string | null = null;
+  if (offeringId) {
+    const [off] = await db
+      .select({ category: serviceOfferings.category })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, offeringId))
+      .limit(1);
+    category = off?.category ?? null;
+  }
+
+  const rows = await db
+    .selectDistinct({
+      id:      users.id,
+      name:    users.name,
+      role:    profiles.current_role,
+      company: profiles.current_company,
+    })
+    .from(serviceOfferings)
+    .innerJoin(users, eq(users.id, serviceOfferings.lifter_id))
+    // leftJoin: a verified Lifter with offerings is suggestible even if their
+    // profile is sparse (title just degrades to empty).
+    .leftJoin(profiles, eq(profiles.user_id, users.id))
+    .innerJoin(
+      verificationStatus,
+      and(eq(verificationStatus.user_id, users.id), eq(verificationStatus.status, 'approved')),
+    )
+    .where(
+      and(
+        eq(serviceOfferings.is_active, true),
+        ne(serviceOfferings.lifter_id, declinedLifterId),
+        category ? eq(serviceOfferings.category, category as never) : undefined,
+      ),
+    )
+    .limit(limit);
+
+  return rows.map((r) => ({
+    lifter_id: r.id,
+    name:      r.name,
+    title:     buildLifterTitle(r.role, r.company),
+  }));
+}
+
+// ─── Reschedule (lifter) → new validated time, re-confirmed ───────────────────
+
+export async function rescheduleSession(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  input: RescheduleRequest,
+): Promise<SessionView> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (!['PENDING', 'ACCEPTED', 'SCHEDULED'].includes(row.status)) {
+    throw new InvalidTransitionError(`cannot reschedule from ${row.status}`);
+  }
+
+  const db = getDb();
+  const [offering] = row.offering_id
+    ? await db
+        .select({ duration: serviceOfferings.duration_minutes })
+        .from(serviceOfferings)
+        .where(eq(serviceOfferings.id, row.offering_id))
+        .limit(1)
+    : [{ duration: 60 }];
+
+  const proposedTime = new Date(input.proposed_time);
+  // Exclude this session from the open-slot check so it can move (incl. overlap of its own old slot).
+  await assertSlotBookable(row.lifter_id, proposedTime, offering?.duration ?? 60, sessionId);
+
+  let updated: typeof sessions.$inferSelect;
+  try {
+    [updated] = await db
+      .update(sessions)
+      .set({ status: 'ACCEPTED', scheduled_at: proposedTime })
+      .where(eq(sessions.id, sessionId))
+      .returning();
+  } catch (err) {
+    if (mapsUniqueViolation(err)) throw new SlotUnavailableError();
+    throw err;
+  }
+
+  await writeAudit(ctx.userId, 'SESSION_ACCEPTED', sessionId, { action: 'reschedule', scheduled_at: proposedTime.toISOString() });
+  return toView(updated);
+}
