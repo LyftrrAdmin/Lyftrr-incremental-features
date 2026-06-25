@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import {
   bookSession,
+  listSessions,
+  getSessionForUser,
   transitionSession,
   declineSession,
   rescheduleSession,
@@ -10,10 +12,12 @@ import {
   WeeklyCapReachedError,
   AlreadyRequestedError,
   InvalidTransitionError,
+  SessionNotFoundError,
   SessionForbiddenError,
   BookingValidationError,
 } from '../../services/sessions.service';
 import { saveAvailability, upsertLifterCapacity } from '../../services/availability.service';
+import { listSessionsQuerySchema } from '../../contracts/sessions';
 import { getDb } from '../../db';
 import type { TrajectoryAuthContext } from '../../middleware/trajectory-auth';
 
@@ -26,6 +30,9 @@ let lifterAId = '', lifterBId = '', riserAccId = '', riserFreeId = '', offeringA
 function ctx(userId: string, plan = 'accelerate', userType: 'riser' | 'lifter' | 'both' = 'riser'): TrajectoryAuthContext {
   return { userId, clerkId: `clerk-${userId}`, plan, userType };
 }
+
+// Build a parsed list query the way the route does (applies page/limit defaults).
+const q = (over: Record<string, unknown> = {}) => listSessionsQuerySchema.parse(over);
 
 // Mondays/Wednesdays in the same ISO week for cap testing.
 const MON = '2026-07-06T09:00:00Z';   // within lifterA Mon 09:00–12:00
@@ -209,6 +216,93 @@ d('session booking (integration)', () => {
     const moved = await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
     expect(moved.status).toBe('ACCEPTED');
     expect(moved.scheduled_at).toBe(new Date(WED).toISOString());
+  });
+
+  it('lists the caller\'s own sessions, newest first', async () => {
+    const a = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    const b = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: WED });
+    const mine = await listSessions(ctx(riserAccId), q());
+    const ids = mine.sessions.map((s) => s.id);
+    expect(ids).toContain(a.id);
+    expect(ids).toContain(b.id);
+    expect(mine.total).toBe(2);
+    expect(mine.page).toBe(1);
+    // Every returned row must involve the caller.
+    expect(mine.sessions.every((s) => s.riser_id === riserAccId || s.lifter_id === riserAccId)).toBe(true);
+  });
+
+  it('filters the list by status', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await transitionSession('accept', booked.id, ctx(lifterAId, 'discover', 'lifter'));
+    await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: WED }); // stays PENDING
+
+    const pending = await listSessions(ctx(riserAccId), q({ status: 'PENDING' }));
+    expect(pending.sessions.every((s) => s.status === 'PENDING')).toBe(true);
+    expect(pending.sessions.some((s) => s.id === booked.id)).toBe(false);
+
+    const accepted = await listSessions(ctx(riserAccId), q({ status: 'ACCEPTED' }));
+    expect(accepted.sessions.map((s) => s.id)).toContain(booked.id);
+  });
+
+  it('filters the list by role (lifter sees the same row as the riser)', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    const asLifter = await listSessions(ctx(lifterAId, 'discover', 'lifter'), q({ role: 'lifter' }));
+    expect(asLifter.sessions.map((s) => s.id)).toContain(booked.id);
+    // The lifter is the lifter on all of their rows.
+    expect(asLifter.sessions.every((s) => s.lifter_id === lifterAId)).toBe(true);
+  });
+
+  it('paginates: page size caps rows, total reflects the full match', async () => {
+    await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: WED });
+
+    const page1 = await listSessions(ctx(riserAccId), q({ page: 1, limit: 1 }));
+    expect(page1.sessions).toHaveLength(1);
+    expect(page1.total).toBe(2);
+    expect(page1.limit).toBe(1);
+    expect(page1.total_pages).toBe(2); // ceil(2 / 1)
+
+    const page2 = await listSessions(ctx(riserAccId), q({ page: 2, limit: 1 }));
+    expect(page2.sessions).toHaveLength(1);
+    // Different row from page 1 (newest-first ordering).
+    expect(page2.sessions[0]!.id).not.toBe(page1.sessions[0]!.id);
+
+    const page3 = await listSessions(ctx(riserAccId), q({ page: 3, limit: 1 }));
+    expect(page3.sessions).toHaveLength(0);
+    expect(page3.total).toBe(2);
+  });
+
+  it('computes the other party relative to the caller', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+
+    // Riser viewing → other party is the lifter.
+    const asRiser = await listSessions(ctx(riserAccId), q({ role: 'riser' }));
+    expect(asRiser.sessions[0]!.other_party.user_id).toBe(lifterAId);
+    expect(asRiser.sessions[0]!.other_party.role).toBe('lifter');
+    expect(asRiser.sessions[0]!.other_party.title).toBe('Engineer, BigCo'); // from the seeded profile
+
+    // Lifter viewing the SAME row → other party is the riser.
+    const asLifter = await getSessionForUser(ctx(lifterAId, 'discover', 'lifter'), booked.id);
+    expect(asLifter.other_party.user_id).toBe(riserAccId);
+    expect(asLifter.other_party.role).toBe('riser');
+  });
+
+  it('gets a single session for a participant; 403/404 otherwise', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    // Riser (participant) can read it; other party is the lifter.
+    const seen = await getSessionForUser(ctx(riserAccId), booked.id);
+    expect(seen.id).toBe(booked.id);
+    expect(seen.other_party.user_id).toBe(lifterAId);
+    // Lifter (participant) can read it.
+    expect((await getSessionForUser(ctx(lifterAId, 'discover', 'lifter'), booked.id)).id).toBe(booked.id);
+    // A non-participant is forbidden.
+    await expect(
+      getSessionForUser(ctx(riserFreeId, 'accelerate'), booked.id),
+    ).rejects.toBeInstanceOf(SessionForbiddenError);
+    // Unknown id is not found.
+    await expect(
+      getSessionForUser(ctx(riserAccId), '00000000-0000-0000-0000-000000000000'),
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
   });
 
   it('rejects booking your own offering', async () => {

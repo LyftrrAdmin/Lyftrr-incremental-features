@@ -9,11 +9,16 @@ import { businessLogger } from '../lib/business-log';
 import {
   bookSessionRequestSchema,
   rescheduleRequestSchema,
+  listSessionsQuerySchema,
+  listSessionsResponseSchema,
   sessionViewSchema,
+  sessionDetailSchema,
   declineResponseSchema,
 } from '../contracts/sessions';
 import {
   bookSession,
+  listSessions,
+  getSessionForUser,
   transitionSession,
   declineSession,
   rescheduleSession,
@@ -59,6 +64,40 @@ function parseId(req: Request, res: Response): string | null {
   }
   return parse.data;
 }
+
+// GET /api/sessions — the caller's own sessions. Optional filters:
+//   ?status=PENDING            one status
+//   ?status=PENDING,ACCEPTED   several (comma-separated or repeated ?status=)
+//   ?role=riser | ?role=lifter narrow to the side the caller is on
+//   ?page=1&limit=20           paginate (newest first; limit max 50)
+sessionsRouter.get('/', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const parsed = listSessionsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_query', parsed.error.flatten());
+    return;
+  }
+
+  const result = await listSessions(ctx, parsed.data);
+  res.status(200).json(listSessionsResponseSchema.parse(result));
+});
+
+// GET /api/sessions/:id — one session the caller participates in.
+sessionsRouter.get('/:id', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  try {
+    const session = await getSessionForUser(ctx, id);
+    res.status(200).json(sessionDetailSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
 
 // POST /api/sessions/book — Riser books a slot. Accelerate-tier only (403 otherwise).
 sessionsRouter.post('/book', async (req, res) => {

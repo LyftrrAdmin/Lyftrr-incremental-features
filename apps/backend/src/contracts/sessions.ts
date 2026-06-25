@@ -21,6 +21,23 @@ export const rescheduleRequestSchema = z
   })
   .strict();
 
+// GET /api/sessions filters. `status` accepts repeated (?status=A&status=B) or
+// comma-separated (?status=A,B) values; `role` narrows to the side the caller is
+// on; `page`/`limit` paginate (newest first).
+export const listSessionsQuerySchema = z.object({
+  status: z
+    .preprocess(
+      (v) =>
+        v === undefined
+          ? undefined
+          : (Array.isArray(v) ? v : [v]).flatMap((s) => String(s).split(',')).filter(Boolean),
+      z.array(z.enum(SESSION_STATUSES)).optional(),
+    ),
+  role:  z.enum(['riser', 'lifter']).optional(),
+  page:  z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 export const sessionViewSchema = z.object({
   id:           z.string().uuid(),
   riser_id:     z.string().uuid(),
@@ -31,6 +48,30 @@ export const sessionViewSchema = z.object({
   topic_notes:  z.string().nullable(),
   scheduled_at: z.string().nullable(),          // ISO
   created_at:   z.string(),
+});
+
+// The other party relative to the caller: a riser sees the lifter, a lifter
+// sees the riser. `role` is that party's side, so a "both" user's mixed list is
+// self-describing. Name + title only — no other PII.
+export const sessionOtherPartySchema = z.object({
+  user_id: z.string().uuid(),
+  role:    z.enum(['riser', 'lifter']),
+  name:    z.string(),
+  title:   z.string(),
+});
+
+// Read-endpoint view: a session enriched with the caller-relative other party.
+export const sessionDetailSchema = sessionViewSchema.extend({
+  other_party: sessionOtherPartySchema,
+});
+
+// Paginated envelope for GET /api/sessions (mirrors the connect list shape).
+export const listSessionsResponseSchema = z.object({
+  sessions:    z.array(sessionDetailSchema),
+  total:       z.number().int().nonnegative(),
+  page:        z.number().int().min(1),
+  limit:       z.number().int().min(1),
+  total_pages: z.number().int().nonnegative(),
 });
 
 export const alternativeLifterSchema = z.object({
@@ -46,6 +87,10 @@ export const declineResponseSchema = z.object({
 
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
 export type RescheduleRequest   = z.infer<typeof rescheduleRequestSchema>;
+export type ListSessionsQuery   = z.infer<typeof listSessionsQuerySchema>;
 export type SessionView         = z.infer<typeof sessionViewSchema>;
+export type SessionOtherParty   = z.infer<typeof sessionOtherPartySchema>;
+export type SessionDetail       = z.infer<typeof sessionDetailSchema>;
+export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type AlternativeLifter   = z.infer<typeof alternativeLifterSchema>;
 export type DeclineResponse     = z.infer<typeof declineResponseSchema>;

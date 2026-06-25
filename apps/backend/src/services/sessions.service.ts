@@ -1,4 +1,4 @@
-import { and, count, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lt, ne, or } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
@@ -15,9 +15,12 @@ import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import type {
   SessionView,
+  SessionDetail,
   AlternativeLifter,
   BookSessionRequest,
   RescheduleRequest,
+  ListSessionsQuery,
+  ListSessionsResponse,
 } from '../contracts/sessions';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
@@ -148,6 +151,114 @@ function mapsUniqueViolation(err: unknown): boolean {
     typeof e === 'object' && e !== null && (e as { code?: string }).code === UNIQUE_VIOLATION;
   // Drizzle wraps the pg error in DrizzleQueryError; the real code is on `.cause`.
   return hasCode(err) || hasCode((err as { cause?: unknown })?.cause);
+}
+
+// ─── Read / list ──────────────────────────────────────────────────────────────
+
+/** The id of the other party on a session, relative to the caller. */
+function otherPartyId(row: typeof sessions.$inferSelect, callerId: string): string {
+  return row.riser_id === callerId ? row.lifter_id : row.riser_id;
+}
+
+/** Batch-load display data (name + title) for a set of users. */
+async function loadUserDisplay(
+  userIds: string[],
+): Promise<Map<string, { name: string; title: string }>> {
+  const map = new Map<string, { name: string; title: string }>();
+  if (userIds.length === 0) return map;
+
+  const db = getDb();
+  const rows = await db
+    .select({
+      id:      users.id,
+      name:    users.name,
+      role:    profiles.current_role,
+      company: profiles.current_company,
+    })
+    .from(users)
+    // leftJoin: an other party with a sparse/absent profile still resolves (title → '').
+    .leftJoin(profiles, eq(profiles.user_id, users.id))
+    .where(inArray(users.id, userIds));
+
+  for (const r of rows) {
+    map.set(r.id, { name: r.name, title: buildLifterTitle(r.role, r.company) });
+  }
+  return map;
+}
+
+/** Attach the caller-relative other party (riser sees lifter, lifter sees riser). */
+function toDetailView(
+  row: typeof sessions.$inferSelect,
+  callerId: string,
+  display: Map<string, { name: string; title: string }>,
+): SessionDetail {
+  const otherId = otherPartyId(row, callerId);
+  const info = display.get(otherId);
+  return {
+    ...toView(row),
+    other_party: {
+      user_id: otherId,
+      role:    row.riser_id === callerId ? 'lifter' : 'riser',
+      name:    info?.name ?? '',
+      title:   info?.title ?? '',
+    },
+  };
+}
+
+/**
+ * The caller's own sessions (rows where they are the riser or the lifter),
+ * optionally narrowed by status and by which side they're on. Newest first,
+ * paginated. Each row carries the caller-relative other party's name + title.
+ */
+export async function listSessions(
+  ctx: TrajectoryAuthContext,
+  query: ListSessionsQuery,
+): Promise<ListSessionsResponse> {
+  const db = getDb();
+
+  const sideFilter =
+    query.role === 'riser'
+      ? eq(sessions.riser_id, ctx.userId)
+      : query.role === 'lifter'
+        ? eq(sessions.lifter_id, ctx.userId)
+        : or(eq(sessions.riser_id, ctx.userId), eq(sessions.lifter_id, ctx.userId));
+
+  const where = and(
+    sideFilter,
+    query.status?.length ? inArray(sessions.status, query.status) : undefined,
+  );
+
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(sessions)
+    .where(where);
+
+  const rows = await db
+    .select()
+    .from(sessions)
+    .where(where)
+    .orderBy(desc(sessions.created_at))
+    .limit(query.limit)
+    .offset((query.page - 1) * query.limit);
+
+  const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
+  return {
+    sessions: rows.map((r) => toDetailView(r, ctx.userId, display)),
+    total,
+    page: query.page,
+    limit: query.limit,
+    total_pages: Math.ceil(total / query.limit),
+  };
+}
+
+/** A single session the caller participates in (riser or lifter). 404 / 403 otherwise. */
+export async function getSessionForUser(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+): Promise<SessionDetail> {
+  const row = await loadSessionForActor(sessionId, ctx, 'participant');
+  const display = await loadUserDisplay([otherPartyId(row, ctx.userId)]);
+  return toDetailView(row, ctx.userId, display);
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────
