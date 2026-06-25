@@ -10,8 +10,10 @@ import {
   SessionForbiddenError,
   SessionNotFoundError,
   SlotUnavailableError,
+  assertSessionPaid,
   toSessionView,
 } from './sessions.service';
+import { handleSessionCompleted } from './session-payment';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 const DEFAULT_DURATION_MINUTES = 60;
@@ -260,6 +262,8 @@ export async function acceptSessionAndCreateRoom(
   if (!row.scheduled_at) {
     throw new InvalidTransitionError('session_not_scheduled');
   }
+  // Can't accept a session the Riser hasn't paid for yet.
+  await assertSessionPaid(sessionId);
 
   let accepted: SessionRow = row;
   if (row.status === 'PENDING') {
@@ -422,7 +426,7 @@ export async function handleHmsWebhookEvent(
   }
 
   if (isSessionEndedEvent(eventType)) {
-    await db
+    const [completed] = await db
       .update(sessions)
       .set({ status: 'COMPLETED', ended_at: now })
       .where(
@@ -430,7 +434,16 @@ export async function handleHmsWebhookEvent(
           eq(sessions.video_room_id, roomId),
           eq(sessions.status, 'IN_PROGRESS'),
         ),
-      );
+      )
+      .returning({ id: sessions.id });
+
+    // Only start the 48h escrow when this webhook actually completed the
+    // session (guarded on IN_PROGRESS above, so it fires exactly once). If the
+    // payment isn't `paid` yet, handleSessionCompleted no-ops and the eventual
+    // payment.captured webhook starts escrow instead.
+    if (completed) {
+      await handleSessionCompleted(completed.id);
+    }
     return { handled: true, eventType, roomId };
   }
 

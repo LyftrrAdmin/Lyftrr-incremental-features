@@ -103,4 +103,43 @@ export const auditActionEnum = pgEnum('audit_action', [
   // Sprint 3 (spec 007): cross-provider link audit trail
   'ACCOUNT_LINKED',
   'LINK_ATTEMPTED',
+  // RazorPayX lifter payouts
+  'SESSION_ORDER_CREATED',
+  'SESSION_PAYMENT_CAPTURED',
+  'ESCROW_STARTED',
+  'ESCROW_RELEASED',
+  'PAYOUT_QUEUED',
+  'PAYOUT_PROCESSED',
+  'PAYOUT_FAILED',
+  'PAYOUT_REVERSED',
+  'DISPUTE_RAISED',
+  'DISPUTE_RESOLVED',
+  'FUND_ACCOUNT_REGISTERED',
+]);
+
+export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
+  'created',
+  'paid',
+  'in_escrow',
+  'released',
+  'disputed',
+  'refunded',
+  // A payout was made but later bounced (RazorPayX payout.reversed). The money is
+  // owed again and awaits a re-release once the lifter fixes their fund account.
+  'payout_reversed',
+]);
+
+export const lifterPayoutStatusEnum = pgEnum('lifter_payout_status', [
+  'queued',
+  'processing',
+  'processed',
+  'failed',
+  'reversed',
+]);
+
+export const sessionDisputeStatusEnum = pgEnum('session_dispute_status', [
+  'open',
+  'under_review',
+  'resolved_release',
+  'resolved_refund',
 ]);

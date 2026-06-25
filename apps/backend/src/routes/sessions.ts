@@ -1,4 +1,13 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
+import { eq } from 'drizzle-orm';
+import { getDb } from '../db';
+import { sessions, sessionPayments, profiles, serviceOfferings } from '../db/schema';
+import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { users } from '../db/schema';
+import {
+  createSessionOrder,
+  raiseDispute,
+} from '../services/session-payment';
 import { z } from 'zod';
 import {
   authenticateTrajectoryRequest,
@@ -16,6 +25,7 @@ import {
   sessionDetailSchema,
   declineResponseSchema,
   sessionRoomResponseSchema,
+  bookSessionResponseSchema,
 } from '../contracts/sessions';
 import {
   bookSession,
@@ -32,6 +42,7 @@ import {
   WeeklyCapReachedError,
   AlreadyRequestedError,
   BookingValidationError,
+  PaymentRequiredError,
 } from '../services/sessions.service';
 import {
   acceptSessionAndCreateRoom,
@@ -74,6 +85,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof AlreadyRequestedError) { res.status(409).json({ error: 'already_requested' }); return true; }
   if (err instanceof InvalidTransitionError){ res.status(409).json({ error: 'invalid_transition', message: err.message }); return true; }
   if (err instanceof BookingValidationError){ res.status(400).json({ error: err.message }); return true; }
+  if (err instanceof PaymentRequiredError)  { res.status(402).json({ error: 'payment_required' }); return true; }
   if (err instanceof SessionJoinWindowError) { res.status(403).json({ error: 'outside_join_window' }); return true; }
   if (err instanceof VideoServiceNotConfiguredError) { res.status(503).json({ error: 'video_not_configured' }); return true; }
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
@@ -141,9 +153,9 @@ sessionsRouter.post('/book', async (req, res) => {
   }
 
   try {
-    const session = await bookSession(ctx, parsed.data);
-    businessLogger(req)?.info({ event: 'session.booked', userId: ctx.userId, sessionId: session.id });
-    res.status(201).json(sessionViewSchema.parse(session));
+    const result = await bookSession(ctx, parsed.data);
+    businessLogger(req)?.info({ event: 'session.booked', userId: ctx.userId, sessionId: result.id });
+    res.status(201).json(bookSessionResponseSchema.parse(result));
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }
@@ -174,6 +186,20 @@ sessionsRouter.post('/:id/accept', async (req, res) => {
   if (!ctx) return;
   const id = parseId(req, res);
   if (!id) return;
+  const db = getDb();
+  const [profile] = await db
+    .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
+    .from(profiles)
+    .where(eq(profiles.user_id, ctx.userId))
+    .limit(1);
+
+  if (!profile?.razorpayx_contact_id) {
+    res.status(400).json({
+      error: 'fund_account_required',
+      message: 'Add a bank account or UPI ID in your profile settings before accepting sessions.',
+    });
+    return;
+  }
 
   try {
     const session = await acceptSessionAndCreateRoom(ctx, id);
@@ -334,3 +360,220 @@ for (const action of ['start', 'complete'] as const) {
     }
   });
 }
+
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
+}
+
+// PATCH /api/sessions/:id/accept
+// Lifter accepts a PENDING session. Blocked if the lifter has no fund account registered in
+// RazorPayX — without one the escrow release has nowhere to send the payout.
+// sessionsRouter.patch(
+//   '/:id/accept',
+//   asyncRoute(async (req, res) => {
+//     const clerkId = await verifiedClerkUserId(req);
+//     if (!clerkId) {
+//       res.status(401).json({ error: 'unauthorized' });
+//       return;
+//     }
+
+//     const db = getDb();
+//     const [caller] = await db
+//       .select({ id: users.id })
+//       .from(users)
+//       .where(eq(users.clerk_id, clerkId))
+//       .limit(1);
+
+//     if (!caller) {
+//       res.status(401).json({ error: 'user_not_found' });
+//       return;
+//     }
+
+//     const [session] = await db
+//       .select()
+//       .from(sessions)
+//       .where(eq(sessions.id, req.params['id'] as string))
+//       .limit(1);
+
+//     if (!session) {
+//       res.status(404).json({ error: 'session_not_found' });
+//       return;
+//     }
+
+//     if (session.lifter_id !== caller.id) {
+//       res.status(403).json({ error: 'forbidden' });
+//       return;
+//     }
+
+//     if (session.status !== 'PENDING') {
+//       res.status(409).json({ error: 'session_not_pending', current_status: session.status });
+//       return;
+//     }
+
+//     // Guard: lifter must have a RazorPayX fund account registered before accepting.
+//     // Without one the 48h escrow release will have no destination to pay out to.
+//     const [profile] = await db
+//       .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
+//       .from(profiles)
+//       .where(eq(profiles.user_id, caller.id))
+//       .limit(1);
+
+//     if (!profile?.razorpayx_contact_id) {
+//       res.status(400).json({
+//         error: 'fund_account_required',
+//         message: 'Add a bank account or UPI ID in your profile settings before accepting sessions.',
+//       });
+//       return;
+//     }
+
+//     await db
+//       .update(sessions)
+//       .set({ status: 'ACCEPTED' })
+//       .where(eq(sessions.id, session.id));
+
+//     res.json({ ok: true, status: 'ACCEPTED' });
+//   }),
+// );
+
+// POST /api/sessions/:id/create-order
+// Creates a Razorpay order for the given session. Caller must be the riser on that session.
+sessionsRouter.post(
+  '/:id/create-order',
+  asyncRoute(async (req, res) => {
+    const clerkId = await verifiedClerkUserId(req);
+    if (!clerkId) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    const db = getDb();
+    const [caller] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.clerk_id, clerkId))
+      .limit(1);
+
+    if (!caller) {
+      res.status(401).json({ error: 'user_not_found' });
+      return;
+    }
+
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, req.params['id'] as string))
+      .limit(1);
+
+    if (!session) {
+      res.status(404).json({ error: 'session_not_found' });
+      return;
+    }
+
+    if (session.riser_id !== caller.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    // Idempotent — return existing order if already created
+    const [existing] = await db
+      .select()
+      .from(sessionPayments)
+      .where(eq(sessionPayments.session_id, session.id))
+      .limit(1);
+
+    if (existing?.razorpay_order_id) {
+      res.json({
+        orderId: existing.razorpay_order_id,
+        amount: existing.amount_paise,
+        currency: 'INR',
+        sessionPaymentId: existing.id,
+      });
+      return;
+    }
+
+    // No order yet (e.g. booking predates the pay-on-book flow) — create one now.
+    // Price is the offering's, in paise; never trust an amount from the client.
+    if (!session.offering_id) {
+      res.status(400).json({ error: 'session_has_no_offering' });
+      return;
+    }
+    const [offering] = await db
+      .select({ price_inr: serviceOfferings.price_inr })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, session.offering_id))
+      .limit(1);
+    if (!offering) {
+      res.status(400).json({ error: 'offering_not_found' });
+      return;
+    }
+
+    const result = await createSessionOrder(
+      session.id,
+      session.riser_id,
+      session.lifter_id,
+      offering.price_inr * 100,
+    );
+    res.status(201).json(result);
+  }),
+);
+
+// POST /api/sessions/:id/dispute
+// Raises a dispute for the session payment. Caller must be the riser. Only allowed while in_escrow.
+sessionsRouter.post(
+  '/:id/dispute',
+  asyncRoute(async (req, res) => {
+    const clerkId = await verifiedClerkUserId(req);
+    if (!clerkId) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    const db = getDb();
+    const [caller] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.clerk_id, clerkId))
+      .limit(1);
+
+    if (!caller) {
+      res.status(401).json({ error: 'user_not_found' });
+      return;
+    }
+
+    const [sp] = await db
+      .select()
+      .from(sessionPayments)
+      .where(eq(sessionPayments.session_id, req.params['id'] as string))
+      .limit(1);
+
+    if (!sp) {
+      res.status(404).json({ error: 'session_payment_not_found' });
+      return;
+    }
+
+    if (sp.riser_id !== caller.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const { reason, description } = req.body as { reason?: string; description?: string };
+    if (!reason) {
+      res.status(400).json({ error: 'reason_required' });
+      return;
+    }
+
+    try {
+      const { disputeId } = await raiseDispute(sp.id, caller.id, reason, description);
+      res.status(201).json({ disputeId });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'unknown';
+      if (msg === 'dispute_not_allowed_outside_escrow') {
+        res.status(409).json({ error: msg });
+      } else {
+        throw err;
+      }
+    }
+  }),
+);
