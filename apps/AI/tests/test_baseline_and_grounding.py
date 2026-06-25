@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
 from app.baseline.answer_scorer import score_answer
+from app.baseline.fallbacks import fallback_bars_ladder
 from app.baseline.schemas import BarsAnchor, BarsLadder, ExpectedSkill, KnownSkill
 from app.baseline.session_planner import plan_session
-from app.baseline.validation import validate_bars_ladder
+from app.baseline.validation import validate_bars_ladder, validate_anchor_statement
 from app.grounding.query_planner import salary_search_queries
 from app.grounding.trajectory_merge import merge_grounded_salary_into_document
 from app.grounding.schemas import GroundedSalaryFacts, RoleSalaryFacts, SalaryTierFacts
@@ -16,8 +21,8 @@ def test_validate_bars_ladder_ok() -> None:
         skill_key="python",
         anchors=[
             BarsAnchor(level=1, statement="I can write basic scripts with pandas"),
-            BarsAnchor(level=2, statement="I can build notebooks for data wrangling"),
-            BarsAnchor(level=3, statement="I can productionize ML feature pipelines"),
+            BarsAnchor(level=2, statement="I can build notebooks for data wrangling tasks"),
+            BarsAnchor(level=3, statement="I can productionize ML feature pipelines end to end"),
         ],
     )
     assert validate_bars_ladder(ladder) == []
@@ -34,6 +39,47 @@ def test_validate_bars_ladder_rejects_short_statements() -> None:
     )
     errors = validate_bars_ladder(ladder)
     assert any("short" in e for e in errors)
+
+
+def test_validate_bars_ladder_rejects_non_monotonic_length() -> None:
+    ladder = BarsLadder(
+        skill_key="python",
+        anchors=[
+            BarsAnchor(level=1, statement="I can write very long basic scripts with pandas and numpy"),
+            BarsAnchor(level=2, statement="I can build notebooks"),
+            BarsAnchor(level=3, statement="I can productionize ML feature pipelines end to end"),
+        ],
+    )
+    errors = validate_bars_ladder(ladder)
+    assert any("monotonic" in e for e in errors)
+
+
+def test_validate_anchor_statement_requires_i_can() -> None:
+    err = validate_anchor_statement(BarsAnchor(level=1, statement="Able to write scripts"))
+    assert err is not None
+    assert "I can" in err
+
+
+def test_fallback_bars_ladder_valid() -> None:
+    ladder = fallback_bars_ladder("python", "Python", "data_science", role_proficiency_target="intermediate")
+    assert ladder.fallback_used is True
+    assert validate_bars_ladder(ladder) == []
+    assert all(a.statement.lower().startswith("i can") for a in ladder.anchors)
+
+
+@pytest.mark.asyncio
+async def test_generate_bars_ladder_uses_fallback_on_invalid_llm() -> None:
+    from app.baseline.anchor_generator import generate_bars_ladder
+
+    bad_json = '{"anchors": [{"level": 1, "statement": "bad"}]}'
+    with patch("app.baseline.anchor_generator.get_cached_ladder", new=AsyncMock(return_value=None)):
+        with patch("app.baseline.anchor_generator.set_cached_ladder", new=AsyncMock()):
+            with patch("app.baseline.anchor_generator.fetch_domain_context", new=AsyncMock(return_value=("", []))):
+                with patch("app.baseline.anchor_generator.get_chat_provider") as mock_provider:
+                    mock_provider.return_value.complete = AsyncMock(return_value=bad_json)
+                    ladder = await generate_bars_ladder("python", "data_science", use_search=False)
+    assert ladder.fallback_used is True
+    assert len(ladder.anchors) == 3
 
 
 def test_plan_session_skips_known_core_first() -> None:
@@ -53,12 +99,57 @@ def test_plan_session_skips_known_core_first() -> None:
     assert plan.skipped_count == 1
 
 
-def test_score_answer_levels() -> None:
+def test_plan_session_timeboxing_metadata() -> None:
+    expected = [
+        ExpectedSkill(skill_key=f"skill_{i}", importance="core", label=f"Skill {i}")
+        for i in range(5)
+    ]
+    plan = plan_session(expected, [], domain_track="general", max_skills=2)
+    assert len(plan.items) == 2
+    assert plan.remaining_count == 3
+    assert plan.timeboxed is True
+    assert plan.questionnaire_complete is False
+
+
+def test_plan_session_borderline_clarifier() -> None:
+    plan = plan_session(
+        [
+            ExpectedSkill(
+                skill_key="python",
+                importance="core",
+                target_proficiency="intermediate",
+            ),
+            ExpectedSkill(skill_key="sql", importance="core"),
+        ],
+        [KnownSkill(skill_key="python", proficiency=1, source="baseline_questionnaire")],
+        domain_track="data_science",
+    )
+    assert "python" not in [item.skill_key for item in plan.items]
+    assert len(plan.clarifiers) == 1
+    assert plan.clarifiers[0].skill_key == "python"
+    assert plan.clarifiers[0].current_proficiency == 1
+    assert plan.clarifiers[0].target_proficiency == "intermediate"
+
+
+def test_plan_session_questionnaire_complete() -> None:
+    plan = plan_session(
+        [ExpectedSkill(skill_key="python", importance="core", target_proficiency="intermediate")],
+        [KnownSkill(skill_key="python", proficiency=2, source="resume")],
+    )
+    assert plan.items == []
+    assert plan.clarifiers == []
+    assert plan.questionnaire_complete is True
+
+
+def test_score_answer_levels_and_upsert() -> None:
     r = score_answer("python", chosen_anchor_level=2)
     assert r.proficiency == 2
     assert r.source == "baseline_questionnaire"
+    assert r.upsert.skill_key == "python"
+    assert r.upsert.proficiency == 2
     r0 = score_answer("python", never_used=True)
     assert r0.proficiency == 0
+    assert r0.upsert.proficiency == 0
 
 
 def test_salary_search_queries_deduped() -> None:

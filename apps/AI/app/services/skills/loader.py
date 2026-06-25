@@ -179,6 +179,13 @@ def get_skill_by_key(key: str | None) -> SkillRecord | None:
     return _SKILLS.get(key)
 
 
+def list_skill_keys() -> List[str]:
+    """Return sorted canonical skill keys from the loaded catalog."""
+    if not _SKILLS:
+        load_skills_from_json()
+    return sorted(_SKILLS.keys())
+
+
 def lookup_skill_key(text: str) -> str | None:
     """Resolve free text, label, alias, or key → canonical skill key."""
     if not text or not str(text).strip():

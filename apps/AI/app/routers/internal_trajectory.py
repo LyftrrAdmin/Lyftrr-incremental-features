@@ -5,11 +5,15 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Header, HTTPException
 
 from ..config import get_settings
+from ..db import get_pool
+from ..derivation import enrich_milestones_payload
 from ..internal_trajectory_schemas import (
     CurateFocusRequest,
     CurateFocusResponse,
     DriftRegenRequest,
     DriftRegenResponse,
+    EnrichDerivationsRequest,
+    EnrichDerivationsResponse,
     GenerateMilestonesRequest,
     GeneratePathsRequest,
     ProfileSnapshot,
@@ -24,6 +28,7 @@ from ..services.bff_trajectory_catalog import (
     refine_trajectory_milestones,
 )
 from ..services.trajectory_milestone_fallback import milestones_payload_with_fallback
+from ..services.trajectory_retrieval import fetch_trajectories_by_ids
 from ..services.trajectory_drift import drift_regen_trajectory
 from ..services.trajectory_focus_curation import curate_focus_actions
 from ..services.trajectory_scoped_recalc import scoped_recalc_stage
@@ -63,6 +68,44 @@ async def generate_milestones(
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
+
+
+@router.post("/enrich-derivations", response_model=EnrichDerivationsResponse)
+async def enrich_derivations(
+    body: EnrichDerivationsRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> EnrichDerivationsResponse:
+    """Derive milestone skill sets and tag activities (catalog ingest / cache warm)."""
+    _require_internal_key(x_internal_api_key)
+    if not body.stages:
+        raise HTTPException(status_code=422, detail="stages required")
+    catalog_doc = await _load_catalog_document_for_enrich(body.catalog_trajectory_id)
+    payload = {
+        "stages": body.stages,
+        "detailsCache": body.details_cache,
+    }
+    enriched = await enrich_milestones_payload(
+        payload,
+        catalog_trajectory_id=body.catalog_trajectory_id,
+        catalog_doc=catalog_doc or {},
+    )
+    return EnrichDerivationsResponse(
+        stages=enriched.get("stages") or [],
+        detailsCache=enriched.get("detailsCache") or {},
+    )
+
+
+async def _load_catalog_document_for_enrich(catalog_trajectory_id: str) -> dict[str, Any]:
+    tid = catalog_trajectory_id.strip()
+    if not tid:
+        return {}
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        by_id = await fetch_trajectories_by_ids(conn, [tid])
+    item = by_id.get(tid)
+    if item is None:
+        return {}
+    return dict(item.document or {})
 
 
 @router.post("/refine")

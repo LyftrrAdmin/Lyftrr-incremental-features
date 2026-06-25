@@ -9,6 +9,19 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ProficiencyLevel = Literal[0, 1, 2, 3]
 SkillImportance = Literal["core", "nice_to_have"]
+RoleProficiencyTarget = Literal["entry", "intermediate", "advanced"]
+
+
+def proficiency_target_to_level(target: RoleProficiencyTarget | None) -> ProficiencyLevel:
+    """Map role expected proficiency label to numeric bar (1–3)."""
+    if target is None:
+        return 2
+    mapping: dict[RoleProficiencyTarget, ProficiencyLevel] = {
+        "entry": 1,
+        "intermediate": 2,
+        "advanced": 3,
+    }
+    return mapping[target]
 
 
 class BarsAnchor(BaseModel):
@@ -24,9 +37,15 @@ class BarsLadder(BaseModel):
     skill_key: str = Field(..., alias="skillKey")
     skill_label: str = Field(default="", alias="skillLabel")
     domain_track: str = Field(default="", alias="domainTrack")
+    role_proficiency_target: RoleProficiencyTarget | None = Field(
+        default=None,
+        alias="roleProficiencyTarget",
+    )
     anchors: list[BarsAnchor] = Field(default_factory=list)
     source_urls: list[str] = Field(default_factory=list, alias="sourceUrls")
     cached: bool = False
+    fallback_used: bool = Field(default=False, alias="fallbackUsed")
+    rephrased: bool = False
 
 
 class ExpectedSkill(BaseModel):
@@ -35,6 +54,10 @@ class ExpectedSkill(BaseModel):
     skill_key: str = Field(..., alias="skillKey")
     importance: SkillImportance = "core"
     label: str = ""
+    target_proficiency: RoleProficiencyTarget | None = Field(
+        default=None,
+        alias="targetProficiency",
+    )
 
 
 class KnownSkill(BaseModel):
@@ -52,11 +75,44 @@ class SessionPlanItem(BaseModel):
     skill_label: str = Field(default="", alias="skillLabel")
     importance: SkillImportance = "core"
     domain_track: str = Field(default="", alias="domainTrack")
+    target_proficiency: RoleProficiencyTarget | None = Field(
+        default=None,
+        alias="targetProficiency",
+    )
+
+
+class ClarifierPlanItem(BaseModel):
+    """One follow-up for a borderline known skill (below role target)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    skill_key: str = Field(..., alias="skillKey")
+    skill_label: str = Field(default="", alias="skillLabel")
+    current_proficiency: ProficiencyLevel = Field(..., alias="currentProficiency")
+    target_proficiency: RoleProficiencyTarget = Field(..., alias="targetProficiency")
+    prompt: str = Field(
+        default="Can you share a specific example that shows you meet the next level?",
+    )
 
 
 class SessionPlan(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     items: list[SessionPlanItem] = Field(default_factory=list)
+    clarifiers: list[ClarifierPlanItem] = Field(default_factory=list)
     skipped_count: int = Field(default=0, alias="skippedCount")
     total_expected: int = Field(default=0, alias="totalExpected")
+    remaining_count: int = Field(default=0, alias="remainingCount")
+    timeboxed: bool = False
+    questionnaire_complete: bool = Field(default=False, alias="questionnaireComplete")
+
+
+class UserSkillUpsertPayload(BaseModel):
+    """Backend-friendly row for upserting user_skills (AI does not persist)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    skill_key: str = Field(..., alias="skillKey")
+    proficiency: ProficiencyLevel
+    source: str = "baseline_questionnaire"
+    not_relevant: bool = Field(default=False, alias="notRelevant")

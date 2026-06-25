@@ -6,7 +6,14 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .baseline.schemas import BarsLadder, ExpectedSkill, KnownSkill, SessionPlan
+from .baseline.schemas import (
+    BarsLadder,
+    ExpectedSkill,
+    KnownSkill,
+    RoleProficiencyTarget,
+    SessionPlan,
+    UserSkillUpsertPayload,
+)
 
 
 class GenerateAnchorsRequest(BaseModel):
@@ -16,6 +23,14 @@ class GenerateAnchorsRequest(BaseModel):
     domain_track: str = Field(default="general", alias="domainTrack")
     use_search: bool = Field(default=True, alias="useSearch")
     taxonomy_version: Optional[str] = Field(default=None, alias="taxonomyVersion")
+    role_proficiency_target: Optional[RoleProficiencyTarget] = Field(
+        default=None,
+        alias="roleProficiencyTarget",
+    )
+    rephrase: bool = Field(
+        default=False,
+        description="When true and BARS_REPHRASE_ENABLED, rewrite anchor text at display time.",
+    )
 
 
 class GenerateAnchorsResponse(BaseModel):
@@ -58,3 +73,4 @@ class ScoreAnswerResponse(BaseModel):
     proficiency: Literal[0, 1, 2, 3]
     source: str = "baseline_questionnaire"
     not_relevant: bool = Field(default=False, alias="notRelevant")
+    upsert: UserSkillUpsertPayload

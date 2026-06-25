@@ -1,6 +1,7 @@
 from .loader import (
     catalog_skill_keys,
     get_skill_by_key,
+    list_skill_keys,
     load_skills,
     load_skills_from_json,
     lookup_skill_key,
@@ -11,6 +12,7 @@ from .loader import (
 __all__ = [
     "catalog_skill_keys",
     "get_skill_by_key",
+    "list_skill_keys",
     "load_skills",
     "load_skills_from_json",
     "lookup_skill_key",

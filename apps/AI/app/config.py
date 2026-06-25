@@ -111,6 +111,11 @@ class Settings(BaseSettings):
     # BARS baseline anchor cache (Redis)
     bars_anchor_cache_ttl_seconds: int = 2_592_000
     bars_taxonomy_version: str = "v1"
+    bars_rephrase_enabled: bool = False
+    # Milestone skill derivation + activity tagging (TI-BE-04/05)
+    trajectory_derivation_enabled: bool = True
+    derivation_taxonomy_version: str = "v1"
+    derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
     trajectory_grounded_salary_enabled: bool = True
 

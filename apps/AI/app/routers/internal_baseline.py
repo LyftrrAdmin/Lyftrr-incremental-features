@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, HTTPException
 
 from ..baseline.anchor_generator import generate_bars_ladder
 from ..baseline.answer_scorer import score_answer
+from ..baseline.rephrase import rephrase_bars_ladder
 from ..baseline.session_planner import plan_session
 from ..config import get_settings
 from ..internal_baseline_schemas import (
@@ -37,15 +38,15 @@ async def generate_anchors(
 ) -> GenerateAnchorsResponse:
     """Generate or return cached BARS anchors for one skill."""
     _require_internal_key(x_internal_api_key)
-    try:
-        ladder = await generate_bars_ladder(
-            body.skill_key,
-            body.domain_track,
-            use_search=body.use_search,
-            taxonomy_version=body.taxonomy_version,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    ladder = await generate_bars_ladder(
+        body.skill_key,
+        body.domain_track,
+        use_search=body.use_search,
+        taxonomy_version=body.taxonomy_version,
+        role_proficiency_target=body.role_proficiency_target,
+    )
+    if body.rephrase:
+        ladder = await rephrase_bars_ladder(ladder)
     return GenerateAnchorsResponse(ladder=ladder)
 
 
@@ -54,7 +55,7 @@ async def plan_session_route(
     body: PlanSessionRequest,
     x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
 ) -> PlanSessionResponse:
-    """Order skills to assess (skip-known, core-first)."""
+    """Order skills to assess (skip-known, core-first, borderline clarifiers)."""
     _require_internal_key(x_internal_api_key)
     plan = plan_session(
         body.expected_skills,
@@ -70,7 +71,7 @@ async def score_answer_route(
     body: ScoreAnswerRequest,
     x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
 ) -> ScoreAnswerResponse:
-    """Map anchor selection to proficiency 0–3."""
+    """Map anchor selection to proficiency 0–3 with backend upsert payload."""
     _require_internal_key(x_internal_api_key)
     try:
         result = score_answer(
@@ -86,4 +87,5 @@ async def score_answer_route(
         proficiency=result.proficiency,
         source=result.source,
         not_relevant=result.not_relevant,
+        upsert=result.upsert,
     )

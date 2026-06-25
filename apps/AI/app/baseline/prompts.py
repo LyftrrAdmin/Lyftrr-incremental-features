@@ -12,6 +12,7 @@ Return ONLY a JSON object:
 Rules:
 - Exactly 3 anchors for levels 1 (entry), 2 (intermediate), 3 (advanced).
 - Each statement must start with "I can" and describe observable behavior in the given domain/track.
-- Statements must be distinct and monotonically increasing in capability.
+- Statements must be distinct and monotonically increasing in capability (level 3 > level 2 > level 1).
+- When a role proficiency target is provided, level 3 should reflect that bar; lower levels step down clearly.
 - Do NOT invent salary figures, market statistics, or certification requirements.
 - Use Indian tech industry context when relevant but keep statements behavioral, not factual claims."""

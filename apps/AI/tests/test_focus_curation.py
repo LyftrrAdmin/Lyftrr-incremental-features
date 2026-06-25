@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from app.internal_trajectory_schemas import FOCUS_ACTION_COUNT, PaceContext
@@ -111,7 +113,7 @@ def test_map_catalog_document_uses_focus_curation() -> None:
                 "stage_number": 1,
                 "title": "Stage One",
                 "milestones": [{"milestone": "Ship RFC"}],
-                "skills_to_acquire": [{"skill_name": "System Design"}],
+                "skills_to_acquire": [{"skill_name": "System Design", "skill_key": "system_design"}],
             }
         ],
         "target_role": {"key_skills": [{"skill": "System Design"}]},

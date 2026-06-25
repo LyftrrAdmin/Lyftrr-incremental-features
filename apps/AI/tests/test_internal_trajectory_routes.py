@@ -136,3 +136,47 @@ def test_drift_regen_route_returns_full_payload() -> None:
     body = res.json()
     assert len(body["stages"]) == 1
     assert len(body["detailsCache"]["thisWeekActions"]) == 3
+
+
+def test_enrich_derivations_route() -> None:
+    enriched = {
+        "stages": [
+            {
+                "number": 1,
+                "name": "Foundation",
+                "milestones": [
+                    {
+                        "sortOrder": 1,
+                        "name": "Ship RFC",
+                        "skillsToDevelop": [{"skillKey": "system_design", "proficiencyTarget": "intermediate"}],
+                        "taggedActivities": [{"action": "Draft RFC", "skillKey": "system_design", "needsReview": False}],
+                        "recommendedActions": ["Draft RFC"],
+                        "derivationStatus": "derived",
+                    }
+                ],
+                "skills": [],
+            }
+        ],
+        "detailsCache": {},
+    }
+    with patch("app.routers.internal_trajectory.get_settings") as mock_settings, patch(
+        "app.routers.internal_trajectory.enrich_milestones_payload",
+        new=AsyncMock(return_value=enriched),
+    ), patch(
+        "app.routers.internal_trajectory._load_catalog_document_for_enrich",
+        new=AsyncMock(return_value={}),
+    ):
+        mock_settings.return_value.lyftrr_internal_api_key = "test-key"
+        client = TestClient(app)
+        res = client.post(
+            "/internal/trajectory/enrich-derivations",
+            headers=_headers(),
+            json={
+                "catalogTrajectoryId": "traj_test",
+                "stages": enriched["stages"],
+            },
+        )
+    assert res.status_code == 200
+    milestone = res.json()["stages"][0]["milestones"][0]
+    assert milestone["skillsToDevelop"][0]["skillKey"] == "system_design"
+    assert milestone["taggedActivities"][0]["skillKey"] == "system_design"
