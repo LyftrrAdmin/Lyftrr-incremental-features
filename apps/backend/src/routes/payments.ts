@@ -361,14 +361,32 @@ paymentsRouter.get('/subscription-status/:subscriptionId', asyncRoute(async (req
 // Creates a Razorpay Order (one-time, prepaid). User is charged the full plan
 // amount upfront — no UPI mandate / ₹5 auth charge.
 paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
-  const { userId, planSlug, promoCode } = req.body as {
-    userId: string;
+  const authHeader = req.headers['authorization'];
+  if (!authHeader?.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const secret = process.env['CLERK_SECRET_KEY'];
+  if (!secret) { res.status(500).json({ error: 'server_misconfigured' }); return; }
+
+  let clerkUserId: string;
+  try {
+    const { verifyToken } = await import('@clerk/backend');
+    const payload = await verifyToken(token, { secretKey: secret });
+    clerkUserId = payload.sub;
+  } catch {
+    res.status(401).json({ error: 'invalid_token' });
+    return;
+  }
+
+  const { planSlug, promoCode } = req.body as {
     planSlug: string;
     promoCode?: string;
   };
 
-  if (!userId || !planSlug) {
-    res.status(400).json({ error: 'userId and planSlug are required' });
+  if (!planSlug) {
+    res.status(400).json({ error: 'planSlug is required' });
     return;
   }
   if (planSlug === 'discover') {
@@ -379,24 +397,8 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
   const db = getDb();
   const [plan] = await db.select().from(plans).where(eq(plans.slug, planSlug));
   if (!plan) { res.status(404).json({ error: 'plan_not_found' }); return; }
-  if (!plan.razorpay_plan_id) { res.status(503).json({ error: 'plan_not_configured' }); return; }
 
-  const authHeader = req.headers['authorization'];
-  if (authHeader?.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    const secret = process.env['CLERK_SECRET_KEY'];
-    if (secret) {
-      try {
-        const { verifyToken } = await import('@clerk/backend');
-        const payload = await verifyToken(token, { secretKey: secret });
-        if (payload?.sub !== userId) { res.status(403).json({ error: 'token_user_mismatch' }); return; }
-      } catch {
-        res.status(401).json({ error: 'invalid_token' }); return;
-      }
-    }
-  }
-
-  const [user] = await db.select().from(users).where(eq(users.clerk_id, userId));
+  const [user] = await db.select().from(users).where(eq(users.clerk_id, clerkUserId)).limit(1);
   if (!user) { res.status(404).json({ error: 'user_not_found' }); return; }
 
   try {
@@ -466,7 +468,7 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       amount:   finalAmountInr * 100,
       currency: 'INR',
       receipt:  `order_${user.id.slice(0, 8)}_${Date.now()}`,
-      notes:    { user_id: userId, plan_slug: planSlug, user_email: user.email },
+      notes:    { user_id: clerkUserId, plan_slug: planSlug, user_email: user.email },
     });
 
     const [record] = await db.insert(subscriptionRecords).values({
@@ -483,7 +485,7 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
 
     businessLogger(req)?.info({
       event: 'payments.order_intent_created',
-      planSlug, userId, orderId: order.id, recordId: record.id, isStacked,
+      planSlug, userId: clerkUserId, orderId: order.id, recordId: record.id, isStacked,
     });
 
     res.json({

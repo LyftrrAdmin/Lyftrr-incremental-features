@@ -1,21 +1,17 @@
 import type { AuthAdapter, AuthUser, Session, AuthEventPayload } from './adapter';
 
 // Clerk SDK is imported only inside this file — no Clerk imports may appear outside libs/auth
-let clerkClient: {
-  users: { getUser: (userId: string) => Promise<{
-    id: string;
-    emailAddresses: { emailAddress: string }[];
-    firstName: string | null;
-    lastName: string | null;
-    imageUrl: string;
-    publicMetadata: Record<string, unknown>;
-  }> }
-} | null = null;
+type ClerkBackendClient = Awaited<ReturnType<typeof importClerkClient>>;
+let clerkClient: ClerkBackendClient | null = null;
 
-async function getClerkClient() {
+async function importClerkClient() {
+  const { createClerkClient } = await import('@clerk/backend');
+  return createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+}
+
+async function getClerkClient(): Promise<ClerkBackendClient> {
   if (!clerkClient) {
-    const { createClerkClient } = await import('@clerk/backend');
-    clerkClient = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+    clerkClient = await importClerkClient();
   }
   return clerkClient;
 }
@@ -73,13 +69,23 @@ export class ClerkAuthAdapter implements AuthAdapter {
     };
   }
 
-  async setOnboardingComplete(userId: string): Promise<void> {
+  async setOnboardingComplete(userId: string, userType?: 'riser' | 'lifter' | 'both'): Promise<void> {
     const clerk = await getClerkClient();
     const clerkUser = await clerk.users.getUser(userId);
-    await (clerk.users as unknown as {
-      updateUserMetadata: (id: string, params: { publicMetadata: Record<string, unknown> }) => Promise<void>
-    }).updateUserMetadata(clerkUser.id, {
-      publicMetadata: { ...clerkUser.publicMetadata, onboardingComplete: true },
+    // Persist userType in public metadata so the client can branch on it (e.g.
+    // route Lifters to their own experience). Clerk deep-merges, so passing only
+    // these keys keeps existing metadata intact.
+    await clerk.users.updateUserMetadata(clerkUser.id, {
+      publicMetadata: { onboardingComplete: true, ...(userType ? { userType } : {}) },
+    });
+  }
+
+  async clearOnboardingComplete(userId: string): Promise<void> {
+    const clerk = await getClerkClient();
+    const clerkUser = await clerk.users.getUser(userId);
+    // Clerk deep-merges metadata — omitting a key does not remove it; null deletes the key.
+    await clerk.users.updateUserMetadata(clerkUser.id, {
+      publicMetadata: { onboardingComplete: null },
     });
   }
 

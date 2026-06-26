@@ -11,6 +11,7 @@ import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
+import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { callbackRouter } from './routes/auth/callback';
@@ -27,6 +28,10 @@ import { schedulePlanSelectionsCleanup } from './workers';
 import { getTrajectoryQueue } from './workers/trajectory.queue';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { skillsRouter } from './routes/skills';
+import { dashboardRouter } from './routes/dashboard';
+import { connectRouter } from './routes/connect';
+import { liftersRouter } from './routes/lifters';
+import { sessionsRouter } from './routes/sessions';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
@@ -83,6 +88,7 @@ app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
+app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
@@ -91,6 +97,10 @@ app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/skills', skillsRouter);
+app.use('/api/dashboard', dashboardRouter);
+app.use('/api/connect', connectRouter);
+app.use('/api/lifters', liftersRouter);
+app.use('/api/sessions', sessionsRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.

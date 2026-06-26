@@ -17,7 +17,7 @@ export function AuthRedirectGuard() {
     if (sessionStorage.getItem('lyftrr_pending_plan')) {
       router.replace('/#pricing');
     } else {
-      router.replace(onboardingComplete ? "/rise" : "/onboarding");
+      router.replace(onboardingComplete ? "/dashboard" : "/onboarding");
     }
   }, [isLoaded, isSignedIn, user, router]);
 

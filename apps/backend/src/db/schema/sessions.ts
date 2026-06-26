@@ -1,14 +1,32 @@
-import { pgTable, uuid, text, timestamp } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { users } from './users';
+import { serviceOfferings } from './service-offerings';
 import { sessionStatusEnum } from './enums';
 
 export const sessions = pgTable('sessions', {
   id:            uuid('id').primaryKey().defaultRandom(),
   riser_id:      uuid('riser_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   lifter_id:     uuid('lifter_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
+  // Nullable: pre-dates the booking flow; new bookings always set it. SET NULL
+  // so removing an offering doesn't erase a Riser's session history.
+  offering_id:   uuid('offering_id').references(() => serviceOfferings.id, { onDelete: 'set null' }),
   status:        sessionStatusEnum('status').notNull().default('PENDING'),
   topic:         text('topic').notNull(),
+  topic_notes:   text('topic_notes'),
   scheduled_at:  timestamp('scheduled_at'),
   video_room_id: text('video_room_id'),
   created_at:    timestamp('created_at').notNull().defaultNow(),
-});
+}, (table) => ({
+  // A Lifter can't hold two live sessions at the same instant. Partial: only
+  // active states reserve the slot, so cancelled/expired times free up for rebooking.
+  lifterSlotIdx: uniqueIndex('sessions_lifter_slot_active_idx')
+    .on(table.lifter_id, table.scheduled_at)
+    .where(sql`${table.status} IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND ${table.scheduled_at} IS NOT NULL`),
+  // A Riser can't hold two live requests for the same Lifter at the same instant
+  // (guards accidental double-submit). PENDING is included, so a duplicate request
+  // is blocked before acceptance; terminal states (cancelled/etc.) allow rebooking.
+  riserSlotIdx: uniqueIndex('sessions_riser_slot_active_idx')
+    .on(table.riser_id, table.lifter_id, table.scheduled_at)
+    .where(sql`${table.status} IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND ${table.scheduled_at} IS NOT NULL`),
+}));

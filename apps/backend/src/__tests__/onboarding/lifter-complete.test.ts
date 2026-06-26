@@ -26,52 +26,58 @@ const lifterData: LifterStepData & { service_offerings: ServiceOfferingInput[] }
   service_offerings: [offering, { ...offering, title: 'Mock Interview' }],
 };
 
+// A minimal awaitable value: `await thenable(v)` resolves to `v`.
+function thenable<T>(value: T) {
+  return { then: (resolve: (v: T) => void) => resolve(value) };
+}
+
+/** Chainable select builder: every method returns itself; awaiting yields `rows`. */
+function selectChain(rows: unknown[]) {
+  const chain: Record<string, unknown> = {
+    then: (resolve: (v: unknown[]) => void) => resolve(rows),
+  };
+  for (const m of ['from', 'where', 'leftJoin', 'innerJoin', 'limit', 'orderBy', 'groupBy']) {
+    chain[m] = () => chain;
+  }
+  return chain;
+}
+
 function makeMockDb(hasConsent = true) {
-  const profileOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
-  const availabilityOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
-  const verificationOnConflictDoNothing = vi.fn().mockResolvedValue(undefined);
-  let insertCallCount = 0;
+  // Shared across all inserts so the draft-retention test can read the FIRST
+  // onConflictDoUpdate call (profiles). Verification chains .returning() off it.
+  const onConflictDoUpdate = vi.fn(() => ({
+    returning: vi.fn(() => thenable([{ user_id: 'user-1', status: 'pending' }])),
+    then: (resolve: (v: undefined) => void) => resolve(undefined),
+  }));
+
+  const insertReturn = () => ({
+    values: vi.fn(() => ({
+      onConflictDoUpdate,
+      onConflictDoNothing: vi.fn(() => thenable(undefined)),
+      returning: vi.fn(() => thenable([{ user_id: 'user-1', status: 'pending' }])),
+      then: (resolve: (v: undefined) => void) => resolve(undefined),
+    })),
+  });
 
   const tx = {
-    insert: vi.fn().mockImplementation(() => {
-      insertCallCount++;
-      if (insertCallCount === 1) {
-        return {
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: profileOnConflictDoUpdate,
-          }),
-        };
-      }
-
-      if (insertCallCount === 2) {
-        return {
-          values: vi.fn().mockReturnValue({
-            onConflictDoUpdate: availabilityOnConflictDoUpdate,
-          }),
-        };
-      }
-
-      return {
-        values: vi.fn().mockReturnValue({
-          onConflictDoNothing: verificationOnConflictDoNothing,
-        }),
-      };
-    }),
+    insert: vi.fn(insertReturn),
+    delete: vi.fn(() => ({ where: vi.fn(() => thenable(undefined)) })),
+    // Defensive: onboarding no longer selects inside the tx, but keep a stub.
+    select: vi.fn(() => selectChain([])),
   };
 
+  const consentRows = hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : [];
+
   return {
-    select: vi.fn().mockReturnValue({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(
-          hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : []
-        ),
-      }),
-    }),
+    // Consent check awaits .where(); cooldown check awaits .limit(1); both resolve
+    // consentRows (status undefined → not 'rejected', so no cooldown trip).
+    select: vi.fn(() => selectChain(consentRows)),
+    insert: vi.fn(insertReturn),                       // post-tx audit log write
     transaction: vi.fn().mockImplementation(async (fn: (arg: typeof tx) => Promise<void>) => {
       await fn(tx);
     }),
     _tx: tx,
-    _profileOnConflictDoUpdate: profileOnConflictDoUpdate,
+    _profileOnConflictDoUpdate: onConflictDoUpdate,
   };
 }
 
@@ -111,7 +117,7 @@ describe('completeLifterOnboarding()', () => {
     const db = makeMockDb(true);
     const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
     await completeLifterOnboarding(db as never, 'user-1', lifterData, adapter as never);
-    // Verify insert was called at least 3 times (profiles, availability_preferences, service_offerings)
+    // Inserts: profiles, user_settings (capacity), service_offerings, verification_status.
     expect(db._tx.insert).toHaveBeenCalled();
   });
 

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 import { fetchSse } from '@/lib/fetch-sse';
+import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 interface PathOption {
   id: string;
@@ -54,6 +55,14 @@ export default function TrajectoryOptionsPage() {
 
   const abortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!userId) return;
@@ -124,6 +133,17 @@ export default function TrajectoryOptionsPage() {
       ac.abort();
     }, 60_000);
 
+    // SSE is the fast path; the status poll below is the backstop. Whichever
+    // observes completion first wins — settle() makes the outcome single-shot.
+    let settled = false;
+    function settle(): boolean {
+      if (settled) return false;
+      settled = true;
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      ac.abort();
+      return true;
+    }
+
     void fetchSse(
       `${config.NEXT_PUBLIC_API_URL}/api/trajectory/events?userId=${encodeURIComponent(userId)}`,
       token,
@@ -137,13 +157,28 @@ export default function TrajectoryOptionsPage() {
           if (message) setBuildMsg(message);
         }
         if (type === 'complete') {
-          if (timeoutRef.current) clearTimeout(timeoutRef.current);
-          ac.abort();
-          router.push('/trajectory/summary');
+          if (settle()) router.push('/trajectory/summary');
         }
       },
       ac.signal,
     );
+
+    // Backstop: the milestone job typically finishes in ~1–3s, sometimes
+    // before the SSE connection is established — in which case `complete`
+    // is never delivered and only this poll can resolve the screen.
+    void pollTrajectoryStatus(token, { signal: ac.signal }).then((outcome) => {
+      if (outcome === 'complete') {
+        if (settle()) router.push('/trajectory/summary');
+      } else if (outcome === 'failed') {
+        if (settle()) {
+          setError('We could not build this roadmap. Please try again.');
+          setSelecting(false);
+          setSelectedId(null);
+        }
+      } else if (settle()) {
+        setTimedOut(true);
+      }
+    });
   }
 
   if (selecting) {

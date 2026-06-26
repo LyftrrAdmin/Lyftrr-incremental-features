@@ -24,6 +24,7 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
+import { refreshThisWeekActions, runScopedRecalc, maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
 import {
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
@@ -38,8 +39,11 @@ import {
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
+import { roadmapRouter } from './roadmap';
 
 export const trajectoryRouter = Router();
+
+trajectoryRouter.use('/roadmap', roadmapRouter);
 
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
@@ -222,6 +226,13 @@ trajectoryRouter.get('/', async (req, res) => {
   }
   const body = await getFullTrajectory(ctx);
   res.json(body);
+  // Fire-and-forget refresh if thisWeekActions are stale.
+  if (body.trajectory) {
+    const refreshOn = body.trajectory.thisWeekActionsRefreshOn
+      ? new Date(body.trajectory.thisWeekActionsRefreshOn)
+      : null;
+    maybeStaleFocusRefresh(ctx.userId, refreshOn);
+  }
 });
 
 trajectoryRouter.get('/refinement-status', async (req, res) => {
@@ -319,6 +330,8 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(() => {});
   } catch (e) {
     if (
       (e as Error).message === 'invalid_milestone' ||
@@ -358,6 +371,7 @@ trajectoryRouter.patch('/skills', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });

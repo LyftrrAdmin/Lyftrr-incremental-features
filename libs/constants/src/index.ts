@@ -2,6 +2,10 @@
 
 export * from './auth';
 
+// ─── Verification ──────────────────────────────────────────────────────────────
+
+export * from './verification';
+
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 
 export const PRIVACY_NOTICE_VERSION = '1.0.0';
@@ -63,7 +67,7 @@ export type SessionStatusValue = typeof SESSION_STATUSES[number];
 
 export interface SkillMeta {
   label: string;
-  category: 'technical' | 'leadership' | 'domain' | 'soft';
+  category: 'technical' | 'leadership' | 'domain' | 'soft' | 'mentoring';
 }
 
 export const SKILLS: Record<string, SkillMeta> = {
@@ -119,6 +123,11 @@ export const SKILLS: Record<string, SkillMeta> = {
   creativity:      { label: 'Creativity',          category: 'soft' },
   collaboration:   { label: 'Collaboration',       category: 'soft' },
   resilience:      { label: 'Resilience',          category: 'soft' },
+  // Mentoring / career-coaching expertise (Lifter-facing)
+  interview_prep:     { label: 'Interview Prep',      category: 'mentoring' },
+  resume_review:      { label: 'Resume Review',       category: 'mentoring' },
+  career_transitions: { label: 'Career Transitions',  category: 'mentoring' },
+  startup_advice:     { label: 'Startup Advice',      category: 'mentoring' },
 };
 
 export type SkillKey = keyof typeof SKILLS;

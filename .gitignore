@@ -40,8 +40,9 @@ coverage
 CLAUDE.md
 AGENTS.md
 
-# Docs (managed separately)
-docs/
+# Docs (managed separately) — track Markdown design docs; keep client/source files (e.g. .docx, .html) out
+docs/*
+!docs/*.md
 
 # OS
 .DS_Store
