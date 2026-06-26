@@ -39,10 +39,12 @@ async def lifespan(_app: FastAPI):
     from .services.taxonomy.loader import load_taxonomy
 
     from .services.skills.loader import load_skills
+    from .services.taxonomy.role_level_skills_loader import load_role_level_skills
 
     async with pool.acquire() as conn:
         await load_taxonomy(conn)
         await load_skills(conn)
+        await load_role_level_skills(conn)
     yield
     await close_store_redis()
     await close_pool()

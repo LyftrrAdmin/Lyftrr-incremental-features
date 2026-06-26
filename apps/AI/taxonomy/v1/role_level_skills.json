@@ -1,0 +1,73 @@
+{
+  "version": "1",
+  "levels": {
+    "product_ic_eng.sde_1": [
+      { "skill_key": "python", "importance": "core" },
+      { "skill_key": "javascript", "importance": "core" },
+      { "skill_key": "problem_solving", "importance": "core" },
+      { "skill_key": "collaboration", "importance": "nice_to_have" },
+      { "skill_key": "typescript", "importance": "nice_to_have" }
+    ],
+    "product_ic_eng.sde_2": [
+      { "skill_key": "python", "importance": "core" },
+      { "skill_key": "system_design", "importance": "core" },
+      { "skill_key": "communication", "importance": "core" },
+      { "skill_key": "api_design", "importance": "nice_to_have" },
+      { "skill_key": "mentoring", "importance": "nice_to_have" }
+    ],
+    "product_ic_eng.sde_3": [
+      { "skill_key": "system_design", "importance": "core" },
+      { "skill_key": "api_design", "importance": "core" },
+      { "skill_key": "stakeholder_mgmt", "importance": "core" },
+      { "skill_key": "mentoring", "importance": "core" },
+      { "skill_key": "strategic_thinking", "importance": "nice_to_have" }
+    ],
+    "product_ic_eng.sde_4": [
+      { "skill_key": "system_design", "importance": "core" },
+      { "skill_key": "strategic_thinking", "importance": "core" },
+      { "skill_key": "stakeholder_mgmt", "importance": "core" },
+      { "skill_key": "decision_making", "importance": "nice_to_have" }
+    ],
+    "engineering_management.em": [
+      { "skill_key": "team_leadership", "importance": "core" },
+      { "skill_key": "stakeholder_mgmt", "importance": "core" },
+      { "skill_key": "communication", "importance": "core" },
+      { "skill_key": "decision_making", "importance": "nice_to_have" }
+    ],
+    "product_management.pm": [
+      { "skill_key": "product_management", "importance": "core" },
+      { "skill_key": "stakeholder_mgmt", "importance": "core" },
+      { "skill_key": "analytics_thinking", "importance": "core" },
+      { "skill_key": "communication", "importance": "nice_to_have" }
+    ],
+    "program_management.pmo": [
+      { "skill_key": "project_management", "importance": "core" },
+      { "skill_key": "stakeholder_mgmt", "importance": "core" },
+      { "skill_key": "communication", "importance": "core" },
+      { "skill_key": "time_management", "importance": "nice_to_have" }
+    ],
+    "analytics_ic.analyst": [
+      { "skill_key": "sql", "importance": "core" },
+      { "skill_key": "data_analysis", "importance": "core" },
+      { "skill_key": "analytics_thinking", "importance": "core" },
+      { "skill_key": "communication", "importance": "nice_to_have" }
+    ],
+    "analytics_ic.data_scientist": [
+      { "skill_key": "python", "importance": "core" },
+      { "skill_key": "machine_learning", "importance": "core" },
+      { "skill_key": "sql", "importance": "core" },
+      { "skill_key": "data_analysis", "importance": "nice_to_have" }
+    ],
+    "it_services_ic.systems_engineer": [
+      { "skill_key": "java", "importance": "core" },
+      { "skill_key": "problem_solving", "importance": "core" },
+      { "skill_key": "collaboration", "importance": "nice_to_have" }
+    ],
+    "it_services_ic.product_engineer": [
+      { "skill_key": "java", "importance": "core" },
+      { "skill_key": "api_design", "importance": "core" },
+      { "skill_key": "system_design", "importance": "nice_to_have" },
+      { "skill_key": "communication", "importance": "nice_to_have" }
+    ]
+  }
+}

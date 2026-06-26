@@ -118,6 +118,11 @@ class Settings(BaseSettings):
     derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
     trajectory_grounded_salary_enabled: bool = True
+    # Skill-based role resolution (S1): disambiguate titles via role_level_skills
+    role_resolution_use_skills: bool = True
+    role_level_skills_source: str = "postgres"
+    role_level_skills_json_path: str = ""
+    role_resolution_skill_min_score: float = 35.0
 
     @model_validator(mode="after")
     def _embedding_dimension_alignment(self):

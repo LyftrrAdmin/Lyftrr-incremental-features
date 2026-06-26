@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ...config import get_settings
-from .types import LevelRecord, ResolvedRoles, TrackRecord
+from .types import LevelRecord, ResolvedLevel, ResolvedRoles, TrackRecord
 
 log = logging.getLogger("app.taxonomy")
 
@@ -211,10 +211,6 @@ def get_level_by_id(level_id: str | None) -> LevelRecord | None:
     return _LEVEL_BY_ID.get(level_id)
 
 
-def resolve_profile_roles(current: str, target: str) -> ResolvedRoles:
-    return ResolvedRoles(start=lookup_level(current), target=lookup_level(target))
-
-
 def expand_aliases_for_levels(level_ids: List[str]) -> Tuple[List[str], List[str]]:
     """Return (fts_tokens, ilike_patterns) for resolved level ids."""
     if not _LEVEL_BY_ID:
@@ -263,3 +259,6 @@ def aliases_for_level(level: LevelRecord | None) -> List[str]:
     if level is None:
         return []
     return list(dict.fromkeys([level.canonical_title, *level.aliases]))
+
+
+from .role_resolution import resolve_profile_roles, resolve_role_with_skills  # noqa: E402

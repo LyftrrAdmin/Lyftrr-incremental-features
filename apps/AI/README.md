@@ -590,7 +590,7 @@ Envelope:
 
 Return **3–4 path cards** for onboarding / trajectory selection UI. Retrieval pipeline:
 
-1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (alias expansion).
+1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (**alias match**, plus **skill-based disambiguation** when `ROLE_RESOLUTION_USE_SKILLS=true` and profile skills are present — see `role_level_skills` / migration `008_*`).
 2. Classify movement → infer `transition_type` filter for catalog candidates.
 3. Lexical search (`fetch_trajectory_search`) + optional dense ANN + optional SPLADE sparse leg.
 4. **RRF merge** (`RETRIEVAL_RRF_K`, per-leg weights) → re-rank with profile-aware scoring.
@@ -1191,7 +1191,9 @@ See **`apps/AI/.env.example`** for full list. Key flags for **product path retri
 | `LEXICAL_RRF_WEIGHT` / `DENSE_RRF_WEIGHT` / `SPLADE_RRF_WEIGHT` | `1.0` each | BFF hybrid | Per-leg weight in RRF merge (`hybrid.rrf` log event) |
 | `TRAJECTORY_BFF_MIN_RANK` | `40` | BFF only | Min retrieval score (0–100); LLM fallback when top hit is below |
 | `TRAJECTORY_BFF_MIN_PROFILE_FIT` | `60` | BFF only | Min profile-fit score (0–100); LLM fallback when top hit is below |
-| `TRAJECTORY_BFF_FALLBACK_ON_UNKNOWN_TARGET` | `true` | BFF only | LLM fallback when `target_role` does not resolve in role taxonomy |
+| `ROLE_RESOLUTION_USE_SKILLS` | `true` | BFF role resolution | Skill overlap + YoE disambiguation when title aliases are missing or ambiguous |
+| `ROLE_LEVEL_SKILLS_SOURCE` | `postgres` | BFF role resolution | `postgres` (migration `008_role_level_skills.sql`) or `json` (`taxonomy/v1/role_level_skills.json`) |
+| `ROLE_RESOLUTION_SKILL_MIN_SCORE` | `35` | BFF role resolution | Minimum 0–100 skill overlap score to accept a skill-only level match |
 | `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when gate fails; also enables milestone LLM fallback |
 | `TRAJECTORY_RAG_MIN_RANK` | `0` | RAG only | Same rank gate semantics for `/trajectories/rag` (lexical-only retrieval) |
 | `SPLADE_ENABLED` | `false` | BFF (T5) | Third sparse leg; requires migration `007_*` and `torch` at runtime |
