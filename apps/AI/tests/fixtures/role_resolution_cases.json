@@ -1,0 +1,26 @@
+[
+  {
+    "id": "senior_engineer_staff_skills",
+    "title": "Senior Engineer",
+    "skills": ["system_design", "stakeholder_mgmt", "mentoring", "api_design"],
+    "years_experience": 6,
+    "expected_level_id": "product_ic_eng.sde_3",
+    "expected_method": "skill_overlap"
+  },
+  {
+    "id": "tech_lead_staff_skills",
+    "title": "Tech Lead (IC)",
+    "skills": ["system_design", "api_design", "mentoring", "stakeholder_mgmt"],
+    "years_experience": 7,
+    "expected_level_id": "product_ic_eng.sde_3",
+    "expected_method": "skill_overlap"
+  },
+  {
+    "id": "sde1_alias_exact",
+    "title": "SDE-1",
+    "skills": ["python"],
+    "years_experience": 1,
+    "expected_level_id": "product_ic_eng.sde_1",
+    "expected_method": "alias_plus_skill"
+  }
+]

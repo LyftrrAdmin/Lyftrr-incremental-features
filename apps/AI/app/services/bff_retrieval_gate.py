@@ -14,6 +14,8 @@ from .taxonomy.loader import resolve_profile_roles
 class ProfileLike(Protocol):
     current_role: str
     target_role: str
+    skills: Tuple[str, ...]
+    years_experience: int
 
 
 class FallbackReason(str, Enum):
@@ -65,7 +67,14 @@ def assess_bff_retrieval_sufficiency(
     settings: Settings,
 ) -> SufficiencyAssessment:
     """Return whether merged catalog hits are strong enough to serve without LLM fallback."""
-    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    years = profile.years_experience if getattr(profile, "years_experience", 0) > 0 else None
+    skills = getattr(profile, "skills", ()) or ()
+    roles = resolve_profile_roles(
+        profile.current_role,
+        profile.target_role,
+        skill_keys=skills,
+        years_experience=years,
+    )
     target_resolved = roles.target is not None
     target_role_text = (profile.target_role or "").strip()
 

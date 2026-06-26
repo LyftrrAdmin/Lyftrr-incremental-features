@@ -36,6 +36,7 @@ from .profile_skill_match import (
 )
 from .skills.loader import (
     catalog_skill_keys,
+    get_skill_by_key,
     lookup_skill_key,
     resolve_profile_skill_keys,
 )
@@ -43,6 +44,7 @@ from .taxonomy.loader import (
     expand_aliases_for_levels,
     resolve_profile_roles,
 )
+from .taxonomy.role_level_skills_loader import get_level_skill_expectations
 from .trajectory_catalog_fallback import (
     ProfileFallbackContext,
     ensure_catalog_entry_for_query,
@@ -98,6 +100,17 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
     )
 
 
+def resolve_roles_for_profile(profile: ProfileFields):
+    """Resolve taxonomy levels for a BFF profile, using skills when configured."""
+    years = profile.years_experience if profile.years_experience > 0 else None
+    return resolve_profile_roles(
+        profile.current_role,
+        profile.target_role,
+        skill_keys=profile.skills,
+        years_experience=years,
+    )
+
+
 def build_profile_search_query(p: ProfileFields) -> str:
     parts: List[str] = []
     current = p.current_role.strip()
@@ -122,7 +135,7 @@ def profile_role_like_patterns(profile: ProfileFields) -> List[str]:
     """ILIKE patterns from taxonomy aliases for profile current/target roles."""
     patterns: List[str] = []
     seen: set[str] = set()
-    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    roles = resolve_roles_for_profile(profile)
     level_ids: List[str] = []
     if roles.start:
         level_ids.append(roles.start.level_id)
@@ -339,13 +352,32 @@ def _target_role_skill_gaps(
 ) -> List[Dict[str, str]]:
     """Target-role skills the profile lacks, matched via canonical catalog keys."""
     profile_keys = _profile_resolved_skill_keys(profile)
-    tr = doc.get("target_role")
     skill_gaps: List[Dict[str, str]] = []
+    seen_keys: set[str] = set()
+
+    roles = resolve_roles_for_profile(profile)
+    if roles.target is not None:
+        for exp in get_level_skill_expectations(roles.target.level_id):
+            if exp.skill_key in profile_keys or exp.skill_key in seen_keys:
+                continue
+            seen_keys.add(exp.skill_key)
+            label = exp.skill_key.replace("_", " ").title()
+            skill_rec = get_skill_by_key(exp.skill_key)
+            if skill_rec is not None:
+                label = skill_rec.label
+            skill_gaps.append(
+                {
+                    "name": label,
+                    "criticality": "critical" if exp.importance == "core" else "important",
+                }
+            )
+
+    tr = doc.get("target_role")
     if not isinstance(tr, dict):
-        return skill_gaps
+        return skill_gaps[:6]
     ks = tr.get("key_skills")
     if not isinstance(ks, list):
-        return skill_gaps
+        return skill_gaps[:6]
     for x in ks[:8]:
         if not isinstance(x, dict):
             continue
@@ -355,6 +387,10 @@ def _target_role_skill_gaps(
         catalog_key = _catalog_key_from_skill_item(x)
         if catalog_key and catalog_key in profile_keys:
             continue
+        if catalog_key and catalog_key in seen_keys:
+            continue
+        if catalog_key:
+            seen_keys.add(catalog_key)
         skill_gaps.append(
             {
                 "name": nm,
@@ -363,7 +399,7 @@ def _target_role_skill_gaps(
                 else "important",
             }
         )
-    return skill_gaps
+    return skill_gaps[:6]
 
 
 def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
@@ -449,7 +485,7 @@ async def retrieve_merged_paths(
     q = build_profile_search_query(profile)
     q_trim = (q or "").strip()
     industry = profile.industry.strip() or None
-    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    roles = resolve_roles_for_profile(profile)
     movement = classify_movement(roles.start, roles.target)
     expected_transition = movement_to_transition_type(movement, roles)
     role_patterns = profile_role_like_patterns(profile)
@@ -614,7 +650,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
     """When lexical+dense retrieval returns nothing, return profile-ranked catalog rows."""
     cap = max(1, min(int(limit), MAX_PATH_CARDS))
     industry = profile.industry.strip() or None
-    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    roles = resolve_roles_for_profile(profile)
     movement = classify_movement(roles.start, roles.target)
     expected_transition = movement_to_transition_type(movement, roles)
     pool = await get_pool()
@@ -695,7 +731,7 @@ async def _try_llm_catalog_fallback(
     settings = get_settings()
     if not settings.trajectory_bff_llm_fallback:
         return []
-    roles = resolve_profile_roles(profile.current_role, profile.target_role)
+    roles = resolve_roles_for_profile(profile)
     movement = classify_movement(roles.start, roles.target)
     q = build_profile_search_query(profile)
     ctx = ProfileFallbackContext(
@@ -750,7 +786,7 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
     assessment = assess_bff_retrieval_sufficiency(profile, merged, settings)
     gate_dual: DualFitScore | None = None
     if merged:
-        roles = resolve_profile_roles(profile.current_role, profile.target_role)
+        roles = resolve_roles_for_profile(profile)
         movement = classify_movement(roles.start, roles.target)
         gate_dual = score_trajectory_dual_fit(
             profile,

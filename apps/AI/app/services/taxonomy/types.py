@@ -1,6 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
+
+
+RoleResolutionConfidence = Literal["high", "medium", "low"]
+RoleResolutionMethod = Literal[
+    "alias_exact",
+    "skill_overlap",
+    "alias_plus_skill",
+    "yoe_hint",
+    "unresolved",
+]
 
 
 @dataclass(frozen=True)
@@ -30,6 +41,16 @@ class LevelRecord:
 
 
 @dataclass(frozen=True)
+class ResolvedLevel:
+    level: LevelRecord
+    confidence: RoleResolutionConfidence
+    method: RoleResolutionMethod
+    score: float
+
+
+@dataclass(frozen=True)
 class ResolvedRoles:
     start: LevelRecord | None
     target: LevelRecord | None
+    start_resolution: ResolvedLevel | None = None
+    target_resolution: ResolvedLevel | None = None

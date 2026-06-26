@@ -40,7 +40,8 @@ for f in \
   004_career_trajectories_is_generated.sql \
   005_career_trajectories_embedding_hnsw.sql \
   006_role_taxonomy.sql \
-  007_career_trajectories_sparse_embedding.sql
+  007_career_trajectories_sparse_embedding.sql \
+  008_role_level_skills.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then
@@ -54,6 +55,11 @@ done
 if [ -f /app/scripts/seed_role_taxonomy.py ]; then
   echo "Seeding role taxonomy (role_tracks / role_levels / role_aliases)..."
   python /app/scripts/seed_role_taxonomy.py
+fi
+
+if [ -f /app/scripts/seed_role_level_skills.py ]; then
+  echo "Seeding role_level_skills expectations..."
+  python /app/scripts/seed_role_level_skills.py
 fi
 
 exec "$@"
