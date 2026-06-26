@@ -10,12 +10,14 @@ Living document for intentional trade-offs in the Lyftrr stack, why they exist t
 
 Lyftrr’s AI-related runtime splits across three logical roles:
 
-| Role | Where it runs | Responsibility |
-|------|---------------|----------------|
-| **HTTP API + job producer** | Node (`apps/backend`) — single process | Auth, REST/SSE, enqueue trajectory jobs, persist user data, resume parsing (Vertex Gemini) |
-| **Job consumer** | Node (`apps/backend`) — **same process** as API | BullMQ worker on `trajectory_jobs` queue: call FastAPI, write DB, publish SSE |
-| **AI / retrieval service** | Python FastAPI (`apps/AI`) — separate process/container | Catalog search (FTS + ILIKE + pgvector), path cards, milestone mapping, RAG, optional LLM generation |
-| **Async RAG worker** | Celery (`ai-celery`) — separate Python process | Background RAG jobs only (not user trajectory flow) |
+
+| Role                        | Where it runs                                           | Responsibility                                                                                       |
+| --------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **HTTP API + job producer** | Node (`apps/backend`) — single process                  | Auth, REST/SSE, enqueue trajectory jobs, persist user data, resume parsing (Vertex Gemini)           |
+| **Job consumer**            | Node (`apps/backend`) — **same process** as API         | BullMQ worker on `trajectory_jobs` queue: call FastAPI, write DB, publish SSE                        |
+| **AI / retrieval service**  | Python FastAPI (`apps/AI`) — separate process/container | Catalog search (FTS + ILIKE + pgvector), path cards, milestone mapping, RAG, optional LLM generation |
+| **Async RAG worker**        | Celery (`ai-celery`) — separate Python process          | Background RAG jobs only (not user trajectory flow)                                                  |
+
 
 The frontend talks **only to Node**. Node talks to FastAPI over internal HTTP (`AI_SERVICE_URL` + `X-Internal-Api-Key`).
 
@@ -30,6 +32,8 @@ flowchart TB
   AI --> PG[(Postgres + pgvector)]
   Node --> PG
 ```
+
+
 
 Key files:
 
@@ -107,12 +111,14 @@ Resume parsing is the exception: **Vertex Gemini runs in Node** (`resume-parser.
 
 ### When co-located BullMQ becomes a bottleneck
 
-| Signal | Likely cause |
-|--------|----------------|
-| API latency spikes during generation bursts | Event-loop contention: worker + HTTP share one Node process |
-| CPU pegged on backend during AI-heavy periods | Same process doing JSON transforms + HTTP to FastAPI |
-| Multiple backend replicas, duplicate work | Without careful job locking, risk of double-processing if misconfigured (BullMQ normally prevents this per job) |
-| Need to scale AI calls independently of API traffic | Worker concurrency fixed per instance; API replicas ≠ worker capacity |
+
+| Signal                                              | Likely cause                                                                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| API latency spikes during generation bursts         | Event-loop contention: worker + HTTP share one Node process                                                     |
+| CPU pegged on backend during AI-heavy periods       | Same process doing JSON transforms + HTTP to FastAPI                                                            |
+| Multiple backend replicas, duplicate work           | Without careful job locking, risk of double-processing if misconfigured (BullMQ normally prevents this per job) |
+| Need to scale AI calls independently of API traffic | Worker concurrency fixed per instance; API replicas ≠ worker capacity                                           |
+
 
 ### When the FastAPI split pays off vs hurts
 
@@ -157,18 +163,20 @@ These tokens feed Postgres FTS (`websearch_to_tsquery`) and ILIKE patterns in `t
 - Fast bootstrap for India tech-career abbreviations (SDE-1, L3, EM) before a taxonomy existed.
 - Lexical search alone does not resolve synonyms; rules were added as a patch.
 - Catalog rows already carry `start_aliases`, `target_aliases`, and `document.*.alternate_titles`, but query-side rules duplicate and drift from that data.
-- **No career-level model** — retrieval does not know SDE-1 &lt; SDE-4; it only matches strings and embedding similarity.
+- **No career-level model** — retrieval does not know SDE-1 < SDE-4; it only matches strings and embedding similarity.
 
 ### Limitations
 
-| Gap | Example |
-|-----|---------|
-| Incomplete coverage | `PM` vs `Product Manager`, `SRE` vs `DevOps`, cross-industry titles |
-| Deploy to extend | Every new alias needs a code change in `query_normalize.py` |
-| Drift | Query rules vs catalog `alternate_titles` can disagree |
-| Not bidirectional | Indexing uses catalog text only; query rules are one-off expansions |
+
+| Gap                       | Example                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| Incomplete coverage       | `PM` vs `Product Manager`, `SRE` vs `DevOps`, cross-industry titles                          |
+| Deploy to extend          | Every new alias needs a code change in `query_normalize.py`                                  |
+| Drift                     | Query rules vs catalog `alternate_titles` can disagree                                       |
+| Not bidirectional         | Indexing uses catalog text only; query rules are one-off expansions                          |
 | **No level intelligence** | User at SDE-1 targeting SDE-4 may match a path that starts at Senior SDE — no ordinal filter |
-| Maintenance burden | Regex overlap (SDE-1, SDE I, sd1, …) grows without a single source of truth |
+| Maintenance burden        | Regex overlap (SDE-1, SDE I, sd1, …) grows without a single source of truth                  |
+
 
 Dense retrieval (pgvector) partially backfills semantic gaps but does not enforce valid **progression** (upgrade vs lateral vs downgrade).
 
@@ -240,13 +248,15 @@ See `apps/AI/taxonomy/v1/sample-taxonomy.json` for a minimal example. Loaded at 
 
 ### Runtime usage (replacing `query_normalize.py`)
 
-| Step | Today | With taxonomy (v1) |
-|------|--------|---------------------|
-| Match role text | Hardcoded regex | Normalize string → **exact** `role_aliases` lookup → `level_id` or null |
-| Expand query | Hardcoded tokens | Aliases for resolved `level_id`s + canonical titles |
-| Filter catalog | None | If both levels resolved: `catalog.start.ordinal <= user` AND `catalog.target.ordinal >= target` (same track) |
-| Unresolved role | N/A | Skip level filter; hybrid search unchanged (graceful fallback) |
-| RAG level hints | `rag_level_hints()` regex | Compare ordinals when both sides resolved; else omit hint |
+
+| Step            | Today                     | With taxonomy (v1)                                                                                           |
+| --------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Match role text | Hardcoded regex           | Normalize string → **exact** `role_aliases` lookup → `level_id` or null                                      |
+| Expand query    | Hardcoded tokens          | Aliases for resolved `level_id`s + canonical titles                                                          |
+| Filter catalog  | None                      | If both levels resolved: `catalog.start.ordinal <= user` AND `catalog.target.ordinal >= target` (same track) |
+| Unresolved role | N/A                       | Skip level filter; hybrid search unchanged (graceful fallback)                                               |
+| RAG level hints | `rag_level_hints()` regex | Compare ordinals when both sides resolved; else omit hint                                                    |
+
 
 Application code: **normalize + alias lookup + ordinal compare** — no title strings, no resolution pipeline config in JSON.
 
@@ -270,14 +280,18 @@ flowchart TD
   F --> R
 ```
 
+
+
 **Derive from taxonomy (v1 — no extra JSON config):**
 
-| Movement | Condition | Meaning |
-|----------|-----------|---------|
-| `vertical` | `current.track_id == target.track_id` and `target.ordinal > current.ordinal` | IC ladder climb (SDE-1 → SDE-3) |
-| `horizontal` | `current.track_id != target.track_id` | Track change (SDE → PM, SDE → Program Owner) |
-| `lateral` | Same track, same ordinal | Title/company change, not level climb |
-| `unknown` | Either level unresolved | Skip movement rules; hybrid search as today |
+
+| Movement     | Condition                                                                    | Meaning                                      |
+| ------------ | ---------------------------------------------------------------------------- | -------------------------------------------- |
+| `vertical`   | `current.track_id == target.track_id` and `target.ordinal > current.ordinal` | IC ladder climb (SDE-1 → SDE-3)              |
+| `horizontal` | `current.track_id != target.track_id`                                        | Track change (SDE → PM, SDE → Program Owner) |
+| `lateral`    | Same track, same ordinal                                                     | Title/company change, not level climb        |
+| `unknown`    | Either level unresolved                                                      | Skip movement rules; hybrid search as today  |
+
 
 Catalog already tags rows with `transition_type` (e.g. `vertical_growth`, `ic_to_management`, `horizontal_pivot`) — use together with taxonomy movement, not instead of it.
 
@@ -285,13 +299,15 @@ Catalog already tags rows with `transition_type` (e.g. `vertical_growth`, `ic_to
 
 **Insight:** Early-stage **principles overlap** across targets on the same ladder. A path documented to SDE-4 often subsumes a path to SDE-3 (shared foundation stages).
 
-| Rule | Behavior |
-|------|----------|
-| **Filter** | Same `track_id`; `catalog.start.ordinal <= current`; `catalog.target.ordinal >= target` |
-| **Superset allowed** | User targets SDE-3 (ord 3) → may surface catalog paths with `target.ordinal` 3 **or 4** (not 2) |
-| **Prefer exact target** | Rank boost when `catalog.target.ordinal == target.ordinal` |
-| **Diversify top 4** | Vary timeline, effort, industry — not four copies of the same ladder story |
-| **Do not mix tracks** | Never show PM path for SDE-1 → SDE-3 |
+
+| Rule                    | Behavior                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| **Filter**              | Same `track_id`; `catalog.start.ordinal <= current`; `catalog.target.ordinal >= target`         |
+| **Superset allowed**    | User targets SDE-3 (ord 3) → may surface catalog paths with `target.ordinal` 3 **or 4** (not 2) |
+| **Prefer exact target** | Rank boost when `catalog.target.ordinal == target.ordinal`                                      |
+| **Diversify top 4**     | Vary timeline, effort, industry — not four copies of the same ladder story                      |
+| **Do not mix tracks**   | Never show PM path for SDE-1 → SDE-3                                                            |
+
 
 SDE-1 → SDE-3 and SDE-1 → SDE-4 can draw from **overlapping** catalog rows; hybrid search picks the best fit among vertically valid paths.
 
@@ -299,13 +315,15 @@ SDE-1 → SDE-3 and SDE-1 → SDE-4 can draw from **overlapping** catalog rows; 
 
 **Insight:** Cross-track moves are **not interchangeable**. PM and Program Owner are different `track_id`s with different skills, stages, and catalog rows.
 
-| Rule | Behavior |
-|------|----------|
-| **Filter** | **Strict** `catalog.target_level_id` (or target track) must match resolved target — no superset across horizontal targets |
-| **No ordinal compare across tracks** | PM ord 1 ≠ Program Owner ord 1 for filtering purposes |
-| **transition_type** | Prefer `horizontal_pivot` / function-specific catalog rows |
-| **Hybrid rank** | Skills, industry, ambition within the **single** target track only |
-| **Top 4** | Four distinct paths to the **same** target role family — not blended across PM vs Program Owner |
+
+| Rule                                 | Behavior                                                                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| **Filter**                           | **Strict** `catalog.target_level_id` (or target track) must match resolved target — no superset across horizontal targets |
+| **No ordinal compare across tracks** | PM ord 1 ≠ Program Owner ord 1 for filtering purposes                                                                     |
+| **transition_type**                  | Prefer `horizontal_pivot` / function-specific catalog rows                                                                |
+| **Hybrid rank**                      | Skills, industry, ambition within the **single** target track only                                                        |
+| **Top 4**                            | Four distinct paths to the **same** target role family — not blended across PM vs Program Owner                           |
+
 
 #### Special case: IC → EM (`ic_to_management`)
 
@@ -333,12 +351,14 @@ Skills are **not** a hard classifier (“4/5 = this role”). They are a **soft,
 
 When the user types a current or target role, resolution should combine **title alias lookup** and **skill overlap** — neither alone is authoritative.
 
-| Signal | Weight | Notes |
-|--------|--------|-------|
-| Exact / fuzzy alias → `level_id` | High when match is strong | Primary path when title is clean |
-| Skill overlap vs `role_level_skills` | Soft boost / tie-break | Helps when title is vague (“Senior Engineer”, “Tech Lead”) |
-| Years of experience | Guardrail | Cap obviously wrong levels (SDE-1 with 12 YoE → disambiguate, don’t force) |
-| Target role (for current) | Context | User saying SDE-3 → current likely not Staff |
+
+| Signal                               | Weight                    | Notes                                                                      |
+| ------------------------------------ | ------------------------- | -------------------------------------------------------------------------- |
+| Exact / fuzzy alias → `level_id`     | High when match is strong | Primary path when title is clean                                           |
+| Skill overlap vs `role_level_skills` | Soft boost / tie-break    | Helps when title is vague (“Senior Engineer”, “Tech Lead”)                 |
+| Years of experience                  | Guardrail                 | Cap obviously wrong levels (SDE-1 with 12 YoE → disambiguate, don’t force) |
+| Target role (for current)            | Context                   | User saying SDE-3 → current likely not Staff                               |
+
 
 **Output:** `resolved_level_id` + `confidence` (not binary). Low confidence → wider trajectory filter + hybrid search; do not silently pick one level.
 
@@ -368,11 +388,15 @@ flowchart TD
   MERGE --> Top4[Top 4 path cards]
 ```
 
-| Leg | What it measures |
-|-----|------------------|
-| Hybrid (existing) | Narrative fit: stages, industry, ambition text |
-| Skill overlap (new) | Fit to **start** level (am I ready to begin this path?) and **target** level (does this path close my gaps?) |
-| Movement rules (existing) | Valid vertical superset / strict horizontal track |
+
+
+
+| Leg                       | What it measures                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Hybrid (existing)         | Narrative fit: stages, industry, ambition text                                                               |
+| Skill overlap (new)       | Fit to **start** level (am I ready to begin this path?) and **target** level (does this path close my gaps?) |
+| Movement rules (existing) | Valid vertical superset / strict horizontal track                                                            |
+
 
 Skill overlap should **not** override horizontal strictness (SDE skills must not surface PM paths unless target track is PM).
 
@@ -380,10 +404,12 @@ Skill overlap should **not** override horizontal strictness (SDE skills must not
 
 Before treating a trajectory as “yours,” assess gaps in **two buckets**:
 
-| Bucket | Question | Source | Roadmap use |
-|--------|----------|--------|-------------|
-| **Current-role readiness** | Do I already meet the bar for my *starting* level on this path? | `role_level_skills` for `start_level_id` minus `profile.skills` | Pre-transition stage: shore up missing **core** skills so the first catalog stage is realistic |
-| **Transition readiness** | What do I need for the *target* level? | `role_level_skills` for `target_level_id` minus profile (and minus skills expected to be acquired mid-path) | Stages from catalog + explicit gap skills not covered by catalog stages |
+
+| Bucket                     | Question                                                        | Source                                                                                                      | Roadmap use                                                                                    |
+| -------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Current-role readiness** | Do I already meet the bar for my *starting* level on this path? | `role_level_skills` for `start_level_id` minus `profile.skills`                                             | Pre-transition stage: shore up missing **core** skills so the first catalog stage is realistic |
+| **Transition readiness**   | What do I need for the *target* level?                          | `role_level_skills` for `target_level_id` minus profile (and minus skills expected to be acquired mid-path) | Stages from catalog + explicit gap skills not covered by catalog stages                        |
+
 
 **Must-have vs nice-to-have:** Only `importance = core` skills block “ready to start”; missing nice-to-have skills inform copy and optional milestones, not hard gates.
 
@@ -404,12 +430,14 @@ final_roadmap =
   + milestone emphasis                -- optional text tweaks, not full LLM rewrite v1
 ```
 
-| Layer | Fixed from catalog | Personalized from skills |
-|-------|-------------------|---------------------------|
-| Stage count & titles | Yes | Rarely |
-| Objectives / milestones | Base text | Highlight gaps user cares about |
-| `skills_to_acquire` | Catalog list | Merge + sort: missing **core** first; mark acquired as done |
-| Duration | Catalog bands | Optional stretch if many core gaps at start |
+
+| Layer                   | Fixed from catalog | Personalized from skills                                    |
+| ----------------------- | ------------------ | ----------------------------------------------------------- |
+| Stage count & titles    | Yes                | Rarely                                                      |
+| Objectives / milestones | Base text          | Highlight gaps user cares about                             |
+| `skills_to_acquire`     | Catalog list       | Merge + sort: missing **core** first; mark acquired as done |
+| Duration                | Catalog bands      | Optional stretch if many core gaps at start                 |
+
 
 This gives a **shared canonical path** (editorial quality, comparability across users) with a **per-user flavor** (what to focus on first).
 
@@ -425,23 +453,27 @@ Stubs (no catalog id) can still show **skill-only roadmap slice**: “Based on y
 
 #### 6. Where this lives (implementation sketch)
 
-| Step | Module / table |
-|------|----------------|
-| Load `role_level_skills` | Taxonomy DB or AI mirror |
-| `resolve_role_with_skills(title, skills, years) → level_id, confidence` | New: `role_resolution.py` (or extend taxonomy loader) |
-| `assess_readiness(profile, start_level, target_level)` | New: `skill_readiness.py` |
-| `personalize_stages(catalog_doc, readiness)` | Extend: `bff_trajectory_catalog.map_catalog_document_to_milestones_payload()` |
-| Persist personalized skills | Existing: `trajectory_skills` with status `pending` / `acquired` |
+
+| Step                                                                    | Module / table                                                                |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Load `role_level_skills`                                                | Taxonomy DB or AI mirror                                                      |
+| `resolve_role_with_skills(title, skills, years) → level_id, confidence` | New: `role_resolution.py` (or extend taxonomy loader)                         |
+| `assess_readiness(profile, start_level, target_level)`                  | New: `skill_readiness.py`                                                     |
+| `personalize_stages(catalog_doc, readiness)`                            | Extend: `bff_trajectory_catalog.map_catalog_document_to_milestones_payload()` |
+| Persist personalized skills                                             | Existing: `trajectory_skills` with status `pending` / `acquired`              |
+
 
 #### Phased work (skills)
 
-| Phase | Work |
-|-------|------|
+
+| Phase  | Work                                                                                      |
+| ------ | ----------------------------------------------------------------------------------------- |
 | **S0** | Seed `role_level_skills` for IC + EM tracks; normalize catalog JSON skills → `skills.key` |
-| **S1** | Soft role score for tie-break when alias lookup ambiguous |
-| **S2** | Skill overlap leg in path card rerank |
-| **S3** | Readiness buckets → personalized milestone/skill payload on generate-milestones |
-| **S4** | Pass skills + levels into LLM fallback generate; normalize output skills |
+| **S1** | Soft role score for tie-break when alias lookup ambiguous                                 |
+| **S2** | Skill overlap leg in path card rerank                                                     |
+| **S3** | Readiness buckets → personalized milestone/skill payload on generate-milestones           |
+| **S4** | Pass skills + levels into LLM fallback generate; normalize output skills                  |
+
 
 See [data model — movement + skills](./data-model-skills-roles-trajectories.md#skills-in-matching-and-roadmap).
 
@@ -449,13 +481,15 @@ See [data model — movement + skills](./data-model-skills-roles-trajectories.md
 
 #### What exists today
 
-| Layer | LLM fallback? | What actually happens |
-|-------|----------------|------------------------|
-| **RAG API** (`POST /trajectories/rag`) | **Yes** | **Lexical-only** retrieval (`fetch_trajectory_search` — FTS/ILIKE/trgm, **not** dense). Empty/weak rank → dedup by `rag_query_fingerprint` → `generate_trajectory_document()` → upsert catalog with `is_generated=true` → LLM answer. Reused on repeat queries. |
-| **Product path cards** (`/internal/trajectory/generate-paths`) | **No** | Hybrid retrieval (lexical + dense) → `paths_from_catalog_slice()` (any catalog rows) → **hardcoded stubs** (no `catalogTrajectoryId`). |
-| **Milestones** (`/internal/trajectory/generate-milestones`) | **No** | Map catalog JSON or Node **`persistStubMilestones()`** (generic Foundation stage). |
-| **Taxonomy** | **No** | Not implemented; no alias or new-role LLM path. |
-| **Node when AI offline** | **No** | Local stub paths in `trajectory-job-processor.ts`. |
+
+| Layer                                                          | LLM fallback? | What actually happens                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **RAG API** (`POST /trajectories/rag`)                         | **Yes**       | **Lexical-only** retrieval (`fetch_trajectory_search` — FTS/ILIKE/trgm, **not** dense). Empty/weak rank → dedup by `rag_query_fingerprint` → `generate_trajectory_document()` → upsert catalog with `is_generated=true` → LLM answer. Reused on repeat queries. |
+| **Product path cards** (`/internal/trajectory/generate-paths`) | **No**        | Hybrid retrieval (lexical + dense) → `paths_from_catalog_slice()` (any catalog rows) → **hardcoded stubs** (no `catalogTrajectoryId`).                                                                                                                          |
+| **Milestones** (`/internal/trajectory/generate-milestones`)    | **No**        | Map catalog JSON or Node `**persistStubMilestones()`** (generic Foundation stage).                                                                                                                                                                              |
+| **Taxonomy**                                                   | **No**        | Not implemented; no alias or new-role LLM path.                                                                                                                                                                                                                 |
+| **Node when AI offline**                                       | **No**        | Local stub paths in `trajectory-job-processor.ts`.                                                                                                                                                                                                              |
+
 
 **RAG is not part of the product UX.** Frontend and Node backend never call `/trajectories/rag`. It is exposed on the AI service only (`dev-ai.lyftrr.ai`, local `:8000`, curl/docs in `apps/AI/README.md`). Celery handles async `POST /trajectories/rag/jobs`.
 
@@ -490,11 +524,15 @@ flowchart TD
   A --> M
 ```
 
-| Step | Behavior |
-|------|----------|
-| **Taxonomy miss** | LLM sees top-N lexical/dense near matches + profile; output: `{ action: "add_alias", level_id, alias }` or `{ action: "propose_level", track_id, canonical_title, aliases[] }` — **human or async job commits to taxonomy**, not silent prod write in v1. |
+
+
+
+| Step                         | Behavior                                                                                                                                                                                                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Taxonomy miss**            | LLM sees top-N lexical/dense near matches + profile; output: `{ action: "add_alias", level_id, alias }` or `{ action: "propose_level", track_id, canonical_title, aliases[] }` — **human or async job commits to taxonomy**, not silent prod write in v1.      |
 | **Catalog miss / weak rank** | Same `generate_trajectory_document()` as RAG, but input = structured profile + resolved levels + movement type; persist with `is_generated=true`, `start_level_id` / `target_level_id`, optional profile fingerprint; **return as path card** in product flow. |
-| **Reuse** | Before generate: check fingerprint / `(start_level_id, target_level_id, movement, industry)` dedup; after generate: embed + index like `trajectory_persist.upsert_trajectory_document`. |
+| **Reuse**                    | Before generate: check fingerprint / `(start_level_id, target_level_id, movement, industry)` dedup; after generate: embed + index like `trajectory_persist.upsert_trajectory_document`.                                                                        |
+
 
 Wire generate branch into `generate_path_cards_for_profile()` after movement filter, not only RAG.
 
@@ -508,15 +546,17 @@ Wire generate branch into `generate_path_cards_for_profile()` after movement fil
 
 ### Phased rollout
 
-| Phase | Work |
-|-------|------|
-| **T0** | Define schema (A or B); seed product IC track (SDE-1 … Staff/Principal) + EM track |
-| **T1** | Taxonomy loader + exact alias lookup + query expansion for FTS/ILIKE |
-| **T2** | Remove hardcoded blocks from `query_normalize.py`; keep string normalization only |
-| **T3** | Backfill `start_level_id` / `target_level_id` on catalog; add level-aware filter/rerank in `retrieve_merged_paths` |
-| **S0–S4** | Skills soft signal: `role_level_skills`, readiness, roadmap personalization, LLM fallback input (see [Skills as soft signal](#skills-as-soft-signal-roles-matching-and-roadmap)) |
-| **T4** | RRF fusion instead of `max(lexical, dense)`; retrieval eval set |
-| **T5 (optional)** | Fine-tune SPLADE/BGE-M3 sparse on taxonomy-enriched blobs; sparse leg learns expansions taxonomy already defines |
+
+| Phase             | Work                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T0**            | Define schema (A or B); seed product IC track (SDE-1 … Staff/Principal) + EM track                                                                                               |
+| **T1**            | Taxonomy loader + exact alias lookup + query expansion for FTS/ILIKE                                                                                                             |
+| **T2**            | Remove hardcoded blocks from `query_normalize.py`; keep string normalization only                                                                                                |
+| **T3**            | Backfill `start_level_id` / `target_level_id` on catalog; add level-aware filter/rerank in `retrieve_merged_paths`                                                               |
+| **S0–S4**         | Skills soft signal: `role_level_skills`, readiness, roadmap personalization, LLM fallback input (see [Skills as soft signal](#skills-as-soft-signal-roles-matching-and-roadmap)) |
+| **T4**            | RRF fusion instead of `max(lexical, dense)`; retrieval eval set                                                                                                                  |
+| **T5 (optional)** | Fine-tune SPLADE/BGE-M3 sparse on taxonomy-enriched blobs; sparse leg learns expansions taxonomy already defines                                                                 |
+
 
 ### SPLADE / learned sparse (later)
 
@@ -562,12 +602,14 @@ Phases are ordered to minimize risk. Each phase should be deployable on its own.
 
 **Goal:** Same codebase, two entrypoints — API-only and worker-only.
 
-| Task | Notes |
-|------|--------|
-| Add `apps/backend/src/worker.ts` (or `src/index.worker.ts`) | Boots only `startTrajectoryWorker()` + minimal health, no Express |
-| Gate worker in `index.ts` | e.g. `RUN_TRAJECTORY_WORKER=false` on API replicas |
-| Docker Compose / deploy | New service `backend-worker` sharing image with `backend`, different command |
-| Scale independently | e.g. 3× API, 2× worker |
+
+| Task                                                        | Notes                                                                        |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Add `apps/backend/src/worker.ts` (or `src/index.worker.ts`) | Boots only `startTrajectoryWorker()` + minimal health, no Express            |
+| Gate worker in `index.ts`                                   | e.g. `RUN_TRAJECTORY_WORKER=false` on API replicas                           |
+| Docker Compose / deploy                                     | New service `backend-worker` sharing image with `backend`, different command |
+| Scale independently                                         | e.g. 3× API, 2× worker                                                       |
+
 
 **No contract changes** — still BullMQ + Redis + same job payload.
 
@@ -584,31 +626,37 @@ RUN_TRAJECTORY_WORKER=true
 
 ### Phase 2 — Harden the job contract
 
-| Task | Notes |
-|------|--------|
-| Idempotency keys on `enqueueTrajectoryJob` | Avoid duplicate paths if client retries `POST /generate` |
-| Increase `attempts` + backoff for transient AI failures | Today `attempts: 1` |
-| Dead-letter / failed job visibility | Bull Board + structured logs + optional `trajectory_generation_jobs` status sync |
-| Job deadline alignment | `TRAJECTORY_JOB_DEADLINE_MS` vs FastAPI timeouts documented in one place |
+
+| Task                                                    | Notes                                                                            |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Idempotency keys on `enqueueTrajectoryJob`              | Avoid duplicate paths if client retries `POST /generate`                         |
+| Increase `attempts` + backoff for transient AI failures | Today `attempts: 1`                                                              |
+| Dead-letter / failed job visibility                     | Bull Board + structured logs + optional `trajectory_generation_jobs` status sync |
+| Job deadline alignment                                  | `TRAJECTORY_JOB_DEADLINE_MS` vs FastAPI timeouts documented in one place         |
+
 
 ### Phase 3 — Scale AI service separately
 
-| Task | Notes |
-|------|--------|
-| Horizontal FastAPI replicas behind load balancer | Stateless except Postgres pool |
-| Connection pooling | PgBouncer or pool limits per AI replica |
-| Rate limiting / circuit breaker in Node | Protect AI when catalog or Vertex is slow |
-| Optional: move resume parsing to FastAPI | Single AI entrypoint; only if ops team prefers one Python surface |
+
+| Task                                             | Notes                                                             |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| Horizontal FastAPI replicas behind load balancer | Stateless except Postgres pool                                    |
+| Connection pooling                               | PgBouncer or pool limits per AI replica                           |
+| Rate limiting / circuit breaker in Node          | Protect AI when catalog or Vertex is slow                         |
+| Optional: move resume parsing to FastAPI         | Single AI entrypoint; only if ops team prefers one Python surface |
+
 
 ### Phase 4 — Domain boundaries (optional, larger refactor)
 
 Only if product complexity justifies it:
 
-| Boundary | Direction |
-|----------|-----------|
-| **Trajectory domain** | Extract to `trajectory-service` (still Node or Python — team choice) |
-| **Catalog / RAG domain** | Keep or expand `apps/AI` |
-| **User / auth / billing** | Remain in core API |
+
+| Boundary                  | Direction                                                            |
+| ------------------------- | -------------------------------------------------------------------- |
+| **Trajectory domain**     | Extract to `trajectory-service` (still Node or Python — team choice) |
+| **Catalog / RAG domain**  | Keep or expand `apps/AI`                                             |
+| **User / auth / billing** | Remain in core API                                                   |
+
 
 Criteria to start Phase 4:
 
@@ -654,13 +702,16 @@ Not monolith-breaking, but completes the AI story:
 
 ## Revision log
 
-| Date | Change |
-|------|--------|
-| 2026-05-25 | Initial doc: BullMQ co-location decision, AI service split, phased monolith breakup |
+
+| Date       | Change                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| 2026-05-25 | Initial doc: BullMQ co-location decision, AI service split, phased monolith breakup          |
 | 2026-05-25 | Added lexical search debt: no hardcoded title/synonym rules; taxonomy + catalog + embeddings |
-| 2026-05-25 | Taxonomy-first hybrid plan: isolated data model, level ordinals, SPLADE deferred |
-| 2026-05-25 | Simplified taxonomy v1: drop level_equivalence and role_resolution pipeline |
-| 2026-05-25 | Movement classification: vertical (superset OK) vs horizontal (strict target track) |
-| 2026-05-25 | Document LLM fallback: exists in RAG only; product + taxonomy gaps |
-| 2026-05-25 | Clarify RAG unused in product; lexical-only retrieval in RAG vs hybrid in BFF |
-| 2026-05-26 | Skills as soft signal: role resolution, readiness, roadmap personalization, fallback |
+| 2026-05-25 | Taxonomy-first hybrid plan: isolated data model, level ordinals, SPLADE deferred             |
+| 2026-05-25 | Simplified taxonomy v1: drop level_equivalence and role_resolution pipeline                  |
+| 2026-05-25 | Movement classification: vertical (superset OK) vs horizontal (strict target track)          |
+| 2026-05-25 | Document LLM fallback: exists in RAG only; product + taxonomy gaps                           |
+| 2026-05-25 | Clarify RAG unused in product; lexical-only retrieval in RAG vs hybrid in BFF                |
+| 2026-05-26 | Skills as soft signal: role resolution, readiness, roadmap personalization, fallback         |
+
+

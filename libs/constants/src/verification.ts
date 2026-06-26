@@ -1,12 +1,15 @@
-// Lifter verification decisions. Maps a reviewer's decision to the
-// verification_status it sets and the audit action it records — single source
-// of truth so the status and the audit action can't drift apart.
-//
-// `status` values match the `verification_status_state` DB enum; `action`
-// values match the `audit_action` DB enum.
 export const VERIFICATION_DECISIONS = {
-  approve: { status: 'approved', action: 'VERIFICATION_APPROVED' },
-  reject:  { status: 'rejected', action: 'VERIFICATION_REJECTED' },
+  start_review:    { status: 'under_review',      action: 'VERIFICATION_UNDER_REVIEW' },
+  approve:         { status: 'approved',           action: 'VERIFICATION_APPROVED' },
+  request_changes: { status: 'changes_requested', action: 'VERIFICATION_CHANGES_REQUESTED' },
+  reject:          { status: 'rejected',           action: 'VERIFICATION_REJECTED' },
 } as const;
 
 export type VerificationDecision = keyof typeof VERIFICATION_DECISIONS;
+
+// Non-final states — approved/rejected are terminal and cannot be re-decided.
+export const VERIFICATION_ACTIVE_STATES = ['pending', 'under_review', 'changes_requested'] as const;
+export type VerificationActiveState = typeof VERIFICATION_ACTIVE_STATES[number];
+
+// Rejected Lifters must wait this many days before re-applying.
+export const VERIFICATION_REAPPLY_COOLDOWN_DAYS = 30;

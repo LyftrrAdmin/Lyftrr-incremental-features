@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray, or } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
 import {
   profiles,
@@ -6,13 +6,16 @@ import {
   availabilityPreferences,
   serviceOfferings,
   verificationStatus,
+  auditLogs,
   users,
 } from '../db/schema';
 import { requireConsent, ConsentRequiredError } from './consent.service';
+import { VerificationCooldownError } from '../lib/onboarding-errors';
 import {
   PROFILE_SKILLS_MIN,
   validateProfileSkillKeys,
 } from './skills-validation.service';
+import { VERIFICATION_REAPPLY_COOLDOWN_DAYS } from '@lyftrr/constants';
 import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
@@ -241,6 +244,29 @@ export async function completeLifterOnboarding(
 
   const expertiseAreas = await getValidatedExpertiseAreas(db, data.expertise_areas);
 
+  // Cooldown guard: rejected Lifters must wait VERIFICATION_REAPPLY_COOLDOWN_DAYS
+  // before re-applying. We read the current status outside the transaction so we
+  // can throw a typed error before doing any writes.
+  const [existingVerification] = await db
+    .select({ status: verificationStatus.status, reviewed_at: verificationStatus.reviewed_at })
+    .from(verificationStatus)
+    .where(eq(verificationStatus.user_id, userId))
+    .limit(1);
+
+  if (existingVerification?.status === 'rejected') {
+    const cooldownMs = VERIFICATION_REAPPLY_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+    const elapsed   = existingVerification.reviewed_at
+      ? Date.now() - existingVerification.reviewed_at.getTime()
+      : cooldownMs; // no reviewed_at → treat as past cooldown (defensive)
+
+    if (elapsed < cooldownMs) {
+      const daysRemaining = Math.ceil((cooldownMs - elapsed) / (24 * 60 * 60 * 1000));
+      throw new VerificationCooldownError(daysRemaining);
+    }
+  }
+
+  let isFirstSubmission = false;
+
   await db.transaction(async (tx) => {
     await tx
       .insert(profiles)
@@ -290,25 +316,73 @@ export async function completeLifterOnboarding(
         });
     }
 
-    // Insert all service offerings (multiple rows per Lifter)
+    // Replace service offerings atomically: delete the old set then re-insert
+    // the new one. A plain INSERT (no conflict strategy) would duplicate rows on
+    // every re-submit (e.g. after changes_requested), so we wipe first.
+    await tx
+      .delete(serviceOfferings)
+      .where(eq(serviceOfferings.lifter_id, userId));
+
     await tx.insert(serviceOfferings).values(
       data.service_offerings.map((offering) => ({
-        lifter_id: userId,
-        title: offering.title,
-        category: offering.category,
+        lifter_id:        userId,
+        title:            offering.title,
+        category:         offering.category,
         duration_minutes: offering.duration_minutes,
-        price_inr: offering.price_inr,
-        description: offering.description,
-        delivery_format: offering.delivery_format,
+        price_inr:        offering.price_inr,
+        description:      offering.description,
+        delivery_format:  offering.delivery_format,
       })),
     );
 
-    // Create verification record
-    await tx
+    // Verification status state-machine rules for a submit / re-submit:
+    //
+    //  • No existing row          → INSERT pending            (first submission)
+    //  • Existing changes_requested → UPDATE back to pending  (Lifter addressed feedback)
+    //  • Existing pending / under_review → do nothing         (already in queue)
+    //  • Existing approved / rejected    → do nothing         (final — protected)
+    //
+    // .returning() tells us whether a row was created or reset so we can emit
+    // the VERIFICATION_SUBMITTED audit log only for genuine re-entries.
+    const [verificationRow] = await tx
       .insert(verificationStatus)
       .values({ user_id: userId, status: 'pending' })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: verificationStatus.user_id,
+        set: {
+          status:      'pending',
+          feedback:    null,
+          reviewed_by: null,
+          reviewed_at: null,
+        },
+        // Fire the update when re-entering the queue:
+        //   changes_requested → Lifter addressed the feedback
+        //   rejected          → cooldown has passed (checked above before tx)
+        // pending / under_review / approved → silently skip.
+        setWhere: or(
+          eq(verificationStatus.status, 'changes_requested'),
+          eq(verificationStatus.status, 'rejected'),
+        )!,
+      })
+      .returning({ user_id: verificationStatus.user_id, status: verificationStatus.status });
+
+    // Stash the flag in a closure variable so we can use it after the tx.
+    // The row is returned for a fresh insert OR a changes_requested → pending reset.
+    isFirstSubmission = verificationRow != null;
   });
+
+  // Write the audit trail entry only when the application genuinely enters (or
+  // re-enters) the review queue. audit_logs is append-only (no unique constraint
+  // beyond the PK), so we guard with the flag rather than onConflictDoNothing.
+  if (isFirstSubmission) {
+    await db.insert(auditLogs).values({
+      actor_user_id: userId,
+      action:        'VERIFICATION_SUBMITTED',
+      entity_type:   'verification_status',
+      entity_id:     userId,
+      metadata:      { status: 'pending' },
+    });
+  }
 
   await adapter.setOnboardingComplete(userId);
 }
