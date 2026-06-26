@@ -458,6 +458,41 @@ Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
 | `POST` | `/internal/trajectory/scoped-recalc` | Recalculate one stage after an event |
 | `POST` | `/internal/trajectory/drift-regen` | Full regen with drift metadata |
 
+---
+
+## Internal baseline routes (`/internal/baseline/*`)
+
+Adaptive BARS questionnaire support for the Node BFF. Same auth as trajectory internal routes (`X-Internal-Api-Key` = `LYFTRR_INTERNAL_API_KEY`).
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/baseline/generate-anchors` | Generate or return cached BARS anchors for one skill |
+| `POST` | `/internal/baseline/plan-session` | Order skills to assess (skip known, core-first) |
+| `POST` | `/internal/baseline/score-answer` | Map anchor selection to proficiency 0–3 |
+
+Request/response bodies use **camelCase** field names (`skillKey`, `domainTrack`, `expectedSkills`, …).
+
+**Environment (see `.env.example`)**
+
+| Variable | Purpose |
+|----------|---------|
+| `WEB_SEARCH_ENABLED` | Shared web search for BARS + grounded salaries (**default: `true`**) |
+| `WEB_SEARCH_PROVIDER` | `duckduckgo` (default, no quota) or `searxng` (self-hosted unlimited) |
+| `SEARXNG_BASE_URL` | Self-hosted SearXNG instance (e.g. `http://127.0.0.1:8080`) when provider is `searxng` |
+| `BARS_ANCHOR_CACHE_TTL_SECONDS` | Redis TTL for cached anchor ladders (default 30 days) |
+| `BARS_TAXONOMY_VERSION` | Cache key version prefix (default `v1`) |
+| `TRAJECTORY_GROUNDED_SALARY_ENABLED` | Catalog LLM fallback uses web search for salary tiers (**default: `true`**) |
+
+**Scripts**
+
+```bash
+# From apps/AI with .env configured
+python scripts/spike_web_search.py
+python scripts/smoke_grounded_pipeline.py
+```
+
+When `TRAJECTORY_GROUNDED_SALARY_ENABLED=true`, catalog generation in `trajectory_catalog_fallback` calls web search + LLM extract before merging salary tiers into the generated document. On failure it falls back to the non-grounded generator.
+
 | HTTP | Meaning (all internal routes) |
 |------|-------------------------------|
 | `401` | Missing or wrong `X-Internal-Api-Key` |

@@ -192,6 +192,21 @@ class DriftRegenResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class EnrichDerivationsRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    catalog_trajectory_id: str = Field(..., alias="catalogTrajectoryId")
+    stages: List[Dict[str, Any]] = Field(default_factory=list)
+    details_cache: Dict[str, Any] = Field(default_factory=dict, alias="detailsCache")
+
+
+class EnrichDerivationsResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    stages: List[Dict[str, Any]]
+    details_cache: Dict[str, Any] = Field(default_factory=dict, alias="detailsCache")
+
+
 class StructuredServiceError(BaseModel):
     error_code: str = Field(..., alias="errorCode")
     retryable: bool

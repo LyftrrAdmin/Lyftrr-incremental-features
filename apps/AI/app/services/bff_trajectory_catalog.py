@@ -16,6 +16,7 @@ from rapidfuzz import fuzz
 
 from ..config import get_settings
 from ..db import get_pool
+from ..derivation import enrich_milestones_payload
 from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
@@ -1024,6 +1025,11 @@ async def milestones_payload_for_catalog_id(
             duration_ms=round((time.perf_counter() - t0) * 1000, 2),
         )
         raise
+    payload = await enrich_milestones_payload(
+        payload,
+        catalog_trajectory_id=tid,
+        catalog_doc=doc,
+    )
     stages = payload.get("stages") or []
     emit_json(
         log,
