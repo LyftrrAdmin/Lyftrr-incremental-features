@@ -19,6 +19,10 @@ class ProfileSnapshot(BaseModel):
     industry: str = ""
     career_ambition: Optional[str] = None
     target_timeline: Optional[str] = None
+    resolved_current_level_id: Optional[str] = None
+    resolved_target_level_id: Optional[str] = None
+    role_resolution_input_hash: Optional[str] = None
+    professional_function: str = ""
 
 
 class GeneratePathsRequest(BaseModel):

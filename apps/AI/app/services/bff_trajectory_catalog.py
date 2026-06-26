@@ -76,6 +76,11 @@ class ProfileFields:
     industry: str = ""
     career_ambition: Optional[str] = None
     target_timeline: Optional[str] = None
+    resolved_current_level_id: Optional[str] = None
+    resolved_target_level_id: Optional[str] = None
+    role_resolution_input_hash: Optional[str] = None
+    professional_function: str = ""
+    raw_profile: Optional[Mapping[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -97,17 +102,37 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
         industry=str(profile.get("industry") or ""),
         career_ambition=profile.get("career_ambition"),
         target_timeline=profile.get("target_timeline"),
+        resolved_current_level_id=profile.get("resolved_current_level_id"),
+        resolved_target_level_id=profile.get("resolved_target_level_id"),
+        role_resolution_input_hash=profile.get("role_resolution_input_hash"),
+        professional_function=str(
+            profile.get("professional_function") or profile.get("function") or ""
+        ),
+        raw_profile=profile,
     )
 
 
 def resolve_roles_for_profile(profile: ProfileFields):
-    """Resolve taxonomy levels for a BFF profile, using skills when configured."""
+    """Resolve taxonomy levels for a BFF profile, using cache when hash matches."""
+    from .taxonomy.profile_resolution_cache import resolve_roles_with_cache
+
     years = profile.years_experience if profile.years_experience > 0 else None
-    return resolve_profile_roles(
-        profile.current_role,
-        profile.target_role,
+    body = profile.raw_profile or {
+        "current_role": profile.current_role,
+        "target_role": profile.target_role,
+        "years_experience": profile.years_experience,
+        "skills": list(profile.skills),
+        "industry": profile.industry,
+        "professional_function": profile.professional_function,
+        "resolved_current_level_id": profile.resolved_current_level_id,
+        "resolved_target_level_id": profile.resolved_target_level_id,
+        "role_resolution_input_hash": profile.role_resolution_input_hash,
+    }
+    return resolve_roles_with_cache(
+        body,
         skill_keys=profile.skills,
         years_experience=years,
+        resolve_target=True,
     )
 
 
@@ -966,6 +991,24 @@ def map_catalog_document_to_milestones_payload(
         )
 
     skill_gaps = _target_role_skill_gaps(doc, profile)
+
+    try:
+        from ..skill_readiness import assess_readiness, core_gap_skill_keys
+
+        roles = resolve_roles_for_profile(profile)
+        readiness = assess_readiness(
+            start_level_id=roles.start.level_id if roles.start else None,
+            target_level_id=roles.target.level_id if roles.target else None,
+            profile_skill_keys=profile.skills,
+        )
+        core_gaps = core_gap_skill_keys(readiness)
+        existing = {g.lower() for g in skill_gaps}
+        for key in core_gaps:
+            label = key.replace("_", " ").title()
+            if label.lower() not in existing:
+                skill_gaps = [label, *skill_gaps]
+    except Exception:
+        log.debug("readiness.personalization skipped", exc_info=True)
 
     year_rows: List[Dict[str, Any]] = []
     for i, st in enumerate(stages_in[:4]):

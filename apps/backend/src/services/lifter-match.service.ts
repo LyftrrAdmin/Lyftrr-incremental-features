@@ -1,0 +1,145 @@
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { MATCH_TOP_N } from '@lyftrr/constants';
+import { getDb } from '../db';
+import {
+  lifterSkills,
+  profiles,
+  serviceOfferings,
+  users,
+  verificationStatus,
+  type RoleResolutionMeta,
+} from '../db/schema';
+import { getResolvedLevelFromMeta } from './role-resolution.utils';
+import {
+  computeJourneyFit,
+  scoreLifterWithinTier,
+  type LifterMatchContext,
+  type ScoredLifter,
+} from './lifter-match.utils';
+
+export type { LifterMatchContext, ScoredLifter } from './lifter-match.utils';
+export { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
+
+export async function recommendLiftersForSkills(
+  ctx: LifterMatchContext,
+  excludeUserId?: string,
+  topN = MATCH_TOP_N,
+): Promise<ScoredLifter[]> {
+  const needed = [...new Set(ctx.neededSkillKeys.filter(Boolean))];
+  if (needed.length === 0) return [];
+
+  const db = getDb();
+  const lifterFilter = excludeUserId
+    ? and(
+        inArray(users.user_type, ['lifter', 'both']),
+        sql`${users.id} <> ${excludeUserId}`,
+      )
+    : inArray(users.user_type, ['lifter', 'both']);
+
+  const candidateRows = await db
+    .select({
+      lifterId: lifterSkills.lifter_id,
+      skillKey: lifterSkills.skill_key,
+      meta: profiles.role_resolution_meta,
+    })
+    .from(lifterSkills)
+    .innerJoin(users, eq(users.id, lifterSkills.lifter_id))
+    .innerJoin(profiles, eq(profiles.user_id, users.id))
+    .innerJoin(
+      verificationStatus,
+      and(
+        eq(verificationStatus.user_id, users.id),
+        eq(verificationStatus.status, 'approved'),
+      ),
+    )
+    .innerJoin(
+      serviceOfferings,
+      and(
+        eq(serviceOfferings.lifter_id, users.id),
+        eq(serviceOfferings.is_active, true),
+      ),
+    )
+    .where(and(inArray(lifterSkills.skill_key, needed), lifterFilter));
+
+  const neededSet = new Set(needed);
+  const byLifter = new Map<
+    string,
+    { skills: Set<string>; meta: RoleResolutionMeta | null }
+  >();
+  for (const row of candidateRows) {
+    let entry = byLifter.get(row.lifterId);
+    if (!entry) {
+      entry = {
+        skills: new Set<string>(),
+        meta: row.meta as RoleResolutionMeta | null,
+      };
+      byLifter.set(row.lifterId, entry);
+    }
+    if (neededSet.has(row.skillKey)) {
+      entry.skills.add(row.skillKey);
+    }
+  }
+
+  const neededCount = needed.length;
+  const scored: ScoredLifter[] = [];
+  for (const [lifterId, entry] of byLifter) {
+    const covered = entry.skills.size;
+    if (covered <= 0) continue;
+    const lifterLeg = getResolvedLevelFromMeta(entry.meta, 'current');
+    const journeyFit = computeJourneyFit(lifterLeg, ctx);
+    const score = scoreLifterWithinTier(
+      covered,
+      neededCount,
+      journeyFit,
+      false,
+    );
+    scored.push({
+      lifterId,
+      score,
+      coverageTier: covered,
+      coveredCount: covered,
+      journeyFit,
+      explanation: `Covers ${covered}/${neededCount} skills · journey fit ${journeyFit.toFixed(1)}`,
+    });
+  }
+
+  scored.sort((a, b) => {
+    if (b.coverageTier !== a.coverageTier)
+      return b.coverageTier - a.coverageTier;
+    return b.score - a.score;
+  });
+
+  return scored.slice(0, topN);
+}
+
+export async function matchScoreForLifter(
+  riserId: string,
+  lifterId: string,
+  neededSkillKeys: string[],
+): Promise<number | null> {
+  const db = getDb();
+  const [riserProfile] = await db
+    .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
+    .from(profiles)
+    .where(eq(profiles.user_id, riserId))
+    .limit(1);
+  if (!riserProfile) return null;
+
+  const meta = riserProfile.meta as RoleResolutionMeta | null;
+  const skills =
+    neededSkillKeys.length > 0
+      ? neededSkillKeys
+      : ((riserProfile.skills as string[] | null) ?? []);
+
+  const ranked = await recommendLiftersForSkills(
+    {
+      riserCurrent: getResolvedLevelFromMeta(meta, 'current'),
+      riserTarget: getResolvedLevelFromMeta(meta, 'target'),
+      neededSkillKeys: skills.slice(0, 5),
+    },
+    riserId,
+    MATCH_TOP_N,
+  );
+  const hit = ranked.find((r) => r.lifterId === lifterId);
+  return hit?.score ?? null;
+}

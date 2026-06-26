@@ -30,6 +30,7 @@ import {
   loadProfileSnapshot,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
+import { resolveAndPersistProfileRoles } from './role-resolution.service';
 import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
 import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
 import type { z } from 'zod';
@@ -600,6 +601,10 @@ export async function processTrajectoryJob(
         pct: 40,
       });
 
+      await resolveAndPersistProfileRoles(data.userId);
+      const freshSnapshot = await loadProfileSnapshot(data.userId);
+      data.profileSnapshot = { ...data.profileSnapshot, ...freshSnapshot };
+
       const pathPayloads = await fetchPathsFromAi(
         data.profileSnapshot,
         data.correlationId,
@@ -636,6 +641,8 @@ export async function processTrajectoryJob(
             why_this_path: p.whyThisPath ?? '',
             is_selected: false,
             catalog_trajectory_id: p.catalogTrajectoryId ?? null,
+            start_level_id: freshSnapshot.resolved_current_level_id ?? null,
+            target_level_id: freshSnapshot.resolved_target_level_id ?? null,
           })
           .returning({ id: trajectoryPathOptions.id });
         inserted.push({ id: row!.id });
@@ -866,7 +873,11 @@ async function markCareerTrajectoryFailed(
     .where(eq(careerTrajectories.id, trajectoryRowId));
 }
 
-type ThisWeekAction = { action: string; stageName: string; stageNumber: number };
+type ThisWeekAction = {
+  action: string;
+  stageName: string;
+  stageNumber: number;
+};
 
 /** Milestone statuses the user has dismissed — treated as resolved/closed throughout. */
 const DISMISSED_STATUSES = new Set(['already_known', 'not_relevant']);
@@ -923,7 +934,10 @@ async function fetchCurateFocusFromAi(payload: {
       return null;
     }
     const json = (await res.json()) as { thisWeekActions?: unknown };
-    if (!Array.isArray(json.thisWeekActions) || json.thisWeekActions.length === 0) {
+    if (
+      !Array.isArray(json.thisWeekActions) ||
+      json.thisWeekActions.length === 0
+    ) {
       return null;
     }
     return json.thisWeekActions as ThisWeekAction[];
@@ -1030,9 +1044,16 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       })
       .where(eq(careerTrajectories.id, rt.id));
 
-    await publishTrajectoryUpd(userId, { type: 'focus_updated', thisWeekActions: actions });
+    await publishTrajectoryUpd(userId, {
+      type: 'focus_updated',
+      thisWeekActions: actions,
+    });
 
-    log.info({ event: 'trajectory.focus.refreshed', userId, actionCount: actions.length });
+    log.info({
+      event: 'trajectory.focus.refreshed',
+      userId,
+      actionCount: actions.length,
+    });
   } catch (err) {
     log.warn({
       event: 'trajectory.focus.refresh_error',
@@ -1046,7 +1067,11 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 // scoped-recalc — recalculate one stage after milestone done / already_known / not_relevant
 // ---------------------------------------------------------------------------
 
-type ScopedRecalcTrigger = 'milestone_done' | 'skill_acquired' | 'session_completed' | 'manual';
+type ScopedRecalcTrigger =
+  | 'milestone_done'
+  | 'skill_acquired'
+  | 'session_completed'
+  | 'manual';
 
 async function fetchScopedRecalcFromAi(payload: {
   profile: Record<string, unknown>;
@@ -1054,7 +1079,10 @@ async function fetchScopedRecalcFromAi(payload: {
   trigger: ScopedRecalcTrigger;
   currentTrajectory: Record<string, unknown>;
   eventContext?: { milestoneName?: string };
-}): Promise<{ stage: Record<string, unknown>; detailsCachePatch: Record<string, unknown> } | null> {
+}): Promise<{
+  stage: Record<string, unknown>;
+  detailsCachePatch: Record<string, unknown>;
+} | null> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
   if (!base || !key) return null;
@@ -1064,22 +1092,35 @@ async function fetchScopedRecalcFromAi(payload: {
   try {
     const res = await fetch(`${base}/internal/trajectory/scoped-recalc`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Internal-Api-Key': key },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Api-Key': key,
+      },
       body: JSON.stringify(payload),
       signal: ctrl.signal,
     });
     if (!res.ok) {
-      log.warn({ event: 'trajectory.scoped_recalc.ai_http_error', status: res.status });
+      log.warn({
+        event: 'trajectory.scoped_recalc.ai_http_error',
+        status: res.status,
+      });
       return null;
     }
-    const json = (await res.json()) as { stage?: unknown; detailsCachePatch?: unknown };
+    const json = (await res.json()) as {
+      stage?: unknown;
+      detailsCachePatch?: unknown;
+    };
     if (!json.stage || typeof json.stage !== 'object') return null;
     return {
       stage: json.stage as Record<string, unknown>,
-      detailsCachePatch: (json.detailsCachePatch as Record<string, unknown>) ?? {},
+      detailsCachePatch:
+        (json.detailsCachePatch as Record<string, unknown>) ?? {},
     };
   } catch (e) {
-    log.warn({ event: 'trajectory.scoped_recalc.ai_fetch_error', err: String(e) });
+    log.warn({
+      event: 'trajectory.scoped_recalc.ai_fetch_error',
+      err: String(e),
+    });
     return null;
   } finally {
     clearTimeout(timer);
@@ -1115,9 +1156,20 @@ export async function runScopedRecalc(
     const [row] = await db
       .select()
       .from(trajectoryMilestones)
-      .innerJoin(trajectoryStages, eq(trajectoryMilestones.stage_id, trajectoryStages.id))
-      .innerJoin(careerTrajectories, eq(trajectoryStages.trajectory_id, careerTrajectories.id))
-      .where(and(eq(trajectoryMilestones.id, msUuid), eq(careerTrajectories.user_id, userId)))
+      .innerJoin(
+        trajectoryStages,
+        eq(trajectoryMilestones.stage_id, trajectoryStages.id),
+      )
+      .innerJoin(
+        careerTrajectories,
+        eq(trajectoryStages.trajectory_id, careerTrajectories.id),
+      )
+      .where(
+        and(
+          eq(trajectoryMilestones.id, msUuid),
+          eq(careerTrajectories.user_id, userId),
+        ),
+      )
       .limit(1);
 
     if (!row || row.user_trajectories.status !== 'ready') return;
@@ -1180,7 +1232,10 @@ export async function runScopedRecalc(
     const { stage: updatedStage, detailsCachePatch } = result;
 
     // Update milestone recommended_actions by name-matching
-    const aiMilestones = (updatedStage['milestones'] as Array<Record<string, unknown>> | undefined) ?? [];
+    const aiMilestones =
+      (updatedStage['milestones'] as
+        | Array<Record<string, unknown>>
+        | undefined) ?? [];
     const norm = (s: string) => s.trim().toLowerCase();
 
     const stageMilestones = await db
@@ -1241,6 +1296,10 @@ export async function runScopedRecalc(
       trigger,
     });
   } catch (err) {
-    log.warn({ event: 'trajectory.scoped_recalc.error', userId, err: String(err) });
+    log.warn({
+      event: 'trajectory.scoped_recalc.error',
+      userId,
+      err: String(err),
+    });
   }
 }

@@ -13,7 +13,7 @@ export interface LifterCard {
   price: { min_inr: number; max_inr: number } | null;
   photo_url: string | null;
   bookable: boolean;
-  match_score: null;
+  match_score: number | null;
 }
 
 export interface LiftersResponse {

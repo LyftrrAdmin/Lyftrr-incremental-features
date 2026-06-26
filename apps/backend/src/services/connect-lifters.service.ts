@@ -1,11 +1,26 @@
 import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { profiles, serviceOfferings, sessions, users, verificationStatus } from '../db/schema';
-import type { LifterCard, LifterProfile, LiftersQuery, LiftersResponse } from '../contracts/connect';
+import {
+  profiles,
+  serviceOfferings,
+  sessions,
+  users,
+  verificationStatus,
+} from '../db/schema';
+import type {
+  LifterCard,
+  LifterProfile,
+  LiftersQuery,
+  LiftersResponse,
+} from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+import { matchScoreForLifter } from './lifter-match.service';
 
-const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
+const LIFTER_TYPES = or(
+  eq(users.user_type, 'lifter'),
+  eq(users.user_type, 'both'),
+)!;
 
 export function buildLifterTitle(
   role: string | null | undefined,
@@ -94,8 +109,12 @@ export async function getLifters(
   const priceAgg = db
     .select({
       lifterId: serviceOfferings.lifter_id,
-      minInr:   sql<number | null>`min(${serviceOfferings.price_inr})::int`.as('min_inr'),
-      maxInr:   sql<number | null>`max(${serviceOfferings.price_inr})::int`.as('max_inr'),
+      minInr: sql<number | null>`min(${serviceOfferings.price_inr})::int`.as(
+        'min_inr',
+      ),
+      maxInr: sql<number | null>`max(${serviceOfferings.price_inr})::int`.as(
+        'max_inr',
+      ),
     })
     .from(serviceOfferings)
     .where(eq(serviceOfferings.is_active, true))
@@ -104,15 +123,15 @@ export async function getLifters(
 
   const rows = await db
     .select({
-      lifterId:       users.id,
-      name:           users.name,
-      photoUrl:       users.avatar_url,
-      currentRole:    profiles.current_role,
+      lifterId: users.id,
+      name: users.name,
+      photoUrl: users.avatar_url,
+      currentRole: profiles.current_role,
       currentCompany: profiles.current_company,
       yearsExperience: profiles.years_experience,
       expertiseAreas: profiles.expertise_areas,
-      minInr:         priceAgg.minInr,
-      maxInr:         priceAgg.maxInr,
+      minInr: priceAgg.minInr,
+      maxInr: priceAgg.maxInr,
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
@@ -130,28 +149,39 @@ export async function getLifters(
     .where(and(LIFTER_TYPES, industryFilter, experienceFilter, searchFilter))
     .orderBy(asc(users.name));
 
-  let cards: LifterCard[] = rows.map(row => ({
-    lifter_id:      row.lifterId,
-    name:           row.name,
-    title:          buildLifterTitle(row.currentRole, row.currentCompany),
-    years_experience: row.yearsExperience ?? null,
-    expertise_tags: mapExpertiseTags(row.expertiseAreas),
-    rating:         null,
-    review_count:   0,
-    price:          row.minInr !== null && row.maxInr !== null
-      ? { min_inr: row.minInr, max_inr: row.maxInr }
-      : null,
-    photo_url:      row.photoUrl,
-    bookable,
-    match_score:    null,
-  }));
+  let cards: LifterCard[] = await Promise.all(
+    rows.map(async (row) => ({
+      lifter_id: row.lifterId,
+      name: row.name,
+      title: buildLifterTitle(row.currentRole, row.currentCompany),
+      years_experience: row.yearsExperience ?? null,
+      expertise_tags: mapExpertiseTags(row.expertiseAreas),
+      rating: null,
+      review_count: 0,
+      price:
+        row.minInr !== null && row.maxInr !== null
+          ? { min_inr: row.minInr, max_inr: row.maxInr }
+          : null,
+      photo_url: row.photoUrl,
+      bookable,
+      match_score: await matchScoreForLifter(ctx.userId, row.lifterId, []),
+    })),
+  );
 
   // In-memory price filter (needs aggregated price data)
   if (params.price_min !== undefined || params.price_max !== undefined) {
-    cards = cards.filter(card => {
+    cards = cards.filter((card) => {
       if (!card.price) return false;
-      if (params.price_min !== undefined && card.price.max_inr < params.price_min) return false;
-      if (params.price_max !== undefined && card.price.min_inr > params.price_max) return false;
+      if (
+        params.price_min !== undefined &&
+        card.price.max_inr < params.price_min
+      )
+        return false;
+      if (
+        params.price_max !== undefined &&
+        card.price.min_inr > params.price_max
+      )
+        return false;
       return true;
     });
   }
@@ -178,18 +208,18 @@ export async function getLifterProfile(
   // ── Core user + profile ───────────────────────────────────────────────────
   const [row] = await db
     .select({
-      id:              users.id,
-      name:            users.name,
-      photoUrl:        users.avatar_url,
-      bio:             profiles.bio,
-      linkedinUrl:     profiles.linkedin_url,
-      currentRole:     profiles.current_role,
-      currentCompany:  profiles.current_company,
-      industry:        profiles.industry,
+      id: users.id,
+      name: users.name,
+      photoUrl: users.avatar_url,
+      bio: profiles.bio,
+      linkedinUrl: profiles.linkedin_url,
+      currentRole: profiles.current_role,
+      currentCompany: profiles.current_company,
+      industry: profiles.industry,
       yearsExperience: profiles.years_experience,
-      expertiseAreas:  profiles.expertise_areas,
+      expertiseAreas: profiles.expertise_areas,
       keyAchievements: profiles.key_achievements,
-      certifications:  profiles.certifications,
+      certifications: profiles.certifications,
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
@@ -209,52 +239,59 @@ export async function getLifterProfile(
   const [{ sessionCount }] = await db
     .select({ sessionCount: count() })
     .from(sessions)
-    .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')));
+    .where(
+      and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')),
+    );
 
   // ── Active service offerings ──────────────────────────────────────────────
   const offeringRows = await db
     .select({
-      id:              serviceOfferings.id,
-      title:           serviceOfferings.title,
-      category:        serviceOfferings.category,
+      id: serviceOfferings.id,
+      title: serviceOfferings.title,
+      category: serviceOfferings.category,
       durationMinutes: serviceOfferings.duration_minutes,
-      priceInr:        serviceOfferings.price_inr,
-      description:     serviceOfferings.description,
-      deliveryFormat:  serviceOfferings.delivery_format,
+      priceInr: serviceOfferings.price_inr,
+      description: serviceOfferings.description,
+      deliveryFormat: serviceOfferings.delivery_format,
     })
     .from(serviceOfferings)
-    .where(and(eq(serviceOfferings.lifter_id, lifterId), eq(serviceOfferings.is_active, true)))
+    .where(
+      and(
+        eq(serviceOfferings.lifter_id, lifterId),
+        eq(serviceOfferings.is_active, true),
+      ),
+    )
     .orderBy(serviceOfferings.price_inr);
 
   return {
-    lifter_id:        row.id,
-    name:             row.name,
-    photo_url:        row.photoUrl ?? null,
-    title:            buildLifterTitle(row.currentRole, row.currentCompany),
-    bio:              row.bio ?? null,
-    linkedin_url:     row.linkedinUrl ?? null,
-    industry:         row.industry ?? null,
+    lifter_id: row.id,
+    name: row.name,
+    photo_url: row.photoUrl ?? null,
+    title: buildLifterTitle(row.currentRole, row.currentCompany),
+    bio: row.bio ?? null,
+    linkedin_url: row.linkedinUrl ?? null,
+    industry: row.industry ?? null,
     years_experience: row.yearsExperience ?? null,
-    expertise_tags:   mapExpertiseTags(row.expertiseAreas),
+    expertise_tags: mapExpertiseTags(row.expertiseAreas),
     key_achievements: row.keyAchievements ?? null,
-    certifications:   (row.certifications ?? []).map(c => ({
-      name:   c.name,
+    certifications: (row.certifications ?? []).map((c) => ({
+      name: c.name,
       issuer: c.issuer,
-      year:   c.year,
+      year: c.year,
     })),
-    verified:      verif?.status === 'approved',
+    verified: verif?.status === 'approved',
     session_count: sessionCount,
-    rating:        null,
-    review_count:  0,
+    rating: null,
+    review_count: 0,
     bookable,
-    offerings: offeringRows.map(o => ({
-      id:               o.id,
-      title:            o.title,
-      category:         o.category,
+    offerings: offeringRows.map((o) => ({
+      id: o.id,
+      title: o.title,
+      category: o.category,
       duration_minutes: o.durationMinutes,
-      price_inr:        o.priceInr,
-      description:      o.description,
-      delivery_format:  o.deliveryFormat,
+      price_inr: o.priceInr,
+      description: o.description,
+      delivery_format: o.deliveryFormat,
     })),
   };
 }

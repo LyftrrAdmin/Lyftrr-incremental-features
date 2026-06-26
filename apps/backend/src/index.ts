@@ -12,6 +12,7 @@ import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
 import { adminLiftersRouter } from './routes/admin/lifters';
+import { adminTaxonomyRouter } from './routes/admin/taxonomy';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { callbackRouter } from './routes/auth/callback';
@@ -32,6 +33,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
 import { sessionsRouter } from './routes/sessions';
+import { baselineRouter } from './routes/baseline-router';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
@@ -89,6 +91,7 @@ app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
+app.use('/api/admin/taxonomy', adminTaxonomyRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
@@ -101,16 +104,24 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
 app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/baseline', baselineRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error('[lyftrr-api] unhandled route error:', err);
-  if (!res.headersSent) {
-    res.status(500).json({ error: 'internal_server_error' });
-  }
-});
+app.use(
+  (
+    err: Error,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    console.error('[lyftrr-api] unhandled route error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'internal_server_error' });
+    }
+  },
+);
 
 let server: ReturnType<typeof app.listen>;
 
@@ -123,9 +134,14 @@ async function bootstrap() {
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
     try {
-      const { version, count, catalog } = await warmRedisCatalog(getDb(), getRedisClient());
+      const { version, count, catalog } = await warmRedisCatalog(
+        getDb(),
+        getRedisClient(),
+      );
       initResumeSkillLookup(catalog);
-      console.log(`[lyftrr-api] skills catalog warmed v${version} (${count} skills)`);
+      console.log(
+        `[lyftrr-api] skills catalog warmed v${version} (${count} skills)`,
+      );
     } catch (err) {
       console.warn(
         '[lyftrr-api] skills catalog warm failed — run seed-skills.ts after migrate',
@@ -211,5 +227,8 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 // Prevent unhandled async rejections from crashing the process.
 // Routes should call next(err) — this is the last-resort safety net.
 process.on('unhandledRejection', (reason) => {
-  console.error('[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):', reason);
+  console.error(
+    '[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):',
+    reason,
+  );
 });
