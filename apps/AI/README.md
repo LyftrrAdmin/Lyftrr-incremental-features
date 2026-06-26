@@ -38,7 +38,11 @@ Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
 | `POST` | `/internal/trajectory/generate-paths` | ad hoc `{ paths: PathCard[] }` |
 | `POST` | `/internal/trajectory/generate-milestones` | ad hoc `{ stages, detailsCache }` |
+| `POST` | `/internal/trajectory/enrich-derivations` | ad hoc `{ stages, detailsCache }` with milestone derivations |
 | `POST` | `/internal/trajectory/refine` | ad hoc `{ stages, detailsCache }` (same as generate-milestones) |
+| `POST` | `/internal/baseline/generate-anchors` | BARS anchor ladder for one skill |
+| `POST` | `/internal/baseline/plan-session` | Ordered baseline questionnaire plan |
+| `POST` | `/internal/baseline/score-answer` | Map anchor choice to proficiency |
 
 **Internal routes** (`/internal/trajectory/*`) require header **`X-Internal-Api-Key`** and are documented in full below. They are for the Node BFF/worker only — not for browsers.
 
@@ -492,6 +496,35 @@ python scripts/smoke_grounded_pipeline.py
 ```
 
 When `TRAJECTORY_GROUNDED_SALARY_ENABLED=true`, catalog generation in `trajectory_catalog_fallback` calls web search + LLM extract before merging salary tiers into the generated document. On failure it falls back to the non-grounded generator.
+
+---
+
+## `POST /internal/trajectory/enrich-derivations`
+
+Derive milestone skill outcomes and tag `recommendedActions` with taxonomy keys (catalog ingest / cache warm). Same auth as other internal routes.
+
+**Stage skills:** when a matching catalog stage exists for `stages[].number`, its `skills_to_acquire` drive derivation. Payload `skills` (with resolvable names like `"System Design"`) are used only when the catalog stage is missing. Catalog soft-skill labels that are not in the skills taxonomy (e.g. `"Effective 1:1 Conversations"`) yield `derivationStatus: "pending_derivation"` — use taxonomy-resolvable skills in smoke tests.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/enrich-derivations" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_smoke_enrich",
+    "stages": [{
+      "number": 1,
+      "name": "Foundation",
+      "milestones": [{
+        "name": "Lead a cross-team RFC",
+        "recommendedActions": ["Draft RFC", "Facilitate design review"]
+      }],
+      "skills": [{ "name": "System Design" }]
+    }],
+    "detailsCache": {}
+  }' | jq .
+```
+
+Look for `milestones[].skillsToDevelop`, `taggedActivities`, and `derivationStatus: "derived"`.
 
 | HTTP | Meaning (all internal routes) |
 |------|-------------------------------|

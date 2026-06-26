@@ -19,14 +19,23 @@ def _is_rate_limit_error(exc: BaseException) -> bool:
     return "ratelimit" in msg or "429" in msg or "too many" in msg
 
 
-def _search_sync(query: str, max_results: int) -> list[dict[str, Any]]:
+def _load_ddgs_class() -> type:
+    """Resolve DDGS from ddgs (new) or duckduckgo_search (legacy package layout)."""
     try:
         from ddgs import DDGS
-    except ImportError as exc:
-        raise RuntimeError(
-            "duckduckgo-search is required for WEB_SEARCH_PROVIDER=duckduckgo; "
-            "pip install duckduckgo-search"
-        ) from exc
+    except ImportError:
+        try:
+            from duckduckgo_search import DDGS
+        except ImportError as exc:
+            raise RuntimeError(
+                "ddgs is required for WEB_SEARCH_PROVIDER=duckduckgo; "
+                "pip install ddgs"
+            ) from exc
+    return DDGS
+
+
+def _search_sync(query: str, max_results: int) -> list[dict[str, Any]]:
+    DDGS = _load_ddgs_class()
 
     with DDGS() as ddgs:
         return list(ddgs.text(query, max_results=max_results))

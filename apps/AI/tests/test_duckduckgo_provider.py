@@ -6,7 +6,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.search.providers.duckduckgo import DuckDuckGoSearchProvider
+from app.search.providers.duckduckgo import DuckDuckGoSearchProvider, _load_ddgs_class
+
+
+def test_load_ddgs_class_resolves_ddgs_package() -> None:
+    """Primary web search dependency is the ddgs PyPI package."""
+    ddgs_cls = _load_ddgs_class()
+    assert ddgs_cls.__name__ == "DDGS"
 
 
 @pytest.mark.asyncio
