@@ -1,14 +1,14 @@
-import { eq, inArray, or } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
 import {
   profiles,
   learningPreferences,
-  availabilityPreferences,
   serviceOfferings,
   verificationStatus,
   auditLogs,
   users,
 } from '../db/schema';
+import { upsertLifterCapacity } from './availability.service';
 import { requireConsent, ConsentRequiredError } from './consent.service';
 import { VerificationCooldownError } from '../lib/onboarding-errors';
 import {
@@ -297,23 +297,12 @@ export async function completeLifterOnboarding(
         },
       });
 
-    if (data.days_of_week && data.timezone && data.max_sessions_per_week) {
-      await tx
-        .insert(availabilityPreferences)
-        .values({
-          user_id: userId,
-          days_of_week: data.days_of_week as never,
-          timezone: data.timezone,
-          max_sessions_per_week: data.max_sessions_per_week,
-        })
-        .onConflictDoUpdate({
-          target: availabilityPreferences.user_id,
-          set: {
-            days_of_week: data.days_of_week as never,
-            timezone: data.timezone,
-            max_sessions_per_week: data.max_sessions_per_week,
-          },
-        });
+    if (data.timezone && data.max_sessions_per_week) {
+      // timezone + weekly cap live on user_settings. Recurring availability_windows
+      // are NOT seeded here — the Lifter sets their real bookable hours via the
+      // availability API (PUT /lifters/:id/availability) + its time-picker UI.
+      // Until they do, they have no open slots and are not yet bookable.
+      await upsertLifterCapacity(tx, userId, data.timezone, data.max_sessions_per_week);
     }
 
     // Replace service offerings atomically: delete the old set then re-insert

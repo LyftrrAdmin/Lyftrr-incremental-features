@@ -33,12 +33,23 @@ describe('Sprint 2 DB migration (0003 onboarding schema)', () => {
     expect(result.rows[0].exists).toBe(true);
   });
 
-  it('availability_preferences table exists', async () => {
+  it('availability_preferences table was dropped (migration 0016)', async () => {
     if (!db) return;
     const result = await db.query(
       `SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'availability_preferences') AS exists`
     );
-    expect(result.rows[0].exists).toBe(true);
+    expect(result.rows[0].exists).toBe(false);
+  });
+
+  it('availability_windows and availability_exceptions tables exist (migration 0015)', async () => {
+    if (!db) return;
+    for (const table of ['availability_windows', 'availability_exceptions']) {
+      const result = await db.query(
+        `SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1) AS exists`,
+        [table]
+      );
+      expect(result.rows[0].exists).toBe(true);
+    }
   });
 
   it('service_offerings table exists', async () => {

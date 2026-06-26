@@ -1,0 +1,339 @@
+import { and, eq, gte, inArray, lt, ne } from 'drizzle-orm';
+import type { DrizzleDB } from '../db';
+import { getDb } from '../db';
+import {
+  availabilityWindows,
+  availabilityExceptions,
+  serviceOfferings,
+  sessions,
+  userSettings,
+} from '../db/schema';
+import { DEFAULT_NOTIFICATION_PREFS } from './user-settings.service';
+import type {
+  AvailabilityResponse,
+  AvailabilityWindowInput,
+  AvailabilityExceptionInput,
+  OpenSlot,
+} from '../contracts/availability';
+import { DAYS_OF_WEEK } from '../contracts/availability';
+
+// Sessions whose scheduled time is reserved and must be subtracted from open slots.
+const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
+const DEFAULT_RANGE_DAYS = 28;
+const MAX_RANGE_DAYS = 90;
+// Legacy sessions without an offering have no known duration; reserve a default hour.
+const FALLBACK_SESSION_MINUTES = 60;
+
+type WriteDb = Pick<DrizzleDB, 'insert' | 'delete' | 'select'>;
+
+// ─── Pure time helpers (exported for testing) ─────────────────────────────────
+
+export function timeToMinutes(t: string): number {
+  const [h, m] = t.split(':');
+  return Number(h) * 60 + Number(m);
+}
+
+export function minutesToTime(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** Normalise a pg `time` value ("HH:MM:SS") to "HH:MM". */
+export function normalizeTime(t: string): string {
+  return t.slice(0, 5);
+}
+
+/** YYYY-MM-DD → day-of-week name, computed in UTC to avoid timezone drift. */
+export function weekdayName(dateStr: string): (typeof DAYS_OF_WEEK)[number] {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  // getUTCDay: 0 = Sunday … 6 = Saturday → reindex to Monday-first DAYS_OF_WEEK.
+  const idx = (d.getUTCDay() + 6) % 7;
+  return DAYS_OF_WEEK[idx];
+}
+
+export interface Interval { start: number; end: number }
+
+/** Merge overlapping/adjacent intervals into a sorted, disjoint set. */
+export function mergeIntervals(intervals: Interval[]): Interval[] {
+  const sorted = [...intervals].sort((a, b) => a.start - b.start);
+  const out: Interval[] = [];
+  for (const cur of sorted) {
+    const last = out[out.length - 1];
+    if (last && cur.start <= last.end) {
+      last.end = Math.max(last.end, cur.end);
+    } else {
+      out.push({ ...cur });
+    }
+  }
+  return out;
+}
+
+/** Subtract every cut interval from each base interval; returns the remaining gaps. */
+export function subtractIntervals(base: Interval[], cuts: Interval[]): Interval[] {
+  const merged = mergeIntervals(cuts);
+  let result = base.map((b) => ({ ...b }));
+  for (const cut of merged) {
+    const next: Interval[] = [];
+    for (const b of result) {
+      if (cut.end <= b.start || cut.start >= b.end) {
+        next.push(b);
+        continue;
+      }
+      if (cut.start > b.start) next.push({ start: b.start, end: cut.start });
+      if (cut.end < b.end)     next.push({ start: cut.end, end: b.end });
+    }
+    result = next;
+  }
+  return result;
+}
+
+export interface DateException {
+  fullDayBlackout: boolean;
+  blackoutIntervals: Interval[];
+  extraIntervals: Interval[];
+}
+
+export interface ComputeOpenSlotsArgs {
+  dates: string[];
+  windowsByDay: Partial<Record<(typeof DAYS_OF_WEEK)[number], Interval[]>>;
+  exceptionsByDate: Record<string, DateException>;
+  bookedByDate: Record<string, Interval[]>;
+}
+
+/** The heart of P4-BE-04: windows − blackouts − booked, plus extras, per date. */
+export function computeOpenSlots(args: ComputeOpenSlotsArgs): OpenSlot[] {
+  const { dates, windowsByDay, exceptionsByDate, bookedByDate } = args;
+  const slots: OpenSlot[] = [];
+
+  for (const date of dates) {
+    const exc = exceptionsByDate[date];
+    if (exc?.fullDayBlackout) continue;
+
+    const base = windowsByDay[weekdayName(date)] ?? [];
+    let intervals = mergeIntervals([...base, ...(exc?.extraIntervals ?? [])]);
+
+    if (exc?.blackoutIntervals.length) {
+      intervals = subtractIntervals(intervals, exc.blackoutIntervals);
+    }
+    const booked = bookedByDate[date];
+    if (booked?.length) {
+      intervals = subtractIntervals(intervals, booked);
+    }
+
+    for (const iv of intervals) {
+      if (iv.end > iv.start) {
+        slots.push({ date, start_time: minutesToTime(iv.start), end_time: minutesToTime(iv.end) });
+      }
+    }
+  }
+  return slots;
+}
+
+// ─── Date-range helpers ───────────────────────────────────────────────────────
+
+function toDateStr(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Inclusive list of YYYY-MM-DD between from and to (both inclusive). */
+export function enumerateDates(from: string, to: string): string[] {
+  const out: string[] = [];
+  const cur = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  while (cur <= end) {
+    out.push(toDateStr(cur));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
+}
+
+function resolveRange(from?: string, to?: string): { from: string; to: string } {
+  const start = from ?? toDateStr(new Date());
+  let endDate: Date;
+  if (to) {
+    endDate = new Date(`${to}T00:00:00Z`);
+  } else {
+    endDate = new Date(`${start}T00:00:00Z`);
+    endDate.setUTCDate(endDate.getUTCDate() + DEFAULT_RANGE_DAYS - 1);
+  }
+  // Clamp to MAX_RANGE_DAYS to bound the per-date computation.
+  const startDate = new Date(`${start}T00:00:00Z`);
+  const maxEnd = new Date(startDate);
+  maxEnd.setUTCDate(maxEnd.getUTCDate() + MAX_RANGE_DAYS - 1);
+  if (endDate > maxEnd) endDate = maxEnd;
+  return { from: start, to: toDateStr(endDate) };
+}
+
+// ─── Reads ────────────────────────────────────────────────────────────────────
+
+/**
+ * Full availability for a Lifter over a date range: recurring windows, one-off
+ * exceptions, and the computed open slots (windows − blackouts − booked sessions).
+ * Returns null if the Lifter has no user_settings row (treated as not-yet-set-up).
+ */
+export async function getAvailability(
+  lifterId: string,
+  range: { from?: string; to?: string; excludeSessionId?: string } = {},
+): Promise<AvailabilityResponse | null> {
+  const db = getDb();
+  const { from, to } = resolveRange(range.from, range.to);
+
+  const [settings] = await db
+    .select({ timezone: userSettings.timezone, maxPerWeek: userSettings.max_sessions_per_week })
+    .from(userSettings)
+    .where(eq(userSettings.user_id, lifterId))
+    .limit(1);
+
+  const windowRows = await db
+    .select()
+    .from(availabilityWindows)
+    .where(eq(availabilityWindows.lifter_id, lifterId));
+
+  const exceptionRows = await db
+    .select()
+    .from(availabilityExceptions)
+    .where(eq(availabilityExceptions.lifter_id, lifterId));
+
+  // Booked sessions in range (active statuses only), with offering duration.
+  const rangeStart = new Date(`${from}T00:00:00Z`);
+  const rangeEndExclusive = new Date(`${to}T00:00:00Z`);
+  rangeEndExclusive.setUTCDate(rangeEndExclusive.getUTCDate() + 1);
+
+  const bookedRows = await db
+    .select({
+      scheduledAt: sessions.scheduled_at,
+      duration:    serviceOfferings.duration_minutes,
+    })
+    .from(sessions)
+    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
+    .where(
+      and(
+        eq(sessions.lifter_id, lifterId),
+        inArray(sessions.status, [...ACTIVE_SESSION_STATUSES]),
+        gte(sessions.scheduled_at, rangeStart),
+        lt(sessions.scheduled_at, rangeEndExclusive),
+        // Reschedule excludes the session being moved so its own slot stays open.
+        range.excludeSessionId ? ne(sessions.id, range.excludeSessionId) : undefined,
+      ),
+    );
+
+  // Build the inputs for computeOpenSlots.
+  const windowsByDay: Partial<Record<(typeof DAYS_OF_WEEK)[number], Interval[]>> = {};
+  for (const w of windowRows) {
+    (windowsByDay[w.day_of_week] ??= []).push({
+      start: timeToMinutes(w.start_time),
+      end:   timeToMinutes(w.end_time),
+    });
+  }
+
+  const exceptionsByDate: Record<string, DateException> = {};
+  for (const e of exceptionRows) {
+    const entry = (exceptionsByDate[e.date] ??= {
+      fullDayBlackout: false, blackoutIntervals: [], extraIntervals: [],
+    });
+    const hasRange = e.start_time !== null && e.end_time !== null;
+    if (e.type === 'blackout') {
+      if (!hasRange) entry.fullDayBlackout = true;
+      else entry.blackoutIntervals.push({ start: timeToMinutes(e.start_time!), end: timeToMinutes(e.end_time!) });
+    } else if (hasRange) {
+      entry.extraIntervals.push({ start: timeToMinutes(e.start_time!), end: timeToMinutes(e.end_time!) });
+    }
+  }
+
+  const bookedByDate: Record<string, Interval[]> = {};
+  for (const b of bookedRows) {
+    if (!b.scheduledAt) continue;
+    const at = b.scheduledAt;
+    const date = at.toISOString().slice(0, 10);
+    const startMin = at.getUTCHours() * 60 + at.getUTCMinutes();
+    const dur = b.duration ?? FALLBACK_SESSION_MINUTES;
+    (bookedByDate[date] ??= []).push({ start: startMin, end: startMin + dur });
+  }
+
+  const open_slots = computeOpenSlots({
+    dates: enumerateDates(from, to),
+    windowsByDay,
+    exceptionsByDate,
+    bookedByDate,
+  });
+
+  return {
+    timezone:              settings?.timezone ?? 'Asia/Kolkata',
+    max_sessions_per_week: settings?.maxPerWeek ?? 2,
+    windows: windowRows.map((w) => ({
+      id:          w.id,
+      day_of_week: w.day_of_week,
+      start_time:  normalizeTime(w.start_time),
+      end_time:    normalizeTime(w.end_time),
+    })),
+    exceptions: exceptionRows.map((e) => ({
+      id:         e.id,
+      date:       e.date,
+      type:       e.type,
+      start_time: e.start_time ? normalizeTime(e.start_time) : null,
+      end_time:   e.end_time ? normalizeTime(e.end_time) : null,
+    })),
+    open_slots,
+  };
+}
+
+// ─── Writes ─────────────────────────────────────────────────────────────────
+
+/** Full declarative replace of a Lifter's recurring windows and exceptions. */
+export async function saveAvailability(
+  lifterId: string,
+  input: { windows: AvailabilityWindowInput[]; exceptions: AvailabilityExceptionInput[] },
+): Promise<void> {
+  const db = getDb();
+  await db.transaction(async (tx) => {
+    await tx.delete(availabilityWindows).where(eq(availabilityWindows.lifter_id, lifterId));
+    await tx.delete(availabilityExceptions).where(eq(availabilityExceptions.lifter_id, lifterId));
+
+    if (input.windows.length) {
+      await tx.insert(availabilityWindows).values(
+        input.windows.map((w) => ({
+          lifter_id:   lifterId,
+          day_of_week: w.day_of_week,
+          start_time:  w.start_time,
+          end_time:    w.end_time,
+        })),
+      );
+    }
+    if (input.exceptions.length) {
+      await tx.insert(availabilityExceptions).values(
+        input.exceptions.map((e) => ({
+          lifter_id:  lifterId,
+          date:       e.date,
+          type:       e.type,
+          start_time: e.start_time ?? null,
+          end_time:   e.end_time ?? null,
+        })),
+      );
+    }
+  });
+}
+
+/**
+ * Upsert the Lifter's timezone + weekly cap into user_settings without disturbing
+ * notification/privacy settings. Used at onboarding completion.
+ */
+export async function upsertLifterCapacity(
+  tx: WriteDb,
+  lifterId: string,
+  timezone: string,
+  maxSessionsPerWeek: number,
+): Promise<void> {
+  await tx
+    .insert(userSettings)
+    .values({
+      user_id:               lifterId,
+      notification_prefs:    DEFAULT_NOTIFICATION_PREFS,
+      timezone,
+      max_sessions_per_week: maxSessionsPerWeek,
+    })
+    .onConflictDoUpdate({
+      target: userSettings.user_id,
+      set:    { timezone, max_sessions_per_week: maxSessionsPerWeek, updated_at: new Date() },
+    });
+}
