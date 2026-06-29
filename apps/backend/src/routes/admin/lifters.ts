@@ -7,7 +7,8 @@ import {
   profiles,
   verificationStatus,
   serviceOfferings,
-  availabilityPreferences,
+  availabilityWindows,
+  userSettings,
   auditLogs,
 } from '../../db/schema';
 import { requireAdminUser } from '../../lib/require-admin';
@@ -246,7 +247,7 @@ adminLiftersRouter.get('/:id', async (req, res) => {
   try {
     const db = getDb();
 
-    const [profileRows, offeringRows, availabilityRows, historyRows] = await Promise.all([
+    const [profileRows, offeringRows, settingsRows, windowRows, historyRows] = await Promise.all([
       db
         .select({
           id:               users.id,
@@ -294,13 +295,17 @@ adminLiftersRouter.get('/:id', async (req, res) => {
 
       db
         .select({
-          days_of_week:          availabilityPreferences.days_of_week,
-          timezone:              availabilityPreferences.timezone,
-          max_sessions_per_week: availabilityPreferences.max_sessions_per_week,
+          timezone:              userSettings.timezone,
+          max_sessions_per_week: userSettings.max_sessions_per_week,
         })
-        .from(availabilityPreferences)
-        .where(eq(availabilityPreferences.user_id, lifterId))
+        .from(userSettings)
+        .where(eq(userSettings.user_id, lifterId))
         .limit(1),
+
+      db
+        .select({ day_of_week: availabilityWindows.day_of_week })
+        .from(availabilityWindows)
+        .where(eq(availabilityWindows.lifter_id, lifterId)),
 
       db
         .select({
@@ -351,7 +356,16 @@ adminLiftersRouter.get('/:id', async (req, res) => {
         reviewed_at: vs_reviewed_at?.toISOString() ?? null,
       },
       service_offerings: offeringRows,
-      availability:      availabilityRows[0] ?? null,
+      // Reconstruct the legacy {days_of_week, timezone, max_sessions_per_week}
+      // shape: timezone/cap now live on user_settings; days derive from the
+      // distinct weekdays the Lifter has recurring windows on.
+      availability:      settingsRows[0]
+        ? {
+            days_of_week:          [...new Set(windowRows.map((w) => w.day_of_week))],
+            timezone:              settingsRows[0].timezone,
+            max_sessions_per_week: settingsRows[0].max_sessions_per_week,
+          }
+        : null,
       history: historyRows.map((h) => ({
         ...h,
         created_at: h.created_at.toISOString(),

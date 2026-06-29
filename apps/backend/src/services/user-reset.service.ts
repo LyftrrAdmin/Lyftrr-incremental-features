@@ -3,7 +3,8 @@ import { ClerkAuthAdapter } from '@lyftrr/auth';
 import type { DrizzleDB } from '../db';
 import {
   auditLogs,
-  availabilityPreferences,
+  availabilityWindows,
+  availabilityExceptions,
   careerTrajectories,
   consentRecords,
   inAppNotifications,
@@ -131,8 +132,11 @@ export async function resetUserData(
       .delete(learningPreferences)
       .where(eq(learningPreferences.user_id, userId));
     await tx
-      .delete(availabilityPreferences)
-      .where(eq(availabilityPreferences.user_id, userId));
+      .delete(availabilityWindows)
+      .where(eq(availabilityWindows.lifter_id, userId));
+    await tx
+      .delete(availabilityExceptions)
+      .where(eq(availabilityExceptions.lifter_id, userId));
     await tx
       .delete(serviceOfferings)
       .where(eq(serviceOfferings.lifter_id, userId));

@@ -138,6 +138,9 @@ export function canViewProfile(
   return true;
 }
 
+export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+export const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
+
 function defaultUserSettingsValues(userId: string) {
   return {
     user_id: userId,
@@ -145,6 +148,8 @@ function defaultUserSettingsValues(userId: string) {
     profile_visibility: DEFAULT_PRIVACY_SETTINGS.profileVisibility,
     searchable_by_email: DEFAULT_PRIVACY_SETTINGS.searchableByEmail,
     show_real_name: DEFAULT_PRIVACY_SETTINGS.showRealName,
+    timezone: DEFAULT_TIMEZONE,
+    max_sessions_per_week: DEFAULT_MAX_SESSIONS_PER_WEEK,
   };
 }
 
@@ -171,6 +176,8 @@ export async function resetUserSettingsToDefaults(
       profile_visibility: DEFAULT_PRIVACY_SETTINGS.profileVisibility,
       searchable_by_email: DEFAULT_PRIVACY_SETTINGS.searchableByEmail,
       show_real_name: DEFAULT_PRIVACY_SETTINGS.showRealName,
+      timezone: DEFAULT_TIMEZONE,
+      max_sessions_per_week: DEFAULT_MAX_SESSIONS_PER_WEEK,
       updated_at: now,
     })
     .where(eq(userSettings.user_id, userId))

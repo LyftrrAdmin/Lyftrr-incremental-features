@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ..config import get_settings
 from ..db import get_pool
+from ..derivation import enrich_milestones_payload
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from .bff_trajectory_catalog import (
@@ -237,6 +238,19 @@ async def milestones_payload_with_fallback(
         return None
 
     if _catalog_payload_valid(llm_payload):
+        doc = await _load_catalog_document(tid)
+        if doc:
+            llm_payload = await enrich_milestones_payload(
+                llm_payload,
+                catalog_trajectory_id=tid,
+                catalog_doc=doc,
+            )
+        else:
+            llm_payload = await enrich_milestones_payload(
+                llm_payload,
+                catalog_trajectory_id=tid,
+                catalog_doc={},
+            )
         emit_json(
             log,
             logging.INFO,

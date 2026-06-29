@@ -38,7 +38,11 @@ Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
 | `POST` | `/internal/trajectory/generate-paths` | ad hoc `{ paths: PathCard[] }` |
 | `POST` | `/internal/trajectory/generate-milestones` | ad hoc `{ stages, detailsCache }` |
+| `POST` | `/internal/trajectory/enrich-derivations` | ad hoc `{ stages, detailsCache }` with milestone derivations |
 | `POST` | `/internal/trajectory/refine` | ad hoc `{ stages, detailsCache }` (same as generate-milestones) |
+| `POST` | `/internal/baseline/generate-anchors` | BARS anchor ladder for one skill |
+| `POST` | `/internal/baseline/plan-session` | Ordered baseline questionnaire plan |
+| `POST` | `/internal/baseline/score-answer` | Map anchor choice to proficiency |
 
 **Internal routes** (`/internal/trajectory/*`) require header **`X-Internal-Api-Key`** and are documented in full below. They are for the Node BFF/worker only — not for browsers.
 
@@ -458,6 +462,70 @@ Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
 | `POST` | `/internal/trajectory/scoped-recalc` | Recalculate one stage after an event |
 | `POST` | `/internal/trajectory/drift-regen` | Full regen with drift metadata |
 
+---
+
+## Internal baseline routes (`/internal/baseline/*`)
+
+Adaptive BARS questionnaire support for the Node BFF. Same auth as trajectory internal routes (`X-Internal-Api-Key` = `LYFTRR_INTERNAL_API_KEY`).
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/internal/baseline/generate-anchors` | Generate or return cached BARS anchors for one skill |
+| `POST` | `/internal/baseline/plan-session` | Order skills to assess (skip known, core-first) |
+| `POST` | `/internal/baseline/score-answer` | Map anchor selection to proficiency 0–3 |
+
+Request/response bodies use **camelCase** field names (`skillKey`, `domainTrack`, `expectedSkills`, …).
+
+**Environment (see `.env.example`)**
+
+| Variable | Purpose |
+|----------|---------|
+| `WEB_SEARCH_ENABLED` | Shared web search for BARS + grounded salaries (**default: `true`**) |
+| `WEB_SEARCH_PROVIDER` | `duckduckgo` (default, no quota) or `searxng` (self-hosted unlimited) |
+| `SEARXNG_BASE_URL` | Self-hosted SearXNG instance (e.g. `http://127.0.0.1:8080`) when provider is `searxng` |
+| `BARS_ANCHOR_CACHE_TTL_SECONDS` | Redis TTL for cached anchor ladders (default 30 days) |
+| `BARS_TAXONOMY_VERSION` | Cache key version prefix (default `v1`) |
+| `TRAJECTORY_GROUNDED_SALARY_ENABLED` | Catalog LLM fallback uses web search for salary tiers (**default: `true`**) |
+
+**Scripts**
+
+```bash
+# From apps/AI with .env configured
+python scripts/spike_web_search.py
+python scripts/smoke_grounded_pipeline.py
+```
+
+When `TRAJECTORY_GROUNDED_SALARY_ENABLED=true`, catalog generation in `trajectory_catalog_fallback` calls web search + LLM extract before merging salary tiers into the generated document. On failure it falls back to the non-grounded generator.
+
+---
+
+## `POST /internal/trajectory/enrich-derivations`
+
+Derive milestone skill outcomes and tag `recommendedActions` with taxonomy keys (catalog ingest / cache warm). Same auth as other internal routes.
+
+**Stage skills:** when a matching catalog stage exists for `stages[].number`, its `skills_to_acquire` drive derivation. Payload `skills` (with resolvable names like `"System Design"`) are used only when the catalog stage is missing. Catalog soft-skill labels that are not in the skills taxonomy (e.g. `"Effective 1:1 Conversations"`) yield `derivationStatus: "pending_derivation"` — use taxonomy-resolvable skills in smoke tests.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/enrich-derivations" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_smoke_enrich",
+    "stages": [{
+      "number": 1,
+      "name": "Foundation",
+      "milestones": [{
+        "name": "Lead a cross-team RFC",
+        "recommendedActions": ["Draft RFC", "Facilitate design review"]
+      }],
+      "skills": [{ "name": "System Design" }]
+    }],
+    "detailsCache": {}
+  }' | jq .
+```
+
+Look for `milestones[].skillsToDevelop`, `taggedActivities`, and `derivationStatus: "derived"`.
+
 | HTTP | Meaning (all internal routes) |
 |------|-------------------------------|
 | `401` | Missing or wrong `X-Internal-Api-Key` |
@@ -522,7 +590,7 @@ Envelope:
 
 Return **3–4 path cards** for onboarding / trajectory selection UI. Retrieval pipeline:
 
-1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (alias expansion).
+1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (**alias match**, plus **skill-based disambiguation** when `ROLE_RESOLUTION_USE_SKILLS=true` and profile skills are present — see `role_level_skills` / migration `008_*`).
 2. Classify movement → infer `transition_type` filter for catalog candidates.
 3. Lexical search (`fetch_trajectory_search`) + optional dense ANN + optional SPLADE sparse leg.
 4. **RRF merge** (`RETRIEVAL_RRF_K`, per-leg weights) → re-rank with profile-aware scoring.
@@ -1123,7 +1191,9 @@ See **`apps/AI/.env.example`** for full list. Key flags for **product path retri
 | `LEXICAL_RRF_WEIGHT` / `DENSE_RRF_WEIGHT` / `SPLADE_RRF_WEIGHT` | `1.0` each | BFF hybrid | Per-leg weight in RRF merge (`hybrid.rrf` log event) |
 | `TRAJECTORY_BFF_MIN_RANK` | `40` | BFF only | Min retrieval score (0–100); LLM fallback when top hit is below |
 | `TRAJECTORY_BFF_MIN_PROFILE_FIT` | `60` | BFF only | Min profile-fit score (0–100); LLM fallback when top hit is below |
-| `TRAJECTORY_BFF_FALLBACK_ON_UNKNOWN_TARGET` | `true` | BFF only | LLM fallback when `target_role` does not resolve in role taxonomy |
+| `ROLE_RESOLUTION_USE_SKILLS` | `true` | BFF role resolution | Skill overlap + YoE disambiguation when title aliases are missing or ambiguous |
+| `ROLE_LEVEL_SKILLS_SOURCE` | `postgres` | BFF role resolution | `postgres` (migration `008_role_level_skills.sql`) or `json` (`taxonomy/v1/role_level_skills.json`) |
+| `ROLE_RESOLUTION_SKILL_MIN_SCORE` | `35` | BFF role resolution | Minimum 0–100 skill overlap score to accept a skill-only level match |
 | `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when gate fails; also enables milestone LLM fallback |
 | `TRAJECTORY_RAG_MIN_RANK` | `0` | RAG only | Same rank gate semantics for `/trajectories/rag` (lexical-only retrieval) |
 | `SPLADE_ENABLED` | `false` | BFF (T5) | Third sparse leg; requires migration `007_*` and `torch` at runtime |

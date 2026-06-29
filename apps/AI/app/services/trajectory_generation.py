@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 import uuid
 from datetime import date
 from typing import Any, List, Optional, TYPE_CHECKING
 
+from ..grounding.schemas import GroundedSalaryFacts
+from ..grounding.salary_facts import gather_grounded_salary_facts
+from ..grounding.trajectory_merge import (
+    grounded_salary_prompt_block,
+    merge_grounded_salary_into_document,
+)
 from ..llm.base import ChatProvider
+from .json_extract import extract_json_object
 from .skills.loader import get_skill_by_key, lookup_skill_key
 
 if TYPE_CHECKING:
@@ -76,20 +81,7 @@ Respond with ONLY a single JSON object — no markdown fences, no commentary."""
 
 
 def _extract_json_object(text: str) -> dict[str, Any]:
-    s = text.strip()
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", s)
-    if fence:
-        s = fence.group(1).strip()
-    dec = json.JSONDecoder()
-    i = 0
-    while i < len(s) and s[i] != "{":
-        i += 1
-    if i >= len(s):
-        raise ValueError("no JSON object start")
-    obj, _ = dec.raw_decode(s[i:])
-    if not isinstance(obj, dict):
-        raise ValueError("root must be a JSON object")
-    return obj
+    return extract_json_object(text)
 
 
 def _normalize_salary_tier(tier: Any) -> dict[str, int] | None:
@@ -236,6 +228,18 @@ def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any
     return doc
 
 
+async def _maybe_grounded_salary_facts(
+    start_title: str,
+    target_title: str,
+    industry: str,
+) -> GroundedSalaryFacts | None:
+    return await gather_grounded_salary_facts(
+        start_title,
+        target_title,
+        industry=industry,
+    )
+
+
 async def generate_trajectory_document(user_question: str, chat: ChatProvider) -> dict[str, Any]:
     """Ask the LLM for a full catalog JSON object; assigns a new ``traj_gen_*`` id."""
     messages: List[dict] = [
@@ -249,6 +253,36 @@ async def generate_trajectory_document(user_question: str, chat: ChatProvider) -
     raw = _extract_json_object(text)
     tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
     return _finalize_document(raw, tid)
+
+
+async def generate_trajectory_document_grounded(
+    user_question: str,
+    chat: ChatProvider,
+    *,
+    start_role: str = "",
+    target_role: str = "",
+    industry: str = "",
+) -> dict[str, Any]:
+    """Generate catalog JSON with web-search-backed salary facts when enabled."""
+    facts = await _maybe_grounded_salary_facts(
+        start_role or user_question,
+        target_role or user_question,
+        industry,
+    )
+    user_content = f"Build one trajectory JSON for this request:\n{user_question.strip()}"
+    if facts is not None:
+        user_content = f"{user_content}\n\n{grounded_salary_prompt_block(facts)}"
+    messages: List[dict] = [
+        {"role": "system", "content": _GEN_SYSTEM},
+        {"role": "user", "content": user_content},
+    ]
+    text = await chat.complete(messages, temperature=0.35)
+    raw = _extract_json_object(text)
+    tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
+    doc = _finalize_document(raw, tid)
+    if facts is not None:
+        doc = merge_grounded_salary_into_document(doc, facts)
+    return doc
 
 
 def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
@@ -306,3 +340,33 @@ async def generate_trajectory_from_profile(
     raw = _extract_json_object(text)
     tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
     return _finalize_document(raw, tid)
+
+
+async def generate_trajectory_from_profile_grounded(
+    user_question: str,
+    chat: ChatProvider,
+    *,
+    profile_ctx: "ProfileFallbackContext",
+) -> dict[str, Any]:
+    """Profile-aware catalog generation with optional grounded salaries."""
+    facts = await _maybe_grounded_salary_facts(
+        profile_ctx.current_role,
+        profile_ctx.target_role,
+        profile_ctx.industry,
+    )
+    prompt = _profile_prompt(profile_ctx)
+    if user_question.strip():
+        prompt = f"{prompt}\n\nAdditional context:\n{user_question.strip()}"
+    if facts is not None:
+        prompt = f"{prompt}\n\n{grounded_salary_prompt_block(facts)}"
+    messages: List[dict] = [
+        {"role": "system", "content": _GEN_SYSTEM},
+        {"role": "user", "content": prompt},
+    ]
+    text = await chat.complete(messages, temperature=0.35)
+    raw = _extract_json_object(text)
+    tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
+    doc = _finalize_document(raw, tid)
+    if facts is not None:
+        doc = merge_grounded_salary_into_document(doc, facts)
+    return doc
