@@ -14,6 +14,11 @@ const BackendConfigSchema = z.object({
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  HMS_ACCESS_KEY: z.string().optional(),
+  HMS_SECRET: z.string().optional(),
+  HMS_TEMPLATE_ID: z.string().optional(),
+  HMS_WEBHOOK_SECRET: z.string().optional(),
+  HMS_WEBHOOK_HEADER_NAME: z.string().default('x-hms-webhook-secret'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z
