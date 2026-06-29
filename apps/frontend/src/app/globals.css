@@ -40,6 +40,8 @@
   /* Typography */
   --font-display: 'Montserrat', sans-serif;
   --font-body:    'Inter', sans-serif;
+  --font-outfit:  var(--font-outfit);
+  --font-urbanist: var(--font-urbanist);
 
   /* Spacing */
   --space-1: 4px;
@@ -57,6 +59,41 @@
   --radius-lg:   12px;
   --radius-card: 16px;
   --radius-full: 50%;
+
+  /* Auth page — no rgba() here; semi-transparent bg values live as arbitrary classes in components */
+  --color-auth-bg:          #080A0B;
+  --color-auth-border:      #5B5B5B;
+  --color-auth-input:       #354749;
+  --color-auth-btn:         #064655;
+  --color-auth-tab-off:     #898989;
+  --color-auth-subtitle:    #A9A5A5;
+  --color-auth-divider:     #322D43;
+  --color-auth-label:       #605B73;
+  --color-auth-placeholder: #93A9A2;
+
+  /* Auth panel brand colors */
+  --color-auth-glow-teal:   #33434A;
+  --color-auth-glow-navy:   #063142;
+  --color-auth-text:        #DDDDDD;
+  --color-auth-muted:       #9A9A9A;
+  --color-auth-dim:         #B0B0B0;
+  --color-auth-faint:       #BDBDBD;
+  --color-auth-avatar-ring: #3A474B;
+  --color-brand-green:      #16F3A2;
+  --color-brand-cyan:       #0B9BC1;
+}
+
+/* ─── Gradient utilities ─────────────────────────────────────────────────────── */
+
+.brand-gradient-text {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.brand-gradient-bg {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%);
 }
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */
@@ -65,6 +102,11 @@ body {
   background: var(--color-base);
   color: var(--color-text-primary);
   font-family: var(--font-body);
+}
+
+input::placeholder {
+  color: var(--color-auth-placeholder);
+  opacity: 1;
 }
 
 /* ─── Animation keyframes ────────────────────────────────────────────────────── */
@@ -184,4 +226,28 @@ body {
     var(--color-accent-cyan) 60%
   );
   animation: shimmer-sweep 2.8s ease-in-out infinite;
+}
+
+/* Timeline range slider thumb */
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #16F3A2;
+  border: 2px solid #080A0B;
+  cursor: pointer;
+  margin-top: -7px;
+}
+input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #16F3A2;
+  border: 2px solid #080A0B;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
 }
