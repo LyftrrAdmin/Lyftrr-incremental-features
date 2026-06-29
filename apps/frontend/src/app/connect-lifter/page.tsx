@@ -449,7 +449,7 @@ function navIsActive(pathname: string, href: string) {
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') {
-    return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
+    return pathname.startsWith('/connect') || pathname.startsWith('/lifter') || pathname.startsWith('/lifter-details');
   }
   return pathname.startsWith(href);
 }
@@ -788,7 +788,7 @@ function LifterGridCard({
       <span className={CONNECT_LIFTER_RATING_TEXT_CLASS}>{lifter.rating}</span>
       <span className={CONNECT_LIFTER_SESSIONS_TEXT_CLASS}>{lifter.sessions} sessions</span>
 
-      <Link href={`/lifter/${lifter.id}`} className={CONNECT_LIFTER_VIEW_PROFILE_CLASS}>
+      <Link href="/lifter-details" className={CONNECT_LIFTER_VIEW_PROFILE_CLASS}>
         <span className={CONNECT_LIFTER_VIEW_PROFILE_TEXT_CLASS}>View Profile</span>
       </Link>
       <Link href="/settings" className={CONNECT_LIFTER_BOOK_SESSION_CLASS}>
