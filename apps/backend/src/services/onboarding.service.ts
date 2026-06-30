@@ -4,6 +4,7 @@ import {
   profiles,
   learningPreferences,
   serviceOfferings,
+  availabilityWindows,
   verificationStatus,
   auditLogs,
   users,
@@ -16,7 +17,7 @@ import {
   validateProfileSkillKeys,
 } from './skills-validation.service';
 import { VERIFICATION_REAPPLY_COOLDOWN_DAYS } from '@lyftrr/constants';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand } from '@lyftrr/types';
+import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand, TimeBand } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 
 export { ConsentRequiredError };
@@ -28,6 +29,50 @@ type RiserPersistenceInput = RiserStepData & {
   skills?: string[];
   current_skills?: string[];
 };
+
+// Fixed wall-clock bounds each onboarding time band expands to (lifter's timezone).
+const TIME_BAND_BOUNDS: Record<TimeBand, { start: string; end: string }> = {
+  morning:   { start: '06:00', end: '12:00' },
+  afternoon: { start: '12:00', end: '18:00' },
+  evening:   { start: '18:00', end: '22:00' },
+};
+
+const DAY_OF_WEEK_VALUES = [
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+] as const;
+type DayOfWeek = (typeof DAY_OF_WEEK_VALUES)[number];
+const VALID_DAYS = new Set<string>(DAY_OF_WEEK_VALUES);
+
+/**
+ * Replace the Lifter's weekly availability from the onboarding "Weekly Availability"
+ * picker: every selected day crossed with every selected time band becomes an
+ * availability_windows row. Availability is lifter-wide and applies to every
+ * offering. The prior set is wiped first so a re-submit replaces, not stacks.
+ */
+async function seedGeneralAvailability(
+  tx: Pick<DrizzleDB, 'insert' | 'delete'>,
+  userId: string,
+  daysOfWeek: string[] | undefined,
+  timeBands: TimeBand[] | undefined,
+): Promise<void> {
+  await tx
+    .delete(availabilityWindows)
+    .where(eq(availabilityWindows.lifter_id, userId));
+
+  const days = (daysOfWeek ?? []).filter((d): d is DayOfWeek => VALID_DAYS.has(d));
+  const bands = timeBands ?? [];
+  if (days.length === 0 || bands.length === 0) return;
+
+  const rows = days.flatMap((day) =>
+    bands.map((band) => ({
+      lifter_id:   userId,
+      day_of_week: day,
+      start_time:  TIME_BAND_BOUNDS[band].start,
+      end_time:    TIME_BAND_BOUNDS[band].end,
+    })),
+  );
+  await tx.insert(availabilityWindows).values(rows);
+}
 
 function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -298,10 +343,7 @@ export async function completeLifterOnboarding(
       });
 
     if (data.timezone && data.max_sessions_per_week) {
-      // timezone + weekly cap live on user_settings. Recurring availability_windows
-      // are NOT seeded here — the Lifter sets their real bookable hours via the
-      // availability API (PUT /lifters/:id/availability) + its time-picker UI.
-      // Until they do, they have no open slots and are not yet bookable.
+      // timezone + weekly cap live on user_settings.
       await upsertLifterCapacity(tx, userId, data.timezone, data.max_sessions_per_week);
     }
 
@@ -323,6 +365,11 @@ export async function completeLifterOnboarding(
         delivery_format:  offering.delivery_format,
       })),
     );
+
+    // "Weekly Availability" from the onboarding screen: days × time_bands expand
+    // into lifter-wide availability windows that apply to every offering. Re-submits
+    // wipe the prior set first so they don't stack.
+    await seedGeneralAvailability(tx, userId, data.days_of_week, data.time_bands);
 
     // Verification status state-machine rules for a submit / re-submit:
     //
