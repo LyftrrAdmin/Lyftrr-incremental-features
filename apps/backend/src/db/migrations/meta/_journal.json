@@ -120,6 +120,13 @@
       "when": 1779700000000,
       "tag": "0015_riser_duplicate_request_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1779890000000,
+      "tag": "0016_100ms_video_sessions",
+      "breakpoints": true
     }
   ]
 }

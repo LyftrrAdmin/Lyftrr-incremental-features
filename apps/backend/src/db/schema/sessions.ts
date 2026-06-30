@@ -16,6 +16,8 @@ export const sessions = pgTable('sessions', {
   topic_notes:   text('topic_notes'),
   scheduled_at:  timestamp('scheduled_at'),
   video_room_id: text('video_room_id'),
+  started_at:    timestamp('started_at'),
+  ended_at:      timestamp('ended_at'),
   created_at:    timestamp('created_at').notNull().defaultNow(),
 }, (table) => ({
   // A Lifter can't hold two live sessions at the same instant. Partial: only

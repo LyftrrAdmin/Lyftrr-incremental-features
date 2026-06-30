@@ -13,6 +13,7 @@ import { buildLifterTitle, computeBookable } from './connect-lifters.service';
 import { getAvailability, timeToMinutes } from './availability.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+import { sessionViewSchema } from '../contracts/sessions';
 import type {
   SessionView,
   SessionDetail,
@@ -58,8 +59,8 @@ const TRANSITIONS: Record<string, {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function toView(row: typeof sessions.$inferSelect): SessionView {
-  return {
+export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
+  return sessionViewSchema.parse({
     id:           row.id,
     riser_id:     row.riser_id,
     lifter_id:    row.lifter_id,
@@ -68,8 +69,11 @@ function toView(row: typeof sessions.$inferSelect): SessionView {
     topic:        row.topic,
     topic_notes:  row.topic_notes ?? null,
     scheduled_at: row.scheduled_at ? row.scheduled_at.toISOString() : null,
+    video_room_id: row.video_room_id ?? null,
+    started_at:   row.started_at ? row.started_at.toISOString() : null,
+    ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
     created_at:   row.created_at.toISOString(),
-  };
+  });
 }
 
 function resolvePlan(ctx: TrajectoryAuthContext): PlanSlug {
@@ -195,7 +199,7 @@ function toDetailView(
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
   return {
-    ...toView(row),
+    ...toSessionView(row),
     other_party: {
       user_id: otherId,
       role:    row.riser_id === callerId ? 'lifter' : 'riser',
@@ -330,7 +334,7 @@ export async function bookSession(
   }
 
   await writeAudit(ctx.userId, 'SESSION_CREATED', row.id, { offering_id: offering.id });
-  return toView(row);
+  return toSessionView(row);
 }
 
 // ─── Generic transition (accept / start / complete / cancel) ──────────────────
@@ -376,7 +380,7 @@ export async function transitionSession(
   }
 
   if (rule.audit) await writeAudit(ctx.userId, rule.audit, sessionId, { action, from: row.status, to: rule.to });
-  return toView(updated);
+  return toSessionView(updated);
 }
 
 // ─── Decline (lifter) → cancel + alternative match suggestions ────────────────
@@ -399,7 +403,7 @@ export async function declineSession(
 
   await writeAudit(ctx.userId, 'SESSION_CANCELLED', sessionId, { reason: 'declined' });
   const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
-  return { session: toView(updated), alternatives };
+  return { session: toSessionView(updated), alternatives };
 }
 
 /** Other approved Lifters offering the same category — so a declined Riser isn't stuck. */
@@ -490,5 +494,5 @@ export async function rescheduleSession(
   }
 
   await writeAudit(ctx.userId, 'SESSION_ACCEPTED', sessionId, { action: 'reschedule', scheduled_at: proposedTime.toISOString() });
-  return toView(updated);
+  return toSessionView(updated);
 }
