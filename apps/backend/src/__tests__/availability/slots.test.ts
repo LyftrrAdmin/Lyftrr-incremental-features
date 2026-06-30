@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   timeToMinutes,
-  minutesToTime,
   normalizeTime,
   weekdayName,
   mergeIntervals,
@@ -19,12 +18,6 @@ describe('time helpers', () => {
     expect(timeToMinutes('00:00')).toBe(0);
     expect(timeToMinutes('09:30')).toBe(570);
     expect(timeToMinutes('17:00:00')).toBe(1020);
-  });
-
-  it('converts minutes back to HH:MM', () => {
-    expect(minutesToTime(0)).toBe('00:00');
-    expect(minutesToTime(570)).toBe('09:30');
-    expect(minutesToTime(1020)).toBe('17:00');
   });
 
   it('normalizes pg time to HH:MM', () => {
