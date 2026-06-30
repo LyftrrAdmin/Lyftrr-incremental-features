@@ -34,10 +34,12 @@ function ctx(userId: string, plan = 'accelerate', userType: 'riser' | 'lifter' |
 // Build a parsed list query the way the route does (applies page/limit defaults).
 const q = (over: Record<string, unknown> = {}) => listSessionsQuerySchema.parse(over);
 
-// Mondays/Wednesdays in the same ISO week for cap testing.
-const MON = '2026-07-06T09:00:00Z';   // within lifterA Mon 09:00–12:00
-const WED = '2026-07-08T14:00:00Z';   // within lifterA Wed 14:00–17:00
-const OUTSIDE = '2026-07-06T20:00:00Z'; // outside any window
+// Mondays/Wednesdays in the same ISO week for cap testing. These are true UTC
+// instants (what the client sends as slot.start_utc); lifterA's tz is Asia/Kolkata
+// (UTC+5:30), so the in-window slots map: 09:00 IST = 03:30Z, 14:00 IST = 08:30Z.
+const MON = '2026-07-06T03:30:00Z';   // 09:00 IST, within lifterA Mon 09:00–12:00
+const WED = '2026-07-08T08:30:00Z';   // 14:00 IST, within lifterA Wed 14:00–17:00
+const OUTSIDE = '2026-07-06T20:00:00Z'; // 01:30 IST (next day) — outside any window
 
 d('session booking (integration)', () => {
   beforeAll(async () => {

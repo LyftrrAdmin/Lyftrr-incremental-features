@@ -10,7 +10,7 @@ import {
   userSettings,
 } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
-import { getAvailability, timeToMinutes } from './availability.service';
+import { getAvailability } from './availability.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { sessionViewSchema } from '../contracts/sessions';
@@ -106,13 +106,18 @@ async function assertSlotBookable(
   durationMinutes: number,
   excludeSessionId?: string,
 ): Promise<void> {
-  const dateStr = proposedTime.toISOString().slice(0, 10);
-  const startMin = proposedTime.getUTCHours() * 60 + proposedTime.getUTCMinutes();
-  const endMin = startMin + durationMinutes;
+  // proposedTime and the open slots are both true UTC instants, so the check is a
+  // pure containment test — no timezone math in the booking path.
+  const endTime = new Date(proposedTime.getTime() + durationMinutes * 60_000);
 
-  const avail = await getAvailability(lifterId, { from: dateStr, to: dateStr, excludeSessionId });
+  // Fetch ±1 day around the instant so the relevant slots are present regardless of
+  // how the lifter-local date lines up against UTC day boundaries.
+  const from = new Date(proposedTime.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const to = new Date(proposedTime.getTime() + 86_400_000).toISOString().slice(0, 10);
+
+  const avail = await getAvailability(lifterId, { from, to, excludeSessionId });
   const fits = (avail?.open_slots ?? []).some(
-    (s) => s.date === dateStr && timeToMinutes(s.start_time) <= startMin && endMin <= timeToMinutes(s.end_time),
+    (s) => new Date(s.start_utc) <= proposedTime && endTime <= new Date(s.end_utc),
   );
   if (!fits) throw new SlotUnavailableError();
 }
