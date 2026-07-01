@@ -1,31 +1,11 @@
 import type { ReactNode } from 'react';
-import { Inter, Montserrat, Outfit, Plus_Jakarta_Sans, Urbanist } from 'next/font/google';
-
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-dash-body',
-});
-
-const montserrat = Montserrat({
-  subsets: ['latin'],
-  weight: ['600', '700'],
-  display: 'swap',
-  variable: '--font-dash-display',
-});
+import { Outfit, Urbanist } from 'next/font/google';
 
 const outfit = Outfit({
   subsets: ['latin'],
-  weight: ['300', '400', '500', '600'],
+  weight: ['400', '500', '600'],
   display: 'swap',
   variable: '--font-outfit',
-});
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400'],
-  display: 'swap',
-  variable: '--font-plus-jakarta-sans',
 });
 
 const urbanist = Urbanist({
@@ -37,9 +17,7 @@ const urbanist = Urbanist({
 
 export default function LifterDetailsLayout({ children }: { children: ReactNode }) {
   return (
-    <div
-      className={`${inter.variable} ${montserrat.variable} ${outfit.variable} ${plusJakartaSans.variable} ${urbanist.variable} min-h-screen bg-[#060E16]`}
-    >
+    <div className={`${outfit.variable} ${urbanist.variable} min-h-screen bg-dash-header-bg`}>
       {children}
     </div>
   );
