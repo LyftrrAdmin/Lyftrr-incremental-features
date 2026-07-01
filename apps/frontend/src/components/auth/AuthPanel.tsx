@@ -3,6 +3,8 @@
 import { useState, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OAuthProviderList } from "./OAuthProviderList";
+import { EyeIcon, EyeOffIcon } from "./icons";
+import { SubmitButton } from "./SubmitButton";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
 import type { PlanTier } from "@lyftrr/types";
@@ -28,24 +30,6 @@ const C = {
   inputBg:     "#354749",
   btnBg:       "#064655",
 } as const;
-
-function EyeIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-function EyeOffIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" />
-      <line x1="1" y1="1" x2="23" y2="23" />
-    </svg>
-  );
-}
 
 export function AuthPanel() {
   const [tab, setTab] = useState<InputTab>("phone");
@@ -101,6 +85,21 @@ export function AuthPanel() {
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
         router.push("/dashboard");
+        return;
+      }
+      if (result.status === "needs_second_factor") {
+        const factor = result.supportedSecondFactors?.find((f) => f.strategy === "email_code")
+          ?? result.supportedSecondFactors?.find((f) => f.strategy === "phone_code");
+        if (!factor || (factor.strategy !== "email_code" && factor.strategy !== "phone_code")) {
+          setEmailError("Two-factor verification is required but not supported here. Please contact support.");
+          return;
+        }
+        if (factor.strategy === "email_code") {
+          await signIn.prepareSecondFactor({ strategy: "email_code", emailAddressId: factor.emailAddressId });
+        } else {
+          await signIn.prepareSecondFactor({ strategy: "phone_code", phoneNumberId: factor.phoneNumberId });
+        }
+        router.push(`/auth/verify-2fa?identifier=${encodeURIComponent(factor.safeIdentifier)}&strategy=${factor.strategy}`);
       }
     } catch (err: unknown) {
       const clerkErr = err as { errors?: { code: string }[] };
@@ -237,14 +236,15 @@ export function AuthPanel() {
         )}
 
         {/* Proceed button */}
-        <button
+        <SubmitButton
           onClick={tab === "phone" ? handlePhoneProceed : handleEmailProceed}
           disabled={isProceedDisabled}
-          className="w-full h-[46px] xl:h-[50px] rounded-[10px] border-none font-outfit font-medium text-[16px] mt-2 mb-6 xl:mb-8 transition-colors cursor-pointer disabled:cursor-not-allowed text-white"
+          loading={isEmailSubmitting}
+          label="Proceed"
+          loadingLabel="Signing in…"
+          className="mt-2 mb-6 xl:mb-8"
           style={{ background: isProceedDisabled ? `${C.btnBg}66` : C.btnBg }}
-        >
-          {isEmailSubmitting ? "Signing in…" : "Proceed"}
-        </button>
+        />
 
         {/* OR CONTINUE WITH divider */}
         <div className="flex items-center gap-4 mb-6 xl:mb-8">

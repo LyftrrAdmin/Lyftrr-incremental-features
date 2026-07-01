@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
+import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 30;
@@ -204,13 +205,14 @@ export function OtpPanel() {
         </p>
 
         {/* Submit button */}
-        <button
+        <SubmitButton
           onClick={handleSubmit}
           disabled={!isFilled || isSubmitting || isLocked || !isLoaded}
-          className="w-full h-[46px] xl:h-[50px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-colors cursor-pointer disabled:cursor-not-allowed bg-auth-btn disabled:opacity-40"
-        >
-          {isSubmitting ? "Verifying…" : "Submit"}
-        </button>
+          loading={isSubmitting}
+          label="Submit"
+          loadingLabel="Verifying…"
+          className="bg-auth-btn disabled:opacity-40"
+        />
 
       </div>
     </div>
