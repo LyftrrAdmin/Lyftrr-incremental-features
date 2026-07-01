@@ -634,7 +634,8 @@ function navIsActive(pathname: string, href: string) {
     return (
       pathname.startsWith('/connect') ||
       pathname.startsWith('/lifter') ||
-      pathname.startsWith('/lifter-details')
+      pathname.startsWith('/lifter-details') ||
+      pathname.startsWith('/book-session')
     );
   }
   return pathname.startsWith(href);
@@ -726,7 +727,7 @@ function SessionOfferingCard({
       />
       <span className={LIFTER_DETAILS_SESSION_RATING_CLASS}>4.8</span>
       <p className={LIFTER_DETAILS_SESSION_PRICE_CLASS}>Rs. {session.price}</p>
-      <Link href="/settings" className={LIFTER_DETAILS_SESSION_BOOK_SESSION_CLASS}>
+      <Link href="/book-session" className={LIFTER_DETAILS_SESSION_BOOK_SESSION_CLASS}>
         <span className={LIFTER_DETAILS_SESSION_BOOK_SESSION_TEXT_CLASS}>Book Session</span>
       </Link>
     </article>
@@ -938,7 +939,7 @@ export default function LifterDetailsPage() {
         <p className={LIFTER_DETAILS_HERO_AVAILABILITY_SCHEDULE_CLASS}>Saturdays &amp; Sundays | 12 pm-4 pm</p>
       </div>
 
-      <Link href="/settings" className={LIFTER_DETAILS_HERO_BOOK_SESSION_CLASS}>
+      <Link href="/book-session" className={LIFTER_DETAILS_HERO_BOOK_SESSION_CLASS}>
         <span className={LIFTER_DETAILS_HERO_BOOK_SESSION_TEXT_CLASS}>Book Session</span>
       </Link>
 
