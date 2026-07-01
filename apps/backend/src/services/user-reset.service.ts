@@ -14,6 +14,7 @@ import {
   profiles,
   serviceOfferings,
   sessions,
+  sessionFeedback,
   subscriptionRecords,
   trajectoryPathOptions,
   users,
@@ -107,6 +108,13 @@ export async function resetUserData(
       entity_id: userId,
       metadata: { reason: 'qa_reset', clerk_id: user.clerk_id },
     });
+
+    // Feedback references sessions (ON DELETE RESTRICT), so clear it first.
+    await tx
+      .delete(sessionFeedback)
+      .where(
+        or(eq(sessionFeedback.author_id, userId), eq(sessionFeedback.subject_id, userId)),
+      );
 
     await tx
       .delete(sessions)
