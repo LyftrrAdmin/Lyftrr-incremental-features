@@ -30,7 +30,7 @@ function CheckoutInner() {
   const searchParams = useSearchParams();
   const planSlug = searchParams.get('plan') ?? 'rise-monthly';
   const rawReturnTo = searchParams.get('returnTo') ?? '';
-  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '/rise';
+  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '/dashboardrise';
 
   const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const { user } = useUser();
@@ -291,7 +291,7 @@ function CheckoutInner() {
                   </p>
                   {!activating && (
                     <button
-                      onClick={() => router.push('/rise')}
+                      onClick={() => router.push('/dashboardrise')}
                       className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm"
                     >
                       Go to Roadmap
