@@ -47,6 +47,9 @@ export const sessionViewSchema = z.object({
   topic:        z.string(),
   topic_notes:  z.string().nullable(),
   scheduled_at: z.string().nullable(),          // ISO
+  video_room_id: z.string().nullable(),
+  started_at:   z.string().nullable(),
+  ended_at:     z.string().nullable(),
   created_at:   z.string(),
 });
 
@@ -85,6 +88,15 @@ export const declineResponseSchema = z.object({
   alternatives: z.array(alternativeLifterSchema),
 });
 
+export const sessionRoomResponseSchema = z.object({
+  session_id:     z.string().uuid(),
+  room_id:        z.string(),
+  role:           z.enum(['host', 'guest']),
+  auth_token:     z.string(),
+  can_join_from:  z.string(),
+  can_join_until: z.string(),
+});
+
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
 export type RescheduleRequest   = z.infer<typeof rescheduleRequestSchema>;
 export type ListSessionsQuery   = z.infer<typeof listSessionsQuerySchema>;
@@ -94,3 +106,4 @@ export type SessionDetail       = z.infer<typeof sessionDetailSchema>;
 export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type AlternativeLifter   = z.infer<typeof alternativeLifterSchema>;
 export type DeclineResponse     = z.infer<typeof declineResponseSchema>;
+export type SessionRoomResponse = z.infer<typeof sessionRoomResponseSchema>;

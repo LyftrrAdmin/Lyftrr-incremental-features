@@ -14,6 +14,7 @@ import { adminPlansRouter } from './routes/admin/plans';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
+import { hmsWebhookRouter } from './routes/webhooks/hms';
 import { callbackRouter } from './routes/auth/callback';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
@@ -60,6 +61,11 @@ app.use(
   '/api/webhooks/razorpay',
   express.raw({ type: 'application/json' }),
   razorpayWebhookRouter,
+);
+app.use(
+  '/api/webhooks/100ms',
+  express.raw({ type: 'application/json' }),
+  hmsWebhookRouter,
 );
 
 app.use(

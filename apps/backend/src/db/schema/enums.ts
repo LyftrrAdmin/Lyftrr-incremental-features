@@ -59,6 +59,10 @@ export const milestoneStatusEnum = pgEnum('milestone_status', [
 
 export const skillStatusEnum = pgEnum('skill_status', ['pending', 'acquired']);
 
+// Who authored a session_feedback row. Only 'riser' | 'lifter' — a person acts as
+// exactly one side of a given session, so 'both' (a user_type value) is invalid here.
+export const feedbackAuthorRoleEnum = pgEnum('feedback_author_role', ['riser', 'lifter']);
+
 export const trajectoryJobKindEnum = pgEnum('trajectory_job_kind', [
   'generate_paths',
   'generate_milestones',
@@ -86,6 +90,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SESSION_ACCEPTED',
   'SESSION_CANCELLED',
   'SESSION_COMPLETED',
+  'FEEDBACK_SUBMITTED',
   'CONSENT_GIVEN',
   'CONSENT_WITHDRAWN',
   'ADMIN_ACTION',

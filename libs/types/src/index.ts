@@ -177,6 +177,12 @@ export const CertificationEntrySchema = z.object({
 });
 export type CertificationEntry = z.infer<typeof CertificationEntrySchema>;
 
+// Coarse weekly-availability time bands chosen on the onboarding screen. Each
+// expands to a fixed wall-clock window when persisted (see onboarding.service.ts):
+//   morning 06:00–12:00 · afternoon 12:00–18:00 · evening 18:00–22:00
+export const TimeBandSchema = z.enum(['morning', 'afternoon', 'evening']);
+export type TimeBand = z.infer<typeof TimeBandSchema>;
+
 export const LifterStepDataSchema = z.object({
   current_role:          z.string().optional(),
   current_company:       z.string().optional(),
@@ -186,7 +192,10 @@ export const LifterStepDataSchema = z.object({
   certifications:        z.array(CertificationEntrySchema).optional(),
   expertise_areas:       z.array(z.string()).optional(),
   service_offerings:     z.array(ServiceOfferingInputSchema).optional(),
+  // General "Weekly Availability": days × time_bands → lifter-wide windows that
+  // apply to every offering (availability_windows with offering_id = NULL).
   days_of_week:          z.array(z.string()).optional(),
+  time_bands:            z.array(TimeBandSchema).optional(),
   timezone:              z.string().optional(),
   max_sessions_per_week: z.number().int().min(1).max(20).optional(),
   bio:                   z.string().optional(),

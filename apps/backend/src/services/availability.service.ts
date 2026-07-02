@@ -33,12 +33,6 @@ export function timeToMinutes(t: string): number {
   return Number(h) * 60 + Number(m);
 }
 
-export function minutesToTime(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
 /** Normalise a pg `time` value ("HH:MM:SS") to "HH:MM". */
 export function normalizeTime(t: string): string {
   return t.slice(0, 5);
@@ -50,6 +44,37 @@ export function weekdayName(dateStr: string): (typeof DAYS_OF_WEEK)[number] {
   // getUTCDay: 0 = Sunday … 6 = Saturday → reindex to Monday-first DAYS_OF_WEEK.
   const idx = (d.getUTCDay() + 6) % 7;
   return DAYS_OF_WEEK[idx];
+}
+
+// ─── Timezone bridges (exported for testing) ──────────────────────────────────
+// Availability windows are recurring wall-clock config in the lifter's timezone;
+// sessions are true UTC instants. These two helpers are the ONLY places the two
+// representations meet — everything else stays on absolute instants.
+
+/** A UTC instant → its wall-clock calendar date + minute-of-day in `timeZone`. */
+export function zonedDateAndMinutes(utc: Date, timeZone: string): { date: string; minutes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  })
+    .formatToParts(utc)
+    .reduce<Record<string, string>>((acc, p) => ((acc[p.type] = p.value), acc), {});
+  // Intl can render midnight as hour "24"; normalise to 0 (the date is already correct).
+  const hh = parts.hour === '24' ? 0 : Number(parts.hour);
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: hh * 60 + Number(parts.minute) };
+}
+
+/** A wall-clock (YYYY-MM-DD + minute-of-day) interpreted in `timeZone` → the true UTC instant. */
+export function zonedToUtc(date: string, minutes: number, timeZone: string): Date {
+  const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const mm = String(minutes % 60).padStart(2, '0');
+  // Treat the wall-clock as if it were UTC, measure how far that lands from the target
+  // wall-clock once the zone's offset is applied, then correct by exactly that delta.
+  const guess = new Date(`${date}T${hh}:${mm}:00Z`);
+  const seen = zonedDateAndMinutes(guess, timeZone);
+  const seenAbs = Date.parse(`${seen.date}T00:00:00Z`) / 60_000 + seen.minutes;
+  const wantAbs = Date.parse(`${date}T00:00:00Z`) / 60_000 + minutes;
+  return new Date(guess.getTime() - (seenAbs - wantAbs) * 60_000);
 }
 
 export interface Interval { start: number; end: number }
@@ -99,11 +124,13 @@ export interface ComputeOpenSlotsArgs {
   windowsByDay: Partial<Record<(typeof DAYS_OF_WEEK)[number], Interval[]>>;
   exceptionsByDate: Record<string, DateException>;
   bookedByDate: Record<string, Interval[]>;
+  // Lifter timezone the wall-clock intervals are expressed in; used to emit UTC instants.
+  timeZone: string;
 }
 
 /** The heart of P4-BE-04: windows − blackouts − booked, plus extras, per date. */
 export function computeOpenSlots(args: ComputeOpenSlotsArgs): OpenSlot[] {
-  const { dates, windowsByDay, exceptionsByDate, bookedByDate } = args;
+  const { dates, windowsByDay, exceptionsByDate, bookedByDate, timeZone } = args;
   const slots: OpenSlot[] = [];
 
   for (const date of dates) {
@@ -123,7 +150,11 @@ export function computeOpenSlots(args: ComputeOpenSlotsArgs): OpenSlot[] {
 
     for (const iv of intervals) {
       if (iv.end > iv.start) {
-        slots.push({ date, start_time: minutesToTime(iv.start), end_time: minutesToTime(iv.end) });
+        slots.push({
+          date,
+          start_utc: zonedToUtc(date, iv.start, timeZone).toISOString(),
+          end_utc:   zonedToUtc(date, iv.end, timeZone).toISOString(),
+        });
       }
     }
   }
@@ -185,6 +216,8 @@ export async function getAvailability(
     .where(eq(userSettings.user_id, lifterId))
     .limit(1);
 
+  const timeZone = settings?.timezone ?? 'Asia/Kolkata';
+
   const windowRows = await db
     .select()
     .from(availabilityWindows)
@@ -196,9 +229,13 @@ export async function getAvailability(
     .where(eq(availabilityExceptions.lifter_id, lifterId));
 
   // Booked sessions in range (active statuses only), with offering duration.
+  // Pad ±1 day on the UTC fetch window: sessions are bucketed by lifter-LOCAL date
+  // (below), which can fall outside the UTC day bounds by up to the zone offset.
+  // Local-date bucketing then discards anything that lands outside [from, to].
   const rangeStart = new Date(`${from}T00:00:00Z`);
+  rangeStart.setUTCDate(rangeStart.getUTCDate() - 1);
   const rangeEndExclusive = new Date(`${to}T00:00:00Z`);
-  rangeEndExclusive.setUTCDate(rangeEndExclusive.getUTCDate() + 1);
+  rangeEndExclusive.setUTCDate(rangeEndExclusive.getUTCDate() + 2);
 
   const bookedRows = await db
     .select({
@@ -244,11 +281,11 @@ export async function getAvailability(
   const bookedByDate: Record<string, Interval[]> = {};
   for (const b of bookedRows) {
     if (!b.scheduledAt) continue;
-    const at = b.scheduledAt;
-    const date = at.toISOString().slice(0, 10);
-    const startMin = at.getUTCHours() * 60 + at.getUTCMinutes();
+    // Bucket the UTC instant by the lifter's local date/minute-of-day so it lines up
+    // with the wall-clock availability windows.
+    const { date, minutes } = zonedDateAndMinutes(b.scheduledAt, timeZone);
     const dur = b.duration ?? FALLBACK_SESSION_MINUTES;
-    (bookedByDate[date] ??= []).push({ start: startMin, end: startMin + dur });
+    (bookedByDate[date] ??= []).push({ start: minutes, end: minutes + dur });
   }
 
   const open_slots = computeOpenSlots({
@@ -256,10 +293,11 @@ export async function getAvailability(
     windowsByDay,
     exceptionsByDate,
     bookedByDate,
+    timeZone,
   });
 
   return {
-    timezone:              settings?.timezone ?? 'Asia/Kolkata',
+    timezone:              timeZone,
     max_sessions_per_week: settings?.maxPerWeek ?? 2,
     windows: windowRows.map((w) => ({
       id:          w.id,
