@@ -219,6 +219,159 @@ const TOTAL_PAGES = 3;
 const SESSIONS_UPCOMING_PAGE_CLASS =
   'relative mx-auto min-h-[1750px] w-full max-w-[1502px] overflow-x-clip bg-[#060E16] pb-16';
 
+const CANCEL_SESSION_MODAL_OVERLAY_CLASS =
+  'absolute inset-0 top-0 z-50 box-border min-h-full w-full bg-[#00000080] backdrop-blur-[4px] [-webkit-backdrop-filter:blur(4px)]';
+
+const CANCEL_SESSION_MODAL_PANEL_CLASS =
+  'absolute left-[415px] top-[227px] z-[1] box-border h-[466px] w-[611px] overflow-y-auto rounded-[28px] border border-solid border-[#5B5B5B] bg-[#12171E] p-6 opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
+
+const CANCEL_SESSION_MODAL_TITLE_CLASS =
+  'absolute left-[36px] top-[33px] z-[2] box-border flex h-[34px] w-[252px] items-center text-[24px] font-semibold leading-[20px] tracking-[0] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_OFFERING_CARD_CLASS =
+  'absolute left-[36px] top-[93px] z-[2] box-border h-[127px] w-[539px] overflow-hidden rounded-[20px] bg-[#181D25] opacity-100';
+
+const CANCEL_SESSION_MODAL_OFFERING_CARD_INNER_CLASS =
+  'relative box-border h-full w-full';
+
+const CANCEL_SESSION_MODAL_OFFERING_TITLE_CLASS =
+  'absolute left-[22.98px] top-[18px] z-[1] box-border flex h-[25px] w-[280.99029541015625px] items-center text-[20px] font-medium leading-[24px] tracking-[0] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_SKILL_BUILDING_TAG_CLASS =
+  'absolute left-[22.98px] top-[53px] z-[1] box-border flex h-[25px] w-[109.68022918701172px] items-center justify-center rounded-[6px] bg-[#1B3843] text-[12px] font-normal leading-[20px] text-[#2BCCC9] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_OFFERING_PRICE_CLASS =
+  'absolute left-[436.63px] top-[85px] z-[1] box-border flex h-[21px] w-[79.3875961303711px] items-center text-[20px] font-normal leading-[20px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_ACTIONS_CLASS =
+  'absolute left-[36px] top-[236px] z-[2] flex w-[539px] gap-[10px]';
+
+const CANCEL_SESSION_MODAL_ACTION_CARD_CLASS =
+  'box-border flex h-[170px] w-[257.5px] flex-col gap-[10px] rounded-[10px] bg-[#1D232B] pb-[18px] pl-4 pr-4 pt-[18px] opacity-100';
+
+const CANCEL_SESSION_MODAL_ACTION_CARD_HIGHLIGHT_CLASS =
+  'box-border flex h-[170px] w-[257.5px] shrink-0 flex-col gap-[10px] rounded-[10px] border border-solid border-transparent pb-[18px] pl-4 pr-4 pt-[18px] opacity-100 [background:linear-gradient(#1D232B,#1D232B)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
+
+const CANCEL_SESSION_MODAL_CANCEL_ICON_WRAPPER_CLASS =
+  'relative box-border h-[40px] w-[40px] shrink-0 rounded-full bg-[#1D3237] opacity-100';
+
+const CANCEL_SESSION_MODAL_CANCEL_ICON_CLASS =
+  'absolute left-[11px] top-[11px] box-border h-[17.639999389648438px] w-[17.639999389648438px] object-contain opacity-100';
+
+const CANCEL_SESSION_MODAL_CALENDAR_ICON_CLASS =
+  'absolute left-[11.5px] top-[11px] box-border h-[17.63727569580078px] w-[17.63727569580078px] object-contain opacity-100';
+
+const CANCEL_SESSION_MODAL_ACTION_ICON_WRAPPER_CLASS =
+  'relative box-border h-[40px] w-[40px] shrink-0 rounded-full bg-[#1D3237] opacity-100';
+
+const CANCEL_SESSION_MODAL_ACTION_TITLE_CLASS =
+  'text-[16px] font-medium leading-[22px] text-[#DDDDDD] [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_CANCEL_ACTION_TITLE_CLASS =
+  'box-border flex h-[18px] w-[92px] items-center text-[14px] font-normal leading-[100%] tracking-[0] text-[#E5E5E5] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_CANCEL_ACTION_DESCRIPTION_CLASS =
+  'box-border -ml-12 mt-[28px] flex h-[30px] w-[225.5px] items-center justify-start text-left text-[12px] font-normal leading-[100%] tracking-[0] text-[#888888] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_RESCHEDULE_ACTION_DESCRIPTION_CLASS =
+  'box-border -ml-12 mt-2 flex h-[40px] w-[225.5px] items-center text-[12px] font-normal leading-[100%] tracking-[0] text-[#888888] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_RESCHEDULE_ACTION_TITLE_CLASS =
+  'text-[16px] font-medium leading-[22px] text-[#DDDDDD] [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_RESCHEDULE_TEXT_COLUMN_CLASS = 'box-border mt-2';
+
+const CANCEL_SESSION_MODAL_CANCEL_BUTTON_CLASS =
+  'mt-1 inline-flex h-[44px] w-[225.5px] items-center justify-center gap-2 rounded-[10px] border-[0.5px] border-solid border-transparent py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90 [background:linear-gradient(#232C3A,#232C3A)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
+
+const CANCEL_SESSION_MODAL_CANCEL_BUTTON_TEXT_CLASS =
+  'box-border flex h-[24px] w-[105px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0] text-[#BCBCBC] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_SESSION_MODAL_RESCHEDULE_BUTTON_CLASS =
+  'inline-flex h-[44px] w-[225.5px] items-center justify-center gap-2 rounded-[10px] bg-[#064655] py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90';
+
+const CANCEL_SESSION_MODAL_RESCHEDULE_BUTTON_TEXT_CLASS =
+  'box-border flex h-[24px] w-[136px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_TIME_SLOTS = ['10:00 AM', '2:00 PM', '4:00 PM', '6:00 PM'] as const;
+type RescheduleDatetimeTimeSlot = (typeof RESCHEDULE_DATETIME_TIME_SLOTS)[number];
+
+const RESCHEDULE_DATETIME_MODAL_PANEL_CLASS =
+  'absolute left-[415px] top-[272px] z-[1] box-border flex h-[376px] w-[611px] flex-col rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] px-9 py-8 opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
+
+const RESCHEDULE_DATETIME_MODAL_TITLE_CLASS =
+  'absolute left-[36px] top-[40px] z-[2] box-border flex h-[20px] w-[261px] items-center text-[24px] font-semibold leading-[20px] tracking-[0] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_DATE_LABEL_CLASS =
+  'relative top-[-0.5px] box-border flex h-[13px] w-[30px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_LABEL_CLASS =
+  'box-border flex h-[13px] w-[30px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_DATE_SECTION_CLASS = 'mt-14';
+
+const RESCHEDULE_DATETIME_MODAL_DATE_FIELD_CLASS =
+  'mt-2 box-border flex h-[50px] w-[539px] items-center justify-between rounded-[12px] bg-[#354749] px-4 opacity-100';
+
+const RESCHEDULE_DATETIME_MODAL_DATE_VALUE_CLASS =
+  'text-[16px] font-normal leading-[20px] tracking-[0] text-[#BCBCBC] opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_DATE_CHEVRON_CLASS = 'h-[16px] w-[16px] shrink-0 text-[#8E8E8E]';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SECTION_CLASS = 'mt-6';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SLOTS_ROW_CLASS = 'mt-2 flex flex-wrap items-center gap-3';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_CLASS =
+  'box-border flex h-[32px] w-[94px] items-center justify-center rounded-[7.68px] bg-[#1D232B] transition-colors opacity-100';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_SELECTED_CLASS =
+  'border-[0.5px] border-solid border-[#0B9BC1] bg-[#0B3D4A40]';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_UNSELECTED_CLASS = 'border-0 hover:opacity-90';
+
+const RESCHEDULE_DATETIME_MODAL_TIME_SLOT_TEXT_CLASS =
+  'box-border flex h-[26px] w-[71px] items-center justify-center text-center text-[14px] font-normal leading-[25.6px] tracking-[0] opacity-100 bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_CLASS =
+  'absolute left-[36px] top-[288px] z-[2] inline-flex h-[44px] w-[258.19171142578125px] items-center justify-center gap-2 rounded-[10px] border border-solid border-transparent py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90 [background:linear-gradient(#35393F,#35393F)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
+
+const RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_TEXT_CLASS =
+  'text-[16px] font-normal leading-[24px] tracking-[0] text-[#BCBCBC] opacity-100 [font-family:var(--font-outfit)]';
+
+const RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_CLASS =
+  'absolute left-[318.19px] top-[288px] z-[2] inline-flex h-[44px] w-[258.19171142578125px] items-center justify-center gap-2 rounded-[10px] bg-[#064655] py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90';
+
+const RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_TEXT_CLASS =
+  'box-border flex h-[24px] w-[80px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_PANEL_CLASS =
+  'absolute left-[415px] top-[258px] z-[1] box-border flex h-[403px] w-[611px] flex-col rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] px-9 py-8 opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
+
+const CANCEL_BOOKING_MODAL_TITLE_CLASS =
+  'absolute left-[36px] top-[40px] z-[2] box-border flex h-[20px] w-[351px] items-center text-[24px] font-semibold leading-[20px] tracking-[0] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_SUBTITLE_CLASS =
+  'absolute left-[36px] top-[68px] z-[2] box-border flex h-[40px] w-[507px] items-center text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_REASON_LABEL_CLASS =
+  'absolute left-[36px] top-[133px] z-[2] box-border flex h-[13px] w-[103px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_REASON_TEXTAREA_CLASS =
+  'absolute left-[36px] top-[162.5px] z-[2] box-border h-[120px] w-[539px] resize-none rounded-[12px] bg-[#354749] px-4 py-3 text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none transition-colors placeholder:text-[16px] placeholder:font-normal placeholder:leading-[100%] placeholder:tracking-[0] placeholder:text-[#93A9A2] placeholder:opacity-100 focus:outline-none [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_DONT_CANCEL_BUTTON_CLASS =
+  'absolute left-[36px] top-[319px] z-[2] inline-flex h-[44px] w-[258.19171142578125px] items-center justify-center gap-2 rounded-[10px] bg-[#064655] py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90';
+
+const CANCEL_BOOKING_MODAL_DONT_CANCEL_BUTTON_TEXT_CLASS =
+  'text-[16px] font-normal leading-[24px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
+
+const CANCEL_BOOKING_MODAL_CONFIRM_BUTTON_CLASS =
+  'absolute left-[314.19px] top-[319px] z-[2] inline-flex h-[44px] w-[258.19171142578125px] items-center justify-center gap-2 rounded-[10px] border border-solid border-transparent py-3 pl-[19.69px] pr-[19.68px] opacity-100 transition-opacity hover:opacity-90 [background:linear-gradient(#35393F,#35393F)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
+
+const CANCEL_BOOKING_MODAL_CONFIRM_BUTTON_TEXT_CLASS =
+  'text-[16px] font-normal leading-[24px] tracking-[0] text-[#BCBCBC] opacity-100 [font-family:var(--font-outfit)]';
+
 function navIsActive(pathname: string, href: string) {
   if (href.startsWith('/dashboardsubscriptionuser#') || href.startsWith('/dashboardfreeuser#')) return false;
   if (href === '/dashboardsubscriptionuser') {
@@ -258,7 +411,7 @@ function SessionCardCalendarIcon() {
   );
 }
 
-function UpcomingSessionCard({ date }: { date: string }) {
+function UpcomingSessionCard({ date, onCancelClick }: { date: string; onCancelClick: () => void }) {
   return (
     <article className={SESSION_COMPLETED_SESSION_CARD_CLASS}>
       <h3 className={SESSION_COMPLETED_SESSION_CARD_TITLE_CLASS}>Career Strategy Session</h3>
@@ -299,7 +452,7 @@ function UpcomingSessionCard({ date }: { date: string }) {
 
       <div className={SESSION_COMPLETED_SESSION_CARD_BOTTOM_DIVIDER_CLASS} aria-hidden />
 
-      <button type="button" aria-label="Cancel session" className={SESSION_UPCOMING_SESSION_CARD_CANCEL_CLASS}>
+      <button type="button" aria-label="Cancel session" onClick={onCancelClick} className={SESSION_UPCOMING_SESSION_CARD_CANCEL_CLASS}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className={SESSION_UPCOMING_SESSION_CARD_CANCEL_ICON_CLASS} aria-hidden />
       </button>
@@ -313,6 +466,227 @@ function UpcomingSessionCard({ date }: { date: string }) {
         <span className={SESSION_UPCOMING_SESSION_CARD_VIEW_DETAILS_TEXT_CLASS}>View Details</span>
       </button>
     </article>
+  );
+}
+
+function CancelSessionModal({
+  open,
+  onClose,
+  onReschedule,
+  onCancelSession,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onReschedule: () => void;
+  onCancelSession: () => void;
+}) {
+  if (!open) return null;
+
+  return (
+    <div
+      className={CANCEL_SESSION_MODAL_OVERLAY_CLASS}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-session-modal-title"
+      onClick={onClose}
+    >
+      <div className={CANCEL_SESSION_MODAL_PANEL_CLASS} onClick={(event) => event.stopPropagation()}>
+        <h2 id="cancel-session-modal-title" className={CANCEL_SESSION_MODAL_TITLE_CLASS}>
+          Cancel Session
+        </h2>
+
+        <div className={CANCEL_SESSION_MODAL_OFFERING_CARD_CLASS}>
+          <div className={CANCEL_SESSION_MODAL_OFFERING_CARD_INNER_CLASS}>
+            <h3 className={CANCEL_SESSION_MODAL_OFFERING_TITLE_CLASS}>SQLs for PMs Bootcamp</h3>
+            <div className="absolute right-[22px] top-[18px] z-[1] flex h-[28px] shrink-0 items-center justify-center gap-1 rounded-[6px] bg-[#1D232B] px-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/rating-star-icon.png" alt="" className="h-[14px] w-[14px] object-contain" aria-hidden />
+                <span className="bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[16px] font-normal leading-[20px] text-transparent [font-family:var(--font-outfit)]">
+                  4.8
+                </span>
+              </div>
+
+            <span className={CANCEL_SESSION_MODAL_SKILL_BUILDING_TAG_CLASS}>Skill Building</span>
+
+            <div className="absolute left-[22.98px] top-[88px] z-[1] flex flex-wrap items-center gap-x-4 gap-y-1">
+              <div className="flex items-center gap-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/clock-icon.png" alt="" className="h-[13px] w-[13px] object-contain" aria-hidden />
+                <span className="text-[14px] font-normal leading-[20px] text-[#8C8C8C] [font-family:var(--font-outfit)]">60 mins</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/video-camera-icon.png" alt="" className="h-4 w-4 object-contain" aria-hidden />
+                <span className="text-[14px] font-normal leading-[20px] text-[#8C8C8C] [font-family:var(--font-outfit)]">Video Meet</span>
+              </div>
+            </div>
+            <p className={CANCEL_SESSION_MODAL_OFFERING_PRICE_CLASS}>Rs. 1500</p>
+          </div>
+        </div>
+
+        <div className={CANCEL_SESSION_MODAL_ACTIONS_CLASS}>
+          <div className={CANCEL_SESSION_MODAL_ACTION_CARD_CLASS}>
+            <div className="flex items-start gap-3">
+              <div className={CANCEL_SESSION_MODAL_CANCEL_ICON_WRAPPER_CLASS}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/cancel-session-modal-icon.png" alt="" className={CANCEL_SESSION_MODAL_CANCEL_ICON_CLASS} aria-hidden />
+              </div>
+              <div>
+                <p className={CANCEL_SESSION_MODAL_CANCEL_ACTION_TITLE_CLASS}>Cancel Session</p>
+                <p className={CANCEL_SESSION_MODAL_CANCEL_ACTION_DESCRIPTION_CLASS}>
+                  Cancel this Session. This action cannot be Undone
+                </p>
+              </div>
+            </div>
+            <button type="button" onClick={onCancelSession} className={CANCEL_SESSION_MODAL_CANCEL_BUTTON_CLASS}>
+              <span className={CANCEL_SESSION_MODAL_CANCEL_BUTTON_TEXT_CLASS}>Cancel Session</span>
+            </button>
+          </div>
+
+          <div className={CANCEL_SESSION_MODAL_ACTION_CARD_HIGHLIGHT_CLASS}>
+            <div className="flex items-start gap-3">
+              <div className={CANCEL_SESSION_MODAL_ACTION_ICON_WRAPPER_CLASS}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/calendar-invite-icon.png" alt="" className={CANCEL_SESSION_MODAL_CALENDAR_ICON_CLASS} aria-hidden />
+              </div>
+              <div className={CANCEL_SESSION_MODAL_RESCHEDULE_TEXT_COLUMN_CLASS}>
+                <p className={CANCEL_SESSION_MODAL_RESCHEDULE_ACTION_TITLE_CLASS}>Reschedule Session</p>
+                <p className={CANCEL_SESSION_MODAL_RESCHEDULE_ACTION_DESCRIPTION_CLASS}>
+                  Pick New date &amp; time that works better for you
+                </p>
+              </div>
+            </div>
+            <button type="button" onClick={onReschedule} className={CANCEL_SESSION_MODAL_RESCHEDULE_BUTTON_CLASS}>
+              <span className={CANCEL_SESSION_MODAL_RESCHEDULE_BUTTON_TEXT_CLASS}>Reschedule Session</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CancelBookingConfirmationModal({
+  open,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [reason, setReason] = useState('');
+
+  if (!open) return null;
+
+  return (
+    <div
+      className={CANCEL_SESSION_MODAL_OVERLAY_CLASS}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-booking-modal-title"
+      onClick={onClose}
+    >
+      <div className={CANCEL_BOOKING_MODAL_PANEL_CLASS} onClick={(event) => event.stopPropagation()}>
+        <h2 id="cancel-booking-modal-title" className={CANCEL_BOOKING_MODAL_TITLE_CLASS}>
+          Are you sure you want to cancel?
+        </h2>
+        <p className={CANCEL_BOOKING_MODAL_SUBTITLE_CLASS}>
+          Since you are cancelling within 24 hours of the session, there will be no refund
+        </p>
+
+        <label htmlFor="cancel-booking-reason" className={CANCEL_BOOKING_MODAL_REASON_LABEL_CLASS}>
+          Reason (optional)
+        </label>
+        <textarea
+          id="cancel-booking-reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder="Please enter your reason"
+          className={CANCEL_BOOKING_MODAL_REASON_TEXTAREA_CLASS}
+        />
+
+        <button type="button" onClick={onClose} className={CANCEL_BOOKING_MODAL_DONT_CANCEL_BUTTON_CLASS}>
+          <span className={CANCEL_BOOKING_MODAL_DONT_CANCEL_BUTTON_TEXT_CLASS}>Don&apos;t Cancel</span>
+        </button>
+        <button type="button" onClick={onConfirm} className={CANCEL_BOOKING_MODAL_CONFIRM_BUTTON_CLASS}>
+          <span className={CANCEL_BOOKING_MODAL_CONFIRM_BUTTON_TEXT_CLASS}>Cancel Booking</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function RescheduleDateTimeModal({
+  open,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [selectedTime, setSelectedTime] = useState<RescheduleDatetimeTimeSlot>('2:00 PM');
+
+  if (!open) return null;
+
+  return (
+    <div
+      className={CANCEL_SESSION_MODAL_OVERLAY_CLASS}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reschedule-datetime-modal-title"
+      onClick={onClose}
+    >
+      <div className={RESCHEDULE_DATETIME_MODAL_PANEL_CLASS} onClick={(event) => event.stopPropagation()}>
+        <h2 id="reschedule-datetime-modal-title" className={RESCHEDULE_DATETIME_MODAL_TITLE_CLASS}>
+          Reschedule Date &amp; Time
+        </h2>
+
+        <div className={RESCHEDULE_DATETIME_MODAL_DATE_SECTION_CLASS}>
+          <p className={RESCHEDULE_DATETIME_MODAL_DATE_LABEL_CLASS}>Date</p>
+          <button type="button" className={RESCHEDULE_DATETIME_MODAL_DATE_FIELD_CLASS}>
+            <span className={RESCHEDULE_DATETIME_MODAL_DATE_VALUE_CLASS}>12/02/26</span>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden
+              className={RESCHEDULE_DATETIME_MODAL_DATE_CHEVRON_CLASS}
+            >
+              <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div className={RESCHEDULE_DATETIME_MODAL_TIME_SECTION_CLASS}>
+          <p className={RESCHEDULE_DATETIME_MODAL_TIME_LABEL_CLASS}>Time</p>
+          <div className={RESCHEDULE_DATETIME_MODAL_TIME_SLOTS_ROW_CLASS}>
+            {RESCHEDULE_DATETIME_TIME_SLOTS.map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => setSelectedTime(slot)}
+                className={[
+                  RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_CLASS,
+                  selectedTime === slot
+                    ? RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_SELECTED_CLASS
+                    : RESCHEDULE_DATETIME_MODAL_TIME_SLOT_BUTTON_UNSELECTED_CLASS,
+                ].join(' ')}
+              >
+                <span className={RESCHEDULE_DATETIME_MODAL_TIME_SLOT_TEXT_CLASS}>{slot}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button type="button" onClick={onClose} className={RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_CLASS}>
+          <span className={RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_TEXT_CLASS}>Cancel</span>
+        </button>
+        <button type="button" onClick={onConfirm} className={RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_CLASS}>
+          <span className={RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_TEXT_CLASS}>Reschedule</span>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -402,6 +776,9 @@ export default function SessionsUpcomingPage() {
   const [activeTab, setActiveTab] = useState<SessionTab>('Upcoming');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
+  const [cancelBookingModalOpen, setCancelBookingModalOpen] = useState(false);
 
   const filteredSessions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -570,7 +947,11 @@ export default function SessionsUpcomingPage() {
           <>
             <div className="grid grid-cols-[repeat(3,430px)] gap-x-[34px] gap-y-6">
               {paginatedSessions.map((session) => (
-                <UpcomingSessionCard key={session.id} date={session.date} />
+                <UpcomingSessionCard
+                  key={session.id}
+                  date={session.date}
+                  onCancelClick={() => setCancelModalOpen(true)}
+                />
               ))}
             </div>
 
@@ -592,6 +973,31 @@ export default function SessionsUpcomingPage() {
       {activeTab === 'Upcoming' && filteredSessions.length > 0 ? (
         <Pagination currentPage={currentPage} onPageChange={setCurrentPage} />
       ) : null}
+
+      <CancelSessionModal
+        open={cancelModalOpen}
+        onClose={() => setCancelModalOpen(false)}
+        onReschedule={() => {
+          setCancelModalOpen(false);
+          setRescheduleModalOpen(true);
+        }}
+        onCancelSession={() => {
+          setCancelModalOpen(false);
+          setCancelBookingModalOpen(true);
+        }}
+      />
+
+      <CancelBookingConfirmationModal
+        open={cancelBookingModalOpen}
+        onClose={() => setCancelBookingModalOpen(false)}
+        onConfirm={() => setCancelBookingModalOpen(false)}
+      />
+
+      <RescheduleDateTimeModal
+        open={rescheduleModalOpen}
+        onClose={() => setRescheduleModalOpen(false)}
+        onConfirm={() => setRescheduleModalOpen(false)}
+      />
     </div>
   );
 }
