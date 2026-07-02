@@ -5,7 +5,7 @@ const AVATAR_COLORS = ["#f97316", "#ec4899", "#3b82f6", "#10b981", "#f59e0b"];
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-auth-bg flex flex-col p-4 sm:p-6 lg:p-8 2xl:p-10 relative">
+    <div className="min-h-screen bg-auth-bg flex flex-col p-4 sm:p-6 lg:p-8 2xl:p-10 relative overflow-x-hidden">
 
       {/* Ambient glow — bottom left */}
       <div className="absolute bottom-0 left-0 size-[511px] bg-auth-glow-teal blur-[200px] rounded-full pointer-events-none" />
