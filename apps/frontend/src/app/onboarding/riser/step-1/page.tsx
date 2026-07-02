@@ -18,6 +18,24 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 
 const AVATAR_COLORS = ['#f97316', '#ec4899', '#3b82f6', '#10b981', '#f59e0b'];
 
+const MIN_SKILLS = 3;
+const MAX_SKILL_LENGTH = 60;
+
+type SkillSuggestion = { key: string; label: string; category: string };
+
+// Mirrors the backend's slugifySkillKey rule: the text must reduce to a valid
+// skill key (letters/numbers, starting with a letter). Emoji/symbol-only or
+// overlong entries are rejected here instead of failing at the review step.
+function isValidSkillText(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_SKILL_LENGTH) return false;
+  const slug = trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return /^[a-z][a-z0-9_]{0,63}$/.test(slug);
+}
+
 type ParseResumeResponse = {
   success?: boolean;
   error?: string;
@@ -85,6 +103,10 @@ export default function RiserStep1Page() {
     (state.riserData?.skills as string[] | undefined) ?? [],
   );
   const [skillInput, setSkillInput] = useState('');
+  const [skillError, setSkillError] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<SkillSuggestion[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -177,17 +199,87 @@ export default function RiserStep1Page() {
     }
   }
 
+  // Typeahead: verified-catalog recommendations from /api/skills/search.
+  // Free text is still accepted (backend stores it as an unverified skill).
+  useEffect(() => {
+    const q = skillInput.trim();
+    if (q.length < 2) {
+      setSuggestions([]);
+      setSuggestionsOpen(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authedFetch(
+          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(q)}&limit=8`,
+          { method: 'GET' },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { results?: SkillSuggestion[] };
+        if (!cancelled && data.results) {
+          setSuggestions(data.results);
+          setSuggestionsOpen(data.results.length > 0);
+          setHighlightIndex(0);
+        }
+      } catch {
+        // suggestions are best-effort; free text entry still works
+      }
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [skillInput]);
+
   function addSkill(raw: string) {
     const trimmed = raw.trim().replace(/,$/, '');
-    if (trimmed && !skills.includes(trimmed)) setSkills(prev => [...prev, trimmed]);
+    if (!trimmed) return;
+    if (!isValidSkillText(trimmed)) {
+      setSkillError(
+        trimmed.length > MAX_SKILL_LENGTH
+          ? `Skills must be at most ${MAX_SKILL_LENGTH} characters`
+          : 'Skills must contain letters or numbers (no symbols/emoji only)',
+      );
+      setSuggestions([]);
+      setSuggestionsOpen(false);
+      return;
+    }
+    setSkillError(null);
+    if (!skills.includes(trimmed)) setSkills(prev => [...prev, trimmed]);
+    setSuggestions([]);
+    setSuggestionsOpen(false);
   }
 
   function handleSkillKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' || e.key === ',') {
+    const visible = suggestionsOpen
+      ? suggestions.filter(s => !skills.includes(s.label))
+      : [];
+
+    if (e.key === 'ArrowDown' && visible.length > 0) {
+      e.preventDefault();
+      setHighlightIndex(i => (i + 1) % visible.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && visible.length > 0) {
+      e.preventDefault();
+      setHighlightIndex(i => (i - 1 + visible.length) % visible.length);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // Enter accepts the highlighted suggestion when the dropdown is open —
+      // typing "reac" + Enter must become "React", not a junk free-text skill.
+      const picked = visible[Math.min(highlightIndex, visible.length - 1)];
+      addSkill(picked ? picked.label : skillInput);
+      setSkillInput('');
+      return;
+    }
+    if (e.key === ',') {
+      // Comma is the explicit "add my custom text as-is" action
       e.preventDefault();
       addSkill(skillInput);
       setSkillInput('');
+      return;
     }
+    if (e.key === 'Escape') setSuggestionsOpen(false);
   }
 
   function removeSkill(skill: string) {
@@ -382,16 +474,45 @@ export default function RiserStep1Page() {
             {/* Skills */}
             <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
               <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Skills</label>
-              <input
-                type="text"
-                value={skillInput}
-                onChange={e => setSkillInput(e.target.value)}
-                onKeyDown={handleSkillKeyDown}
-                onBlur={() => { if (skillInput.trim()) { addSkill(skillInput); setSkillInput(''); } }}
-                placeholder="Add Skills"
-                className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
-                style={{ background: C.inputBg, borderColor: C.inputBorder }}
-              />
+              <div className="relative">
+                <input
+                  type="text"
+                  value={skillInput}
+                  onChange={e => { setSkillInput(e.target.value); setSkillError(null); }}
+                  onKeyDown={handleSkillKeyDown}
+                  onBlur={() => {
+                    // Delay so a suggestion mousedown/click can run first
+                    setTimeout(() => setSuggestionsOpen(false), 150);
+                    if (skillInput.trim() && !suggestionsOpen) { addSkill(skillInput); setSkillInput(''); }
+                  }}
+                  placeholder="Add Skills"
+                  className="w-full h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
+                  style={{ background: C.inputBg, borderColor: C.inputBorder }}
+                />
+                {suggestionsOpen && suggestions.length > 0 && (
+                  <div
+                    className="absolute left-0 right-0 top-[56px] z-20 rounded-xl border overflow-hidden backdrop-blur-md"
+                    style={{ background: 'rgba(18,23,30,0.97)', borderColor: C.inputBorder }}
+                  >
+                    {suggestions.filter(s => !skills.includes(s.label)).map((s, i) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          addSkill(s.label);
+                          setSkillInput('');
+                        }}
+                        onMouseEnter={() => setHighlightIndex(i)}
+                        className={`w-full flex items-center justify-between px-4 py-2.5 border-none cursor-pointer text-left transition-colors ${i === highlightIndex ? 'bg-white/10' : 'bg-transparent hover:bg-white/5'}`}
+                      >
+                        <span className="font-urbanist text-sm text-white">{s.label}</span>
+                        <span className="font-urbanist text-xs capitalize" style={{ color: C.placeholder }}>{s.category}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {skills.length > 0 && (
                 <div className="flex flex-wrap gap-2 mt-1">
                   {skills.map(skill => (
@@ -413,15 +534,21 @@ export default function RiserStep1Page() {
                   ))}
                 </div>
               )}
-              <p className="font-urbanist text-xs m-0 mt-0.5" style={{ color: C.placeholder }}>
-                Press Enter or comma to add a skill
-              </p>
+              {skillError ? (
+                <p className="font-urbanist text-xs m-0 mt-0.5 text-accent-red">{skillError}</p>
+              ) : (
+                <p className="font-urbanist text-xs m-0 mt-0.5" style={{ color: skills.length < MIN_SKILLS ? '#f59e0b' : C.placeholder }}>
+                  {skills.length < MIN_SKILLS
+                    ? `Add at least ${MIN_SKILLS} skills (${skills.length}/${MIN_SKILLS}) — Enter picks a suggestion, comma adds your own`
+                    : 'Enter picks a suggestion, comma adds your own'}
+                </p>
+              )}
             </div>
 
             {/* Proceed */}
             <button
               onClick={handleProceed}
-              disabled={isSubmitting}
+              disabled={isSubmitting || skills.length < MIN_SKILLS}
               className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 bg-auth-btn"
             >
               {isSubmitting ? 'Saving…' : 'Proceed'}
