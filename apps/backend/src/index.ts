@@ -14,6 +14,13 @@ import { adminPlansRouter } from './routes/admin/plans';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
+import { hmsWebhookRouter } from './routes/webhooks/hms';
+import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
+import { sessionsRouter } from './routes/sessions';
+import { lifterRouter } from './routes/lifter';
+import { adminDisputesRouter } from './routes/admin/disputes';
+import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
+import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
@@ -31,7 +38,6 @@ import { skillsRouter } from './routes/skills';
 import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
-import { sessionsRouter } from './routes/sessions';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
@@ -60,6 +66,16 @@ app.use(
   '/api/webhooks/razorpay',
   express.raw({ type: 'application/json' }),
   razorpayWebhookRouter,
+);
+app.use(
+  '/api/webhooks/razorpayx',
+  express.raw({ type: 'application/json' }),
+  razorpayx_webhookRouter,
+);
+app.use(
+  '/api/webhooks/100ms',
+  express.raw({ type: 'application/json' }),
+  hmsWebhookRouter,
 );
 
 app.use(
@@ -101,6 +117,8 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
 app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/lifter', lifterRouter);
+app.use('/api/admin/disputes', adminDisputesRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -147,10 +165,23 @@ async function bootstrap() {
   }
 
   try {
+    startEscrowReleaseWorker();
+    console.log('[lyftrr-api] escrow release worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] escrow release worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
-      queues: [new BullMQAdapter(getTrajectoryQueue())],
+      queues: [
+        new BullMQAdapter(getTrajectoryQueue()),
+        new BullMQAdapter(getEscrowReleaseQueue()),
+      ],
       serverAdapter: bullBoardAdapter,
     });
     const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';

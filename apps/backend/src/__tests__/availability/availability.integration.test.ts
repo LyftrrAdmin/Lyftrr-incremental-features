@@ -64,11 +64,12 @@ d('availability service (integration)', () => {
       exceptions: [],
     });
     // 2026-07-06 is a Monday, 2026-07-08 a Wednesday.
+    // Lifter tz is America/New_York; July = EDT (UTC-4), so local 09:00 → 13:00Z etc.
     const result = await getAvailability(lifterId, { from: '2026-07-06', to: '2026-07-08' });
     expect(result!.windows).toHaveLength(2);
     expect(result!.open_slots).toEqual([
-      { date: '2026-07-06', start_time: '09:00', end_time: '12:00' },
-      { date: '2026-07-08', start_time: '14:00', end_time: '17:00' },
+      { date: '2026-07-06', start_utc: '2026-07-06T13:00:00.000Z', end_utc: '2026-07-06T16:00:00.000Z' },
+      { date: '2026-07-08', start_utc: '2026-07-08T18:00:00.000Z', end_utc: '2026-07-08T21:00:00.000Z' },
     ]);
   });
 
@@ -88,16 +89,18 @@ d('availability service (integration)', () => {
       windows: [{ day_of_week: 'monday', start_time: '09:00', end_time: '12:00' }],
       exceptions: [],
     });
-    // Book 10:00–11:00 on Mon 2026-07-13 (offering is 60 min).
+    // Book 10:00–11:00 NY on Mon 2026-07-13 (offering is 60 min). 10:00 EDT = 14:00 UTC,
+    // stored as the absolute instant (process TZ assumed UTC, as in CI).
     await pool.query(
       `INSERT INTO sessions (riser_id, lifter_id, offering_id, status, topic, scheduled_at)
-       VALUES ($1,$2,$3,'ACCEPTED','Mock','2026-07-13 10:00:00')`,
+       VALUES ($1,$2,$3,'ACCEPTED','Mock','2026-07-13 14:00:00')`,
       [riserId, lifterId, offeringId],
     );
     const result = await getAvailability(lifterId, { from: '2026-07-13', to: '2026-07-13' });
+    // Window 09:00–12:00 NY = 13:00–16:00Z; the 10:00–11:00 NY (14:00–15:00Z) booking is carved out.
     expect(result!.open_slots).toEqual([
-      { date: '2026-07-13', start_time: '09:00', end_time: '10:00' },
-      { date: '2026-07-13', start_time: '11:00', end_time: '12:00' },
+      { date: '2026-07-13', start_utc: '2026-07-13T13:00:00.000Z', end_utc: '2026-07-13T14:00:00.000Z' },
+      { date: '2026-07-13', start_utc: '2026-07-13T15:00:00.000Z', end_utc: '2026-07-13T16:00:00.000Z' },
     ]);
   });
 

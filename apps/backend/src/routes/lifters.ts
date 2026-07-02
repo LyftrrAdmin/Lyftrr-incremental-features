@@ -12,6 +12,8 @@ import {
   availabilityResponseSchema,
 } from '../contracts/availability';
 import { getAvailability, saveAvailability } from '../services/availability.service';
+import { getLifterPublicFeedback } from '../services/feedback.service';
+import { lifterReviewsQuerySchema, lifterReviewsResponseSchema } from '../contracts/feedback';
 
 export const liftersRouter = Router();
 
@@ -63,6 +65,37 @@ liftersRouter.get('/:id/availability', async (req, res) => {
   });
 
   res.json(validated.data);
+});
+
+// GET /api/lifters/:id/reviews — public, riser-authored feedback about this
+// Lifter (newest first, paginated). Lifter-authored feedback is never returned.
+// Any authenticated user may read.
+liftersRouter.get('/:id/reviews', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const idParse = z.string().uuid().safeParse(req.params.id);
+  if (!idParse.success) {
+    res.status(400).json({ error: 'invalid_lifter_id' });
+    return;
+  }
+
+  const queryParse = lifterReviewsQuerySchema.safeParse(req.query);
+  if (!queryParse.success) {
+    sendValidationError(res, 'invalid_query', queryParse.error.flatten());
+    return;
+  }
+
+  const result = await getLifterPublicFeedback(idParse.data, queryParse.data);
+
+  businessLogger(req)?.info({
+    event: 'lifter.reviews.fetched',
+    userId: ctx.userId,
+    lifterId: idParse.data,
+    total: result.total,
+  });
+
+  res.status(200).json(lifterReviewsResponseSchema.parse(result));
 });
 
 // PUT /api/lifters/:id/availability — full declarative replace of the Lifter's

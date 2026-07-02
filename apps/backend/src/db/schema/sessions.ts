@@ -8,14 +8,14 @@ export const sessions = pgTable('sessions', {
   id:            uuid('id').primaryKey().defaultRandom(),
   riser_id:      uuid('riser_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   lifter_id:     uuid('lifter_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
-  // Nullable: pre-dates the booking flow; new bookings always set it. SET NULL
-  // so removing an offering doesn't erase a Riser's session history.
   offering_id:   uuid('offering_id').references(() => serviceOfferings.id, { onDelete: 'set null' }),
   status:        sessionStatusEnum('status').notNull().default('PENDING'),
   topic:         text('topic').notNull(),
   topic_notes:   text('topic_notes'),
   scheduled_at:  timestamp('scheduled_at'),
   video_room_id: text('video_room_id'),
+  started_at:    timestamp('started_at'),
+  ended_at:      timestamp('ended_at'),
   created_at:    timestamp('created_at').notNull().defaultNow(),
 }, (table) => ({
   // A Lifter can't hold two live sessions at the same instant. Partial: only
