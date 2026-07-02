@@ -32,7 +32,7 @@ const C = {
 } as const;
 
 export function AuthPanel() {
-  const [tab, setTab] = useState<InputTab>("phone");
+  const [tab, setTab] = useState<InputTab>("email");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -84,7 +84,14 @@ export function AuthPanel() {
       const result = await signIn.create({ identifier: email, password });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
-        router.push("/dashboard");
+        // Route directly based on onboarding status instead of always going through
+        // /dashboard — that route's proxy guard makes a live Clerk Backend API call
+        // (see proxy.ts) to double-check onboarding status for anyone not yet onboarded,
+        // then bounces them back out to /onboarding. Skipping straight there for new
+        // users avoids that redundant round trip entirely.
+        const clerkUser = (globalThis as { Clerk?: { user?: { publicMetadata?: Record<string, unknown> } } }).Clerk?.user;
+        const onboardingComplete = clerkUser?.publicMetadata?.onboardingComplete;
+        router.push(onboardingComplete ? "/dashboard" : "/onboarding");
         return;
       }
       if (result.status === "needs_second_factor") {
@@ -152,7 +159,8 @@ export function AuthPanel() {
             <button
               key={t}
               onClick={() => setTab(t)}
-              className="flex flex-col gap-[3px] bg-transparent border-none cursor-pointer p-0"
+              disabled={t === "phone"}
+              className="flex flex-col gap-[3px] bg-transparent border-none p-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span
                 className={tab === t ? "font-outfit font-medium text-[16px] leading-7 brand-gradient-text" : "font-outfit font-light text-[16px] leading-7"}
