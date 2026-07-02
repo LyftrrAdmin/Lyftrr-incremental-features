@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp, date } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { experienceBandEnum } from './enums';
 
@@ -37,4 +37,10 @@ export const profiles = pgTable('profiles', {
   // skills_to_develop: NOT here — AI-populated by Sprint 6 trajectory engine only
   // RazorPayX: opaque contact ID — bank/UPI details live in RazorPayX, never in our DB
   razorpayx_contact_id: text('razorpayx_contact_id'),
+  // Registration fields — self-declared on /auth/register, synced from Clerk
+  // unsafeMetadata by the user.created webhook. Phone is unverified contact info.
+  phone: text('phone'),
+  date_of_birth: date('date_of_birth'),
+  gender: text('gender'),
+  languages: json('languages').$type<string[]>().default([]),
 });

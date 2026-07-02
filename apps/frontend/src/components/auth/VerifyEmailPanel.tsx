@@ -91,7 +91,8 @@ export function VerifyEmailPanel() {
       const result = await signUp.attemptEmailAddressVerification({ code });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
-        router.push("/dashboard");
+        // Fresh sign-up is never onboarded — skip the /dashboard→proxy→/onboarding bounce
+        router.push("/onboarding");
       }
     } catch (err: unknown) {
       const clerkErr = err as { errors?: { code: string }[] };

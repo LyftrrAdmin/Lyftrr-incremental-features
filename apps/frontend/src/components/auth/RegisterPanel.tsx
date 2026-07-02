@@ -50,8 +50,6 @@ export function RegisterPanel() {
   const [showPassword, setShowPassword] = useState(false);
   const [dob, setDob] = useState("");
   const [gender, setGender] = useState("");
-  // Gender/DOB/language have no backend column or endpoint yet (see drift-log.md) —
-  // captured here so the form matches Figma, not persisted until that lands.
   const [languages, setLanguages] = useState<string[]>(["English", "Hindi", "Telugu"]);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -80,15 +78,25 @@ export function RegisterPanel() {
     setIsSubmitting(true);
     setError("");
     try {
+      // Profile fields Clerk has no first-class schema for travel in unsafeMetadata;
+      // the backend Clerk webhook (user.created) validates and syncs them into profiles.
+      const unsafeMetadata: Record<string, unknown> = {};
+      if (phone.trim()) unsafeMetadata['phone'] = `+91${phone.trim()}`;
+      if (dob) unsafeMetadata['date_of_birth'] = dob;
+      if (gender) unsafeMetadata['gender'] = gender;
+      if (languages.length > 0) unsafeMetadata['languages'] = languages;
+
       const result = await signUp.create({
         emailAddress: email,
         password,
         firstName: firstName || undefined,
         lastName: lastName || undefined,
+        ...(Object.keys(unsafeMetadata).length > 0 ? { unsafeMetadata } : {}),
       });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
-        router.push("/dashboard");
+        // Brand-new user is never onboarded — skip the /dashboard→proxy→/onboarding bounce
+        router.push("/onboarding");
         return;
       }
       await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
