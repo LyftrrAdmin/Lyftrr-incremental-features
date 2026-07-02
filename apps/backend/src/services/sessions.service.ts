@@ -1,7 +1,8 @@
-import { and, count, desc, eq, gte, inArray, lt, ne, or } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
+  sessionPayments,
   serviceOfferings,
   users,
   profiles,
@@ -17,12 +18,15 @@ import { sessionViewSchema } from '../contracts/sessions';
 import type {
   SessionView,
   SessionDetail,
+  SessionOrder,
+  BookSessionResponse,
   AlternativeLifter,
   BookSessionRequest,
   RescheduleRequest,
   ListSessionsQuery,
   ListSessionsResponse,
 } from '../contracts/sessions';
+import { createSessionOrder } from './session-payment';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -38,6 +42,7 @@ export class SlotUnavailableError extends Error { constructor() { super('slot_un
 export class WeeklyCapReachedError extends Error { constructor() { super('weekly_cap_reached'); } }
 export class AlreadyRequestedError extends Error { constructor() { super('already_requested'); } }
 export class BookingValidationError extends Error { constructor(msg: string) { super(msg); } }
+export class PaymentRequiredError extends Error { constructor() { super('payment_required'); } }
 
 // ─── State machine ────────────────────────────────────────────────────────────
 
@@ -155,6 +160,21 @@ async function writeAudit(
   });
 }
 
+/**
+ * Guard the accept path: a lifter can only accept a session once its payment has
+ * been captured. A payment row still at `created` means the Riser hasn't paid yet.
+ * Sessions with no payment row (legacy, pre-payments) are allowed through.
+ */
+export async function assertSessionPaid(sessionId: string): Promise<void> {
+  const db = getDb();
+  const [sp] = await db
+    .select({ status: sessionPayments.status })
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+  if (sp && sp.status === 'created') throw new PaymentRequiredError();
+}
+
 function mapsUniqueViolation(err: unknown): boolean {
   const hasCode = (e: unknown): boolean =>
     typeof e === 'object' && e !== null && (e as { code?: string }).code === UNIQUE_VIOLATION;
@@ -232,19 +252,33 @@ export async function listSessions(
         ? eq(sessions.lifter_id, ctx.userId)
         : or(eq(sessions.riser_id, ctx.userId), eq(sessions.lifter_id, ctx.userId));
 
+  // Hide unpaid sessions from the lifter: a lifter must not see (or accept) a
+  // session whose payment is still `created`. The Riser still sees their own
+  // unpaid sessions so they can retry Checkout. Sessions with no payment row
+  // (legacy, pre-payments) are always visible. Payment truth lives in
+  // session_payments, not in sessions.status.
+  const paymentVisible = or(
+    ne(sessions.lifter_id, ctx.userId),        // caller is the riser here → always show
+    isNull(sessionPayments.status),            // no payment row (legacy) → show
+    ne(sessionPayments.status, 'created'),     // paid or beyond → show
+  );
+
   const where = and(
     sideFilter,
     query.status?.length ? inArray(sessions.status, query.status) : undefined,
+    paymentVisible,
   );
 
   const [{ total }] = await db
     .select({ total: count() })
     .from(sessions)
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(where);
 
   const rows = await db
-    .select()
+    .select(getTableColumns(sessions))
     .from(sessions)
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(where)
     .orderBy(desc(sessions.created_at))
     .limit(query.limit)
@@ -275,7 +309,7 @@ export async function getSessionForUser(
 export async function bookSession(
   ctx: TrajectoryAuthContext,
   input: BookSessionRequest,
-): Promise<SessionView> {
+): Promise<BookSessionResponse> {
   if (!computeBookable(resolvePlan(ctx))) throw new TierForbiddenError();
 
   const db = getDb();
@@ -285,6 +319,7 @@ export async function bookSession(
       lifterId: serviceOfferings.lifter_id,
       title:    serviceOfferings.title,
       duration: serviceOfferings.duration_minutes,
+      priceInr: serviceOfferings.price_inr,
       isActive: serviceOfferings.is_active,
     })
     .from(serviceOfferings)
@@ -339,7 +374,25 @@ export async function bookSession(
   }
 
   await writeAudit(ctx.userId, 'SESSION_CREATED', row.id, { offering_id: offering.id });
-  return toSessionView(row);
+
+  // Create the Razorpay order for this booking. Amount is the offering's price in
+  // paise — derived server-side, never taken from the client. If order creation
+  // fails, roll back the just-inserted session so we don't leave an orphan with no
+  // way to pay (nothing external has observed it yet, so a hard delete is safe).
+  let payment: SessionOrder;
+  try {
+    payment = await createSessionOrder(
+      row.id,
+      row.riser_id,
+      row.lifter_id,
+      offering.priceInr * 100,
+    );
+  } catch (err) {
+    await db.delete(sessions).where(eq(sessions.id, row.id));
+    throw err;
+  }
+
+  return { ...toSessionView(row), payment };
 }
 
 // ─── Generic transition (accept / start / complete / cancel) ──────────────────
