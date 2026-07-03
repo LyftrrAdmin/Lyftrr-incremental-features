@@ -103,7 +103,7 @@ export default function BookSessionPaymentPage() {
               Connect
             </Link>
             <span className="mx-2">&gt;&gt;</span>
-            <Link href="/lifter-details" className="hover:opacity-80">
+            <Link href="/connect-lifter" className="hover:opacity-80">
               Lifters Detail
             </Link>
             <span className="mx-2">&gt;&gt;</span>

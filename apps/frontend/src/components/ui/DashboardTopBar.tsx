@@ -15,7 +15,7 @@ const NAV_LINKS = [
 function navIsActive(pathname: string, href: string) {
   if (href.includes('#')) return false;
   if (href === '/dashboardsubscriptionuser') {
-    return pathname === '/dashboardsubscriptionuser' || pathname === '/dashboardfreeuser';
+    return pathname === '/dashboardsubscriptionuser';
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');

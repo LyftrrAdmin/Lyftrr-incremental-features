@@ -7,6 +7,9 @@ export interface LifterCard {
   lifter_id: string;
   name: string;
   title: string;
+  /** Optional until the backend bio addition reaches the dev deploy. */
+  bio?: string | null;
+  years_experience: ExperienceBand | null;
   expertise_tags: string[];
   rating: number | null;
   review_count: number;
@@ -118,6 +121,78 @@ export async function fetchLifters(
   if (res.status === 403) throw new Error('riser_only');
   if (!res.ok) throw new Error(`lifters_${res.status}`);
   return res.json() as Promise<LiftersResponse>;
+}
+
+export interface LifterReview {
+  id: string;
+  session_id: string;
+  rating: number;
+  comment: string | null;
+  outcome_tags: string[];
+  author_name: string;
+  author_title: string;
+  created_at: string;
+}
+
+export interface LifterReviewsResponse {
+  reviews: LifterReview[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export interface AvailabilityWindow {
+  id: string;
+  day_of_week: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface LifterAvailability {
+  timezone: string;
+  max_sessions_per_week: number;
+  windows: AvailabilityWindow[];
+  exceptions: { id: string; date: string }[];
+  /** True UTC instants; `date` is the lifter-local calendar date for grouping. */
+  open_slots: { date: string; start_utc: string; end_utc: string }[];
+}
+
+export async function fetchLifterReviews(
+  id: string,
+  query: { page?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<LifterReviewsResponse> {
+  const params = new URLSearchParams();
+  params.set('page', String(query.page ?? 1));
+  params.set('limit', String(query.limit ?? 20));
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/lifters/${encodeURIComponent(id)}/reviews?${params.toString()}`,
+    { signal },
+  );
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 404) throw new Error('not_found');
+  if (!res.ok) throw new Error(`reviews_${res.status}`);
+  return res.json() as Promise<LifterReviewsResponse>;
+}
+
+export async function fetchLifterAvailability(
+  id: string,
+  range: { from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<LifterAvailability> {
+  const params = new URLSearchParams();
+  if (range.from) params.set('from', range.from);
+  if (range.to) params.set('to', range.to);
+  const qs = params.toString();
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/lifters/${encodeURIComponent(id)}/availability${qs ? `?${qs}` : ''}`,
+    { signal },
+  );
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 404) throw new Error('not_found');
+  if (!res.ok) throw new Error(`availability_${res.status}`);
+  return res.json() as Promise<LifterAvailability>;
 }
 
 export async function fetchLifterProfile(

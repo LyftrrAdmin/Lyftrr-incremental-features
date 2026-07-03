@@ -4,11 +4,15 @@ export type LifterData = {
   id: string;
   name: string;
   role: string;
-  match: number;
+  /** Omitted when the matching engine has no score for this lifter — badge is hidden. */
+  match?: number;
   bio: string;
   skills: string[];
-  rating: number;
-  sessions: number;
+  /** null → not yet rated */
+  rating?: number | null;
+  sessions?: number;
+  /** Fallback footer stat when a session count isn't available (connect list DTO). */
+  reviews?: number;
   avatar?: string;
 };
 
@@ -50,16 +54,18 @@ export function LifterCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={lifter.avatar} alt={lifter.name} className="h-[99px] w-[99px] shrink-0 rounded-full object-cover" />
         ) : (
-          <div className="flex h-[99px] w-[99px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 text-lg font-bold text-text-primary">
+          <div className="flex h-[99px] w-[99px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 text-lg font-bold uppercase text-text-primary">
             {lifter.name.split(' ').map((n) => n[0]).join('')}
           </div>
         )}
         <div className="min-w-0 pt-1">
-          <p className="truncate font-outfit text-[18px] font-medium text-auth-text">{lifter.name}</p>
-          <p className="truncate font-outfit text-sm text-dash-text-role">{lifter.role}</p>
-          <div className="mt-2">
-            <MatchBadge match={lifter.match} />
-          </div>
+          <p className="truncate font-outfit text-[18px] font-medium capitalize text-auth-text">{lifter.name}</p>
+          <p className="truncate font-outfit text-sm capitalize text-dash-text-role">{lifter.role}</p>
+          {lifter.match !== undefined && (
+            <div className="mt-2">
+              <MatchBadge match={lifter.match} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -67,7 +73,7 @@ export function LifterCard({
 
       <div className="mt-3 flex flex-wrap gap-2">
         {lifter.skills.map((skill) => (
-          <span key={skill} className="rounded-md bg-dash-insight-tag-bg px-2.5 py-1 text-xs font-medium">
+          <span key={skill} className="rounded-md bg-dash-insight-tag-bg px-2.5 py-1 text-xs font-medium capitalize">
             <span className="brand-gradient-text">{skill}</span>
           </span>
         ))}
@@ -76,10 +82,18 @@ export function LifterCard({
       <div className="mt-4 flex items-center gap-3 border-t border-dash-card-divider pt-3 font-outfit text-sm text-dash-text-quiet">
         <span className="flex items-center gap-1">
           <StarIcon />
-          {lifter.rating}
+          {lifter.rating ?? 'New'}
         </span>
-        <span aria-hidden>|</span>
-        <span>{lifter.sessions} sessions</span>
+        {(lifter.sessions !== undefined || lifter.reviews !== undefined) && (
+          <>
+            <span aria-hidden>|</span>
+            <span>
+              {lifter.sessions !== undefined
+                ? `${lifter.sessions} sessions`
+                : `${lifter.reviews} reviews`}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="mt-4 flex gap-2">

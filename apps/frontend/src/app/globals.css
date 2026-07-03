@@ -154,6 +154,9 @@
   --color-dash-success-green: #48D45A;
   --color-dash-success-text:  #5C8F57;
   --color-dash-disabled-bg:   #35393F;
+
+  /* Dashboard — free (discover) community-unlock section */
+  --color-dash-community-glass: rgb(46 46 46 / 0.4);
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
@@ -175,6 +178,15 @@
 
 .dash-insight-gradient-bg {
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
+}
+
+/* Text variant — the -bg class's `background:` shorthand resets background-clip,
+   so pairing it with Tailwind's bg-clip-text renders a solid bar, not gradient text. */
+.dash-insight-gradient-text {
+  background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 .dash-hero-gradient-bg {
