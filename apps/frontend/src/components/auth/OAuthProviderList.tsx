@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 
 interface OAuthProviderListProps {
   encodedState?: string;
+  variant?: "full" | "icon-only" | "register";
 }
 
 function GoogleIcon() {
@@ -82,7 +83,7 @@ const PROVIDERS: {
   },
 ];
 
-export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
+export function OAuthProviderList({ encodedState, variant = "full" }: OAuthProviderListProps) {
   const { signIn, isLoaded } = useSignIn();
 
   async function handleProvider(provider: OAuthProvider) {
@@ -98,6 +99,60 @@ export function OAuthProviderList({ encodedState }: OAuthProviderListProps) {
       redirectUrl,
       redirectUrlComplete,
     });
+  }
+
+  // Register page: unified dark glass buttons, full-width with icon + label
+  if (variant === "register") {
+    return (
+      <div className="flex flex-col gap-3 w-full">
+        {PROVIDERS.map(({ id, label, icon }) => (
+          <button
+            key={id}
+            onClick={() => handleProvider(id)}
+            disabled={!isLoaded}
+            className="relative w-full h-[52px] xl:h-[56px] flex items-center rounded-xl border border-white/10 bg-[rgba(30,38,46,0.7)] font-outfit font-medium text-[16px] text-white transition-opacity disabled:opacity-40 hover:bg-[rgba(40,50,60,0.7)]"
+          >
+            <span className="absolute left-5">{icon}</span>
+            <span className="flex-1 text-center">{label}</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  // Figma: 2x1 Focus pills — 94.16×46.39px, border-radius 82.8px, dark glass style
+  // box-shadow: inset highlights + inner glow from #F2F2F2
+  if (variant === "icon-only") {
+    return (
+      <div style={{ display: "flex", gap: 29, justifyContent: "center" }}>
+        {PROVIDERS.map(({ id, icon }) => (
+          <button
+            key={id}
+            onClick={() => handleProvider(id)}
+            disabled={!isLoaded}
+            aria-label={`Continue with ${id}`}
+            style={{
+              width: 94,
+              height: 46,
+              borderRadius: 83,
+              border: "none",
+              cursor: isLoaded ? "pointer" : "not-allowed",
+              opacity: isLoaded ? 1 : 0.5,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background:
+                "linear-gradient(0deg, rgba(51,51,51,0.45), rgba(51,51,51,0.45)), rgba(153,153,153,0.3)",
+              boxShadow:
+                "inset 1.9px 1.9px 0px -0.95px #333333, inset -1.9px -1.9px 0px -0.95px #262626, inset 0px 0px 5.7px rgba(255,255,255,0.5), inset 0px 0px 30px rgba(242,242,242,0.15)",
+              transition: "opacity 0.2s",
+            }}
+          >
+            {icon}
+          </button>
+        ))}
+      </div>
+    );
   }
 
   return (

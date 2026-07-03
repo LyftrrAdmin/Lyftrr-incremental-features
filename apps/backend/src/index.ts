@@ -11,6 +11,7 @@ import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
+import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
@@ -21,6 +22,7 @@ import { lifterRouter } from './routes/lifter';
 import { adminDisputesRouter } from './routes/admin/disputes';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
 import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
+import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
@@ -104,6 +106,7 @@ app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
+app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
@@ -181,6 +184,7 @@ async function bootstrap() {
       queues: [
         new BullMQAdapter(getTrajectoryQueue()),
         new BullMQAdapter(getEscrowReleaseQueue()),
+        new BullMQAdapter(getSkillPromotionsQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

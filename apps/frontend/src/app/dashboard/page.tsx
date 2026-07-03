@@ -231,9 +231,9 @@ export default function DashboardPage() {
             <UpgradePrompt message="Weekly AI actions unlock on the Rise plan." />
           ) : tp && tp.thisWeekActions.length > 0 ? (
             <ul className="space-y-1.5">
-              {tp.thisWeekActions.map((action) => (
+              {tp.thisWeekActions.map((action, index) => (
                 <li
-                  key={action.id}
+                  key={action.id ?? index}
                   className={`flex items-start gap-2 text-sm ${
                     action.completed ? 'text-accent-green' : 'text-text-secondary'
                   }`}

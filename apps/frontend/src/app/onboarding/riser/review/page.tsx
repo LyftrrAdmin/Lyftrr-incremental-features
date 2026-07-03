@@ -13,6 +13,28 @@ const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown>, path: undefined as string | undefined };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
+type CompleteErrorBody = { error?: string; message?: string; invalidKeys?: string[] };
+
+function completionErrorMessage(status: number, body: CompleteErrorBody): string {
+  switch (body.error) {
+    case 'too_few_skills':
+      return `${body.message ?? 'At least 3 skills are required'} — use Edit on Skills + Industry to add more.`;
+    case 'too_many_skills':
+      return `${body.message ?? 'Too many skills'} — use Edit on Skills + Industry to remove some.`;
+    case 'invalid_skill_keys':
+      return `These skills couldn't be accepted: ${(body.invalidKeys ?? []).join(', ')}. Edit your skills and try again.`;
+    case 'consent_required':
+      return 'We need your consent to the privacy notice before generating. Please try again.';
+    case 'skills_catalog_unavailable':
+      return 'The skills catalog is temporarily unavailable. Please try again in a moment.';
+    default:
+      break;
+  }
+  if (body.message) return body.message;
+  if (status === 401) return 'Your session expired. Please sign in again.';
+  return 'Something went wrong. Please try again.';
+}
+
 export default function RiserReviewPage() {
   const { store, userId } = useHydrateOnboardingStore();
   const { session } = useSession();
@@ -55,7 +77,10 @@ export default function RiserReviewPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: path ?? 'riser', riserData }),
       });
-      if (!res.ok) throw new Error('Submission failed');
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as CompleteErrorBody;
+        throw new Error(completionErrorMessage(res.status, body));
+      }
       // Reload Clerk session so the updated onboardingComplete=true public
       // metadata is embedded in the new JWT before the proxy middleware reads it.
       // A short buffer ensures the cookie write completes before the hard nav.
@@ -68,8 +93,8 @@ export default function RiserReviewPage() {
       } else {
         window.location.href = '/trajectory/generating';
       }
-    } catch {
-      setError('Something went wrong. Please try again.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
       setSubmitting(false);
     }
   }

@@ -1,4 +1,5 @@
 import type { DrizzleDB } from '../db';
+import { skills } from '../db/schema/skills';
 import { getRedisClient } from '../lib/redis';
 import {
   buildSkillLookupFromCatalog,
@@ -174,6 +175,109 @@ export async function validateProfileSkillKeys(
   );
 }
 
+const MAX_FREE_TEXT_SKILL_LABEL = 60;
+
+/** "Next.js" → "next_js". Null when no valid key can be formed from the text. */
+export function slugifySkillKey(raw: string): string | null {
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64)
+    .replace(/_+$/g, '');
+  return SKILL_KEY_PATTERN.test(slug) ? slug : null;
+}
+
+/**
+ * Like ``validateProfileSkillKeys`` but free text that doesn't resolve to a
+ * verified catalog key is ACCEPTED: it's slugified and inserted into the skills
+ * table as ``verified=false`` (excluded from search/recommendations until an
+ * admin promotes it). Only text that can't form a valid key at all (e.g. symbols
+ * only, or absurdly long) is still rejected as ``invalid_skill_keys``.
+ */
+export async function resolveOrCreateProfileSkills(
+  db: DrizzleDB,
+  rawInputs: string[],
+  options: { minCount?: number; maxCount?: number } = {},
+): Promise<string[]> {
+  const maxCount = options.maxCount ?? PROFILE_SKILLS_MAX;
+  const minCount = options.minCount ?? 0;
+
+  const resolver = await getSkillResolver(db);
+  const resolved = resolveSkillInputsToKeys(rawInputs, resolver);
+
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const invalidKeys: string[] = [];
+  const toCreate: { key: string; label: string }[] = [];
+
+  for (const entry of resolved) {
+    const asKey = entry.trim().toLowerCase();
+    if (!asKey) continue;
+
+    if (resolver.activeKeys.has(asKey)) {
+      if (!seen.has(asKey)) {
+        seen.add(asKey);
+        keys.push(asKey);
+      }
+      continue;
+    }
+
+    // Unresolved free text → new unverified skill
+    const label = entry.trim();
+    const slug = label.length <= MAX_FREE_TEXT_SKILL_LABEL ? slugifySkillKey(label) : null;
+    if (!slug) {
+      invalidKeys.push(entry);
+      continue;
+    }
+    if (!seen.has(slug)) {
+      seen.add(slug);
+      keys.push(slug);
+      toCreate.push({ key: slug, label });
+    }
+  }
+
+  if (invalidKeys.length > 0) {
+    throw new ProfileSkillValidationError(
+      'invalid_skill_keys',
+      'One or more skills could not be accepted',
+      invalidKeys,
+    );
+  }
+
+  if (keys.length > maxCount) {
+    throw new ProfileSkillValidationError(
+      'too_many_skills',
+      `At most ${maxCount} skills are allowed`,
+    );
+  }
+
+  if (keys.length < minCount) {
+    throw new ProfileSkillValidationError(
+      'too_few_skills',
+      `At least ${minCount} skills are required`,
+    );
+  }
+
+  if (toCreate.length > 0) {
+    // Key may already exist as another user's unverified submission — keep theirs.
+    await db
+      .insert(skills)
+      .values(
+        toCreate.map(({ key, label }) => ({
+          key,
+          label,
+          category: 'other',
+          verified: false,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  return keys;
+}
+
 const DRAFT_SKILL_FIELDS = ['skills', 'current_skills', 'expertise_areas'] as const;
 
 /** Keeps only catalog keys; drops unknown entries (no minimum count). */
@@ -198,7 +302,12 @@ export function filterToActiveSkillKeys(
   return deduped;
 }
 
-/** Strips invalid skill keys from draft payloads (does not enforce minimum count). */
+/**
+ * Sanitizes skill fields in draft payloads (does not enforce minimum count).
+ * Catalog entries are canonicalized to keys; free text is KEPT as typed (it
+ * becomes an unverified skill at complete-time) as long as it could form a
+ * valid key. Only unusable text is dropped.
+ */
 export async function sanitizeDraftSkillFields(
   db: DrizzleDB,
   fieldValues: Record<string, unknown>,
@@ -220,7 +329,26 @@ export async function sanitizeDraftSkillFields(
       value.filter((v): v is string => typeof v === 'string'),
       resolver,
     );
-    next[field] = filterToActiveSkillKeys(resolved, resolver.activeKeys);
+
+    const kept: string[] = [];
+    const seen = new Set<string>();
+    for (const entry of resolved) {
+      const asKey = entry.trim().toLowerCase();
+      if (resolver.activeKeys.has(asKey)) {
+        if (!seen.has(asKey)) {
+          seen.add(asKey);
+          kept.push(asKey);
+        }
+        continue;
+      }
+      const slug = slugifySkillKey(entry);
+      if (slug && !seen.has(slug)) {
+        seen.add(slug);
+        kept.push(entry.trim());
+      }
+      if (kept.length >= PROFILE_SKILLS_MAX) break;
+    }
+    next[field] = kept;
   }
 
   return next;

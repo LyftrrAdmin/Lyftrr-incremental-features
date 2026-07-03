@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type Redis from 'ioredis';
 import type { DrizzleDB } from '../db';
 import { skills, skillsCatalogMeta } from '../db/schema/skills';
@@ -151,6 +151,8 @@ function toSearchResult(skill: CatalogSkill): SkillSearchResult {
 }
 
 export async function loadCatalogFromDb(db: DrizzleDB): Promise<CatalogSkill[]> {
+  // verified=true only: unverified (user-submitted) skills are valid profile keys
+  // but must never appear in search/recommendations or resolve other users' input.
   const rows = await db
     .select({
       key: skills.key,
@@ -160,7 +162,7 @@ export async function loadCatalogFromDb(db: DrizzleDB): Promise<CatalogSkill[]> 
       sort_order: skills.sort_order,
     })
     .from(skills)
-    .where(eq(skills.is_active, true));
+    .where(and(eq(skills.is_active, true), eq(skills.verified, true)));
 
   return rows
     .map((row) => ({
