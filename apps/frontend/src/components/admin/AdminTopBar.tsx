@@ -40,7 +40,7 @@ export function AdminTopBar() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/lyftrr-logo.png" alt="" className="h-[26px] w-[26px] object-contain" aria-hidden />
           <span className="font-display text-[20px] font-extrabold tracking-[0.08em] text-white">LYFTRR</span>
-          <span className="ml-1 rounded-md bg-dash-badge-purple/20 px-2 py-0.5 font-outfit text-xs font-semibold text-dash-badge-purple">
+          <span className="ml-1 rounded-md bg-dash-badge-purple px-2 py-0.5 font-outfit text-xs font-semibold text-white">
             Admin
           </span>
         </Link>
