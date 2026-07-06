@@ -111,40 +111,40 @@ export default function AdminSkillsPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-xl font-bold text-text-primary">Skill Review</h1>
-        <p className="text-sm text-text-secondary mt-1">
+        <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Skill Review</h1>
+        <p className="mt-1 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
           User-submitted skills awaiting verification. Promoted skills appear in search and
           recommendations; rejected skills are removed from user profiles.
         </p>
       </div>
 
       {notice && (
-        <div className="mb-4 rounded-lg border border-accent-green/30 bg-accent-green/10 px-4 py-3">
-          <p className="text-sm text-accent-green">{notice}</p>
+        <div className="mb-4 rounded-[20px] border-[0.5px] border-dash-success-green/30 bg-dash-success-green/10 px-5 py-4">
+          <p className="font-outfit text-sm text-dash-success-green">{notice}</p>
         </div>
       )}
       {error && (
-        <div className="mb-4 rounded-lg border border-accent-red/30 bg-accent-red/10 px-4 py-3">
-          <p className="text-sm text-accent-red">{error}</p>
+        <div className="mb-4 rounded-[20px] border-[0.5px] border-dash-badge-red/30 bg-dash-badge-red/10 px-5 py-4">
+          <p className="font-outfit text-sm text-dash-badge-red">{error}</p>
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-text-secondary">Loading…</p>
+        <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
       ) : pending.length === 0 ? (
-        <div className="rounded-xl border border-elevated bg-card px-6 py-10 text-center">
-          <p className="text-sm text-text-secondary">No skills awaiting review. 🎉</p>
+        <div className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-16 text-center">
+          <p className="font-outfit text-sm text-dash-text-quiet">No skills awaiting review.</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-elevated bg-card overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
+          <table className="w-full font-outfit text-sm">
             <thead>
-              <tr className="border-b border-elevated text-left text-xs uppercase tracking-wider text-text-muted">
-                <th className="px-4 py-3 font-medium">Label</th>
-                <th className="px-4 py-3 font-medium">Key</th>
-                <th className="px-4 py-3 font-medium">Category</th>
-                <th className="px-4 py-3 font-medium">Submitted</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+              <tr className="border-b border-dash-card-divider text-left text-xs font-medium uppercase tracking-wider text-dash-text-quiet">
+                <th className="px-6 py-4">Label</th>
+                <th className="px-6 py-4">Key</th>
+                <th className="px-6 py-4">Category</th>
+                <th className="px-6 py-4">Submitted</th>
+                <th className="px-6 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -152,21 +152,21 @@ export default function AdminSkillsPage() {
                 const draft = drafts[skill.key] ?? { label: skill.label, category: skill.category };
                 const busy = busyKey === skill.key;
                 return (
-                  <tr key={skill.key} className="border-b border-elevated/60 last:border-b-0">
-                    <td className="px-4 py-3">
+                  <tr key={skill.key} className="border-b border-dash-card-divider transition-colors last:border-b-0 hover:bg-white/[0.02]">
+                    <td className="px-6 py-3">
                       <input
                         type="text"
                         value={draft.label}
                         onChange={e => updateDraft(skill.key, { label: e.target.value })}
-                        className="w-44 rounded-md border border-elevated bg-base px-2.5 py-1.5 text-sm text-text-primary outline-none focus:border-accent-cyan"
+                        className="w-44 rounded-[10px] border border-dash-input-border bg-dash-input-bg px-2.5 py-1.5 text-sm text-auth-text outline-none focus:border-brand-cyan"
                       />
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-text-secondary">{skill.key}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-6 py-3 font-mono text-xs text-dash-text-quiet">{skill.key}</td>
+                    <td className="px-6 py-3">
                       <select
                         value={draft.category}
                         onChange={e => updateDraft(skill.key, { category: e.target.value })}
-                        className="rounded-md border border-elevated bg-base px-2 py-1.5 text-sm text-text-primary outline-none focus:border-accent-cyan"
+                        className="rounded-[10px] border border-dash-input-border bg-dash-input-bg px-2 py-1.5 text-sm text-auth-text outline-none focus:border-brand-cyan"
                       >
                         {!categories.includes(draft.category) && (
                           <option value={draft.category}>{draft.category}</option>
@@ -176,21 +176,21 @@ export default function AdminSkillsPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-4 py-3 text-text-secondary whitespace-nowrap">
+                    <td className="whitespace-nowrap px-6 py-3 text-dash-text-body">
                       {new Date(skill.created_at).toLocaleDateString()}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="whitespace-nowrap px-6 py-3 text-right">
                       <button
                         onClick={() => promote(skill)}
                         disabled={busy || !draft.label.trim()}
-                        className="rounded-md bg-accent-cyan px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer disabled:cursor-not-allowed"
+                        className="rounded-[10px] bg-dash-success-green px-3.5 py-1.5 text-xs font-semibold text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy ? '…' : 'Promote'}
                       </button>
                       <button
                         onClick={() => reject(skill)}
                         disabled={busy}
-                        className="ml-2 rounded-md border border-accent-red/40 bg-transparent px-3 py-1.5 text-xs font-semibold text-accent-red hover:bg-accent-red/10 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        className="ml-2 rounded-[10px] border border-dash-badge-red/40 bg-transparent px-3.5 py-1.5 text-xs font-semibold text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Reject
                       </button>

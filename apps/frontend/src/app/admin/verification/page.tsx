@@ -20,7 +20,11 @@ interface LifterApplication {
   industry: string | null;
   bio: string | null;
   key_achievements: string | null;
-  linkedin_verified: boolean;
+  // Not returned by the list endpoint today — it requires a per-user Clerk lookup
+  // (see the single-lifter detail/verify endpoints in the backend for the pattern);
+  // doing that for every row here would be an N+1 live API call per page load, so
+  // it's left unset here rather than bolted on. Card falls back to "not connected".
+  linkedin_verified?: boolean;
   expertise_areas: string[] | null;
   status: VerificationState;
   score: number | null;
@@ -34,10 +38,23 @@ const TABS: { label: string; value: VerificationState }[] = [
 ];
 
 const STATUS_STYLE: Record<VerificationState, string> = {
-  pending: 'bg-accent-gold/15 text-accent-gold border-accent-gold/30',
-  approved: 'bg-accent-green/15 text-accent-green border-accent-green/30',
-  rejected: 'bg-accent-red/15 text-accent-red border-accent-red/30',
+  pending: 'bg-dash-badge-gold/15 text-dash-badge-gold border-dash-badge-gold/30',
+  approved: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
+  rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
 };
+
+function initialsFromName(name: string): string {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0])
+      .join('')
+      .toUpperCase() || '?'
+  );
+}
 
 export default function VerificationPage() {
   const { getToken } = useAuth();
@@ -59,8 +76,11 @@ export default function VerificationPage() {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `Request failed (${res.status})`);
       }
-      const { applications } = (await res.json()) as { applications: LifterApplication[] };
-      setApps(applications);
+      // Backend's actual field is "lifters", not "applications" — the mismatch here
+      // meant setApps(undefined) fired on every successful fetch, crashing the very
+      // next render at apps.length.
+      const { lifters } = (await res.json()) as { lifters: LifterApplication[] };
+      setApps(lifters);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load applications.');
     } finally {
@@ -94,26 +114,38 @@ export default function VerificationPage() {
     }
   }
 
+  const tabIndex = TABS.findIndex((t) => t.value === tab);
+
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <div className="mb-6">
-        <h1 className="font-display text-2xl font-bold text-text-primary">Lifter Verification</h1>
-        <p className="mt-1 text-sm text-text-secondary">
+        <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Lifter Verification</h1>
+        <p className="mt-1 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
           Review Lifter applications manually. Each decision is final and audit-logged.
         </p>
       </div>
 
-      <div className="mb-5 flex gap-1 border-b border-elevated">
+      <div
+        role="tablist"
+        aria-label="Verification status"
+        className="relative mb-6 inline-flex h-[42px] w-[290px] items-center rounded-[15px] bg-black p-1.5 shadow-[inset_0_0_0_1px_rgba(153,153,153,0.3)]"
+      >
+        {/* Pill width = one flex-1 tab (a third of the padded track), so it always aligns. */}
+        <div
+          className="brand-gradient-bg pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/3)] rounded-[10px] transition-transform duration-300 ease-in-out"
+          style={{ transform: `translateX(${tabIndex * 100}%)` }}
+          aria-hidden
+        />
         {TABS.map((t) => (
           <button
             key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.value}
             onClick={() => setTab(t.value)}
-            className={[
-              'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
-              tab === t.value
-                ? 'border-accent-cyan text-accent-cyan'
-                : 'border-transparent text-text-secondary hover:text-text-primary',
-            ].join(' ')}
+            className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
+              tab === t.value ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
+            }`}
           >
             {t.label}
           </button>
@@ -121,45 +153,61 @@ export default function VerificationPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-lg border border-accent-red/30 bg-accent-red/10 px-4 py-3">
-          <p className="text-sm text-accent-red">{error}</p>
+        <div className="mb-4 rounded-[20px] border-[0.5px] border-dash-badge-red/30 bg-dash-badge-red/10 px-5 py-4">
+          <p className="font-outfit text-sm text-dash-badge-red">{error}</p>
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-text-secondary">Loading applications…</p>
+        <p className="font-outfit text-sm text-dash-text-quiet">Loading applications…</p>
       ) : apps.length === 0 ? (
-        <p className="text-sm text-text-muted">No {tab} applications.</p>
+        <div className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-16 text-center">
+          <p className="font-outfit text-sm text-dash-text-quiet">No {tab} applications.</p>
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
           {apps.map((app) => (
-            <article key={app.id} className="rounded-card border border-elevated bg-card p-5">
+            <article
+              key={app.id}
+              className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-6"
+            >
               <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold text-text-primary">{app.name}</h2>
-                    <span className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${STATUS_STYLE[app.status]}`}>
-                      {app.status}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-text-secondary">{app.email}</p>
-                  {(app.current_role || app.current_company) && (
-                    <p className="mt-1 text-sm text-text-primary">
-                      {app.current_role}{app.current_company ? ` · ${app.current_company}` : ''}
-                    </p>
+                <div className="flex min-w-0 items-start gap-3.5">
+                  {app.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={app.avatar_url} alt={app.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 font-outfit text-sm font-bold text-text-primary">
+                      {initialsFromName(app.name)}
+                    </div>
                   )}
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {[app.industry, app.years_experience ? `${app.years_experience} yrs` : null]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="truncate font-outfit text-[16px] font-semibold text-auth-text">{app.name}</h2>
+                      <span className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${STATUS_STYLE[app.status]}`}>
+                        {app.status}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-outfit text-xs text-dash-text-quiet">{app.email}</p>
+                    {(app.current_role || app.current_company) && (
+                      <p className="mt-1 font-outfit text-sm text-dash-text-body">
+                        {app.current_role}
+                        {app.current_company ? ` · ${app.current_company}` : ''}
+                      </p>
+                    )}
+                    <p className="mt-0.5 font-outfit text-xs text-dash-text-faint">
+                      {[app.industry, app.years_experience ? `${app.years_experience} yrs` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
                 </div>
                 <span
                   className={[
-                    'shrink-0 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-semibold',
+                    'inline-flex shrink-0 items-center gap-1 rounded-md border px-3 py-1.5 font-outfit text-xs font-semibold',
                     app.linkedin_verified
-                      ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
-                      : 'border-elevated text-text-muted',
+                      ? 'border-dash-success-green/40 bg-dash-success-green/10 text-dash-success-green'
+                      : 'border-dash-card-border text-dash-text-quiet',
                   ].join(' ')}
                 >
                   {app.linkedin_verified ? (
@@ -173,40 +221,48 @@ export default function VerificationPage() {
                 </span>
               </div>
 
+              {app.bio && (
+                <p className="mt-3.5 font-urbanist text-sm leading-relaxed text-dash-insight-body">{app.bio}</p>
+              )}
+
               {app.key_achievements && (
-                <p className="mt-3 text-sm leading-relaxed text-text-secondary">{app.key_achievements}</p>
+                <p className="mt-2 font-urbanist text-sm leading-relaxed text-dash-text-body">{app.key_achievements}</p>
               )}
 
               {app.expertise_areas && app.expertise_areas.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-3.5 flex flex-wrap gap-2">
                   {app.expertise_areas.map((area) => (
-                    <span key={area} className="rounded border border-elevated bg-elevated px-2 py-0.5 text-[11px] text-text-secondary">
-                      {area}
+                    <span key={area} className="rounded-lg bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs">
+                      <span className="brand-gradient-text">{area}</span>
                     </span>
                   ))}
                 </div>
               )}
 
+              <div className="mt-4 h-px w-full bg-dash-card-divider" aria-hidden />
+
               {app.status === 'pending' ? (
                 <div className="mt-4 flex gap-2">
                   <button
+                    type="button"
                     onClick={() => void decide(app.id, 'approve')}
                     disabled={actingId === app.id}
-                    className="rounded-md bg-accent-green px-4 py-2 text-sm font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
+                    className="rounded-[10px] bg-dash-success-green px-4 py-2 font-outfit text-sm font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {actingId === app.id ? 'Working…' : 'Approve'}
                   </button>
                   <button
+                    type="button"
                     onClick={() => void decide(app.id, 'reject')}
                     disabled={actingId === app.id}
-                    className="rounded-md border border-accent-red/50 px-4 py-2 text-sm font-semibold text-accent-red transition-colors hover:bg-accent-red/10 disabled:opacity-50"
+                    className="rounded-[10px] border border-dash-badge-red/50 px-4 py-2 font-outfit text-sm font-semibold text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:opacity-50"
                   >
                     Reject
                   </button>
                 </div>
               ) : (
                 app.reviewed_at && (
-                  <p className="mt-3 text-xs text-text-muted">
+                  <p className="mt-4 font-outfit text-xs text-dash-text-quiet">
                     Reviewed {new Date(app.reviewed_at).toLocaleDateString()}
                   </p>
                 )
