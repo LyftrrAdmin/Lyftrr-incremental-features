@@ -582,8 +582,8 @@ export default function DashboardSubscriptionUserPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <h3 className="font-outfit text-sm font-semibold leading-snug text-text-primary">{action.action}</h3>
-                        <div className="mt-2 flex items-center justify-between gap-3">
-                          <p className="brand-gradient-text shrink-0 text-xs font-medium">
+                        <div className="mt-2 flex items-center gap-3">
+                          <p className="brand-gradient-text min-w-0 flex-1 truncate text-xs font-medium">
                             Stage {action.stageNumber} | {action.stageName}
                           </p>
                           <Link
