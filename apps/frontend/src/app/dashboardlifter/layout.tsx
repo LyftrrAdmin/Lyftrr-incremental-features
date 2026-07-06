@@ -15,7 +15,7 @@ const urbanist = Urbanist({
   variable: '--font-urbanist',
 });
 
-export default function LifterDetailsLayout({ children }: { children: ReactNode }) {
+export default function DashboardLifterLayout({ children }: { children: ReactNode }) {
   return (
     <div className={`${outfit.variable} ${urbanist.variable} min-h-screen bg-dash-header-bg`}>
       {children}

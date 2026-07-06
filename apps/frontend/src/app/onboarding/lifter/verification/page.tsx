@@ -5,6 +5,7 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
 
 type StepStatus = 'complete' | 'in_progress' | 'pending';
@@ -239,7 +240,7 @@ export default function LifterVerificationPage() {
 
             {/* CTA */}
             <button
-              onClick={() => router.push('/dashboard')}
+              onClick={() => router.push(LIFTER_HOME_URL)}
               className="w-full bg-amber-500 text-zinc-950 font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
             >
               Go to Dashboard

@@ -29,6 +29,7 @@ export const lifterCardSchema = z.object({
   lifter_id: z.string().uuid(),
   name: z.string(),
   title: z.string(),
+  bio: z.string().nullable(),
   years_experience: z.enum(EXPERIENCE_BANDS).nullable(),
   expertise_tags: z.array(z.string()),
   rating: z.number().min(1).max(5).nullable(),

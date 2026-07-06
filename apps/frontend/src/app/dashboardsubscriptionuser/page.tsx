@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useUser } from '@/lib/clerk-react';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
-import { LifterCard, MatchBadge, type LifterData } from '@/components/ui/LifterCard';
+import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
+import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
+import { fetchLifterProfile, fetchLifters } from '@/lib/connect';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -13,169 +15,39 @@ function getGreeting() {
   return 'Good Evening';
 }
 
-const MISSIONS = [
-  {
-    id: '1',
-    icon: 'people' as const,
-    iconBg: 'bg-accent-cyan/15',
-    iconColor: 'text-accent-cyan',
-    title: 'Mentor 2 Junior Developers',
-    description: 'Build leadership by guiding others',
-    tag: '2 hrs | Product Strategy',
-  },
-  {
-    id: '2',
-    icon: 'code' as const,
-    iconSrc: '/images/display-code-icon.png',
-    iconBg: 'bg-accent-purple/15',
-    iconColor: 'text-accent-purple',
-    title: 'Complete TypeScript Deepdive',
-    description: 'Level up your technical depth',
-    tag: '1 hr | Data Analysis',
-  },
-  {
-    id: '3',
-    icon: 'book' as const,
-    iconBg: 'bg-accent-gold/15',
-    iconColor: 'text-accent-gold',
-    title: 'Study System Design Patterns',
-    description: 'Strengthen your architecture skills',
-    tag: 'Recommended Match: 94%',
-  },
+function formatRefreshLabel(iso: string): string {
+  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'long' }).format(new Date(iso));
+  return `Refreshes on ${weekday}`;
+}
+
+/** Backend sends pathName as one string, e.g. "Product Manager → Senior PM". */
+function splitPathName(pathName: string): [string, string | null] {
+  const [from, ...rest] = pathName.split('→');
+  return [(from ?? '').trim(), rest.length > 0 ? rest.join('→').trim() : null];
+}
+
+type MissionIconType = 'people' | 'code' | 'book';
+
+const MISSION_STYLES: {
+  icon: MissionIconType;
+  iconSrc?: string;
+  iconBg: string;
+  iconColor: string;
+}[] = [
+  { icon: 'people', iconBg: 'bg-accent-cyan/15', iconColor: 'text-accent-cyan' },
+  { icon: 'code', iconSrc: '/images/display-code-icon.png', iconBg: 'bg-accent-purple/15', iconColor: 'text-accent-purple' },
+  { icon: 'book', iconBg: 'bg-accent-gold/15', iconColor: 'text-accent-gold' },
 ];
 
-const SKILLS = [
-  {
-    id: 'product-strategy',
-    icon: 'brain' as const,
-    name: 'Product Strategy',
-    pct: 72,
-    tag: 'Top Skill',
-    tagColor: 'text-dash-skill-cyan',
-    barColor: 'bg-dash-skill-cyan',
-  },
-  {
-    id: 'sql-data-analysis',
-    icon: 'sql' as const,
-    name: 'SQL & Data Analysis',
-    pct: 45,
-    tag: 'Focus Area',
-    tagColor: 'text-dash-skill-purple',
-    barColor: 'bg-dash-skill-purple',
-  },
-  {
-    id: 'stakeholder-management',
-    icon: 'users' as const,
-    name: 'Stakeholder Management',
-    pct: 60,
-    tag: 'Fastest Growing',
-    tagColor: 'text-dash-skill-gold',
-    barColor: 'bg-dash-skill-gold',
-  },
+type SkillIconType = 'brain' | 'sql' | 'users';
+
+const SKILL_STYLES: { icon: SkillIconType; tagColor: string; barColor: string }[] = [
+  { icon: 'brain', tagColor: 'text-dash-skill-cyan', barColor: 'bg-dash-skill-cyan' },
+  { icon: 'sql', tagColor: 'text-dash-skill-purple', barColor: 'bg-dash-skill-purple' },
+  { icon: 'users', tagColor: 'text-dash-skill-gold', barColor: 'bg-dash-skill-gold' },
 ];
 
-const LIFTERS: LifterData[] = [
-  {
-    id: '1',
-    name: 'Arun Kumar',
-    role: 'Sr. PM, Google',
-    match: 94,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/arun-kumar-avatar.png',
-  },
-  {
-    id: '2',
-    name: 'Myra Smith',
-    role: 'Sr. PM, Google',
-    match: 92,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/myra-smith-avatar.png',
-  },
-  {
-    id: '3',
-    name: 'Akash Rai',
-    role: 'Sr. PM, Google',
-    match: 91,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/akash-rai-avatar.png',
-  },
-  {
-    // Figma repeats Arun Kumar's card (same photo, id "10257.jpg") as the 4th lifter — not a data bug, matches source design
-    id: '4',
-    name: 'Arun Kumar',
-    role: 'Sr. PM, Google',
-    match: 94,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/arun-kumar-avatar.png',
-  },
-];
-
-type RiserData = {
-  id: string;
-  name: string;
-  role: string;
-  match: number;
-  bio: string;
-  skills: string[];
-  connections: string;
-  avatar?: string;
-};
-
-// Figma gives each riser a distinct photo (oleg-ivanov/katsiaryna/.../fotoweedio — none of these
-// are in public/images yet, and reusing the Lifter photos would mislabel their identity), so these
-// fall back to initials avatars until the real riser photos are exported from Figma into the repo.
-const RISERS: RiserData[] = [
-  {
-    id: '1',
-    name: 'Myra Rai',
-    role: 'Sr. PM, Apple',
-    match: 94,
-    bio: '8 years building consumer products at Apple. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    connections: '300+',
-  },
-  {
-    id: '2',
-    name: 'Aarav Rathore',
-    role: 'Lead Designer, AppInf',
-    match: 92,
-    bio: '8 years building consumer products at Apple. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    connections: '300+',
-  },
-  {
-    id: '3',
-    name: 'Ria Sharma',
-    role: 'PM, Nintendo',
-    match: 91,
-    bio: '8 years building consumer products at Nintendo. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    connections: '300+',
-  },
-  {
-    id: '4',
-    name: 'Rohan Shah',
-    role: 'Sr. PM, Google',
-    match: 94,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    connections: '300+',
-  },
-];
-
-function MissionIcon({ type, className }: { type: (typeof MISSIONS)[number]['icon']; className: string }) {
+function MissionIcon({ type, className }: { type: MissionIconType; className: string }) {
   if (type === 'people') {
     return (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={className}>
@@ -197,7 +69,7 @@ function MissionIcon({ type, className }: { type: (typeof MISSIONS)[number]['ico
   );
 }
 
-function SkillIcon({ type, className }: { type: (typeof SKILLS)[number]['icon']; className: string }) {
+function SkillIcon({ type, className }: { type: SkillIconType; className: string }) {
   if (type === 'brain') {
     return (
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
@@ -227,21 +99,71 @@ function ArrowRightIcon({ className }: { className?: string }) {
   );
 }
 
-function SkillRow({ skill }: { skill: (typeof SKILLS)[number] }) {
+/** Replaces the static Figma 42% gauge image with a live radial driven by progressPct. */
+function ProgressRing({ pct }: { pct: number }) {
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.min(100, Math.max(0, pct));
+  return (
+    <svg viewBox="0 0 130 130" className="h-[130px] w-[122px] shrink-0 self-center" role="img" aria-label={`${clamped}% complete`}>
+      <defs>
+        <linearGradient id="dash-progress-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="var(--color-brand-green)" />
+          <stop offset="100%" stopColor="var(--color-brand-cyan)" />
+        </linearGradient>
+      </defs>
+      <circle cx="65" cy="65" r={radius} fill="none" strokeWidth="10" className="stroke-dash-track-bg" />
+      <circle
+        cx="65"
+        cy="65"
+        r={radius}
+        fill="none"
+        strokeWidth="10"
+        stroke="url(#dash-progress-grad)"
+        strokeLinecap="round"
+        strokeDasharray={`${(clamped / 100) * circumference} ${circumference}`}
+        transform="rotate(-90 65 65)"
+      />
+      <text x="65" y="66" textAnchor="middle" dominantBaseline="central" className="fill-dash-text-strong font-outfit" fontSize="26">
+        {clamped}%
+      </text>
+    </svg>
+  );
+}
+
+function UpgradeNote({ message }: { message: string }) {
+  return (
+    <div className="space-y-2">
+      <p className="font-urbanist text-sm text-dash-text-quiet">{message}</p>
+      <Link href="/settings" className="brand-gradient-text inline-block font-outfit text-sm font-medium hover:opacity-80">
+        Upgrade plan →
+      </Link>
+    </div>
+  );
+}
+
+type SkillView = {
+  name: string;
+  pct: number;
+  tag: string;
+  style: (typeof SKILL_STYLES)[number];
+};
+
+function SkillRow({ skill }: { skill: SkillView }) {
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-2xl bg-dash-icon-bg">
-          <SkillIcon type={skill.icon} className={`h-6 w-6 ${skill.tagColor}`} />
+          <SkillIcon type={skill.style.icon} className={`h-6 w-6 ${skill.style.tagColor}`} />
         </div>
         <span className="truncate font-outfit text-[16px] capitalize text-auth-text">{skill.name}</span>
       </div>
       <div className="flex flex-1 items-center gap-4">
         <div className="h-[7px] flex-1 overflow-hidden rounded-[100px] bg-dash-track-bg">
-          <div className={`h-full rounded-[100px] ${skill.barColor}`} style={{ width: `${skill.pct}%` }} />
+          <div className={`h-full rounded-[100px] ${skill.style.barColor}`} style={{ width: `${skill.pct}%` }} />
         </div>
         <span className="brand-gradient-text w-10 shrink-0 font-outfit text-[16px]">{skill.pct}%</span>
-        <span className={`hidden w-32 shrink-0 font-outfit text-[16px] capitalize sm:block ${skill.tagColor}`}>
+        <span className={`hidden w-32 shrink-0 font-outfit text-[16px] sm:block ${skill.style.tagColor}`}>
           {skill.tag}
         </span>
       </div>
@@ -249,56 +171,76 @@ function SkillRow({ skill }: { skill: (typeof SKILLS)[number] }) {
   );
 }
 
-function RiserCard({ riser }: { riser: (typeof RISERS)[number] }) {
+// ⚠️ Mock data — community feed/member counts have no backend yet; this section is the free-plan
+// upgrade teaser from the Figma design (blurred feed + unlock card), ported from the deleted
+// dashboardfreeuser page.
+const COMMUNITY_MEMBERS = [
+  { id: '1', name: 'Arun Kumar', role: 'Sr. PM, Google', avatar: '/images/arun-kumar-avatar.png' },
+  { id: '2', name: 'Myra Smith', role: 'Sr. PM, Google', avatar: '/images/myra-smith-avatar.png' },
+  { id: '3', name: 'Akash Rai', role: 'Sr. PM, Google', avatar: '/images/akash-rai-avatar.png' },
+];
+
+function CommunityFeedRow({ member }: { member: (typeof COMMUNITY_MEMBERS)[number] }) {
   return (
-    <article className="flex h-full w-[280px] shrink-0 snap-start flex-col rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:w-[300px] lg:w-[321px]">
-      <div className="flex items-start gap-3">
-        {riser.avatar ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={riser.avatar} alt={riser.name} className="h-[99px] w-[99px] shrink-0 rounded-full object-cover" />
-        ) : (
-          <div className="flex h-[99px] w-[99px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-green/20 to-accent-cyan/30 text-lg font-bold text-text-primary">
-            {riser.name.split(' ').map((n) => n[0]).join('')}
-          </div>
-        )}
-        <div className="min-w-0 pt-1">
-          <p className="truncate font-outfit text-[18px] font-medium text-auth-text">{riser.name}</p>
-          <p className="truncate font-outfit text-sm text-dash-text-role">{riser.role}</p>
-          <div className="mt-2">
-            <MatchBadge match={riser.match} />
-          </div>
+    <div className="flex items-center justify-between gap-6 border-b border-white/[0.06] pb-3 last:border-b-0">
+      <div className="flex min-w-0 items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={member.avatar} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
+        <div className="min-w-0">
+          <p className="truncate font-outfit text-[16px] font-semibold text-auth-text">{member.name}</p>
+          <p className="truncate font-outfit text-sm text-dash-text-quiet">{member.role}</p>
         </div>
       </div>
-
-      <p className="mt-3 flex-1 font-urbanist text-sm leading-relaxed text-text-muted">{riser.bio}</p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {riser.skills.map((skill) => (
-          <span key={skill} className="rounded-md bg-dash-insight-tag-bg px-2.5 py-1 text-xs font-medium">
-            <span className="brand-gradient-text">{skill}</span>
-          </span>
-        ))}
-      </div>
-
-      <p className="mt-4 border-t border-dash-card-divider pt-3 font-outfit text-sm text-dash-text-quiet">
-        {riser.connections} connections
-      </p>
-
-      <div className="mt-4 flex gap-2">
-        <Link
-          href="/connect-lifter"
-          className="flex flex-1 items-center justify-center rounded-[10px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text transition-opacity hover:opacity-90"
-        >
+      <div className="hidden shrink-0 items-center gap-2 sm:flex">
+        <span className="rounded-lg border border-white/[0.12] px-4 py-2 font-outfit text-xs font-medium text-auth-text">
           View Profile
-        </Link>
-        <Link
-          href="/connect-lifter"
-          className="flex flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
-        >
-          + Connect
-        </Link>
+        </span>
+        <span className="rounded-lg bg-brand-cyan px-4 py-2 font-outfit text-xs font-medium text-white">
+          Book Session
+        </span>
       </div>
-    </article>
+    </div>
+  );
+}
+
+function CommunityUnlockCard() {
+  const memberAvatars = [...COMMUNITY_MEMBERS, COMMUNITY_MEMBERS[0]!, COMMUNITY_MEMBERS[1]!];
+  return (
+    <div className="flex w-full max-w-[464px] flex-col items-center rounded-[30px] bg-dash-card-bg p-8 text-center shadow-[0px_0px_15px_0px_rgba(132,132,132,0.10)]">
+      <div className="brand-gradient-bg flex h-12 w-12 items-center justify-center rounded-full">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-6 w-6 text-white">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+          />
+        </svg>
+      </div>
+      <h3 className="mt-4 font-outfit text-2xl font-semibold text-auth-text">Unlock Community</h3>
+      <p className="mt-3 max-w-[306px] font-outfit text-[16px] font-light leading-6 text-dash-text-quiet">
+        Connect, learn and grow with a community of ambitious professionals
+      </p>
+      <div className="mt-5 flex items-center gap-2">
+        <div className="flex shrink-0 -space-x-2">
+          {memberAvatars.map((member, index) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`unlock-member-${member.id}-${index}`}
+              src={member.avatar}
+              alt=""
+              className="h-7 w-7 rounded-full border-2 border-dash-card-bg object-cover"
+            />
+          ))}
+        </div>
+        <span className="brand-gradient-text font-outfit text-[16px] font-semibold">2800+ active members</span>
+      </div>
+      <Link
+        href="/settings"
+        className="mt-7 w-full rounded-[10px] bg-auth-btn py-3.5 font-outfit text-[16px] font-medium text-white transition-opacity hover:opacity-95"
+      >
+        Upgrade to Unlock
+      </Link>
+    </div>
   );
 }
 
@@ -339,11 +281,73 @@ function SectionHeader({
 }
 
 export default function DashboardSubscriptionUserPage() {
+  const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
-  const firstName = user?.firstName ?? 'Priya';
+  const firstName = user?.firstName ?? 'there';
+  const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
+
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [lifters, setLifters] = useState<LifterData[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
   const missionsRef = useRef<HTMLDivElement>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || isLifter) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const d = await fetchDashboard(ac.signal);
+        if (!ac.signal.aborted) setData(d);
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        setError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'This dashboard is for Risers. Visit your Lifter home instead.'
+            : 'Could not load dashboard.',
+        );
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    // The dashboard's own lifterRecs is a not-yet-built matching engine (backend always sends []),
+    // so the carousel is fed from the real Connect catalog instead. Fetched separately — a Connect
+    // failure must not blank the whole dashboard.
+    void (async () => {
+      try {
+        const list = await fetchLifters({ limit: 4 }, ac.signal);
+        const profiles = await Promise.all(
+          list.lifters.map((l) => fetchLifterProfile(l.lifter_id, ac.signal).catch(() => null)),
+        );
+        if (ac.signal.aborted) return;
+        setLifters(
+          list.lifters.map((l, i) => {
+            const p = profiles[i];
+            return {
+              id: l.lifter_id,
+              name: l.name,
+              role: l.title,
+              // match omitted — the matching engine isn't built; LifterCard hides the badge
+              bio: p?.bio ?? '',
+              skills: l.expertise_tags.slice(0, 2),
+              rating: l.rating,
+              sessions: p?.session_count,
+              reviews: p ? undefined : l.review_count,
+              avatar: l.photo_url ?? undefined,
+            };
+          }),
+        );
+      } catch {
+        if (!ac.signal.aborted) setLifters([]);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, isLifter]);
 
   const updateMissionScroll = useCallback(() => {
     const el = missionsRef.current;
@@ -362,7 +366,7 @@ export default function DashboardSubscriptionUserPage() {
       el.removeEventListener('scroll', updateMissionScroll);
       window.removeEventListener('resize', updateMissionScroll);
     };
-  }, [updateMissionScroll]);
+  }, [updateMissionScroll, data]);
 
   const scrollMissions = (direction: 'prev' | 'next') => {
     const el = missionsRef.current;
@@ -371,6 +375,61 @@ export default function DashboardSubscriptionUserPage() {
     const amount = (card?.getBoundingClientRect().width ?? 320) + 16;
     el.scrollBy({ left: direction === 'next' ? amount : -amount, behavior: 'smooth' });
   };
+
+  if (!isLoaded || (isSignedIn && loading && !data)) {
+    return (
+      <div className="min-h-screen bg-dash-header-bg">
+        <DashboardTopBar />
+        <div className="flex h-[60vh] items-center justify-center">
+          <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isSignedIn) {
+    return (
+      <div className="min-h-screen bg-dash-header-bg">
+        <DashboardTopBar />
+        <div className="flex h-[60vh] items-center justify-center">
+          <p className="font-outfit text-sm text-dash-text-quiet">Sign in to view your dashboard.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLifter || error) {
+    return (
+      <div className="min-h-screen bg-dash-header-bg">
+        <DashboardTopBar />
+        <div className="flex h-[60vh] items-center justify-center px-6">
+          <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
+            {isLifter
+              ? 'This dashboard is for Risers — your Lifter home is coming soon.'
+              : error}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const tp = data?.trajectoryProgress;
+  const [pathFrom, pathTo] = tp ? splitPathName(tp.pathName) : ['', null];
+  const actions = tp?.thisWeekActions ?? [];
+  const skills: SkillView[] = (tp?.skillProgress ?? []).map((s, i) => ({
+    name: s.skill,
+    pct: s.acquiredPct,
+    tag: s.etaLabel,
+    style: SKILL_STYLES[i % SKILL_STYLES.length] ?? SKILL_STYLES[0]!,
+  }));
+  const isDiscover = data?.plan === 'discover';
+  // Always locked regardless of plan: the community feature itself isn't built yet (mock feed
+  // content, no backend) — it's planned for a later stage. gates.communityAccess reflects the
+  // intended future entitlement (accelerate-only) but the UI must not "unlock" into empty mock
+  // data just because a plan qualifies. Revisit once the community backend ships.
+  const communityUnlocked = false;
+  const nudge = data?.pulseNudge ?? null;
+  const pulseLocked = data?.gates.pulseInsightsLimit === 0 || nudge?.blurred === true;
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
@@ -402,120 +461,166 @@ export default function DashboardSubscriptionUserPage() {
           <div className="relative z-10 flex flex-col gap-6 p-5 sm:p-8 lg:p-10">
             <div className="flex items-center justify-between gap-4">
               <span className="font-outfit text-sm text-dash-text-subtle">My Trajectory</span>
-              <Link href="/dashboardrise" className="font-outfit text-sm font-medium text-white hover:underline">
-                View All
-              </Link>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="font-outfit text-xl font-medium text-dash-text-strong sm:text-2xl lg:text-[30px]">
-                Product Manager
-              </span>
-              <ArrowRightIcon className="h-4 w-6 brand-gradient-text shrink-0" />
-              <span className="font-outfit text-xl font-medium text-dash-text-strong sm:text-2xl lg:text-[30px]">
-                Senior PM
-              </span>
+              {tp && (
+                <Link href="/dashboardrise" className="font-outfit text-sm font-medium text-white hover:underline">
+                  View All
+                </Link>
+              )}
             </div>
 
-            <div className="flex flex-col gap-6 rounded-[24px] bg-[rgba(0,0,0,0.06)] p-5 sm:flex-row sm:items-center lg:w-[682px] lg:rounded-[40px]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/trajectory-progress-42.png"
-                alt="42% complete"
-                className="h-[130px] w-[122px] shrink-0 self-center object-contain"
-              />
-              <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-6">
-                <div className="flex-1">
-                  <p className="dash-insight-gradient-bg inline bg-clip-text font-outfit text-sm font-medium text-transparent">
-                    Career Potential Unlocked
-                  </p>
-                  <p className="mt-1 font-outfit text-lg text-dash-text-body">Rs. 1.2L of Rs. 16L</p>
-                  <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">Next Milestone</p>
-                  <p className="mt-1 font-outfit text-lg text-dash-text-body">SQL Advanced</p>
+            {tp ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <span className="font-outfit text-xl font-medium text-dash-text-strong sm:text-2xl lg:text-[30px]">
+                    {pathFrom}
+                  </span>
+                  {pathTo && (
+                    <>
+                      <ArrowRightIcon className="h-4 w-6 brand-gradient-text shrink-0" />
+                      <span className="font-outfit text-xl font-medium text-dash-text-strong sm:text-2xl lg:text-[30px]">
+                        {pathTo}
+                      </span>
+                    </>
+                  )}
                 </div>
-                <span className="brand-gradient-bg self-start rounded-lg px-5 py-2 font-outfit text-sm text-white sm:self-end">
-                  2 weeks to go
-                </span>
+
+                <div className="flex flex-col gap-6 rounded-[24px] bg-[rgba(0,0,0,0.06)] p-5 sm:flex-row sm:items-center lg:w-[682px] lg:rounded-[40px]">
+                  <ProgressRing pct={tp.progressPct} />
+                  <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-6">
+                    <div className="flex-1">
+                      <p className="dash-insight-gradient-text inline font-outfit text-sm font-medium">
+                        Career Potential Unlocked
+                      </p>
+                      <p className="mt-1 font-outfit text-lg text-dash-text-body">
+                        {formatInrLakhs(tp.valueUnlockedInr)} of {formatInrLakhs(tp.valuePotentialInr)}
+                      </p>
+                      {tp.nextMilestone && (
+                        <>
+                          <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">Next Milestone</p>
+                          <p className="mt-1 font-outfit text-lg text-dash-text-body">{tp.nextMilestone.name}</p>
+                        </>
+                      )}
+                    </div>
+                    {tp.nextMilestone?.etaLabel ? (
+                      <span className="brand-gradient-bg self-start rounded-lg px-5 py-2 font-outfit text-sm text-white sm:self-end">
+                        {tp.nextMilestone.etaLabel}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col gap-3 py-4">
+                <p className="font-outfit text-xl font-medium text-dash-text-strong sm:text-2xl">
+                  No trajectory yet
+                </p>
+                <Link
+                  href="/trajectory/options"
+                  className="brand-gradient-bg self-start rounded-lg px-5 py-2 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+                >
+                  Generate your trajectory →
+                </Link>
               </div>
-            </div>
+            )}
           </div>
         </section>
 
-        {/* Missions */}
+        {/* Missions — backend "thisWeekActions" from the trajectory focus refresh */}
         <section className="mb-10">
           <div className="mb-4 flex items-center justify-between gap-4">
             <div>
               <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">This Week&apos;s Missions</h2>
-              <p className="mt-1 font-outfit text-sm text-dash-text-quiet">Refreshes on Monday</p>
+              <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
+                {tp ? formatRefreshLabel(tp.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
+              </p>
             </div>
-            <div className="hidden gap-2 sm:flex">
-              <button
-                type="button"
-                onClick={() => scrollMissions('prev')}
-                disabled={!canScrollPrev}
-                aria-label="Scroll missions left"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white bg-dash-scroll-prev-bg text-dash-header-bg transition-opacity hover:opacity-90 disabled:opacity-30"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-4 w-4">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 6l-6 6 6 6" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollMissions('next')}
-                disabled={!canScrollNext}
-                aria-label="Scroll missions right"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-auth-btn text-white transition-opacity hover:opacity-90 disabled:opacity-30"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-4 w-4">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
-                </svg>
-              </button>
-            </div>
+            {actions.length > 0 && (
+              <div className="hidden gap-2 sm:flex">
+                <button
+                  type="button"
+                  onClick={() => scrollMissions('prev')}
+                  disabled={!canScrollPrev}
+                  aria-label="Scroll missions left"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white bg-dash-scroll-prev-bg text-dash-header-bg transition-opacity hover:opacity-90 disabled:opacity-30"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-4 w-4">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 6l-6 6 6 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollMissions('next')}
+                  disabled={!canScrollNext}
+                  aria-label="Scroll missions right"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-auth-btn text-white transition-opacity hover:opacity-90 disabled:opacity-30"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-4 w-4">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
+                  </svg>
+                </button>
+              </div>
+            )}
           </div>
 
-          <div ref={missionsRef} className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth px-4 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {MISSIONS.map((mission) => (
-              <article
-                key={mission.id}
-                className="dash-mission-gradient-bg flex h-[140px] w-[300px] shrink-0 snap-start flex-col rounded-[30px] border-[0.5px] border-dash-panel-border px-5 py-4 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:w-[380px] lg:w-[460px]"
-              >
-                <div className="flex items-start gap-2.5">
-                  <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${mission.iconBg}`}>
-                    {'iconSrc' in mission && mission.iconSrc ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={mission.iconSrc} alt="" className="h-4 w-4 object-contain" aria-hidden />
-                    ) : (
-                      <MissionIcon type={mission.icon} className={`h-4 w-4 ${mission.iconColor}`} />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-outfit text-sm font-semibold leading-snug text-text-primary">{mission.title}</h3>
-                    <p className="mt-1.5 font-urbanist text-xs leading-snug text-text-secondary">{mission.description}</p>
-                    <div className="mt-2 flex items-center justify-between gap-3">
-                      <p className="brand-gradient-text shrink-0 text-xs font-medium">{mission.tag}</p>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-xl bg-auth-btn px-3 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
-                      >
-                        View Details
-                      </button>
+          {actions.length > 0 ? (
+            <div ref={missionsRef} className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth px-4 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {actions.map((action, i) => {
+                const style = MISSION_STYLES[i % MISSION_STYLES.length] ?? MISSION_STYLES[0]!;
+                return (
+                  <article
+                    key={i}
+                    className="dash-mission-gradient-bg flex h-[140px] w-[300px] shrink-0 snap-start flex-col rounded-[30px] border-[0.5px] border-dash-panel-border px-5 py-4 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:w-[380px] lg:w-[460px]"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${style.iconBg}`}>
+                        {style.iconSrc ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={style.iconSrc} alt="" className="h-4 w-4 object-contain" aria-hidden />
+                        ) : (
+                          <MissionIcon type={style.icon} className={`h-4 w-4 ${style.iconColor}`} />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-outfit text-sm font-semibold leading-snug text-text-primary">{action.action}</h3>
+                        <div className="mt-2 flex items-center gap-3">
+                          <p className="brand-gradient-text min-w-0 flex-1 truncate text-xs font-medium">
+                            Stage {action.stageNumber} | {action.stageName}
+                          </p>
+                          <Link
+                            href="/dashboardrise"
+                            className="shrink-0 rounded-xl bg-auth-btn px-3 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                          >
+                            View Details
+                          </Link>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : isDiscover ? (
+            <UpgradeNote message="Weekly AI actions unlock on the Rise plan." />
+          ) : (
+            <p className="font-urbanist text-sm text-dash-text-quiet">No missions this week yet.</p>
+          )}
         </section>
 
         {/* Skills progress + AI insights — sits on its own full-bleed band, distinct from the page bg */}
         <section className="-mx-4 mb-10 grid grid-cols-1 gap-6 bg-dash-section-bg px-4 py-10 sm:-mx-6 sm:px-6 lg:-mx-8 lg:grid-cols-[1fr_400px] lg:px-8 2xl:-mx-10 2xl:px-10">
           <div className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
             <h2 className="mb-6 font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Skills Progress</h2>
-            <div className="flex flex-col gap-6">
-              {SKILLS.map((skill) => (
-                <SkillRow key={skill.id} skill={skill} />
-              ))}
-            </div>
+            {skills.length > 0 ? (
+              <div className="flex flex-col gap-6">
+                {skills.map((skill) => (
+                  <SkillRow key={skill.name} skill={skill} />
+                ))}
+              </div>
+            ) : isDiscover ? (
+              <UpgradeNote message="Skill progress tracking unlocks on the Rise plan." />
+            ) : (
+              <p className="font-urbanist text-sm text-dash-text-quiet">No skill data yet.</p>
+            )}
           </div>
 
           <div className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
@@ -528,58 +633,99 @@ export default function DashboardSubscriptionUserPage() {
               </span>
             </div>
 
-            <h3 className="mt-4 font-outfit text-xl font-semibold leading-snug text-auth-text">
-              AI Product Management hiring up by 34% in Bangalore
-            </h3>
-            <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
-              Companies like Flipkart, PhonePe, and Razorpay are actively hiring PMs with AI/ML experience.
-            </p>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <span className="brand-gradient-text rounded-lg bg-dash-insight-tag-bg px-3 py-1.5 font-outfit text-sm">
-                Industry Trend
-              </span>
-              <span className="brand-gradient-text rounded-lg bg-dash-insight-tag-bg px-3 py-1.5 font-outfit text-sm">
-                Relevant to you
-              </span>
-            </div>
+            {nudge && !pulseLocked ? (
+              <>
+                <h3 className="mt-4 font-outfit text-xl font-semibold leading-snug text-auth-text">{nudge.title}</h3>
+                <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">{nudge.body}</p>
+                {nudge.tags.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {nudge.tags.map((tag) => (
+                      <span key={tag} className="brand-gradient-text rounded-lg bg-dash-insight-tag-bg px-3 py-1.5 font-outfit text-sm">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : pulseLocked ? (
+              <div className="mt-4">
+                <h3 className="font-outfit text-xl font-semibold leading-snug text-auth-text">
+                  Unlock industry insights
+                </h3>
+                <div className="mt-3">
+                  <UpgradeNote message="Pulse insights are available on Rise and Accelerate plans." />
+                </div>
+              </div>
+            ) : (
+              <>
+                <h3 className="mt-4 font-outfit text-xl font-semibold leading-snug text-auth-text">
+                  Insights coming soon
+                </h3>
+                <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
+                  Personalized career insights will appear here.
+                </p>
+              </>
+            )}
 
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/images/ai-insights-chart.png" alt="" className="pointer-events-none mt-4 h-auto w-full object-contain" aria-hidden />
           </div>
         </section>
 
-        {/* Recommended lifters */}
+        {/* Recommended lifters — real Connect catalog (dashboard lifterRecs matching engine not built yet) */}
         <section className="mb-10">
           <SectionHeader
             title="Recommended Lifters"
             subtitle="Mentors matched to your career stage, skills and goals"
             viewAllHref="/connect-lifter"
           />
-          <CarouselRow>
-            {LIFTERS.map((lifter) => (
-              <LifterCard
-                key={lifter.id}
-                lifter={lifter}
-                className="w-[280px] sm:w-[300px] lg:w-[321px]"
-              />
-            ))}
-          </CarouselRow>
+          {lifters.length > 0 ? (
+            <CarouselRow>
+              {lifters.map((lifter) => (
+                <LifterCard
+                  key={lifter.id}
+                  lifter={lifter}
+                  className="w-[280px] sm:w-[300px] lg:w-[321px]"
+                  viewProfileHref={`/lifter/${lifter.id}`}
+                  bookSessionHref={`/book-session?lifter=${lifter.id}`}
+                />
+              ))}
+            </CarouselRow>
+          ) : (
+            <p className="font-urbanist text-sm text-dash-text-quiet">No lifters available yet.</p>
+          )}
         </section>
 
-        {/* Recommended risers */}
-        <section>
-          <SectionHeader
-            id="feeds"
-            title="Recommended Risers"
-            subtitle="Peers matched to your career stage, skills and goals"
-            viewAllHref="/connect-lifter"
-          />
-          <CarouselRow>
-            {RISERS.map((riser) => (
-              <RiserCard key={riser.id} riser={riser} />
-            ))}
-          </CarouselRow>
+        {/* Community — shown to everyone. gates.communityAccess is accelerate-only, so discover
+            AND rise see the blurred teaser + "Upgrade to Unlock" card (from the deleted
+            dashboardfreeuser design); accelerate sees the feed unblurred. Feed content is mock —
+            community has no backend yet. */}
+        <section id="feeds">
+          <div className="mb-4">
+            <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">
+              You are not climbing alone!
+            </h2>
+            <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+              Connect, learn and grow with a community of ambitious professionals
+            </p>
+          </div>
+          <div className="relative min-h-[481px] overflow-hidden rounded-[30px] bg-dash-community-glass backdrop-blur-[15px]">
+            <div
+              className={communityUnlocked ? 'px-6 py-7 sm:px-10' : 'pointer-events-none px-6 pb-7 pt-32 sm:px-10'}
+              aria-hidden={!communityUnlocked}
+            >
+              <div className={`flex flex-col gap-3 ${communityUnlocked ? '' : 'blur-[6px]'}`}>
+                {COMMUNITY_MEMBERS.map((member) => (
+                  <CommunityFeedRow key={member.id} member={member} />
+                ))}
+              </div>
+            </div>
+            {!communityUnlocked && (
+              <div className="absolute inset-0 z-[2] flex items-center justify-center p-4">
+                <CommunityUnlockCard />
+              </div>
+            )}
+          </div>
         </section>
       </main>
     </div>

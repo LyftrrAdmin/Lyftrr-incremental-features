@@ -315,18 +315,23 @@ export async function bookSession(
   const db = getDb();
   const [offering] = await db
     .select({
-      id:       serviceOfferings.id,
-      lifterId: serviceOfferings.lifter_id,
-      title:    serviceOfferings.title,
-      duration: serviceOfferings.duration_minutes,
-      priceInr: serviceOfferings.price_inr,
-      isActive: serviceOfferings.is_active,
+      id:             serviceOfferings.id,
+      lifterId:       serviceOfferings.lifter_id,
+      title:          serviceOfferings.title,
+      duration:       serviceOfferings.duration_minutes,
+      priceInr:       serviceOfferings.price_inr,
+      isActive:       serviceOfferings.is_active,
+      approvalStatus: serviceOfferings.approval_status,
     })
     .from(serviceOfferings)
     .where(eq(serviceOfferings.id, input.offering_id))
     .limit(1);
 
-  if (!offering || !offering.isActive) throw new BookingValidationError('offering_not_found');
+  // Not admin-approved offerings must be unbookable even if someone has the id directly
+  // (e.g. a stale link from before rejection) — not just absent from browse/search results.
+  if (!offering || !offering.isActive || offering.approvalStatus !== 'approved') {
+    throw new BookingValidationError('offering_not_found');
+  }
   if (offering.lifterId === ctx.userId) throw new BookingValidationError('cannot_book_self');
 
   const proposedTime = new Date(input.proposed_time);
@@ -501,6 +506,7 @@ export async function findAlternativeLifters(
     .where(
       and(
         eq(serviceOfferings.is_active, true),
+        eq(serviceOfferings.approval_status, 'approved'),
         ne(serviceOfferings.lifter_id, declinedLifterId),
         category ? eq(serviceOfferings.category, category as never) : undefined,
       ),

@@ -1,9 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
+import { fetchSessions, type SessionDetail, type SessionStatus } from '@/lib/sessions';
+import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
 type SessionTab = (typeof SESSION_TABS)[number];
@@ -14,34 +17,30 @@ const TAB_ROUTES: Record<SessionTab, string | null> = {
   Cancelled: null,
 };
 
-type SessionItem = { id: string; date: string; hasReview: boolean };
+// Tab → backend status filter (GET /api/sessions?status=A,B)
+const TAB_STATUSES: Record<SessionTab, SessionStatus[]> = {
+  Upcoming: ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'],
+  Completed: ['COMPLETED', 'NO_SHOW'],
+  Cancelled: ['CANCELLED', 'EXPIRED'],
+};
 
-const UPCOMING_SESSIONS: SessionItem[] = [
-  { id: '1', date: '30/12/2026', hasReview: false },
-  { id: '2', date: '28/12/2026', hasReview: false },
-  { id: '3', date: '25/12/2026', hasReview: false },
-  { id: '4', date: '22/12/2026', hasReview: false },
-  { id: '5', date: '20/12/2026', hasReview: false },
-  { id: '6', date: '18/12/2026', hasReview: false },
-  { id: '7', date: '15/12/2026', hasReview: false },
-  { id: '8', date: '12/12/2026', hasReview: false },
-  { id: '9', date: '10/12/2026', hasReview: false },
-];
-
-const COMPLETED_SESSIONS: SessionItem[] = [
-  { id: '1', date: '30/12/2026', hasReview: true },
-  { id: '2', date: '28/12/2026', hasReview: true },
-  { id: '3', date: '25/12/2026', hasReview: true },
-  { id: '4', date: '22/12/2026', hasReview: false },
-  { id: '5', date: '20/12/2026', hasReview: true },
-  { id: '6', date: '18/12/2026', hasReview: false },
-  { id: '7', date: '15/12/2026', hasReview: true },
-  { id: '8', date: '12/12/2026', hasReview: true },
-  { id: '9', date: '10/12/2026', hasReview: true },
-];
+const STATUS_LABEL: Record<SessionStatus, string> = {
+  PENDING: 'Awaiting acceptance',
+  ACCEPTED: 'Accepted',
+  SCHEDULED: 'Scheduled',
+  IN_PROGRESS: 'In progress',
+  COMPLETED: 'Completed',
+  CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
+  NO_SHOW: 'No show',
+};
 
 const SESSIONS_PER_PAGE = 9;
-const TOTAL_PAGES = 3;
+
+function formatSessionDate(iso: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
 
 function CalendarIcon() {
   return (
@@ -60,9 +59,11 @@ function PaginationArrowIcon({ direction }: { direction: 'left' | 'right' }) {
 
 function Pagination({
   currentPage,
+  totalPages,
   onPageChange,
 }: {
   currentPage: number;
+  totalPages: number;
   onPageChange: (page: number) => void;
 }) {
   return (
@@ -76,7 +77,7 @@ function Pagination({
       >
         <PaginationArrowIcon direction="left" />
       </button>
-      {Array.from({ length: TOTAL_PAGES }, (_, index) => index + 1).map((page) => (
+      {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
         <button
           key={page}
           type="button"
@@ -93,8 +94,8 @@ function Pagination({
       ))}
       <button
         type="button"
-        onClick={() => onPageChange(Math.min(TOTAL_PAGES, currentPage + 1))}
-        disabled={currentPage === TOTAL_PAGES}
+        onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+        disabled={currentPage === totalPages}
         aria-label="Next page"
         className="flex h-9 w-9 items-center justify-center rounded-lg border border-dash-card-border bg-dash-pagination-bg transition-opacity hover:opacity-90 disabled:opacity-40"
       >
@@ -105,19 +106,24 @@ function Pagination({
 }
 
 function SessionCardShell({
-  date,
+  session,
+  lifterProfile,
   children,
 }: {
-  date: string;
+  session: SessionDetail;
+  lifterProfile: LifterProfile | null;
   children: React.ReactNode;
 }) {
+  const other = session.other_party;
+  const partyLabel = other.role === 'lifter' ? 'Mentor' : 'Riser';
+
   return (
     <article className="flex flex-col rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-outfit text-lg font-medium text-auth-text">Career Strategy Session</h3>
+        <h3 className="font-outfit text-lg font-medium text-auth-text">{session.topic}</h3>
         <span className="flex shrink-0 items-center gap-1.5 font-outfit text-sm text-dash-text-quiet">
           <CalendarIcon />
-          {date}
+          {formatSessionDate(session.scheduled_at)}
         </span>
       </div>
 
@@ -125,7 +131,7 @@ function SessionCardShell({
         <span className="flex items-center gap-1.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/clock-icon.png" alt="" className="h-[13px] w-[13px] object-contain" aria-hidden />
-          60 mins
+          {STATUS_LABEL[session.status]}
         </span>
         <span className="flex items-center gap-1.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -136,23 +142,31 @@ function SessionCardShell({
 
       <div className="mt-4 h-px w-full bg-dash-card-divider" aria-hidden />
 
-      <p className="mt-4 font-outfit text-sm font-medium text-auth-text">Mentor</p>
+      <p className="mt-4 font-outfit text-sm font-medium text-auth-text">{partyLabel}</p>
       <div className="mt-3 flex items-center gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/arun-kumar-avatar.png" alt="Arun Kumar" className="h-[53px] w-[53px] shrink-0 rounded-full object-cover" />
+        {lifterProfile?.photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={lifterProfile.photo_url} alt={other.name} className="h-[53px] w-[53px] shrink-0 rounded-full object-cover" />
+        ) : (
+          <div className="flex h-[53px] w-[53px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 text-sm font-bold uppercase text-text-primary">
+            {initialsFromName(other.name)}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
-          <p className="font-outfit text-sm font-medium text-auth-text">Arun Kumar</p>
-          <p className="font-outfit text-sm text-dash-text-role">Sr. PM, Google</p>
+          <p className="truncate font-outfit text-sm font-medium capitalize text-auth-text">{other.name}</p>
+          <p className="truncate font-outfit text-sm capitalize text-dash-text-role">{other.title}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 font-outfit text-sm text-dash-text-quiet">
-          <span className="flex items-center gap-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/rating-star-icon.png" alt="" className="h-[14px] w-[14px] object-contain" aria-hidden />
-            4.8
-          </span>
-          <span className="h-4 w-px bg-dash-card-divider" aria-hidden />
-          <span>130 sessions</span>
-        </div>
+        {lifterProfile && (
+          <div className="flex shrink-0 items-center gap-2 font-outfit text-sm text-dash-text-quiet">
+            <span className="flex items-center gap-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/rating-star-icon.png" alt="" className="h-[14px] w-[14px] object-contain" aria-hidden />
+              {lifterProfile.rating ?? 'New'}
+            </span>
+            <span className="h-4 w-px bg-dash-card-divider" aria-hidden />
+            <span>{lifterProfile.session_count} sessions</span>
+          </div>
+        )}
       </div>
 
       <div className="mt-4 h-px w-full bg-dash-card-divider" aria-hidden />
@@ -162,9 +176,18 @@ function SessionCardShell({
   );
 }
 
-function UpcomingSessionCard({ date }: { date: string }) {
+// ⚠️ The card action buttons (Cancel / Join / Add Review) are display-only for now — their
+// endpoints exist (POST /api/sessions/:id/cancel, /:id/room, /:id/feedback) but the interaction
+// flows (confirm dialog, join window, review form) are the next wiring step.
+function UpcomingSessionCard({
+  session,
+  lifterProfile,
+}: {
+  session: SessionDetail;
+  lifterProfile: LifterProfile | null;
+}) {
   return (
-    <SessionCardShell date={date}>
+    <SessionCardShell session={session} lifterProfile={lifterProfile}>
       <button
         type="button"
         aria-label="Cancel session"
@@ -186,20 +209,26 @@ function UpcomingSessionCard({ date }: { date: string }) {
         />
         Join Session
       </button>
-      <button
-        type="button"
+      <Link
+        href={`/booking-confirmed?session=${session.id}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
       >
         View Details
-      </button>
+      </Link>
     </SessionCardShell>
   );
 }
 
-function CompletedSessionCard({ date, hasReview }: { date: string; hasReview: boolean }) {
+function CompletedSessionCard({
+  session,
+  lifterProfile,
+}: {
+  session: SessionDetail;
+  lifterProfile: LifterProfile | null;
+}) {
   return (
-    <SessionCardShell date={date}>
-      {hasReview && (
+    <SessionCardShell session={session} lifterProfile={lifterProfile}>
+      {session.status === 'COMPLETED' && (
         <button
           type="button"
           className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90"
@@ -219,25 +248,96 @@ function CompletedSessionCard({ date, hasReview }: { date: string; hasReview: bo
   );
 }
 
+function CancelledSessionCard({
+  session,
+  lifterProfile,
+}: {
+  session: SessionDetail;
+  lifterProfile: LifterProfile | null;
+}) {
+  return (
+    <SessionCardShell session={session} lifterProfile={lifterProfile}>
+      <button
+        type="button"
+        className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+      >
+        View Details
+      </button>
+    </SessionCardShell>
+  );
+}
+
+const EMPTY_COPY: Record<SessionTab, string> = {
+  Upcoming: 'No upcoming sessions yet — book one with a lifter.',
+  Completed: 'No completed sessions yet.',
+  Cancelled: 'No cancelled sessions.',
+};
+
 export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
   const router = useRouter();
+  const { isLoaded, isSignedIn } = useAuth();
   const [activeTab, setActiveTab] = useState<SessionTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
+  const [sessions, setSessions] = useState<SessionDetail[]>([]);
+  const [totalPages, setTotalPages] = useState(0);
+  // Mentor rating/photo aren't in the session DTO — batch-fetch each unique lifter's profile.
+  const [lifterProfiles, setLifterProfiles] = useState<Record<string, LifterProfile>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await fetchSessions(
+          { status: TAB_STATUSES[activeTab], page: currentPage, limit: SESSIONS_PER_PAGE },
+          ac.signal,
+        );
+        if (ac.signal.aborted) return;
+        setSessions(res.sessions);
+        setTotalPages(res.total_pages);
+
+        const lifterIds = [
+          ...new Set(
+            res.sessions
+              .filter((s) => s.other_party.role === 'lifter')
+              .map((s) => s.other_party.user_id),
+          ),
+        ];
+        const profiles = await Promise.all(
+          lifterIds.map((id) => fetchLifterProfile(id, ac.signal).catch(() => null)),
+        );
+        if (ac.signal.aborted) return;
+        const byId: Record<string, LifterProfile> = {};
+        for (const p of profiles) {
+          if (p) byId[p.lifter_id] = p;
+        }
+        setLifterProfiles(byId);
+      } catch {
+        if (!ac.signal.aborted) setError(true);
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, activeTab, currentPage]);
+
+  // GET /api/sessions has no keyword param — search filters the loaded page client-side.
   const filteredSessions = useMemo(() => {
-    const sessions = activeTab === 'Upcoming' ? UPCOMING_SESSIONS : activeTab === 'Completed' ? COMPLETED_SESSIONS : [];
     const query = searchQuery.trim().toLowerCase();
     if (!query) return sessions;
     return sessions.filter(
-      (session) => 'career strategy session'.includes(query) || 'arun kumar'.includes(query) || session.date.includes(query),
+      (s) =>
+        s.topic.toLowerCase().includes(query) ||
+        s.other_party.name.toLowerCase().includes(query) ||
+        formatSessionDate(s.scheduled_at).includes(query),
     );
-  }, [activeTab, searchQuery]);
-
-  const paginatedSessions = useMemo(() => {
-    const start = (currentPage - 1) * SESSIONS_PER_PAGE;
-    return filteredSessions.slice(start, start + SESSIONS_PER_PAGE);
-  }, [filteredSessions, currentPage]);
+  }, [sessions, searchQuery]);
 
   const handleTabClick = (tab: SessionTab) => {
     if (tab === activeTab) return;
@@ -248,6 +348,20 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
       setActiveTab(tab);
       setCurrentPage(1);
     }
+  };
+
+  const renderCard = (session: SessionDetail) => {
+    const profile =
+      session.other_party.role === 'lifter'
+        ? (lifterProfiles[session.other_party.user_id] ?? null)
+        : null;
+    if (activeTab === 'Upcoming') {
+      return <UpcomingSessionCard key={session.id} session={session} lifterProfile={profile} />;
+    }
+    if (activeTab === 'Completed') {
+      return <CompletedSessionCard key={session.id} session={session} lifterProfile={profile} />;
+    }
+    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
   };
 
   return (
@@ -267,10 +381,6 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
               Home
             </Link>
             <span className="mx-2">&gt;&gt;</span>
-            <Link href="/settings" className="hover:opacity-80">
-              Settings
-            </Link>
-            <span className="mx-2">&gt;&gt;</span>
             <span>My Sessions</span>
           </nav>
         </div>
@@ -278,12 +388,12 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
         <div
           role="tablist"
           aria-label="Session status"
-          className="relative mt-6 inline-flex h-[42px] w-[308px] items-center rounded-[15px] bg-black p-1.5 shadow-[inset_0_0_0_1px_rgba(153,153,153,0.3)]"
+          className="relative mt-6 inline-flex h-[42px] w-[340px] items-center rounded-[15px] bg-black p-1.5 shadow-[inset_0_0_0_1px_rgba(153,153,153,0.3)]"
         >
+          {/* Pill width = one flex-1 button (a third of the padded track), so it always aligns. */}
           <div
-            className={`brand-gradient-bg pointer-events-none absolute top-1.5 h-[30px] w-[91px] rounded-[10px] transition-[left] duration-300 ease-in-out ${
-              activeTab === 'Upcoming' ? 'left-1.5' : activeTab === 'Completed' ? 'left-[100px]' : 'left-[199px]'
-            }`}
+            className="brand-gradient-bg pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/3)] rounded-[10px] transition-transform duration-300 ease-in-out"
+            style={{ transform: `translateX(${SESSION_TABS.indexOf(activeTab) * 100}%)` }}
             aria-hidden
           />
           {SESSION_TABS.map((tab) => (
@@ -293,7 +403,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
               role="tab"
               aria-selected={activeTab === tab}
               onClick={() => handleTabClick(tab)}
-              className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
+              className={`relative z-10 flex-1 px-2 font-outfit text-sm font-medium transition-colors ${
                 activeTab === tab ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
               }`}
             >
@@ -314,36 +424,44 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
             id="session-search"
             type="search"
             value={searchQuery}
-            onChange={(event) => {
-              setSearchQuery(event.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Search here..."
             className="h-full flex-1 border-0 bg-transparent font-outfit text-[16px] text-dash-placeholder outline-none placeholder:text-dash-placeholder focus:ring-0"
           />
         </div>
 
         <div className="mt-6">
-          {activeTab === 'Cancelled' ? (
-            <div className="flex items-center justify-center rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-24">
-              <p className="font-outfit text-sm text-dash-text-quiet">Cancelled sessions will appear here.</p>
+          {!isLoaded || loading ? (
+            <div className="flex justify-center py-24">
+              <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+            </div>
+          ) : !isSignedIn ? (
+            <div className="flex justify-center py-24">
+              <p className="font-outfit text-sm text-dash-text-quiet">Sign in to view your sessions.</p>
+            </div>
+          ) : error ? (
+            <div className="flex justify-center py-24">
+              <p className="font-outfit text-sm text-dash-text-quiet">Could not load your sessions.</p>
+            </div>
+          ) : filteredSessions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-24">
+              <p className="font-outfit text-sm text-dash-text-quiet">
+                {searchQuery.trim() ? 'No sessions match your search.' : EMPTY_COPY[activeTab]}
+              </p>
+              {activeTab === 'Upcoming' && !searchQuery.trim() && (
+                <Link href="/connect-lifter" className="brand-gradient-text mt-3 font-outfit text-sm font-medium hover:opacity-80">
+                  Browse lifters →
+                </Link>
+              )}
             </div>
           ) : (
             <>
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                {paginatedSessions.map((session) =>
-                  activeTab === 'Upcoming' ? (
-                    <UpcomingSessionCard key={session.id} date={session.date} />
-                  ) : (
-                    <CompletedSessionCard key={session.id} date={session.date} hasReview={session.hasReview} />
-                  ),
-                )}
+                {filteredSessions.map(renderCard)}
               </div>
 
-              {filteredSessions.length === 0 ? (
-                <p className="py-16 text-center font-outfit text-sm text-dash-text-quiet">No sessions match your search.</p>
-              ) : (
-                <Pagination currentPage={currentPage} onPageChange={setCurrentPage} />
+              {totalPages > 1 && (
+                <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
               )}
             </>
           )}

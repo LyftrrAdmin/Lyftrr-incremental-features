@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
+import { config } from "@/config";
 import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 
@@ -61,7 +62,7 @@ export function ForgotPasswordPanel() {
         const result = await signIn.resetPassword({ password });
         if (result.status === "complete" && setActive) {
           await setActive({ session: result.createdSessionId });
-          router.push("/dashboard");
+          router.push(config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL);
           return;
         }
       }

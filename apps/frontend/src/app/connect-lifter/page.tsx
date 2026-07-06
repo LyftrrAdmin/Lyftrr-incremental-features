@@ -1,54 +1,52 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
-import Link from 'next/link';
-
-const MOCK_LIFTERS: LifterData[] = [
-  {
-    id: '1',
-    name: 'Arun Kumar',
-    role: 'Sr. PM, Google',
-    match: 94,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/arun-kumar-avatar.png',
-  },
-  {
-    id: '2',
-    name: 'Myra Smith',
-    role: 'Sr. PM, Google',
-    match: 92,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/myra-smith-avatar.png',
-  },
-  {
-    id: '3',
-    name: 'Akash Rai',
-    role: 'Sr. PM, Google',
-    match: 91,
-    bio: '8 years building consumer products at Google. Specializes in 0→1 product development and senior PM....',
-    skills: ['Product Strategy', 'Leadership'],
-    rating: 4.8,
-    sessions: 130,
-    avatar: '/images/akash-rai-avatar.png',
-  },
-];
+import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 
 const PAGE_SIZE = 9;
 
-const EXPERIENCE_OPTIONS = ['0-3 years', '3-8 years', '8-10 years', '10-15 years', '15+ Years'] as const;
+// Backend accepts ONE experience band (`experience` query param) — labels map to the real
+// EXPERIENCE_BANDS enum, and the checkbox group is single-select to match.
+const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
+  { label: '0–2 years', value: '0-2' },
+  { label: '3–5 years', value: '3-5' },
+  { label: '6–10 years', value: '6-10' },
+  { label: '10–15 years', value: '10-15' },
+  { label: '15+ years', value: '15+' },
+];
+
+// `industry` is a free-text exact match against profiles.industry — also single-select.
 const INDUSTRY_OPTIONS = ['Technology', 'Hospitality', 'Healthcare', 'Finance', 'Entertainment'] as const;
-const AVAILABILITY_OPTIONS = ['Instant', '1 week', '1 month', '2 months'] as const;
 
 const PRICE_SLIDER_MIN = 100;
 const PRICE_SLIDER_MAX = 30100;
+
+type AppliedFilters = {
+  experience?: ExperienceBand;
+  industry?: string;
+  priceMin: number;
+  priceMax: number;
+};
+
+const DEFAULT_FILTERS: AppliedFilters = { priceMin: PRICE_SLIDER_MIN, priceMax: PRICE_SLIDER_MAX };
+
+function toLifterData(l: ApiLifterCard): LifterData {
+  return {
+    id: l.lifter_id,
+    name: l.name,
+    role: l.title,
+    // match omitted — match_score is null until the matching engine ships; badge hides itself
+    bio: l.bio ?? '',
+    skills: l.expertise_tags.slice(0, 3),
+    rating: l.rating,
+    reviews: l.review_count,
+    avatar: l.photo_url ?? undefined,
+  };
+}
 
 function SearchIcon() {
   return (
@@ -160,35 +158,107 @@ function PaginationArrowIcon({ direction }: { direction: 'left' | 'right' }) {
   );
 }
 
+/** Page-number window: all pages when few, else [1 … around current … last]. */
+function pageWindow(current: number, totalPages: number): (number | 'gap')[] {
+  if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const pages = new Set<number>([1, totalPages, current - 1, current, current + 1].filter((p) => p >= 1 && p <= totalPages));
+  const sorted = [...pages].sort((a, b) => a - b);
+  const out: (number | 'gap')[] = [];
+  for (const [i, p] of sorted.entries()) {
+    if (i > 0 && p - sorted[i - 1]! > 1) out.push('gap');
+    out.push(p);
+  }
+  return out;
+}
+
 export default function ConnectLifterPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const { user } = useUser();
+  const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
+
   const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [sortLowToHigh, setSortLowToHigh] = useState(false);
   const [sortHighToLow, setSortHighToLow] = useState(true);
-  const [priceMin, setPriceMin] = useState(100);
-  const [priceMax, setPriceMax] = useState(30100);
-  const [experience, setExperience] = useState<Record<string, boolean>>({});
-  const [industry, setIndustry] = useState<Record<string, boolean>>({});
-  const [availability, setAvailability] = useState<Record<string, boolean>>({});
 
-  const gridLifters = useMemo(() => {
-    const base = [...MOCK_LIFTERS, ...MOCK_LIFTERS, ...MOCK_LIFTERS];
-    const filtered = searchQuery.trim()
-      ? base.filter(
-          (l) =>
-            l.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            l.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            l.skills.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase())),
-        )
-      : base;
+  // Draft filter state — committed to `applied` by the Apply Filters button.
+  const [priceMin, setPriceMin] = useState(PRICE_SLIDER_MIN);
+  const [priceMax, setPriceMax] = useState(PRICE_SLIDER_MAX);
+  const [experience, setExperience] = useState<ExperienceBand | null>(null);
+  const [industry, setIndustry] = useState<string | null>(null);
+  const [applied, setApplied] = useState<AppliedFilters>(DEFAULT_FILTERS);
 
-    const sorted = [...filtered];
-    if (sortHighToLow) sorted.sort((a, b) => b.rating - a.rating);
-    else if (sortLowToHigh) sorted.sort((a, b) => a.rating - b.rating);
+  const [lifters, setLifters] = useState<LifterData[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-    return sorted.slice(0, PAGE_SIZE);
-  }, [searchQuery, sortHighToLow, sortLowToHigh]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+      setCurrentPage(1);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || isLifter) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchLifters(
+          {
+            page: currentPage,
+            limit: PAGE_SIZE,
+            q: debouncedQuery || undefined,
+            experience: applied.experience,
+            industry: applied.industry,
+            price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
+            price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
+          },
+          ac.signal,
+        );
+        if (ac.signal.aborted) return;
+        setLifters(res.lifters.map(toLifterData));
+        setTotal(res.total);
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        setError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'Connect is for Risers. Your Lifter home is coming soon.'
+            : 'Could not load lifters.',
+        );
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, currentPage]);
+
+  const applyFilters = () => {
+    setApplied({
+      experience: experience ?? undefined,
+      industry: industry ?? undefined,
+      priceMin,
+      priceMax,
+    });
+    setCurrentPage(1);
+  };
+
+  // The API has no sort param (it returns rating-sorted, highest first); these checkboxes
+  // re-order the current page client-side.
+  const sortedLifters = useMemo(() => {
+    const sorted = [...lifters];
+    if (sortHighToLow) sorted.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    else if (sortLowToHigh) sorted.sort((a, b) => (a.rating ?? 0) - (b.rating ?? 0));
+    return sorted;
+  }, [lifters, sortHighToLow, sortLowToHigh]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const handleSortLowToHigh = (checked: boolean) => {
     setSortLowToHigh(checked);
@@ -226,10 +296,10 @@ export default function ConnectLifterPage() {
           aria-label="Connect tabs"
           className="relative mt-6 inline-flex h-[42px] w-[275px] items-center rounded-[15px] bg-black p-1.5 shadow-[inset_0_0_0_1px_rgba(153,153,153,0.3)]"
         >
+          {/* Pill width = one flex-1 button (half the padded track), so it always aligns. */}
           <div
-            className={`brand-gradient-bg pointer-events-none absolute top-1.5 h-[30px] w-[128px] rounded-[10px] transition-[left] duration-300 ease-in-out ${
-              activeTab === 'lifters' ? 'left-1.5' : 'left-[137px]'
-            }`}
+            className="brand-gradient-bg pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/2)] rounded-[10px] transition-transform duration-300 ease-in-out"
+            style={{ transform: `translateX(${activeTab === 'lifters' ? 0 : 100}%)` }}
             aria-hidden
           />
           <button
@@ -262,7 +332,7 @@ export default function ConnectLifterPage() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search risers or lifters..."
+            placeholder="Search by name, role, company or skill..."
             className="h-full flex-1 border-0 bg-transparent font-outfit text-[16px] text-dash-placeholder outline-none placeholder:text-dash-placeholder focus:ring-0"
           />
         </div>
@@ -301,10 +371,10 @@ export default function ConnectLifterPage() {
             <div className="mt-3 flex flex-col">
               {EXPERIENCE_OPTIONS.map((opt) => (
                 <FilterCheckbox
-                  key={opt}
-                  label={opt}
-                  checked={!!experience[opt]}
-                  onChange={(checked) => setExperience((prev) => ({ ...prev, [opt]: checked }))}
+                  key={opt.value}
+                  label={opt.label}
+                  checked={experience === opt.value}
+                  onChange={(checked) => setExperience(checked ? opt.value : null)}
                 />
               ))}
             </div>
@@ -319,30 +389,15 @@ export default function ConnectLifterPage() {
                 <FilterCheckbox
                   key={opt}
                   label={opt}
-                  checked={!!industry[opt]}
-                  onChange={(checked) => setIndustry((prev) => ({ ...prev, [opt]: checked }))}
-                />
-              ))}
-            </div>
-
-            <div className="my-5">
-              <FilterDivider />
-            </div>
-
-            <h3 className="font-urbanist text-[16px] font-semibold text-white">Availability</h3>
-            <div className="mt-3 flex flex-col">
-              {AVAILABILITY_OPTIONS.map((opt) => (
-                <FilterCheckbox
-                  key={opt}
-                  label={opt}
-                  checked={!!availability[opt]}
-                  onChange={(checked) => setAvailability((prev) => ({ ...prev, [opt]: checked }))}
+                  checked={industry === opt}
+                  onChange={(checked) => setIndustry(checked ? opt : null)}
                 />
               ))}
             </div>
 
             <button
               type="button"
+              onClick={applyFilters}
               className="mt-6 flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
             >
               Apply Filters
@@ -357,51 +412,84 @@ export default function ConnectLifterPage() {
                   Mentors matched to your career stage, skills and goals
                 </p>
 
-                <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                  {gridLifters.map((lifter, index) => (
-                    <LifterCard
-                      key={`${lifter.id}-${index}`}
-                      lifter={lifter}
-                      viewProfileHref="/lifter-details"
-                      bookSessionHref="/settings"
-                    />
-                  ))}
-                </div>
+                {!isLoaded || loading ? (
+                  <div className="flex justify-center py-24">
+                    <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+                  </div>
+                ) : !isSignedIn ? (
+                  <div className="flex justify-center py-24">
+                    <p className="font-outfit text-sm text-dash-text-quiet">Sign in to browse lifters.</p>
+                  </div>
+                ) : isLifter || error ? (
+                  <div className="flex justify-center py-24">
+                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
+                      {isLifter ? 'Connect is for Risers. Your Lifter home is coming soon.' : error}
+                    </p>
+                  </div>
+                ) : sortedLifters.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-24">
+                    <p className="font-outfit text-lg font-medium text-auth-text">No lifters found</p>
+                    <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
+                      Try adjusting your search or filters.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                      {sortedLifters.map((lifter) => (
+                        <LifterCard
+                          key={lifter.id}
+                          lifter={lifter}
+                          viewProfileHref={`/lifter/${lifter.id}`}
+                          bookSessionHref={`/book-session?lifter=${lifter.id}`}
+                        />
+                      ))}
+                    </div>
 
-                <nav className="mt-10 flex items-center justify-center gap-2" aria-label="Pagination">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
-                    aria-label="Previous page"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-dash-card-border bg-dash-pagination-bg transition-opacity hover:opacity-90 disabled:opacity-40"
-                  >
-                    <PaginationArrowIcon direction="left" />
-                  </button>
-                  {[1, 2, 3].map((page) => (
-                    <button
-                      key={page}
-                      type="button"
-                      onClick={() => setCurrentPage(page)}
-                      className={`flex h-9 w-9 items-center justify-center rounded-lg font-outfit text-sm font-medium transition-opacity hover:opacity-90 ${
-                        currentPage === page
-                          ? 'brand-gradient-bg text-white'
-                          : 'border border-dash-card-border bg-dash-pagination-bg text-dash-tab-inactive-text'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                  <span className="px-1 text-dash-tab-inactive-text">…</span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((p) => p + 1)}
-                    aria-label="Next page"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-dash-card-border bg-dash-pagination-bg transition-opacity hover:opacity-90"
-                  >
-                    <PaginationArrowIcon direction="right" />
-                  </button>
-                </nav>
+                    {totalPages > 1 && (
+                      <nav className="mt-10 flex items-center justify-center gap-2" aria-label="Pagination">
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          disabled={currentPage === 1}
+                          aria-label="Previous page"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-dash-card-border bg-dash-pagination-bg transition-opacity hover:opacity-90 disabled:opacity-40"
+                        >
+                          <PaginationArrowIcon direction="left" />
+                        </button>
+                        {pageWindow(currentPage, totalPages).map((page, i) =>
+                          page === 'gap' ? (
+                            <span key={`gap-${i}`} className="px-1 text-dash-tab-inactive-text">
+                              …
+                            </span>
+                          ) : (
+                            <button
+                              key={page}
+                              type="button"
+                              onClick={() => setCurrentPage(page)}
+                              className={`flex h-9 w-9 items-center justify-center rounded-lg font-outfit text-sm font-medium transition-opacity hover:opacity-90 ${
+                                currentPage === page
+                                  ? 'brand-gradient-bg text-white'
+                                  : 'border border-dash-card-border bg-dash-pagination-bg text-dash-tab-inactive-text'
+                              }`}
+                            >
+                              {page}
+                            </button>
+                          ),
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                          disabled={currentPage === totalPages}
+                          aria-label="Next page"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-dash-card-border bg-dash-pagination-bg transition-opacity hover:opacity-90 disabled:opacity-40"
+                        >
+                          <PaginationArrowIcon direction="right" />
+                        </button>
+                      </nav>
+                    )}
+                  </>
+                )}
               </>
             ) : (
               <div className="flex flex-col items-center justify-center rounded-[20px] border border-dash-card-border bg-dash-card-bg py-24">
