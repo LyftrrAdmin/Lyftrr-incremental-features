@@ -15,10 +15,11 @@ export function AuthRedirectGuard() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const onboardingComplete = user?.publicMetadata?.onboardingComplete;
-    if (sessionStorage.getItem('lyftrr_pending_plan')) {
+    const isAdmin = user?.publicMetadata?.isAdmin;
+    if (isAdmin !== true && sessionStorage.getItem('lyftrr_pending_plan')) {
       router.replace('/#pricing');
     } else {
-      router.replace(getPostAuthRedirect(onboardingComplete));
+      router.replace(getPostAuthRedirect(onboardingComplete, isAdmin));
     }
   }, [isLoaded, isSignedIn, user, router]);
 

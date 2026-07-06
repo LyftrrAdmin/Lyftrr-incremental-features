@@ -7,7 +7,14 @@ import { AdminNav } from '@/components/admin/AdminNav';
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const user = await currentUser();
 
-  if (!user || (user.privateMetadata as { role?: string })?.role !== 'admin') {
+  // Two admin conventions coexist (see CLAUDE.md "Admin Routing Invariant"):
+  // publicMetadata.isAdmin (current, DB-synced, readable client-side too) and the
+  // legacy privateMetadata.role — either one qualifies.
+  const isAdmin =
+    (user?.publicMetadata as { isAdmin?: boolean } | undefined)?.isAdmin === true ||
+    (user?.privateMetadata as { role?: string } | undefined)?.role === 'admin';
+
+  if (!user || !isAdmin) {
     redirect('/');
   }
 

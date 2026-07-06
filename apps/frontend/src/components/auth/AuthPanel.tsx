@@ -92,7 +92,8 @@ export function AuthPanel() {
         // there for new users avoids that redundant round trip entirely.
         const clerkUser = (globalThis as { Clerk?: { user?: { publicMetadata?: Record<string, unknown> } } }).Clerk?.user;
         const onboardingComplete = clerkUser?.publicMetadata?.onboardingComplete;
-        router.push(getPostAuthRedirect(onboardingComplete));
+        const isAdmin = clerkUser?.publicMetadata?.isAdmin;
+        router.push(getPostAuthRedirect(onboardingComplete, isAdmin));
         return;
       }
       if (result.status === "needs_second_factor") {
