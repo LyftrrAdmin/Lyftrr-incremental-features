@@ -5,6 +5,7 @@ import { useUser, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { getPostAuthRedirect } from '@/lib/auth-redirect';
 
 export function NavAuthSection() {
   const { isLoaded, isSignedIn, user } = useUser();
@@ -82,7 +83,7 @@ export function NavAuthSection() {
           {/* Menu items */}
           <div className="py-1">
             <button
-              onClick={() => { setOpen(false); router.push(onboardingComplete ? '/dashboard' : '/onboarding'); }}
+              onClick={() => { setOpen(false); router.push(getPostAuthRedirect(onboardingComplete)); }}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--color-text-secondary)] hover:text-white hover:bg-white/5 transition-colors text-left"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

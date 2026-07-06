@@ -239,7 +239,7 @@ export default function LifterVerificationPage() {
 
             {/* CTA */}
             <button
-              onClick={() => router.push('/dashboard')}
+              onClick={() => router.push(config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL)}
               className="w-full bg-amber-500 text-zinc-950 font-bold py-4 rounded-xl text-base hover:opacity-90 active:scale-[0.99] transition-all shadow-[0_0_30px_rgba(245,158,11,0.25)] flex items-center justify-center gap-2"
             >
               Go to Dashboard

@@ -4,6 +4,7 @@
 import { useUser } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { getPostAuthRedirect } from "@/lib/auth-redirect";
 
 // Redirect already-authenticated users away from the auth page.
 // Runs client-side to keep the auth page as a public Server Component.
@@ -17,7 +18,7 @@ export function AuthRedirectGuard() {
     if (sessionStorage.getItem('lyftrr_pending_plan')) {
       router.replace('/#pricing');
     } else {
-      router.replace(onboardingComplete ? "/dashboard" : "/onboarding");
+      router.replace(getPostAuthRedirect(onboardingComplete));
     }
   }, [isLoaded, isSignedIn, user, router]);
 

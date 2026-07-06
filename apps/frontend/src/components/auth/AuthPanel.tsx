@@ -7,6 +7,7 @@ import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
+import { getPostAuthRedirect } from "@/lib/auth-redirect";
 import type { PlanTier } from "@lyftrr/types";
 
 type InputTab = "phone" | "email";
@@ -85,13 +86,13 @@ export function AuthPanel() {
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
         // Route directly based on onboarding status instead of always going through
-        // /dashboard — that route's proxy guard makes a live Clerk Backend API call
-        // (see proxy.ts) to double-check onboarding status for anyone not yet onboarded,
-        // then bounces them back out to /onboarding. Skipping straight there for new
-        // users avoids that redundant round trip entirely.
+        // the post-sign-in URL — that route's proxy guard makes a live Clerk Backend
+        // API call (see proxy.ts) to double-check onboarding status for anyone not yet
+        // onboarded, then bounces them back out to /onboarding. Skipping straight
+        // there for new users avoids that redundant round trip entirely.
         const clerkUser = (globalThis as { Clerk?: { user?: { publicMetadata?: Record<string, unknown> } } }).Clerk?.user;
         const onboardingComplete = clerkUser?.publicMetadata?.onboardingComplete;
-        router.push(onboardingComplete ? "/dashboard" : "/onboarding");
+        router.push(getPostAuthRedirect(onboardingComplete));
         return;
       }
       if (result.status === "needs_second_factor") {
