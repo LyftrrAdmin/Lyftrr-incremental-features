@@ -1,4 +1,17 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+
+// bookSession now creates a Razorpay order as part of booking. Stub it so these
+// DB-level tests don't need Razorpay credentials. We deliberately do NOT insert a
+// session_payments row, so booked sessions stay visible in listSessions (the
+// payment-visibility gate only hides sessions that have a `created` payment row).
+vi.mock('../../services/session-payment', () => ({
+  createSessionOrder: vi.fn(async (sessionId: string) => ({
+    orderId: `order_test_${sessionId}`,
+    amount: 100_000,
+    currency: 'INR',
+    sessionPaymentId: '00000000-0000-0000-0000-000000000000',
+  })),
+}));
 import {
   bookSession,
   listSessions,

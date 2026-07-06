@@ -25,3 +25,4 @@ export * from './trajectory-refinement-log';
 export * from './in-app-notifications';
 export * from './promo-codes';
 export * from './user-settings';
+export * from './session-payments';

@@ -134,6 +134,34 @@
       "when": 1779999000000,
       "tag": "0017_session_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1779999200000,
+      "tag": "0018_razorpayx_lifter_payouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1779999300000,
+      "tag": "0019_payout_reversed_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1781100000000,
+      "tag": "0020_register_profile_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1781200000000,
+      "tag": "0021_skills_verified_flag",
+      "breakpoints": true
     }
   ]
 }

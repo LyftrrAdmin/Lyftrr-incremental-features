@@ -58,7 +58,7 @@
   --radius-md:   8px;
   --radius-lg:   12px;
   --radius-card: 16px;
-  --radius-full: 9999px;
+  --radius-full: 50%;
 
   /* Auth page — no rgba() here; semi-transparent bg values live as arbitrary classes in components */
   --color-auth-bg:          #080A0B;
@@ -197,6 +197,11 @@ body {
   font-family: var(--font-body);
 }
 
+input::placeholder {
+  color: var(--color-auth-placeholder);
+  opacity: 1;
+}
+
 /* ─── Animation keyframes ────────────────────────────────────────────────────── */
 
 @keyframes fade-in-up {
@@ -314,4 +319,28 @@ body {
     var(--color-accent-cyan) 60%
   );
   animation: shimmer-sweep 2.8s ease-in-out infinite;
+}
+
+/* Timeline range slider thumb */
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #16F3A2;
+  border: 2px solid #080A0B;
+  cursor: pointer;
+  margin-top: -7px;
+}
+input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #16F3A2;
+  border: 2px solid #080A0B;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
 }

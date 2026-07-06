@@ -11,10 +11,18 @@ import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
+import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { hmsWebhookRouter } from './routes/webhooks/hms';
+import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
+import { sessionsRouter } from './routes/sessions';
+import { lifterRouter } from './routes/lifter';
+import { adminDisputesRouter } from './routes/admin/disputes';
+import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
+import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
+import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
@@ -32,7 +40,6 @@ import { skillsRouter } from './routes/skills';
 import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
-import { sessionsRouter } from './routes/sessions';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
@@ -61,6 +68,11 @@ app.use(
   '/api/webhooks/razorpay',
   express.raw({ type: 'application/json' }),
   razorpayWebhookRouter,
+);
+app.use(
+  '/api/webhooks/razorpayx',
+  express.raw({ type: 'application/json' }),
+  razorpayx_webhookRouter,
 );
 app.use(
   '/api/webhooks/100ms',
@@ -94,6 +106,7 @@ app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
+app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/status', statusRouter);
@@ -107,6 +120,8 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
 app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/lifter', lifterRouter);
+app.use('/api/admin/disputes', adminDisputesRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -153,10 +168,24 @@ async function bootstrap() {
   }
 
   try {
+    startEscrowReleaseWorker();
+    console.log('[lyftrr-api] escrow release worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] escrow release worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
-      queues: [new BullMQAdapter(getTrajectoryQueue())],
+      queues: [
+        new BullMQAdapter(getTrajectoryQueue()),
+        new BullMQAdapter(getEscrowReleaseQueue()),
+        new BullMQAdapter(getSkillPromotionsQueue()),
+      ],
       serverAdapter: bullBoardAdapter,
     });
     const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';

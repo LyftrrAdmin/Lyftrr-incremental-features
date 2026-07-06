@@ -1,144 +1,100 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-// eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
-import { SKILLS } from '@lyftrr/constants';
-import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const MIN_SKILLS = 3;
-const MAX_SKILLS = 15;
+const AVATAR_COLORS = ['#f97316', '#ec4899', '#3b82f6', '#10b981', '#f59e0b'];
 
-type SkillSource = 'linkedin' | 'resume' | 'manual';
-interface SelectedSkill { key: string; source: SkillSource }
+const INDUSTRIES = [
+  'Technology / IT',
+  'Finance & Banking',
+  'Healthcare & Pharma',
+  'Education',
+  'Marketing & Media',
+  'Consulting',
+  'Manufacturing',
+  'E-commerce & Retail',
+  'Real Estate',
+  'Government & Public Sector',
+  'Other',
+] as const;
 
-const SOURCE_COLORS: Record<SkillSource, string> = {
-  linkedin: 'bg-green-500/15 border-green-500/60 text-green-400',
-  resume:   'bg-purple-500/15 border-purple-500/60 text-purple-400',
-  manual:   'bg-accent-cyan/15 border-accent-cyan/60 text-accent-cyan',
-};
+const SPECIALISATIONS = [
+  'Software Engineering',
+  'Product Management',
+  'Data Science & Analytics',
+  'Design (UX/UI)',
+  'Sales & Business Development',
+  'Marketing',
+  'Finance & Accounting',
+  'Operations',
+  'Human Resources',
+  'Legal',
+  'Other',
+] as const;
+
+const TARGET_ROLES = [
+  'Individual Contributor',
+  'Team Lead / Manager',
+  'Senior Manager / Director',
+  'VP / C-Suite',
+  'Founder / Entrepreneur',
+  "I'm still exploring",
+] as const;
+
+const C = {
+  subtitle:    '#A9A5A5',
+  label:       '#A9A5A5',
+  inputBg:     'rgba(18,23,30,0.5)',
+  inputBorder: '#3A3A3D',
+  placeholder: '#5B5B5B',
+} as const;
 
 export default function RiserStep2Page() {
   const { store, userId } = useHydrateOnboardingStore();
-  const { getToken } = useAuth();
   const router = useRouter();
+
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
     store ? () => store.getState() : EMPTY_STATE_FN,
     EMPTY_STATE_FN,
   );
 
-  const skillsFromResume = Boolean(state.riserData?.skills_from_resume);
-  const riserSkillKeys =
-    (state.riserData?.skills as string[] | undefined)
-    ?? (state.riserData?.current_skills as string[] | undefined)
-    ?? [];
-
-  const [skills, setSkills] = useState<SelectedSkill[]>(
-    riserSkillKeys.map((k) => ({
-      key: k,
-      source: (skillsFromResume ? 'resume' : 'linkedin') as SkillSource,
-    })),
-  );
-  const [industry, setIndustry] = useState<string>((state.riserData?.industry as string) ?? '');
-  const [fn, setFn] = useState<string>((state.riserData?.professional_function as string) ?? '');
-
-  // Sync when resume data is saved on step-1 or store rehydrates
-  useEffect(() => {
-    const keys =
-      (state.riserData?.skills as string[] | undefined)
-      ?? (state.riserData?.current_skills as string[] | undefined);
-    if (!keys?.length) return;
-
-    const fromResume = Boolean(state.riserData?.skills_from_resume);
-    setSkills((prev) => {
-      const existing = new Set(prev.map((s) => s.key));
-      const merged = [...prev];
-      for (const key of keys) {
-        if (!existing.has(key)) {
-          merged.push({ key, source: fromResume ? 'resume' : 'linkedin' });
-        }
-      }
-      return merged;
-    });
-  }, [state.riserData?.skills, state.riserData?.current_skills, state.riserData?.skills_from_resume]);
+  const [industry, setIndustry] = useState((state.riserData?.industry as string) ?? '');
+  const [specialisation, setSpecialisation] = useState((state.riserData?.professional_function as string) ?? '');
+  const [careerAspiration, setCareerAspiration] = useState((state.riserData?.career_ambition as string) ?? '');
+  const [targetRole, setTargetRole] = useState((state.riserData?.target_role as string) ?? '');
+  const [timeline, setTimeline] = useState<number>(() => {
+    const stored = state.riserData?.target_timeline as string | undefined;
+    const parsed = stored ? parseInt(stored) : NaN;
+    return Number.isFinite(parsed) ? parsed : 3;
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    const nextIndustry = state.riserData?.industry as string | undefined;
-    if (nextIndustry) setIndustry(nextIndustry);
-    const nextFn = state.riserData?.professional_function as string | undefined;
-    if (nextFn) setFn(nextFn);
-  }, [state.riserData?.industry, state.riserData?.professional_function]);
-  const [search, setSearch] = useState('');
-  const [searchResults, setSearchResults] = useState<{ key: string; name: string; label: string }[]>([]);
-  const [loadingSkills, setLoadingSkills] = useState(false);
-  
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const trimmed = search.trim();
-    if (trimmed.length < 2) {
-      setSearchResults([]);
-      return;
-    }
+    if (state.riserData?.industry && !industry) setIndustry(state.riserData.industry as string);
+    if (state.riserData?.professional_function && !specialisation) setSpecialisation(state.riserData.professional_function as string);
+    if (state.riserData?.career_ambition && !careerAspiration) setCareerAspiration(state.riserData.career_ambition as string);
+    if (state.riserData?.target_role && !targetRole) setTargetRole(state.riserData.target_role as string);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.riserData]);
 
-    const timer = setTimeout(async () => {
-      try {
-        setLoadingSkills(true);
-
-        const token = await getToken();
-        if (!token) return;
-
-        const res = await fetch(
-          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(trimmed)}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-
-        if (!res.ok) return;
-
-        const data = await res.json();
-        setSearchResults(data.results || []);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoadingSkills(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [search, getToken]);
-
-  
-
-  function toggleSkill(key: string, source: SkillSource = 'manual') {
-    let added = false;
-    setSkills((prev) => {
-      if (prev.find((s) => s.key === key)) return prev.filter((s) => s.key !== key);
-      if (prev.length >= MAX_SKILLS) return prev;
-      added = true;
-      return [...prev, { key, source }];
-    });
-    if (added) {
-      setSearch('');
-      setSearchResults([]);
-    }
-  }
-
-  function handleContinue() {
-    if (!store || !userId || skills.length < MIN_SKILLS) return;
-    const skillKeys = skills.map((s) => s.key);
+  function handleProceed() {
+    if (!store || !userId || isSubmitting) return;
+    setIsSubmitting(true);
     store.updateRiserData({
-      skills: skillKeys,
-      current_skills: skillKeys,
-      industry,
-      professional_function: fn,
+      industry: industry || undefined,
+      professional_function: specialisation || undefined,
+      career_ambition: careerAspiration.trim() || undefined,
+      target_role: targetRole || undefined,
+      target_timeline: `${timeline} years`,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 2, {
       ...store.getState().riserData,
@@ -149,234 +105,199 @@ export default function RiserStep2Page() {
 
   if (!store || !userId) return null;
 
-  const canContinue = skills.length >= MIN_SKILLS && !!industry;
-  const pct = Math.min(100, Math.round((skills.length / MAX_SKILLS) * 100));
-
   return (
-    <div className="flex-1 flex bg-zinc-950">
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-h-0">
+    <div className="fixed inset-0 z-50 bg-auth-bg flex flex-col p-4 sm:p-6 lg:p-8 2xl:p-10">
 
-        {/* Progress header */}
-        <div className="border-b border-zinc-900 bg-zinc-950 px-10 py-4">
-          <div className="flex items-center gap-0 max-w-2xl mx-auto w-full">
-            {[
-              { num: 1, label: 'Role', done: true, active: false },
-              { num: 2, label: 'Skills', done: false, active: true },
-              { num: 3, label: 'Review', done: false, active: false },
-            ].map((step, i) => (
-              <div key={step.num} className="flex items-center gap-0">
-                <div className="flex items-center gap-2">
-                  <div className={[
-                    'w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold transition-colors',
-                    step.done ? 'bg-accent-cyan text-zinc-950' : step.active ? 'bg-accent-cyan text-zinc-950' : 'bg-zinc-900 text-zinc-600',
-                  ].join(' ')}>
-                    {step.done ? '✓' : step.num}
-                  </div>
-                  <span className={['text-sm font-medium', (step.active || step.done) ? 'text-white' : 'text-zinc-600'].join(' ')}>
-                    {step.label}
-                  </span>
-                </div>
-                {i < 2 && <div className={['mx-4 h-px w-12', step.done ? 'bg-accent-cyan/50' : 'bg-zinc-800'].join(' ')} />}
+      {/* Ambient glows */}
+      <div className="absolute bottom-0 left-0 size-[511px] bg-auth-glow-teal blur-[200px] rounded-full pointer-events-none" />
+      <div className="absolute bottom-0 right-0 size-[511px] bg-auth-glow-teal blur-[200px] rounded-full pointer-events-none" />
+      <div className="absolute top-16 right-20 size-[363px] bg-auth-glow-navy blur-[200px] rounded-full pointer-events-none" />
+
+      {/* Card row */}
+      <div className="flex flex-1 w-full gap-4 lg:gap-6 xl:gap-8 2xl:gap-[49px] relative z-10 max-w-[1360px] mx-auto min-h-0">
+
+        {/* Left brand panel */}
+        <div className="hidden lg:flex flex-[689_0_0] max-w-[689px] flex-col justify-between relative overflow-hidden bg-[rgba(18,23,30,0.5)] border border-auth-border backdrop-blur-[6px] rounded-[40px] px-8 py-10 xl:px-10 xl:py-16 2xl:px-14 2xl:py-24">
+          <div className="absolute inset-0 bg-[url(/lyftrr-bg-1.png)] bg-cover bg-center rounded-[40px] pointer-events-none" />
+          <div className="absolute inset-0 bg-[linear-gradient(270deg,rgba(8,10,11,0)_0%,var(--color-auth-bg)_100%)] rounded-[40px] pointer-events-none" />
+
+          <div className="relative z-10">
+            <p className="font-outfit font-normal text-xl xl:text-2xl 2xl:text-[30px] leading-tight text-auth-text">Welcome to</p>
+            <p className="font-outfit font-bold text-xl xl:text-2xl 2xl:text-[30px] leading-tight brand-gradient-text">Lyftrr</p>
+          </div>
+
+          <div className="relative z-10 flex flex-col gap-5 xl:gap-6 2xl:gap-7">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-brand-green">★</span>
+                <span className="font-outfit font-normal text-sm xl:text-[16px] text-auth-text">Trustpilot</span>
               </div>
-            ))}
+              <div className="flex items-center gap-3 mb-1">
+                <span className="font-outfit font-normal text-3xl xl:text-[40px] leading-none text-auth-text">4.8</span>
+                <div className="flex gap-0.5">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <span key={i} className="text-brand-green">★</span>
+                  ))}
+                </div>
+              </div>
+              <p className="font-outfit font-normal text-sm xl:text-[16px] text-auth-muted">1,250+ reviews</p>
+            </div>
+            <div>
+              <p className="font-outfit font-semibold text-xl xl:text-2xl 2xl:text-[30px] leading-snug text-auth-text">
+                Trusted by thousands of users
+              </p>
+              <p className="font-outfit font-normal text-sm xl:text-[16px] leading-relaxed text-auth-dim mt-2">
+                Join a community that&apos;s already building better careers, together
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-3 h-[54px] xl:h-[62px] bg-[linear-gradient(180deg,rgba(234,234,234,0.15)_0%,rgba(234,234,234,0.25)_100%)] backdrop-blur-sm rounded-2xl px-5 xl:pl-7 xl:pr-5 w-fit">
+              <div className="flex">
+                {AVATAR_COLORS.map((color, i) => (
+                  <div key={i} className="size-7 xl:size-[34px] rounded-full border-[1.41px] border-auth-avatar-ring shrink-0"
+                    style={{ background: color, marginLeft: i === 0 ? 0 : -8 }} />
+                ))}
+              </div>
+              <div>
+                <p className="font-outfit text-sm font-bold text-white leading-5 m-0">20K+</p>
+                <p className="font-outfit text-xs font-normal text-auth-faint leading-4 m-0">Users</p>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto">
-          <div className="px-10 py-8 max-w-2xl w-full mx-auto">
-            <div className="mb-8">
-              <h1 className="text-2xl font-bold text-white mb-1">Skills & industry</h1>
-              <p className="text-sm text-zinc-400">Select the skills you actively use — these drive trajectory accuracy and Lifter matching.</p>
+        {/* Right card */}
+        <div className="flex flex-[622_0_0] max-w-[622px] flex-col bg-[rgba(18,23,30,0.2)] border border-auth-border backdrop-blur-[6px] rounded-[40px] min-w-0 overflow-hidden">
+          <div className="flex flex-col flex-1 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[72px]">
+
+            {/* Logo */}
+            <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start mb-6 xl:mb-8" />
+
+            {/* 5-segment progress bar — step 3 of 5 (4 active) */}
+            <div className="flex gap-2 mb-8" role="progressbar" aria-valuenow={3} aria-valuemax={5}>
+              {[1, 2, 3, 4, 5].map(i => (
+                <div key={i} className={`h-[3px] flex-1 rounded-[1px] ${i <= 4 ? 'brand-gradient-bg' : 'bg-elevated'}`} />
+              ))}
             </div>
 
-            <div className="flex flex-col gap-6">
-              {/* Selected skills */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                    Selected Skills * ({MIN_SKILLS}–{MAX_SKILLS})
-                  </label>
-                  <span className={['text-xs font-semibold', skills.length >= MIN_SKILLS ? 'text-accent-cyan' : 'text-zinc-600'].join(' ')}>
-                    {skills.length} / {MAX_SKILLS}
-                  </span>
-                </div>
-                {/* Progress bar */}
-                <div className="h-1 bg-zinc-900 rounded-sm">
-                  <div className="h-full bg-accent-cyan rounded-sm transition-all" style={{ width: `${pct}%` }} />
-                </div>
-                {skills.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 mt-1">
-                    {skills.map((s) => (
-                      <button
-                        key={s.key}
-                        type="button"
-                        onClick={() => toggleSkill(s.key)}
-                        className={`px-3 py-1 rounded-lg border text-xs font-medium transition-colors ${SOURCE_COLORS[s.source]}`}
-                      >
-                        {SKILLS[s.key]?.label ?? s.key} ×
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-zinc-600 mt-1">No skills selected yet — pick from below or search.</p>
-                )}
-                <div className="flex gap-3 text-[11px] text-zinc-600 mt-0.5">
-                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-green-500 inline-block" /> LinkedIn</span>
-                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-purple-500 inline-block" /> Resume</span>
-                  <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-sm bg-accent-cyan inline-block" /> Manual</span>
-                </div>
-              </div>
+            {/* Heading */}
+            <h1 className="font-outfit font-medium text-3xl xl:text-[36px] leading-tight text-white m-0 mb-2">
+              What&apos;s Next?
+            </h1>
+            <p className="font-urbanist font-normal text-[16px] leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
+              We will create a personalised path to get you there
+            </p>
 
-              {/* Search */}
-              <div className="relative">
-                <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
-                </svg>
-                <input
-                  ref={inputRef}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search skills..."
-                  className="w-full bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg pl-10 pr-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
-                />
-                {search.trim().length > 0 && search.trim().length < 2 && (
-                  <p className="text-xs text-zinc-600 mt-2">
-                    Type atleast 2 letters to search...
-                  </p>
-                )}
-              </div>
-
-              {/* Skill chips */}
-              <div className="flex flex-wrap gap-2">
-  {loadingSkills ? (
-    <p className="text-xs text-zinc-500">Searching...</p>
-  ) : (
-    searchResults.map((skill) => {
-      const sel = skills.find((s) => s.key === skill.key);
-      const isDisabled = !sel && skills.length >= MAX_SKILLS;
-
-      return (
-        <button
-          key={skill.key}
-          type="button"
-          disabled={isDisabled}
-          onClick={() => toggleSkill(skill.key)}
-          className={[
-            'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all disabled:opacity-30',
-            sel
-              ? `${SOURCE_COLORS[sel.source]} shadow-[0_0_8px_rgba(78,205,196,0.2)]`
-              : 'border-zinc-800 text-zinc-400 bg-base hover:border-accent-cyan/40 hover:text-white',
-          ].join(' ')}
-        >
-          {skill.label}
-        </button>
-      );
-    })
-  )}
-</div>
-
-              {/* Industry */}
+            {/* Industry + Specialisation — 2 col */}
+            <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Industry *</label>
-                <div className="flex gap-3">
-                  <input
+                <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Industry</label>
+                <div className="relative">
+                  <select
                     value={industry}
-                    onChange={(e) => setIndustry(e.target.value)}
-                    placeholder="Technology / IT Services"
-                    className="flex-1 bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
-                  />
-                  <label className="flex items-center gap-2 text-sm text-zinc-500 whitespace-nowrap cursor-pointer">
-                    <input type="checkbox" className="accent-accent-cyan" />
-                    Open to Multiple
-                  </label>
+                    onChange={e => setIndustry(e.target.value)}
+                    className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
+                    style={{ background: C.inputBg, borderColor: C.inputBorder, color: industry ? '#fff' : C.placeholder }}
+                  >
+                    <option value="" disabled style={{ color: C.placeholder }}>Select</option>
+                    {INDUSTRIES.map(o => (
+                      <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
+                    <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
               </div>
-
-              {/* Function */}
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Function</label>
-                  <span className="text-xs text-zinc-600">Optional</span>
+                <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Specialisation</label>
+                <div className="relative">
+                  <select
+                    value={specialisation}
+                    onChange={e => setSpecialisation(e.target.value)}
+                    className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
+                    style={{ background: C.inputBg, borderColor: C.inputBorder, color: specialisation ? '#fff' : C.placeholder }}
+                  >
+                    <option value="" disabled style={{ color: C.placeholder }}>Select</option>
+                    {SPECIALISATIONS.map(o => (
+                      <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
+                    ))}
+                  </select>
+                  <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
+                    <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
-                <input
-                  value={fn}
-                  onChange={(e) => setFn(e.target.value)}
-                  placeholder="Engineering"
-                  className="bg-base border border-zinc-800 focus:border-accent-cyan rounded-lg px-4 py-3 text-white text-sm outline-none transition-colors placeholder:text-zinc-600"
-                />
               </div>
             </div>
+
+            {/* Career Aspiration */}
+            <div className="flex flex-col gap-1.5 mb-4">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Career Aspiration</label>
+              <textarea
+                value={careerAspiration}
+                onChange={e => setCareerAspiration(e.target.value)}
+                placeholder="e.g. I want to become a Senior Product Designer and lead impactful products"
+                rows={4}
+                className="rounded-xl border px-4 py-3 font-urbanist text-[16px] text-white outline-none transition-colors resize-none"
+                style={{ background: C.inputBg, borderColor: C.inputBorder }}
+              />
+            </div>
+
+            {/* Target Role (optional) */}
+            <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Target Role (optional)</label>
+              <div className="relative">
+                <select
+                  value={targetRole}
+                  onChange={e => setTargetRole(e.target.value)}
+                  className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
+                  style={{ background: C.inputBg, borderColor: C.inputBorder, color: targetRole ? '#fff' : C.placeholder }}
+                >
+                  <option value="" style={{ color: C.placeholder }}>Select</option>
+                  {TARGET_ROLES.map(o => (
+                    <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
+                  ))}
+                </select>
+                <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
+                  <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Timeline slider */}
+            <div className="flex flex-col gap-3 mb-6 xl:mb-8">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Timeline</label>
+              <div className="relative flex flex-col gap-2">
+                <input
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={timeline}
+                  onChange={e => setTimeline(Number(e.target.value))}
+                  className="w-full h-[4px] rounded-[2px] appearance-none cursor-pointer"
+                  style={{
+                    background: `linear-gradient(to right, #16F3A2 0%, #0B9BC1 ${((timeline - 1) / 9) * 100}%, #2c2c2e ${((timeline - 1) / 9) * 100}%, #2c2c2e 100%)`,
+                  }}
+                />
+                <div className="flex justify-end">
+                  <span className="font-outfit font-medium text-sm text-white">{timeline} {timeline === 1 ? 'year' : 'years'}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Proceed to Review */}
+            <button
+              onClick={handleProceed}
+              disabled={isSubmitting}
+              className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 bg-auth-btn"
+            >
+              {isSubmitting ? 'Saving…' : 'Proceed to Review'}
+            </button>
+
           </div>
         </div>
 
-        {/* Sticky CTA footer */}
-        <div className="border-t border-zinc-900 bg-zinc-950 px-10 py-4 flex items-center justify-center">
-          <div className="flex items-center justify-between max-w-2xl w-full">
-            <button
-              type="button"
-              onClick={() => router.push('/onboarding/riser/step-1')}
-              className="text-sm text-zinc-600 hover:text-white transition-colors flex items-center gap-1.5"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={handleContinue}
-              disabled={!canContinue}
-              className="bg-accent-cyan text-zinc-950 font-bold px-8 py-3 rounded-xl hover:opacity-90 active:scale-[0.98] disabled:opacity-40 transition-all text-sm shadow-[0_0_20px_rgba(78,205,196,0.25)] flex items-center gap-2"
-            >
-              Continue to Review
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-        </div>
       </div>
-
-      {/* Right sidebar */}
-      <aside className="w-72 bg-zinc-950 border-l border-base px-7 py-8 hidden lg:flex flex-col gap-7">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <div className="w-1.5 h-1.5 rounded-sm bg-accent-cyan" />
-            <p className="text-[10px] font-bold uppercase tracking-widest text-accent-cyan">Step 2 of 3</p>
-          </div>
-          <p className="text-base font-bold text-white">Skills & Industry</p>
-          <p className="text-xs text-zinc-600 mt-1">~3 min to complete</p>
-        </div>
-
-        <div>
-          <p className="text-xs font-bold text-white mb-2">Skills selected</p>
-          <p className="text-3xl font-extrabold text-accent-cyan">{skills.length}</p>
-          <p className="text-xs text-zinc-600">of {MIN_SKILLS}–{MAX_SKILLS} recommended</p>
-          <div className="mt-2 h-1 bg-zinc-900 rounded-sm">
-            <div className="h-full bg-accent-cyan rounded-sm transition-all" style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-
-        <div className="h-px bg-zinc-900" />
-
-        <div className="rounded-lg bg-base border border-zinc-900 px-4 py-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan mb-1.5">AI quality signal</p>
-          <p className="text-xs text-zinc-500 leading-relaxed">
-            {skills.length < MIN_SKILLS
-              ? `Add ${MIN_SKILLS - skills.length} more skill${skills.length === MIN_SKILLS - 1 ? '' : 's'} to meet the minimum.`
-              : `${skills.length} skills selected. Adding 2–3 more improves trajectory accuracy.`}
-          </p>
-        </div>
-
-        <div>
-          <p className="text-xs font-bold text-white mb-2">Why this matters</p>
-          <p className="text-xs text-zinc-600 leading-relaxed">
-            Skills from multiple sources produce the most accurate trajectories. LinkedIn + manual entries together yield the best results.
-          </p>
-        </div>
-      </aside>
     </div>
   );
 }

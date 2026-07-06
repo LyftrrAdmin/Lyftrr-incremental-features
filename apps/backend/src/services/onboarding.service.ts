@@ -14,6 +14,7 @@ import { requireConsent, ConsentRequiredError } from './consent.service';
 import { VerificationCooldownError } from '../lib/onboarding-errors';
 import {
   PROFILE_SKILLS_MIN,
+  resolveOrCreateProfileSkills,
   validateProfileSkillKeys,
 } from './skills-validation.service';
 import { VERIFICATION_REAPPLY_COOLDOWN_DAYS } from '@lyftrr/constants';
@@ -92,7 +93,9 @@ async function getValidatedRiserSkills(
   db: DrizzleDB,
   data: RiserPersistenceInput,
 ): Promise<string[]> {
-  return validateProfileSkillKeys(db, getRiserSkillsRaw(data), {
+  // Free text is accepted: unknown skills are created as verified=false rows
+  // (excluded from search/recommendations) instead of failing the completion.
+  return resolveOrCreateProfileSkills(db, getRiserSkillsRaw(data), {
     minCount: PROFILE_SKILLS_MIN,
   });
 }
