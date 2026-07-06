@@ -423,7 +423,11 @@ export default function DashboardSubscriptionUserPage() {
     style: SKILL_STYLES[i % SKILL_STYLES.length] ?? SKILL_STYLES[0]!,
   }));
   const isDiscover = data?.plan === 'discover';
-  const communityUnlocked = data?.gates.communityAccess === true;
+  // Always locked regardless of plan: the community feature itself isn't built yet (mock feed
+  // content, no backend) — it's planned for a later stage. gates.communityAccess reflects the
+  // intended future entitlement (accelerate-only) but the UI must not "unlock" into empty mock
+  // data just because a plan qualifies. Revisit once the community backend ships.
+  const communityUnlocked = false;
   const nudge = data?.pulseNudge ?? null;
   const pulseLocked = data?.gates.pulseInsightsLimit === 0 || nudge?.blurred === true;
 
