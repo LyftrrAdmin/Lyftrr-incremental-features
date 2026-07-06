@@ -98,7 +98,7 @@ export async function getLifters(
       maxInr:   sql<number | null>`max(${serviceOfferings.price_inr})::int`.as('max_inr'),
     })
     .from(serviceOfferings)
-    .where(eq(serviceOfferings.is_active, true))
+    .where(and(eq(serviceOfferings.is_active, true), eq(serviceOfferings.approval_status, 'approved')))
     .groupBy(serviceOfferings.lifter_id)
     .as('price_agg');
 
@@ -225,7 +225,11 @@ export async function getLifterProfile(
       deliveryFormat:  serviceOfferings.delivery_format,
     })
     .from(serviceOfferings)
-    .where(and(eq(serviceOfferings.lifter_id, lifterId), eq(serviceOfferings.is_active, true)))
+    .where(and(
+      eq(serviceOfferings.lifter_id, lifterId),
+      eq(serviceOfferings.is_active, true),
+      eq(serviceOfferings.approval_status, 'approved'),
+    ))
     .orderBy(serviceOfferings.price_inr);
 
   return {
