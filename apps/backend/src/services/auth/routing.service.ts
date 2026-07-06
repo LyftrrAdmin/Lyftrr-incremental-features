@@ -45,7 +45,7 @@ export function mapDedupOutcomeToCallbackResult(
         return { outcome: 'resume_onboarding', redirectTo: '/onboarding' };
       }
 
-      const redirectTo = userType === 'lifter' ? '/rise' : '/home';
+      const redirectTo = userType === 'lifter' ? '/dashboardrise' : '/home';
       return { outcome: 'returning_user', redirectTo, userType };
     }
 

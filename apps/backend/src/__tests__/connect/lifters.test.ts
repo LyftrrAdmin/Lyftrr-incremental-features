@@ -102,6 +102,8 @@ const sampleResponse = {
       lifter_id: LIFTER_UUID,
       name: 'Arun Kumar',
       title: 'Sr. Product Manager, Google India',
+      bio: 'I help early-career engineers grow into senior roles.',
+      years_experience: '6-10',
       expertise_tags: ['data_pm', 'ab_testing'],
       rating: null,
       review_count: 0,

@@ -1,4 +1,4 @@
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
 import {
   profiles,
@@ -336,7 +336,11 @@ export async function completeLifterOnboarding(
           current_company: data.current_company ?? null,
           years_experience: data.years_experience ?? null,
           bio: data.bio ?? null,
-          linkedin_url: data.linkedin_url ?? null,
+          // linkedin_url is saved directly by the LinkedIn OAuth connect callback
+          // (routes/auth/linkedin-connect.ts), not carried in this payload — never
+          // overwrite an existing value with null just because this submission
+          // doesn't know about it.
+          linkedin_url: data.linkedin_url ?? sql`${profiles.linkedin_url}`,
           expertise_areas: expertiseAreas,
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],

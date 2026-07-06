@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
-import { Button } from '@/components/ui/Button';
 import { PlansTable } from '@/components/admin/plans/PlansTable';
 import { CreatePlanModal } from '@/components/admin/plans/CreatePlanModal';
 
@@ -70,54 +69,48 @@ export default function PlansPage() {
 
   return (
     <div>
-      {/* Page header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
-          <h1 className="text-xl font-bold text-text-primary">Plan Management</h1>
-          <p className="text-sm text-text-secondary mt-1">
+          <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Plan Management</h1>
+          <p className="mt-1 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
             Manage subscription plans and pricing
           </p>
         </div>
-        <Button variant="primary" size="md" onClick={openNewPlanModal}>
+        <button
+          type="button"
+          onClick={openNewPlanModal}
+          className="brand-gradient-bg shrink-0 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-medium text-white transition-opacity hover:opacity-90"
+        >
           New Plan Version
-        </Button>
+        </button>
       </div>
 
-      {/* Loading skeleton */}
       {loading && (
         <div className="space-y-2">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-14 rounded-md bg-elevated animate-pulse" />
+            <div key={i} className="h-14 animate-pulse rounded-[20px] bg-dash-panel-bg" />
           ))}
         </div>
       )}
 
-      {/* Error state */}
       {!loading && error && (
-        <div className="rounded-lg border border-accent-red/30 bg-accent-red/10 px-5 py-4 flex items-center justify-between">
-          <p className="text-sm text-accent-red">{error}</p>
-          <Button variant="secondary" size="sm" onClick={() => void fetchPlans()}>
+        <div className="flex items-center justify-between rounded-[20px] border-[0.5px] border-dash-badge-red/30 bg-dash-badge-red/10 px-5 py-4">
+          <p className="font-outfit text-sm text-dash-badge-red">{error}</p>
+          <button
+            type="button"
+            onClick={() => void fetchPlans()}
+            className="shrink-0 rounded-lg border border-dash-badge-red/40 px-3 py-1.5 font-outfit text-sm text-dash-badge-red transition-colors hover:bg-dash-badge-red/10"
+          >
             Retry
-          </Button>
+          </button>
         </div>
       )}
 
-      {/* Table */}
       {!loading && !error && (
-        <PlansTable
-          plans={plans}
-          onRefresh={fetchPlans}
-          onNewVersion={openModalWithPlan}
-        />
+        <PlansTable plans={plans} onRefresh={fetchPlans} onNewVersion={openModalWithPlan} />
       )}
 
-      {/* Modal */}
-      <CreatePlanModal
-        open={modalOpen}
-        onClose={closeModal}
-        prefill={prefillPlan}
-        onSuccess={fetchPlans}
-      />
+      <CreatePlanModal open={modalOpen} onClose={closeModal} prefill={prefillPlan} onSuccess={fetchPlans} />
     </div>
   );
 }

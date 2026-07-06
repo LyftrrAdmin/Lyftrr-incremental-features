@@ -1,0 +1,136 @@
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+
+export type SessionStatus =
+  | 'PENDING'
+  | 'ACCEPTED'
+  | 'SCHEDULED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'NO_SHOW';
+
+export interface SessionView {
+  id: string;
+  riser_id: string;
+  lifter_id: string;
+  offering_id: string | null;
+  status: SessionStatus;
+  topic: string;
+  topic_notes: string | null;
+  scheduled_at: string | null;
+  video_room_id: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+}
+
+export interface SessionOtherParty {
+  user_id: string;
+  role: 'riser' | 'lifter';
+  name: string;
+  title: string;
+}
+
+export interface SessionDetail extends SessionView {
+  other_party: SessionOtherParty;
+}
+
+/** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */
+export interface SessionOrder {
+  orderId: string;
+  amount: number;
+  currency: string;
+  sessionPaymentId: string;
+}
+
+export interface BookSessionResponse extends SessionView {
+  payment: SessionOrder;
+}
+
+async function throwApiError(res: Response, fallback: string): Promise<never> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new Error(body.error ?? fallback);
+}
+
+export async function bookSession(
+  input: { offering_id: string; proposed_time: string; topic_notes?: string },
+  signal?: AbortSignal,
+): Promise<BookSessionResponse> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/sessions/book`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (!res.ok) await throwApiError(res, `book_${res.status}`);
+  return res.json() as Promise<BookSessionResponse>;
+}
+
+export interface ListSessionsResponse {
+  sessions: SessionDetail[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export async function fetchSessions(
+  query: { status?: SessionStatus[]; role?: 'riser' | 'lifter'; page?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<ListSessionsResponse> {
+  const params = new URLSearchParams();
+  if (query.status?.length) params.set('status', query.status.join(','));
+  if (query.role) params.set('role', query.role);
+  params.set('page', String(query.page ?? 1));
+  params.set('limit', String(query.limit ?? 9));
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions?${params.toString()}`,
+    { signal },
+  );
+  if (!res.ok) await throwApiError(res, `sessions_${res.status}`);
+  return res.json() as Promise<ListSessionsResponse>;
+}
+
+export async function fetchSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}`,
+    { signal },
+  );
+  if (!res.ok) await throwApiError(res, `session_${res.status}`);
+  return res.json() as Promise<SessionDetail>;
+}
+
+/** sessionStorage handoff from book-session → booking-confirmed (display-only fallback). */
+export interface LastBookingHandoff {
+  sessionId: string;
+  offeringTitle: string;
+  category: string;
+  durationMinutes: number;
+  deliveryFormat: string;
+  amountPaise: number;
+  lifterName: string;
+  scheduledAt: string;
+}
+
+const HANDOFF_KEY = 'lyftrr:last-booking';
+
+export function saveBookingHandoff(handoff: LastBookingHandoff): void {
+  try {
+    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify(handoff));
+  } catch {
+    // storage unavailable (private mode) — confirmation falls back to the API fetch
+  }
+}
+
+export function readBookingHandoff(sessionId: string): LastBookingHandoff | null {
+  try {
+    const raw = sessionStorage.getItem(HANDOFF_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LastBookingHandoff;
+    return parsed.sessionId === sessionId ? parsed : null;
+  } catch {
+    return null;
+  }
+}

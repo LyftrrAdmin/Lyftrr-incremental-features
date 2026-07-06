@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
+import { config } from "@/config";
 import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
@@ -118,7 +119,7 @@ export function OtpPanel() {
       });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
-        router.push("/dashboard");
+        router.push(config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL);
       }
     } catch (err: unknown) {
       const clerkErr = err as { errors?: { code: string }[] };

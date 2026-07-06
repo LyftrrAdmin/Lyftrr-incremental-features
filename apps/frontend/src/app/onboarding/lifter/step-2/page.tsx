@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
@@ -9,6 +9,7 @@ import { SKILLS } from '@lyftrr/constants';
 import type { ServiceOfferingInput } from '@lyftrr/types';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { fetchLifterMe } from '@/lib/lifter-me';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
@@ -38,6 +39,16 @@ const FORMAT_OPTIONS: { value: ServiceOfferingInput['delivery_format']; label: s
   { value: 'chat',           label: 'Phone' },
 ];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+// The backend's day_of_week enum uses full lowercase names — sending the short UI
+// labels directly (as this previously did) fails its validity filter silently, so
+// no availability window was ever actually created. Map both directions.
+const DAY_TO_BACKEND: Record<typeof DAYS[number], string> = {
+  Mon: 'monday', Tue: 'tuesday', Wed: 'wednesday', Thu: 'thursday', Fri: 'friday', Sat: 'saturday', Sun: 'sunday',
+};
+const BACKEND_TO_DAY = Object.fromEntries(
+  Object.entries(DAY_TO_BACKEND).map(([short, full]) => [full, short]),
+) as Record<string, typeof DAYS[number]>;
 
 const MIN_EXPERTISE = 2;
 const MAX_EXPERTISE = 8;
@@ -75,6 +86,53 @@ export default function LifterStep2Page() {
   );
   const [expertiseLevel, setExpertiseLevel] = useState<'expert' | 'can_advise'>('expert');
   const [offerings, setOfferings] = useState<OfferingDraft[]>([emptyOffering()]);
+
+  // The wizard's local draft is cleared on a successful submit, so a Lifter
+  // returning to fix "changes requested" feedback would otherwise see a single
+  // blank offering and zero expertise areas. If there's no local draft to resume,
+  // pull the last saved expertise/offerings/availability from the backend.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    if (!store) return;
+    if (store.persist.hasHydrated()) {
+      setHydrated(true);
+      return;
+    }
+    const unsub = store.persist.onFinishHydration(() => setHydrated(true));
+    return unsub;
+  }, [store]);
+
+  const prefillAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || prefillAttemptedRef.current) return;
+    const draftOfferings = state.lifterData?.service_offerings;
+    if (Array.isArray(draftOfferings) && draftOfferings.length > 0) return;
+    prefillAttemptedRef.current = true;
+    void (async () => {
+      try {
+        const me = await fetchLifterMe();
+        if (me.expertise_areas.length > 0) {
+          setExpertise(me.expertise_areas.map((k) => ({ key: k, label: labelForKey(k) })));
+        }
+        if (me.service_offerings.length > 0) {
+          const days = me.days_of_week.map((d) => BACKEND_TO_DAY[d]).filter((d): d is typeof DAYS[number] => Boolean(d));
+          setOfferings(
+            me.service_offerings.map((o) => ({
+              title: o.title,
+              category: o.category as ServiceOfferingInput['category'],
+              price_inr: String(o.price_inr),
+              duration_minutes: o.duration_minutes,
+              delivery_format: o.delivery_format as ServiceOfferingInput['delivery_format'],
+              description: o.description,
+              days_of_week: [...days],
+            })),
+          );
+        }
+      } catch {
+        // Best-effort — leave the form blank rather than block editing.
+      }
+    })();
+  }, [hydrated, state.lifterData]);
 
   // Catalog-backed expertise search (same source as riser skill selection),
   // so selected values are real catalog keys that pass backend validation.
@@ -151,10 +209,17 @@ export default function LifterStep2Page() {
       delivery_format: o.delivery_format,
     }));
 
+    // The backend's day_of_week enum only accepts full lowercase names — map the
+    // short UI labels ("Mon") before sending, otherwise every day silently fails
+    // validation and no availability window ever gets created.
+    const backendDays = Array.from(new Set(validOfferings.flatMap((o) => o.days_of_week)))
+      .map((d) => DAY_TO_BACKEND[d as typeof DAYS[number]])
+      .filter(Boolean);
+
     store.updateLifterData({
       expertise_areas: expertise.map((e) => e.key),
       service_offerings: serviceOfferings,
-      days_of_week: Array.from(new Set(validOfferings.flatMap((o) => o.days_of_week))),
+      days_of_week: backendDays,
     } as Parameters<typeof store.updateLifterData>[0]);
     saveDraft(userId, 'lifter', 2, {
       ...store.getState().lifterData,

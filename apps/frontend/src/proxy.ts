@@ -2,6 +2,7 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { config as appConfig } from '@/config';
+import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 
 const isPublicRoute = createRouteMatcher([
   '/',                // landing page — must be publicly accessible (spec 007)
@@ -29,18 +30,47 @@ export default clerkMiddleware(async (auth, request) => {
     return NextResponse.redirect(authUrl);
   }
 
+  // Admins never see the riser/lifter product surface — always the admin screens,
+  // never onboarding, never /dashboard*. This is the authoritative, server-side
+  // enforcement of that rule (see CLAUDE.md "Admin Routing Invariant"): even a stale
+  // client-side redirect or a hand-typed URL can't land an admin outside /admin.
+  //
+  // This Clerk instance's session token has NO publicMetadata claim at all (verified
+  // by decoding a live token — claims are azp/exp/fva/iat/iss/jti/nbf/pla/plan/sid/
+  // sts/sub/userId/userType/v, nothing metadata-shaped), so `sessionClaims.publicMetadata`
+  // below is ALWAYS undefined and this always falls through to the live Backend API
+  // fetch — that fetch is the real check, not a rare fallback. Do not assume the fast
+  // path here actually fires; if a custom JWT template ever adds a publicMetadata
+  // claim, this still works unchanged since undefined just means "check below instead".
+  const fastIsAdmin = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.isAdmin === true;
+  if (fastIsAdmin) {
+    if (!request.nextUrl.pathname.startsWith('/admin')) {
+      return NextResponse.redirect(new URL(ADMIN_HOME_URL, request.url));
+    }
+    return NextResponse.next();
+  }
+
   let onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
 
   // JWT public metadata may lag behind by up to 60s after onboarding completes.
   // Fall back to a direct Clerk API check so newly-onboarded users aren't blocked.
+  // (In practice this branch always runs — see the comment above.)
   if (!onboardingComplete) {
     try {
       const { createClerkClient } = await import('@clerk/backend');
       const clerkAdmin = createClerkClient({ secretKey: appConfig.CLERK_SECRET_KEY });
       const user = await clerkAdmin.users.getUser(userId);
       onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
-      // Admins bypass onboarding — they never go through the user onboarding flow
-      if ((user.privateMetadata as Record<string, unknown>)?.role === 'admin') {
+
+      // Two admin conventions coexist — current (publicMetadata.isAdmin, DB-synced)
+      // and legacy (privateMetadata.role). Either qualifies; both route the same way.
+      const isAdmin =
+        (user.publicMetadata as Record<string, unknown>)?.isAdmin === true ||
+        (user.privateMetadata as Record<string, unknown>)?.role === 'admin';
+      if (isAdmin) {
+        if (!request.nextUrl.pathname.startsWith('/admin')) {
+          return NextResponse.redirect(new URL(ADMIN_HOME_URL, request.url));
+        }
         return NextResponse.next();
       }
     } catch {

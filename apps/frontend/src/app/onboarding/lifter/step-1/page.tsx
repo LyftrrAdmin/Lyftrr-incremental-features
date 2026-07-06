@@ -1,11 +1,13 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useState, useEffect, useRef } from 'react';
+import { Suspense, useSyncExternalStore, useState, useEffect, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
-import { useUser } from '@/lib/clerk-react';
+import { fetchLifterMe } from '@/lib/lifter-me';
+import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
 import type { ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
@@ -23,20 +25,18 @@ interface Step1Form {
   key_achievements: string;
 }
 
-// Clerk's LinkedIn OIDC connection name.
-const LINKEDIN_PROVIDER = 'linkedin_oidc';
-
-export default function LifterStep1Page() {
+function LifterStep1Content() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
-  const { user } = useUser();
+  const searchParams = useSearchParams();
+  const { getToken } = useAuth();
   const state = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
     store ? () => store.getState() : EMPTY_STATE_FN,
     EMPTY_STATE_FN,
   );
 
-  const { register, handleSubmit, control, reset } = useForm<Step1Form>({
+  const { register, handleSubmit, control, reset, getValues } = useForm<Step1Form>({
     defaultValues: {
       current_role: (state.lifterData?.current_role as string) ?? '',
       current_company: (state.lifterData?.current_company as string) ?? '',
@@ -69,40 +69,143 @@ export default function LifterStep1Page() {
       setCerts((ld.certifications as { name: string }[]).map((c) => c.name).filter(Boolean));
     }
   }, [state.lifterData, reset]);
+
+  // The wizard's local draft is cleared on a successful submit (see
+  // /onboarding/lifter/verification), so a Lifter returning to fix "changes
+  // requested" feedback would otherwise see a completely blank form. If hydration
+  // finished and there's still no local draft, pull the last saved profile from
+  // the backend instead — the effect above then applies it exactly like a
+  // resumed draft would.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    if (!store) return;
+    if (store.persist.hasHydrated()) {
+      setHydrated(true);
+      return;
+    }
+    const unsub = store.persist.onFinishHydration(() => setHydrated(true));
+    return unsub;
+  }, [store]);
+
+  const prefillAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !store || prefillAttemptedRef.current) return;
+    const ld = state.lifterData;
+    // Check the actual field values, not just "does the draft object have keys" —
+    // a stale draft can carry empty-string placeholders (e.g. left over from a
+    // visit that never got past this step) that would otherwise block the fetch.
+    const hasMeaningfulDraft =
+      Boolean((ld?.current_role as string | undefined)?.trim()) ||
+      Boolean((ld?.key_achievements as string | undefined)?.trim());
+    if (hasMeaningfulDraft) return;
+    prefillAttemptedRef.current = true;
+    void (async () => {
+      try {
+        const me = await fetchLifterMe();
+        if (!me.current_role && !me.key_achievements && me.certifications.length === 0) return;
+        store.updateLifterData({
+          current_role: me.current_role ?? undefined,
+          current_company: me.current_company ?? undefined,
+          industry: me.industry ?? undefined,
+          key_achievements: me.key_achievements ?? undefined,
+          years_experience: me.years_experience ?? undefined,
+          certifications: me.certifications,
+        } as Parameters<typeof store.updateLifterData>[0]);
+        // The cacheAppliedRef sync effect above already ran once (its own guard
+        // only checks "does the draft object have keys", which this stale/empty
+        // draft satisfied) — reset the form directly here rather than relying on
+        // that effect to notice this later update.
+        reset({
+          current_role: me.current_role ?? '',
+          current_company: me.current_company ?? '',
+          industry: me.industry ?? '',
+          key_achievements: me.key_achievements ?? '',
+        });
+        if (me.years_experience) setSelectedExp(me.years_experience);
+        if (me.certifications.length > 0) setCerts(me.certifications.map((c) => c.name));
+      } catch {
+        // Best-effort — leave the form blank rather than block editing.
+      }
+    })();
+  }, [hydrated, state.lifterData, store, reset]);
+
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [linkedInBusy, setLinkedInBusy] = useState(false);
   const [linkedInError, setLinkedInError] = useState<string | null>(null);
+  // null = not yet loaded; '' would be ambiguous with "loaded, not connected", so
+  // "loaded but not connected" is represented as an explicit empty string below.
+  const [linkedinUrl, setLinkedinUrl] = useState<string | null>(null);
+  const [linkedinStatusLoaded, setLinkedinStatusLoaded] = useState(false);
 
-  // LinkedIn account already linked on the Clerk user (e.g. signed up with
-  // LinkedIn). Standard OIDC yields name + photo + email only — no work
-  // history — so the connection serves as verified identity for the admin
-  // reviewer; the professional fields below stay manually entered.
-  const linkedInAccount = user?.externalAccounts?.find(
-    (a) => a.provider === LINKEDIN_PROVIDER && a.verification?.status === 'verified',
-  );
+  // The connect flow saves straight to `profiles.linkedin_url` (backend), not to the onboarding
+  // draft — so on every mount we ask the backend what's actually saved, rather than trusting
+  // local/draft state which never carries this field.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getToken();
+        const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/auth/linkedin-connect/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!active || !res.ok) return;
+        const body = (await res.json()) as { linkedin_url: string | null };
+        setLinkedinUrl(body.linkedin_url ?? '');
+      } catch {
+        // leave linkedinUrl null — treated as "not connected" by canContinue below
+      } finally {
+        if (active) setLinkedinStatusLoaded(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [getToken]);
+
+  // LinkedIn's OAuth redirect lands back here with ?linkedin=connected|error.
+  useEffect(() => {
+    const outcome = searchParams.get('linkedin');
+    if (!outcome) return;
+    if (outcome === 'error') {
+      setLinkedInError('Could not connect LinkedIn. Please try again.');
+    }
+    router.replace('/onboarding/lifter/step-1');
+  }, [searchParams, router]);
+
+  function persistDraftBeforeLeaving() {
+    if (!store || !userId) return;
+    const values = getValues();
+    store.updateLifterData({
+      current_role: values.current_role,
+      current_company: values.current_company || undefined,
+      years_experience: selectedExp,
+      key_achievements: values.key_achievements,
+      certifications: certs.map((name) => ({ name })),
+    } as Parameters<typeof store.updateLifterData>[0]);
+    saveDraft(userId, 'lifter', 1, {
+      ...store.getState().lifterData,
+      _resumeStep: '/onboarding/lifter/step-1',
+    }).catch(() => {});
+  }
 
   async function connectLinkedIn() {
-    if (!user || linkedInBusy) return;
+    if (linkedInBusy) return;
     setLinkedInBusy(true);
     setLinkedInError(null);
     try {
-      const ext = await user.createExternalAccount({
-        strategy: 'oauth_linkedin_oidc',
-        redirectUrl: window.location.href,
+      const token = await getToken();
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/auth/linkedin-connect/start`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      const redirectUrl = ext.verification?.externalVerificationRedirectURL;
-      if (redirectUrl) {
-        window.location.href = redirectUrl.toString();
-        return;
-      }
-      // Already linked / no redirect needed — refresh local user state.
-      await user.reload();
+      if (!res.ok) throw new Error('Could not start LinkedIn connect.');
+      const { url } = (await res.json()) as { url: string };
+      // Full-page navigation to LinkedIn loses in-memory form state — checkpoint it first
+      // so it's restored from the draft when the OAuth redirect brings the user back here.
+      persistDraftBeforeLeaving();
+      window.location.href = url;
     } catch (err) {
       setLinkedInError(
         err instanceof Error ? err.message : 'Could not connect LinkedIn. Please try again.',
       );
-    } finally {
       setLinkedInBusy(false);
     }
   }
@@ -139,7 +242,8 @@ export default function LifterStep1Page() {
 
   if (!store || !userId) return null;
 
-  const canContinue = !!String(currentRole).trim() && !!String(achievement).trim();
+  const canContinue =
+    !!String(currentRole).trim() && !!String(achievement).trim() && !!linkedinUrl;
 
   return (
     <div className="flex-1 flex bg-zinc-950">
@@ -182,21 +286,30 @@ export default function LifterStep1Page() {
 
             <form id="lifter-step1-form" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
 
-              {/* LinkedIn Connect */}
+              {/* LinkedIn Connect — mandatory: canContinue below is gated on linkedinUrl */}
               <div className="rounded-xl border border-amber-500/30 bg-base px-5 py-4">
                 <div className="flex items-center gap-4">
                   <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0">in</div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-white">
-                      {linkedInAccount ? 'LinkedIn connected' : 'Connect LinkedIn'}
+                      {linkedinUrl ? 'LinkedIn connected' : 'Connect LinkedIn *'}
                     </p>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      {linkedInAccount
-                        ? `Verified as ${[linkedInAccount.firstName, linkedInAccount.lastName].filter(Boolean).join(' ') || linkedInAccount.emailAddress}`
-                        : 'Verifies your identity for the reviewer'}
-                    </p>
+                    {linkedinUrl ? (
+                      <a
+                        href={linkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-zinc-500 mt-0.5 truncate block hover:text-amber-400 transition-colors"
+                      >
+                        {linkedinUrl}
+                      </a>
+                    ) : (
+                      <p className="text-xs text-zinc-500 mt-0.5">
+                        Required — Risers verify you via your real LinkedIn profile
+                      </p>
+                    )}
                   </div>
-                  {linkedInAccount ? (
+                  {linkedinUrl ? (
                     <span className="inline-flex items-center gap-1 rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-xs font-semibold text-green-400 shrink-0">
                       <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>
                       Connected
@@ -205,7 +318,7 @@ export default function LifterStep1Page() {
                     <button
                       type="button"
                       onClick={() => void connectLinkedIn()}
-                      disabled={linkedInBusy || !user}
+                      disabled={linkedInBusy || !linkedinStatusLoaded}
                       className="px-4 py-2 rounded-lg border border-amber-500/50 text-amber-400 text-xs font-semibold hover:bg-amber-500/10 transition-colors shrink-0 disabled:opacity-50"
                     >
                       {linkedInBusy ? 'Connecting…' : 'Connect'}
@@ -419,7 +532,7 @@ export default function LifterStep1Page() {
         <div className="rounded-lg bg-base border border-zinc-900 px-4 py-3">
           <p className="text-[10px] font-bold uppercase tracking-wider text-amber-500 mb-1.5">Lifter requirements</p>
           <div className="flex flex-col gap-1.5">
-            {['Min. 3 years experience', 'At least one key achievement', 'LinkedIn strongly recommended'].map((req) => (
+            {['Min. 3 years experience', 'At least one key achievement', 'LinkedIn profile connected'].map((req) => (
               <div key={req} className="flex items-start gap-2">
                 <span className="text-amber-500 text-xs mt-0.5">·</span>
                 <span className="text-xs text-zinc-500">{req}</span>
@@ -429,5 +542,19 @@ export default function LifterStep1Page() {
         </div>
       </aside>
     </div>
+  );
+}
+
+export default function LifterStep1Page() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center bg-zinc-950">
+          <p className="text-sm text-zinc-500">Loading…</p>
+        </div>
+      }
+    >
+      <LifterStep1Content />
+    </Suspense>
   );
 }

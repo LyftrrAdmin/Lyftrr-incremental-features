@@ -4,8 +4,6 @@ import { useState } from 'react';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import type { Plan } from '@/app/admin/plans/page';
 
 interface PlansTableProps {
@@ -51,75 +49,69 @@ export function PlansTable({ plans, onRefresh, onNewVersion }: PlansTableProps) 
 
   if (plans.length === 0) {
     return (
-      <div className="text-center py-16 text-text-secondary text-sm">
-        No plans found. Create your first plan version.
+      <div className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-16 text-center">
+        <p className="font-outfit text-sm text-dash-text-quiet">No plans found. Create your first plan version.</p>
       </div>
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-card border border-elevated">
-      <table className="w-full border-collapse text-sm">
+    <div className="overflow-x-auto rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
+      <table className="w-full border-collapse font-outfit text-sm">
         <thead>
-          <tr className="bg-elevated text-text-secondary text-xs uppercase tracking-wider">
-            <th className="text-left px-4 py-3 font-medium">Plan Name</th>
-            <th className="text-left px-4 py-3 font-medium">Billing</th>
-            <th className="text-left px-4 py-3 font-medium">Price</th>
-            <th className="text-left px-4 py-3 font-medium">Sessions</th>
-            <th className="text-left px-4 py-3 font-medium">Status</th>
-            <th className="text-left px-4 py-3 font-medium">Actions</th>
+          <tr className="border-b border-dash-card-divider text-left text-xs font-medium uppercase tracking-wider text-dash-text-quiet">
+            <th className="px-6 py-4">Plan Name</th>
+            <th className="px-6 py-4">Billing</th>
+            <th className="px-6 py-4">Price</th>
+            <th className="px-6 py-4">Sessions</th>
+            <th className="px-6 py-4">Status</th>
+            <th className="px-6 py-4">Actions</th>
           </tr>
         </thead>
         <tbody>
           {plans.map((plan) => (
             <tr
               key={plan.slug}
-              className="border-b border-elevated hover:bg-elevated/50 transition-colors last:border-b-0"
+              className="border-b border-dash-card-divider transition-colors last:border-b-0 hover:bg-white/[0.02]"
             >
-              {/* Plan Name */}
-              <td className="px-4 py-3 text-text-primary">
+              <td className="px-6 py-4 text-auth-text">
                 <span className="font-medium">{plan.display_name}</span>
-                <span className="block text-text-muted text-xs mt-0.5">{plan.slug}</span>
+                <span className="mt-0.5 block text-xs text-dash-text-quiet">{plan.slug}</span>
               </td>
-
-              {/* Billing */}
-              <td className="px-4 py-3 text-text-primary">{formatBilling(plan)}</td>
-
-              {/* Price */}
-              <td className="px-4 py-3 text-text-primary">{formatPrice(plan)}</td>
-
-              {/* Sessions */}
-              <td className="px-4 py-3 text-text-primary">
+              <td className="px-6 py-4 text-dash-text-body">{formatBilling(plan)}</td>
+              <td className="px-6 py-4 text-dash-text-body">{formatPrice(plan)}</td>
+              <td className="px-6 py-4 text-dash-text-body">
                 {plan.session_limit === null ? 'Unlimited' : plan.session_limit}
               </td>
-
-              {/* Status */}
-              <td className="px-4 py-3">
-                <Badge variant={plan.is_active ? 'green' : 'gold'}>
+              <td className="px-6 py-4">
+                <span
+                  className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium ${
+                    plan.is_active
+                      ? 'bg-dash-success-green/15 text-dash-success-green'
+                      : 'bg-dash-badge-gold/15 text-dash-badge-gold'
+                  }`}
+                >
                   {plan.is_active ? 'Active' : 'Inactive'}
-                </Badge>
+                </span>
               </td>
-
-              {/* Actions */}
-              <td className="px-4 py-3">
+              <td className="px-6 py-4">
                 <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
+                  <button
+                    type="button"
                     onClick={() => onNewVersion(plan)}
+                    className="rounded-lg bg-dash-view-profile-bg px-3 py-1.5 text-xs font-medium text-dash-view-profile-text transition-opacity hover:opacity-90"
                   >
                     New Version
-                  </Button>
+                  </button>
                   {plan.is_active && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-accent-red hover:text-accent-red"
-                      loading={deactivatingSlug === plan.slug}
+                    <button
+                      type="button"
+                      disabled={deactivatingSlug === plan.slug}
                       onClick={() => void handleDeactivate(plan)}
+                      className="rounded-lg border border-dash-badge-red/40 px-3 py-1.5 text-xs font-medium text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:opacity-50"
                     >
-                      Deactivate
-                    </Button>
+                      {deactivatingSlug === plan.slug ? 'Working…' : 'Deactivate'}
+                    </button>
                   )}
                 </div>
               </td>
