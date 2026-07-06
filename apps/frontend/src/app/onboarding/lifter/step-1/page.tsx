@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
-import { useSyncExternalStore, useState, useEffect, useRef } from 'react';
+import { Suspense, useSyncExternalStore, useState, useEffect, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 import { fetchLifterMe } from '@/lib/lifter-me';
@@ -25,7 +25,7 @@ interface Step1Form {
   key_achievements: string;
 }
 
-export default function LifterStep1Page() {
+function LifterStep1Content() {
   const { store, userId } = useHydrateOnboardingStore();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -542,5 +542,19 @@ export default function LifterStep1Page() {
         </div>
       </aside>
     </div>
+  );
+}
+
+export default function LifterStep1Page() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center bg-zinc-950">
+          <p className="text-sm text-zinc-500">Loading…</p>
+        </div>
+      }
+    >
+      <LifterStep1Content />
+    </Suspense>
   );
 }
