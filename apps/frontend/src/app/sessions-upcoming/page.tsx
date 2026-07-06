@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 'use client';
 
 import Link from 'next/link';
@@ -1000,4 +1001,10 @@ export default function SessionsUpcomingPage() {
       />
     </div>
   );
+=======
+import { MySessionsPage } from '@/components/ui/MySessionsPage';
+
+export default function SessionsUpcomingPage() {
+  return <MySessionsPage initialTab="Upcoming" />;
+>>>>>>> afe1d7c3ef86c02924e2f0215cc72838f329004e
 }

@@ -1,18 +1,5 @@
 import type { ReactNode } from 'react';
-import { Inter, Montserrat, Outfit, Plus_Jakarta_Sans } from 'next/font/google';
-
-const inter = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-dash-body',
-});
-
-const montserrat = Montserrat({
-  subsets: ['latin'],
-  weight: ['600', '700'],
-  display: 'swap',
-  variable: '--font-dash-display',
-});
+import { Outfit, Urbanist } from 'next/font/google';
 
 const outfit = Outfit({
   subsets: ['latin'],
@@ -21,18 +8,16 @@ const outfit = Outfit({
   variable: '--font-outfit',
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const urbanist = Urbanist({
   subsets: ['latin'],
-  weight: ['400'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-plus-jakarta-sans',
+  variable: '--font-urbanist',
 });
 
 export default function DashboardSubscriptionUserLayout({ children }: { children: ReactNode }) {
   return (
-    <div
-      className={`${inter.variable} ${montserrat.variable} ${outfit.variable} ${plusJakartaSans.variable} min-h-screen bg-base`}
-    >
+    <div className={`${outfit.variable} ${urbanist.variable} min-h-screen bg-dash-header-bg`}>
       {children}
     </div>
   );

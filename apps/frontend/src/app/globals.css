@@ -40,6 +40,8 @@
   /* Typography */
   --font-display: 'Montserrat', sans-serif;
   --font-body:    'Inter', sans-serif;
+  --font-outfit:  var(--font-outfit);
+  --font-urbanist: var(--font-urbanist);
 
   /* Spacing */
   --space-1: 4px;
@@ -56,7 +58,135 @@
   --radius-md:   8px;
   --radius-lg:   12px;
   --radius-card: 16px;
-  --radius-full: 50%;
+  --radius-full: 9999px;
+
+  /* Auth page — no rgba() here; semi-transparent bg values live as arbitrary classes in components */
+  --color-auth-bg:          #080A0B;
+  --color-auth-border:      #5B5B5B;
+  --color-auth-input:       #354749;
+  --color-auth-btn:         #064655;
+  --color-auth-tab-off:     #898989;
+  --color-auth-subtitle:    #A9A5A5;
+  --color-auth-divider:     #322D43;
+  --color-auth-label:       #605B73;
+  --color-auth-placeholder: #93A9A2;
+
+  /* Auth panel brand colors */
+  --color-auth-glow-teal:   #33434A;
+  --color-auth-glow-navy:   #063142;
+  --color-auth-text:        #DDDDDD;
+  --color-auth-muted:       #9A9A9A;
+  --color-auth-dim:         #B0B0B0;
+  --color-auth-faint:       #BDBDBD;
+  --color-auth-avatar-ring: #3A474B;
+  --color-brand-green:      #16F3A2;
+  --color-brand-cyan:       #0B9BC1;
+
+  /* Dashboard (subscription/free) — data-viz + panel colors specific to the dashboard family */
+  --color-dash-header-bg:    #060E16;
+  --color-dash-section-bg:   #151C24;
+  --color-dash-panel-bg:     #12171E;
+  --color-dash-panel-border: #5B5B5B;
+  --color-dash-icon-bg:      #4C5F6D;
+  --color-dash-track-bg:     #262E3A;
+  --color-dash-text-strong:  #CFCFCF;
+  --color-dash-text-body:    #CACACA;
+  --color-dash-text-dim:     #9C9C9C;
+  --color-dash-text-faint:   #7F7F7F;
+  --color-dash-text-subtle:  #ACABAB;
+  --color-dash-text-quiet:   #8E8E8E;
+  --color-dash-text-role:    #868686;
+  --color-dash-skill-cyan:   #38D5FF;
+  --color-dash-skill-purple: #BC9BFF;
+  --color-dash-skill-gold:   #F7F3BB;
+  --color-dash-insight-purple: #8774DC;
+  --color-dash-insight-body: #9A9898;
+  --color-dash-insight-tag-bg: #1D232B;
+  --color-dash-insight-badge-bg: #1A1A28;
+  --color-dash-link-teal:    #006A62;
+
+  /* Lifter/riser cards — distinct from the skills/AI panel tone */
+  --color-dash-card-bg:      #11161D;
+  --color-dash-card-border:  #1E2227;
+  --color-dash-card-divider: #494949;
+  --color-dash-match-badge-bg: #0D3D49;
+  --color-dash-view-profile-bg: #232C3A;
+  --color-dash-view-profile-text: #BCBCBC;
+  --color-dash-scroll-prev-bg: #F2F2F2;
+
+  /* Connect (lifters/risers directory) */
+  --color-dash-input-bg:      #0C1420;
+  --color-dash-input-border:  #1B202C;
+  --color-dash-placeholder:   #6D6D6D;
+  --color-dash-tab-active-text: #1D1D1D;
+  --color-dash-tab-inactive-text: #A6A6A6;
+  --color-dash-filter-label:  #8A8A8A;
+  --color-dash-checkbox-border: #4A5568;
+  --color-dash-filter-divider: #302F2F;
+  --color-dash-pagination-bg: #1C2D39;
+
+  /* Lifter details */
+  --color-dash-rating-pill-bg: #012228;
+  --color-dash-badge-purple:  #6B4EFF;
+  --color-dash-badge-red:     #E85D5D;
+  --color-dash-badge-gold:    #D4A72C;
+  --color-dash-icon-circle-bg: #1D3237;
+  --color-dash-text-description: #B8B5B5;
+  --color-dash-heart-red:     #FD5050;
+  --color-dash-tag-teal-text:   #2BCCC9;
+  --color-dash-tag-teal-bg:     #1B3843;
+  --color-dash-tag-purple-text: #E5BEFB;
+  --color-dash-tag-purple-bg:   #261D48;
+  --color-dash-tag-gold-text:   #FFD063;
+  --color-dash-tag-gold-bg:     #3D2F1C;
+  --color-dash-tag-blue-text:   #5BACDE;
+  --color-dash-tag-blue-bg:     #153149;
+  --color-dash-tag-hover-text:  #36A48C;
+
+  /* Book session */
+  --color-dash-calendar-bg:        #181D25;
+  --color-dash-calendar-muted:     #4F4F4F;
+  --color-dash-calendar-hover-bg:  #1A232C;
+  --color-dash-calendar-chevron:   #99A1AF;
+  --color-dash-label-text:         #D6D6D6;
+
+  /* Booking confirmed */
+  --color-dash-success-green: #48D45A;
+  --color-dash-success-text:  #5C8F57;
+  --color-dash-disabled-bg:   #35393F;
+}
+
+/* ─── Gradient utilities ─────────────────────────────────────────────────────── */
+
+.brand-gradient-text {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.brand-gradient-bg {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%);
+}
+
+.dash-mission-gradient-bg {
+  background: linear-gradient(90deg, #30414E 0%, #121C24 100%);
+}
+
+.dash-insight-gradient-bg {
+  background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
+}
+
+.dash-hero-gradient-bg {
+  background: linear-gradient(90deg, #011E28 0%, #00333D 100%);
+}
+
+.dash-session-card {
+  transition: background-image 0.2s ease-in-out;
+}
+
+.dash-session-card:hover {
+  background-image: linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%);
 }
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */
