@@ -2,6 +2,7 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { config as appConfig } from '@/config';
+import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 
 const isPublicRoute = createRouteMatcher([
   '/',                // landing page — must be publicly accessible (spec 007)
@@ -44,7 +45,7 @@ export default clerkMiddleware(async (auth, request) => {
   const fastIsAdmin = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.isAdmin === true;
   if (fastIsAdmin) {
     if (!request.nextUrl.pathname.startsWith('/admin')) {
-      return NextResponse.redirect(new URL('/admin/plans', request.url));
+      return NextResponse.redirect(new URL(ADMIN_HOME_URL, request.url));
     }
     return NextResponse.next();
   }
@@ -68,7 +69,7 @@ export default clerkMiddleware(async (auth, request) => {
         (user.privateMetadata as Record<string, unknown>)?.role === 'admin';
       if (isAdmin) {
         if (!request.nextUrl.pathname.startsWith('/admin')) {
-          return NextResponse.redirect(new URL('/admin/plans', request.url));
+          return NextResponse.redirect(new URL(ADMIN_HOME_URL, request.url));
         }
         return NextResponse.next();
       }

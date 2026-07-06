@@ -1,7 +1,7 @@
 import { config } from '@/config';
 
 /** Where an admin always lands — never a riser/lifter screen. Keep in sync with proxy.ts. */
-export const ADMIN_HOME_URL = '/admin/plans';
+export const ADMIN_HOME_URL = '/admin/verification';
 
 /**
  * Single source of truth for "where does a signed-in user land". Every auth success
