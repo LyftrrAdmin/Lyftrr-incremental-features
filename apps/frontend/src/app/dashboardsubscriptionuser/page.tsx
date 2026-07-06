@@ -677,7 +677,7 @@ export default function DashboardSubscriptionUserPage() {
           <SectionHeader
             title="Recommended Lifters"
             subtitle="Mentors matched to your career stage, skills and goals"
-            viewAllHref="/connect"
+            viewAllHref="/connect-lifter"
           />
           {lifters.length > 0 ? (
             <CarouselRow>
