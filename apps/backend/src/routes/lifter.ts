@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { eq, desc, sum } from 'drizzle-orm';
 import { getDb } from '../db';
-import { users, profiles, sessionPayments, lifterPayouts, auditLogs } from '../db/schema';
+import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import {
   createContact,
@@ -56,6 +56,79 @@ async function resolveLifter(
 
   return { id: user.id, name: user.name };
 }
+
+// ── GET /api/lifter/me ───────────────────────────────────────────────────────
+// Self-service: a Lifter's own application/verification status + feedback, and
+// their submitted service offerings with per-offering approval status. This is
+// the data the Lifter home dashboard shows — a Lifter can't see other Lifters'
+// data, and this never exposes reviewer identity (only the message they wrote).
+lifterRouter.get(
+  '/me',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const db = getDb();
+
+    const [profileRow, verificationRow, offeringRows] = await Promise.all([
+      db
+        .select({
+          name: users.name,
+          email: users.email,
+          avatar_url: users.avatar_url,
+          current_role: profiles.current_role,
+          current_company: profiles.current_company,
+        })
+        .from(users)
+        .leftJoin(profiles, eq(profiles.user_id, users.id))
+        .where(eq(users.id, lifter.id))
+        .limit(1),
+
+      db
+        .select({
+          status: verificationStatus.status,
+          feedback: verificationStatus.feedback,
+          reviewed_at: verificationStatus.reviewed_at,
+        })
+        .from(verificationStatus)
+        .where(eq(verificationStatus.user_id, lifter.id))
+        .limit(1),
+
+      db
+        .select({
+          id: serviceOfferings.id,
+          title: serviceOfferings.title,
+          category: serviceOfferings.category,
+          duration_minutes: serviceOfferings.duration_minutes,
+          price_inr: serviceOfferings.price_inr,
+          delivery_format: serviceOfferings.delivery_format,
+          is_active: serviceOfferings.is_active,
+          approval_status: serviceOfferings.approval_status,
+          rejection_reason: serviceOfferings.rejection_reason,
+        })
+        .from(serviceOfferings)
+        .where(eq(serviceOfferings.lifter_id, lifter.id))
+        .orderBy(serviceOfferings.created_at),
+    ]);
+
+    const profile = profileRow[0];
+    const verification = verificationRow[0];
+
+    res.json({
+      name: profile?.name ?? lifter.name,
+      email: profile?.email ?? null,
+      avatar_url: profile?.avatar_url ?? null,
+      current_role: profile?.current_role ?? null,
+      current_company: profile?.current_company ?? null,
+      verification: {
+        status: verification?.status ?? 'pending',
+        feedback: verification?.feedback ?? null,
+        reviewed_at: verification?.reviewed_at?.toISOString() ?? null,
+      },
+      service_offerings: offeringRows,
+    });
+  }),
+);
 
 // ── POST /api/lifter/fund-accounts ───────────────────────────────────────────
 // Register a bank account or UPI. Creates a RazorPayX Contact (if not exists) + Fund Account.
