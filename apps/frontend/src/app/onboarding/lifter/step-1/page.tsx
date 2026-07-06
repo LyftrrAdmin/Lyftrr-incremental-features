@@ -5,6 +5,7 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState, useEffect, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { fetchLifterMe } from '@/lib/lifter-me';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import type { ExperienceBand } from '@lyftrr/types';
@@ -68,6 +69,66 @@ export default function LifterStep1Page() {
       setCerts((ld.certifications as { name: string }[]).map((c) => c.name).filter(Boolean));
     }
   }, [state.lifterData, reset]);
+
+  // The wizard's local draft is cleared on a successful submit (see
+  // /onboarding/lifter/verification), so a Lifter returning to fix "changes
+  // requested" feedback would otherwise see a completely blank form. If hydration
+  // finished and there's still no local draft, pull the last saved profile from
+  // the backend instead — the effect above then applies it exactly like a
+  // resumed draft would.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    if (!store) return;
+    if (store.persist.hasHydrated()) {
+      setHydrated(true);
+      return;
+    }
+    const unsub = store.persist.onFinishHydration(() => setHydrated(true));
+    return unsub;
+  }, [store]);
+
+  const prefillAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !store || prefillAttemptedRef.current) return;
+    const ld = state.lifterData;
+    // Check the actual field values, not just "does the draft object have keys" —
+    // a stale draft can carry empty-string placeholders (e.g. left over from a
+    // visit that never got past this step) that would otherwise block the fetch.
+    const hasMeaningfulDraft =
+      Boolean((ld?.current_role as string | undefined)?.trim()) ||
+      Boolean((ld?.key_achievements as string | undefined)?.trim());
+    if (hasMeaningfulDraft) return;
+    prefillAttemptedRef.current = true;
+    void (async () => {
+      try {
+        const me = await fetchLifterMe();
+        if (!me.current_role && !me.key_achievements && me.certifications.length === 0) return;
+        store.updateLifterData({
+          current_role: me.current_role ?? undefined,
+          current_company: me.current_company ?? undefined,
+          industry: me.industry ?? undefined,
+          key_achievements: me.key_achievements ?? undefined,
+          years_experience: me.years_experience ?? undefined,
+          certifications: me.certifications,
+        } as Parameters<typeof store.updateLifterData>[0]);
+        // The cacheAppliedRef sync effect above already ran once (its own guard
+        // only checks "does the draft object have keys", which this stale/empty
+        // draft satisfied) — reset the form directly here rather than relying on
+        // that effect to notice this later update.
+        reset({
+          current_role: me.current_role ?? '',
+          current_company: me.current_company ?? '',
+          industry: me.industry ?? '',
+          key_achievements: me.key_achievements ?? '',
+        });
+        if (me.years_experience) setSelectedExp(me.years_experience);
+        if (me.certifications.length > 0) setCerts(me.certifications.map((c) => c.name));
+      } catch {
+        // Best-effort — leave the form blank rather than block editing.
+      }
+    })();
+  }, [hydrated, state.lifterData, store, reset]);
+
   const [customCert, setCustomCert] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [linkedInBusy, setLinkedInBusy] = useState(false);

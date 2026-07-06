@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { eq, desc, sum } from 'drizzle-orm';
 import { getDb } from '../db';
-import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings } from '../db/schema';
+import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import {
   createContact,
@@ -58,10 +58,13 @@ async function resolveLifter(
 }
 
 // ── GET /api/lifter/me ───────────────────────────────────────────────────────
-// Self-service: a Lifter's own application/verification status + feedback, and
-// their submitted service offerings with per-offering approval status. This is
-// the data the Lifter home dashboard shows — a Lifter can't see other Lifters'
-// data, and this never exposes reviewer identity (only the message they wrote).
+// Self-service: a Lifter's own application/verification status + feedback, their
+// submitted service offerings with per-offering approval status, and every field
+// the onboarding wizard needs to pre-fill an edit pass (the wizard's local draft
+// store is cleared on successful submit, so re-opening step-1/step-2 to act on
+// "changes_requested" feedback would otherwise show a completely blank form).
+// A Lifter can't see other Lifters' data, and this never exposes reviewer identity
+// (only the feedback message they wrote).
 lifterRouter.get(
   '/me',
   asyncRoute(async (req, res) => {
@@ -70,7 +73,7 @@ lifterRouter.get(
 
     const db = getDb();
 
-    const [profileRow, verificationRow, offeringRows] = await Promise.all([
+    const [profileRow, verificationRow, offeringRows, windowRows] = await Promise.all([
       db
         .select({
           name: users.name,
@@ -78,6 +81,12 @@ lifterRouter.get(
           avatar_url: users.avatar_url,
           current_role: profiles.current_role,
           current_company: profiles.current_company,
+          years_experience: profiles.years_experience,
+          industry: profiles.industry,
+          bio: profiles.bio,
+          key_achievements: profiles.key_achievements,
+          certifications: profiles.certifications,
+          expertise_areas: profiles.expertise_areas,
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
@@ -101,6 +110,7 @@ lifterRouter.get(
           category: serviceOfferings.category,
           duration_minutes: serviceOfferings.duration_minutes,
           price_inr: serviceOfferings.price_inr,
+          description: serviceOfferings.description,
           delivery_format: serviceOfferings.delivery_format,
           is_active: serviceOfferings.is_active,
           approval_status: serviceOfferings.approval_status,
@@ -109,6 +119,11 @@ lifterRouter.get(
         .from(serviceOfferings)
         .where(eq(serviceOfferings.lifter_id, lifter.id))
         .orderBy(serviceOfferings.created_at),
+
+      db
+        .select({ day_of_week: availabilityWindows.day_of_week })
+        .from(availabilityWindows)
+        .where(eq(availabilityWindows.lifter_id, lifter.id)),
     ]);
 
     const profile = profileRow[0];
@@ -120,12 +135,21 @@ lifterRouter.get(
       avatar_url: profile?.avatar_url ?? null,
       current_role: profile?.current_role ?? null,
       current_company: profile?.current_company ?? null,
+      years_experience: profile?.years_experience ?? null,
+      industry: profile?.industry ?? null,
+      bio: profile?.bio ?? null,
+      key_achievements: profile?.key_achievements ?? null,
+      certifications: profile?.certifications ?? [],
+      expertise_areas: profile?.expertise_areas ?? [],
       verification: {
         status: verification?.status ?? 'pending',
         feedback: verification?.feedback ?? null,
         reviewed_at: verification?.reviewed_at?.toISOString() ?? null,
       },
       service_offerings: offeringRows,
+      // Availability is lifter-wide (see seedGeneralAvailability), not per-offering —
+      // the same day set applies across every offering when re-editing.
+      days_of_week: [...new Set(windowRows.map((w) => w.day_of_week))],
     });
   }),
 );

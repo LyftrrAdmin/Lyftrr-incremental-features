@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import type { CertificationEntry, ExperienceBand } from '@lyftrr/types';
 
 export type VerificationState = 'pending' | 'under_review' | 'changes_requested' | 'approved' | 'rejected';
 export type OfferingApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -10,6 +11,7 @@ export interface LifterOffering {
   category: string;
   duration_minutes: number;
   price_inr: number;
+  description: string;
   delivery_format: string;
   is_active: boolean;
   approval_status: OfferingApprovalStatus;
@@ -22,12 +24,19 @@ export interface LifterMe {
   avatar_url: string | null;
   current_role: string | null;
   current_company: string | null;
+  years_experience: ExperienceBand | null;
+  industry: string | null;
+  bio: string | null;
+  key_achievements: string | null;
+  certifications: CertificationEntry[];
+  expertise_areas: string[];
   verification: {
     status: VerificationState;
     feedback: string | null;
     reviewed_at: string | null;
   };
   service_offerings: LifterOffering[];
+  days_of_week: string[];
 }
 
 export async function fetchLifterMe(signal?: AbortSignal): Promise<LifterMe> {
