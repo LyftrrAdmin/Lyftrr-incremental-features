@@ -93,7 +93,8 @@ export function AuthPanel() {
         const clerkUser = (globalThis as { Clerk?: { user?: { publicMetadata?: Record<string, unknown> } } }).Clerk?.user;
         const onboardingComplete = clerkUser?.publicMetadata?.onboardingComplete;
         const isAdmin = clerkUser?.publicMetadata?.isAdmin;
-        router.push(getPostAuthRedirect(onboardingComplete, isAdmin));
+        const userType = clerkUser?.publicMetadata?.userType;
+        router.push(getPostAuthRedirect(onboardingComplete, isAdmin, userType));
         return;
       }
       if (result.status === "needs_second_factor") {

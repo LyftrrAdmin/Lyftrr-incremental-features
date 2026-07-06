@@ -16,10 +16,11 @@ export function AuthRedirectGuard() {
     if (!isLoaded || !isSignedIn) return;
     const onboardingComplete = user?.publicMetadata?.onboardingComplete;
     const isAdmin = user?.publicMetadata?.isAdmin;
+    const userType = user?.publicMetadata?.userType;
     if (isAdmin !== true && sessionStorage.getItem('lyftrr_pending_plan')) {
       router.replace('/#pricing');
     } else {
-      router.replace(getPostAuthRedirect(onboardingComplete, isAdmin));
+      router.replace(getPostAuthRedirect(onboardingComplete, isAdmin, userType));
     }
   }, [isLoaded, isSignedIn, user, router]);
 
