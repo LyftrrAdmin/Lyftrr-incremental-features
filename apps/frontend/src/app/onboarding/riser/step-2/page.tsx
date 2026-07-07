@@ -12,20 +12,6 @@ const EMPTY_STATE_FN = () => EMPTY_STATE;
 
 const AVATAR_COLORS = ['#f97316', '#ec4899', '#3b82f6', '#10b981', '#f59e0b'];
 
-const INDUSTRIES = [
-  'Technology / IT',
-  'Finance & Banking',
-  'Healthcare & Pharma',
-  'Education',
-  'Marketing & Media',
-  'Consulting',
-  'Manufacturing',
-  'E-commerce & Retail',
-  'Real Estate',
-  'Government & Public Sector',
-  'Other',
-] as const;
-
 const SPECIALISATIONS = [
   'Software Engineering',
   'Product Management',
@@ -191,22 +177,14 @@ export default function RiserStep2Page() {
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="flex flex-col gap-1.5">
                 <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Industry</label>
-                <div className="relative">
-                  <select
-                    value={industry}
-                    onChange={e => setIndustry(e.target.value)}
-                    className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
-                    style={{ background: C.inputBg, borderColor: C.inputBorder, color: industry ? '#fff' : C.placeholder }}
-                  >
-                    <option value="" disabled style={{ color: C.placeholder }}>Select</option>
-                    {INDUSTRIES.map(o => (
-                      <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
-                    ))}
-                  </select>
-                  <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
-                    <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
+                <input
+                  type="text"
+                  value={industry}
+                  onChange={e => setIndustry(e.target.value)}
+                  placeholder="Enter"
+                  className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
+                  style={{ background: C.inputBg, borderColor: C.inputBorder }}
+                />
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Specialisation</label>

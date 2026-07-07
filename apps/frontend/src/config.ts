@@ -4,6 +4,12 @@ const FrontendConfigSchema = z.object({
   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:  z.string().startsWith('pk_'),
   NEXT_PUBLIC_CLERK_SIGN_IN_URL:      z.string().default('/sign-in'),
   NEXT_PUBLIC_CLERK_SIGN_UP_URL:      z.string().default('/sign-up'),
+  // Intentionally a literal, not REDIRECT_PATHS.RISER_HOME from @lyftrr/constants —
+  // this file is also imported by next.config.ts, which Next.js transpiles through
+  // a separate, restricted pipeline that doesn't resolve monorepo path aliases.
+  // Must still match REDIRECT_PATHS.RISER_HOME by hand; every deployed environment
+  // sets its own env value below anyway — .env drifting to a retired page (not this
+  // default) is what actually caused the dev-app routing bug.
   NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: z.string().default('/dashboardsubscriptionuser'),
   NEXT_PUBLIC_API_URL:                z.string().url().default('http://localhost:3001'),
   NEXT_PUBLIC_RAZORPAY_KEY_ID:        z.string().optional(),

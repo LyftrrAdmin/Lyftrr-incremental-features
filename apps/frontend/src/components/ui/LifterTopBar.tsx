@@ -1,14 +1,19 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
 
-// Single-page Lifter home for now — no Rise/Connect/Feeds nav like the Riser
-// topbar, since a Lifter doesn't have those surfaces. Add links here as more
-// Lifter-facing pages ship (e.g. Sessions, Offerings).
+const NAV_LINKS = [
+  { label: 'Dashboard', href: LIFTER_HOME_URL },
+  { label: 'Payments', href: '/dashboardlifter/payments' },
+] as const;
+
+// Lifter-facing pages ship here as they're added (Sessions, Offerings, ...).
 export function LifterTopBar() {
+  const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
 
@@ -22,7 +27,20 @@ export function LifterTopBar() {
         </Link>
 
         <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
-          <span className="relative font-outfit text-sm font-semibold brand-gradient-text">Dashboard</span>
+          {NAV_LINKS.map((link) => {
+            const active = pathname === link.href;
+            return (
+              <Link
+                key={link.label}
+                href={link.href}
+                className={`relative font-outfit text-sm font-medium transition-colors ${
+                  active ? 'brand-gradient-text font-semibold' : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">

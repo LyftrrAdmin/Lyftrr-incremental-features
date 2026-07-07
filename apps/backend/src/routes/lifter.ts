@@ -87,6 +87,8 @@ lifterRouter.get(
           key_achievements: profiles.key_achievements,
           certifications: profiles.certifications,
           expertise_areas: profiles.expertise_areas,
+          who_do_you_help: profiles.who_do_you_help,
+          mentoring_years_experience: profiles.mentoring_years_experience,
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
@@ -112,6 +114,7 @@ lifterRouter.get(
           price_inr: serviceOfferings.price_inr,
           description: serviceOfferings.description,
           delivery_format: serviceOfferings.delivery_format,
+          helping_with_tags: serviceOfferings.helping_with_tags,
           is_active: serviceOfferings.is_active,
           approval_status: serviceOfferings.approval_status,
           rejection_reason: serviceOfferings.rejection_reason,
@@ -121,13 +124,33 @@ lifterRouter.get(
         .orderBy(serviceOfferings.created_at),
 
       db
-        .select({ day_of_week: availabilityWindows.day_of_week })
+        .select({
+          day_of_week: availabilityWindows.day_of_week,
+          start_time: availabilityWindows.start_time,
+          end_time: availabilityWindows.end_time,
+        })
         .from(availabilityWindows)
         .where(eq(availabilityWindows.lifter_id, lifter.id)),
     ]);
 
     const profile = profileRow[0];
     const verification = verificationRow[0];
+
+    // Reconstruct availability blocks by grouping windows that share an exact
+    // start/end time — that's the inverse of seedGeneralAvailability, which
+    // expands each submitted block into one row per (day, block) pair.
+    const blocksByRange = new Map<string, { days_of_week: string[]; start_time: string; end_time: string }>();
+    for (const w of windowRows) {
+      const startTime = w.start_time.slice(0, 5);
+      const endTime = w.end_time.slice(0, 5);
+      const key = `${startTime}-${endTime}`;
+      const existing = blocksByRange.get(key);
+      if (existing) {
+        existing.days_of_week.push(w.day_of_week);
+      } else {
+        blocksByRange.set(key, { days_of_week: [w.day_of_week], start_time: startTime, end_time: endTime });
+      }
+    }
 
     res.json({
       name: profile?.name ?? lifter.name,
@@ -141,6 +164,8 @@ lifterRouter.get(
       key_achievements: profile?.key_achievements ?? null,
       certifications: profile?.certifications ?? [],
       expertise_areas: profile?.expertise_areas ?? [],
+      who_do_you_help: profile?.who_do_you_help ?? [],
+      mentoring_years_experience: profile?.mentoring_years_experience ?? null,
       verification: {
         status: verification?.status ?? 'pending',
         feedback: verification?.feedback ?? null,
@@ -148,8 +173,8 @@ lifterRouter.get(
       },
       service_offerings: offeringRows,
       // Availability is lifter-wide (see seedGeneralAvailability), not per-offering —
-      // the same day set applies across every offering when re-editing.
-      days_of_week: [...new Set(windowRows.map((w) => w.day_of_week))],
+      // the same set of blocks applies across every offering when re-editing.
+      availability_blocks: [...blocksByRange.values()],
     });
   }),
 );

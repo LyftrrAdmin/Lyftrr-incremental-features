@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useSyncExternalStore, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { ProgressBar } from '@/components/onboarding/ProgressBar';
 import { StepTransition } from '@/components/onboarding/StepTransition';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
@@ -14,6 +15,7 @@ const EMPTY_SNAPSHOT_FN = () => EMPTY_SNAPSHOT;
 
 export default function OnboardingLayout({ children }: { children: ReactNode }) {
   const { store } = useHydrateOnboardingStore();
+  const pathname = usePathname();
 
   const snapshot = useSyncExternalStore(
     store ? store.subscribe : EMPTY_SUBSCRIBE,
@@ -27,6 +29,15 @@ export default function OnboardingLayout({ children }: { children: ReactNode }) 
   if (snapshot.step !== prevStep) {
     setNavDirection(snapshot.step > prevStep ? 1 : -1);
     setPrevStep(snapshot.step);
+  }
+
+  // The Lifter onboarding wizard (/onboarding/lifter/*) has its own full-bleed
+  // two-panel shell (see onboarding/lifter/layout.tsx) matching the Figma design
+  // exactly — no shared topbar/progress-bar chrome. Everything else under
+  // /onboarding (role selection, Riser wizard, verification-pending) keeps this
+  // shell unchanged.
+  if (pathname?.startsWith('/onboarding/lifter')) {
+    return <>{children}</>;
   }
 
   const showProgress = snapshot.step > 0 && !!snapshot.path;
