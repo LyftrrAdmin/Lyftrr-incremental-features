@@ -1,6 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import type { CertificationEntry, ExperienceBand } from '@lyftrr/types';
+import type { AvailabilityBlock, CertificationEntry, ExperienceBand } from '@lyftrr/types';
 
 export type VerificationState = 'pending' | 'under_review' | 'changes_requested' | 'approved' | 'rejected';
 export type OfferingApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -36,7 +36,7 @@ export interface LifterMe {
     reviewed_at: string | null;
   };
   service_offerings: LifterOffering[];
-  days_of_week: string[];
+  availability_blocks: AvailabilityBlock[];
 }
 
 export async function fetchLifterMe(signal?: AbortSignal): Promise<LifterMe> {

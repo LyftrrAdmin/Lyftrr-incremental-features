@@ -177,11 +177,25 @@ export const CertificationEntrySchema = z.object({
 });
 export type CertificationEntry = z.infer<typeof CertificationEntrySchema>;
 
-// Coarse weekly-availability time bands chosen on the onboarding screen. Each
-// expands to a fixed wall-clock window when persisted (see onboarding.service.ts):
-//   morning 06:00–12:00 · afternoon 12:00–18:00 · evening 18:00–22:00
-export const TimeBandSchema = z.enum(['morning', 'afternoon', 'evening']);
-export type TimeBand = z.infer<typeof TimeBandSchema>;
+// 24h "HH:MM" — same exact-time format the standalone availability editor
+// contract uses (apps/backend/src/contracts/availability.ts), not a coarse band.
+const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM (24h)');
+
+// A repeatable availability block: a set of days that all share one exact time
+// range. Multiple blocks let a Lifter express disjoint availability in the same
+// day (e.g. 07:00–09:00 AND 18:00–21:00 on Mon/Wed/Fri) — one shared range for
+// every selected day can't represent that, so this is an array, not a singleton.
+export const AvailabilityBlockSchema = z
+  .object({
+    days_of_week: z.array(z.string()).min(1),
+    start_time:   timeOfDaySchema,
+    end_time:     timeOfDaySchema,
+  })
+  .refine((b) => b.start_time < b.end_time, {
+    message: 'start_time must be before end_time',
+    path: ['end_time'],
+  });
+export type AvailabilityBlock = z.infer<typeof AvailabilityBlockSchema>;
 
 export const LifterStepDataSchema = z.object({
   current_role:          z.string().optional(),
@@ -192,10 +206,9 @@ export const LifterStepDataSchema = z.object({
   certifications:        z.array(CertificationEntrySchema).optional(),
   expertise_areas:       z.array(z.string()).optional(),
   service_offerings:     z.array(ServiceOfferingInputSchema).optional(),
-  // General "Weekly Availability": days × time_bands → lifter-wide windows that
-  // apply to every offering (availability_windows with offering_id = NULL).
-  days_of_week:          z.array(z.string()).optional(),
-  time_bands:            z.array(TimeBandSchema).optional(),
+  // General "Weekly Availability": lifter-wide windows that apply to every
+  // offering (availability_windows with offering_id = NULL) — see AvailabilityBlockSchema.
+  availability_blocks:   z.array(AvailabilityBlockSchema).max(20).optional(),
   timezone:              z.string().optional(),
   max_sessions_per_week: z.number().int().min(1).max(20).optional(),
   bio:                   z.string().optional(),

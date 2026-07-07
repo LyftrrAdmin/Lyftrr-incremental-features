@@ -121,13 +121,33 @@ lifterRouter.get(
         .orderBy(serviceOfferings.created_at),
 
       db
-        .select({ day_of_week: availabilityWindows.day_of_week })
+        .select({
+          day_of_week: availabilityWindows.day_of_week,
+          start_time: availabilityWindows.start_time,
+          end_time: availabilityWindows.end_time,
+        })
         .from(availabilityWindows)
         .where(eq(availabilityWindows.lifter_id, lifter.id)),
     ]);
 
     const profile = profileRow[0];
     const verification = verificationRow[0];
+
+    // Reconstruct availability blocks by grouping windows that share an exact
+    // start/end time — that's the inverse of seedGeneralAvailability, which
+    // expands each submitted block into one row per (day, block) pair.
+    const blocksByRange = new Map<string, { days_of_week: string[]; start_time: string; end_time: string }>();
+    for (const w of windowRows) {
+      const startTime = w.start_time.slice(0, 5);
+      const endTime = w.end_time.slice(0, 5);
+      const key = `${startTime}-${endTime}`;
+      const existing = blocksByRange.get(key);
+      if (existing) {
+        existing.days_of_week.push(w.day_of_week);
+      } else {
+        blocksByRange.set(key, { days_of_week: [w.day_of_week], start_time: startTime, end_time: endTime });
+      }
+    }
 
     res.json({
       name: profile?.name ?? lifter.name,
@@ -148,8 +168,8 @@ lifterRouter.get(
       },
       service_offerings: offeringRows,
       // Availability is lifter-wide (see seedGeneralAvailability), not per-offering —
-      // the same day set applies across every offering when re-editing.
-      days_of_week: [...new Set(windowRows.map((w) => w.day_of_week))],
+      // the same set of blocks applies across every offering when re-editing.
+      availability_blocks: [...blocksByRange.values()],
     });
   }),
 );

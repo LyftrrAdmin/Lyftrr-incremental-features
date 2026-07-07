@@ -61,11 +61,26 @@ interface OfferingDraft {
   duration_minutes: number;
   delivery_format: ServiceOfferingInput['delivery_format'];
   description: string;
-  days_of_week: string[];
 }
 
 function emptyOffering(): OfferingDraft {
-  return { title: '', category: 'career_guidance', price_inr: '', duration_minutes: 45, delivery_format: 'video_call', description: '', days_of_week: [] };
+  return { title: '', category: 'career_guidance', price_inr: '', duration_minutes: 45, delivery_format: 'video_call', description: '' };
+}
+
+// A repeatable availability block: a set of days that all share one exact time
+// range. Multiple blocks let a Lifter express disjoint hours on the same day
+// (e.g. 7–9 AM and 6–9 PM on Mon/Wed/Fri) — one shared range for every selected
+// day can't represent that.
+interface AvailBlockDraft {
+  days: string[]; // short labels, e.g. 'Mon' — see DAYS
+  start: string;
+  end: string;
+}
+
+const MAX_AVAIL_BLOCKS = 5;
+
+function emptyAvailBlock(): AvailBlockDraft {
+  return { days: [], start: '09:00', end: '17:00' };
 }
 
 export default function LifterStep2Page() {
@@ -86,6 +101,7 @@ export default function LifterStep2Page() {
   );
   const [expertiseLevel, setExpertiseLevel] = useState<'expert' | 'can_advise'>('expert');
   const [offerings, setOfferings] = useState<OfferingDraft[]>([emptyOffering()]);
+  const [availBlocks, setAvailBlocks] = useState<AvailBlockDraft[]>([emptyAvailBlock()]);
 
   // The wizard's local draft is cleared on a successful submit, so a Lifter
   // returning to fix "changes requested" feedback would otherwise see a single
@@ -115,7 +131,6 @@ export default function LifterStep2Page() {
           setExpertise(me.expertise_areas.map((k) => ({ key: k, label: labelForKey(k) })));
         }
         if (me.service_offerings.length > 0) {
-          const days = me.days_of_week.map((d) => BACKEND_TO_DAY[d]).filter((d): d is typeof DAYS[number] => Boolean(d));
           setOfferings(
             me.service_offerings.map((o) => ({
               title: o.title,
@@ -124,7 +139,15 @@ export default function LifterStep2Page() {
               duration_minutes: o.duration_minutes,
               delivery_format: o.delivery_format as ServiceOfferingInput['delivery_format'],
               description: o.description,
-              days_of_week: [...days],
+            })),
+          );
+        }
+        if (me.availability_blocks.length > 0) {
+          setAvailBlocks(
+            me.availability_blocks.map((b) => ({
+              days: b.days_of_week.map((d) => BACKEND_TO_DAY[d]).filter((d): d is typeof DAYS[number] => Boolean(d)),
+              start: b.start_time,
+              end: b.end_time,
             })),
           );
         }
@@ -185,12 +208,16 @@ export default function LifterStep2Page() {
     setOfferings((prev) => prev.map((o, i) => (i === index ? { ...o, ...patch } : o)));
   }
 
-  function toggleOfferingDay(index: number, day: string) {
-    setOfferings((prev) =>
-      prev.map((o, i) => {
-        if (i !== index) return o;
-        const days = o.days_of_week.includes(day) ? o.days_of_week.filter((d) => d !== day) : [...o.days_of_week, day];
-        return { ...o, days_of_week: days };
+  function updateAvailBlock(index: number, patch: Partial<AvailBlockDraft>) {
+    setAvailBlocks((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+  }
+
+  function toggleAvailBlockDay(index: number, day: string) {
+    setAvailBlocks((prev) =>
+      prev.map((b, i) => {
+        if (i !== index) return b;
+        const days = b.days.includes(day) ? b.days.filter((d) => d !== day) : [...b.days, day];
+        return { ...b, days };
       })
     );
   }
@@ -211,15 +238,21 @@ export default function LifterStep2Page() {
 
     // The backend's day_of_week enum only accepts full lowercase names — map the
     // short UI labels ("Mon") before sending, otherwise every day silently fails
-    // validation and no availability window ever gets created.
-    const backendDays = Array.from(new Set(validOfferings.flatMap((o) => o.days_of_week)))
-      .map((d) => DAY_TO_BACKEND[d as typeof DAYS[number]])
-      .filter(Boolean);
+    // validation and no availability window ever gets created. Blocks with no
+    // days selected, or an invalid range, are dropped rather than sent as noise.
+    const availabilityBlocks = availBlocks
+      .filter((b) => b.days.length > 0 && b.start < b.end)
+      .map((b) => ({
+        days_of_week: b.days.map((d) => DAY_TO_BACKEND[d as typeof DAYS[number]]).filter(Boolean),
+        start_time: b.start,
+        end_time: b.end,
+      }))
+      .filter((b) => b.days_of_week.length > 0);
 
     store.updateLifterData({
       expertise_areas: expertise.map((e) => e.key),
       service_offerings: serviceOfferings,
-      days_of_week: backendDays,
+      availability_blocks: availabilityBlocks,
     } as Parameters<typeof store.updateLifterData>[0]);
     saveDraft(userId, 'lifter', 2, {
       ...store.getState().lifterData,
@@ -233,7 +266,8 @@ export default function LifterStep2Page() {
 
   const canContinue =
     expertise.length >= MIN_EXPERTISE &&
-    offerings.some((o) => o.title.trim() && o.description.trim() && o.price_inr);
+    offerings.some((o) => o.title.trim() && o.description.trim() && o.price_inr) &&
+    availBlocks.every((b) => b.days.length === 0 || b.start < b.end);
 
   return (
     <div className="flex-1 flex bg-zinc-950">
@@ -347,6 +381,83 @@ export default function LifterStep2Page() {
                     </label>
                   ))}
                 </div>
+              </div>
+
+              {/* Weekly Availability — a repeatable list of blocks (days + an exact hour
+                  range), lifter-wide across every offering. Multiple blocks let a Lifter
+                  cover disjoint hours in the same day, e.g. mornings AND evenings. */}
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Weekly Availability</label>
+                  <span className="text-xs text-zinc-600">Optional</span>
+                </div>
+
+                {availBlocks.map((block, i) => (
+                  <div key={i} className="bg-base border border-zinc-800 rounded-xl p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-amber-500">Time Block {i + 1}</p>
+                      {availBlocks.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setAvailBlocks((prev) => prev.filter((_, idx) => idx !== i))}
+                          className="text-xs text-zinc-600 hover:text-red-400 transition-colors"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2 flex-wrap">
+                      {DAYS.map((day) => (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() => toggleAvailBlockDay(i, day)}
+                          className={[
+                            'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all',
+                            block.days.includes(day)
+                              ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                              : 'border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-white',
+                          ].join(' ')}
+                        >
+                          {day}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="time"
+                        value={block.start}
+                        onChange={(e) => updateAvailBlock(i, { start: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors"
+                      />
+                      <span className="text-zinc-600 text-sm">to</span>
+                      <input
+                        type="time"
+                        value={block.end}
+                        onChange={(e) => updateAvailBlock(i, { end: e.target.value })}
+                        className="bg-zinc-950 border border-zinc-800 focus:border-amber-500 rounded-lg px-4 py-2.5 text-white text-sm outline-none transition-colors"
+                      />
+                    </div>
+                    {block.days.length > 0 && block.start >= block.end && (
+                      <p className="text-xs text-red-400">End time must be after start time.</p>
+                    )}
+                  </div>
+                ))}
+
+                {availBlocks.length < MAX_AVAIL_BLOCKS && (
+                  <button
+                    type="button"
+                    onClick={() => setAvailBlocks((prev) => [...prev, emptyAvailBlock()])}
+                    className="w-full py-2.5 rounded-xl border border-dashed border-zinc-800 text-sm text-zinc-600 hover:border-amber-500/40 hover:text-amber-400 transition-colors"
+                  >
+                    + Add another time block
+                  </button>
+                )}
+                <p className="text-xs text-zinc-600">
+                  Risers can only book within these hours — leave blank for now and set it later if unsure.
+                </p>
               </div>
 
               {/* Offering Builder */}
@@ -470,27 +581,6 @@ export default function LifterStep2Page() {
                       />
                     </div>
 
-                    {/* Weekly Availability */}
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Weekly Availability</label>
-                      <div className="flex gap-2 flex-wrap">
-                        {DAYS.map((day) => (
-                          <button
-                            key={day}
-                            type="button"
-                            onClick={() => toggleOfferingDay(i, day)}
-                            className={[
-                              'px-3 py-1.5 rounded-lg border text-xs font-medium transition-all',
-                              offering.days_of_week.includes(day)
-                                ? 'bg-amber-500 text-zinc-950 border-amber-500'
-                                : 'border-zinc-800 text-zinc-400 hover:border-amber-500/40 hover:text-white',
-                            ].join(' ')}
-                          >
-                            {day}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                   </div>
                 ))}
 
