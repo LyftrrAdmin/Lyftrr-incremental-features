@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, SQL } from 'drizzle-orm';
 import { getDb } from '../../db';
 import {
   users,
@@ -18,18 +18,18 @@ export const adminLiftersRouter = Router();
 
 const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
 
+// A NULL verification_status.status means the Lifter selected the role (users.user_type
+// set by POST /api/users/role) but never actually submitted the onboarding wizard —
+// completeLifterOnboarding is the only place a verification_status row gets inserted.
+// That's not a real application awaiting review, so it must never be treated as "pending"
+// here — otherwise the admin queue shows applicants with no offerings/expertise data to
+// review at all, and any decision on them 404s downstream (there's nothing to act on).
 function buildStatusWhere(status?: string): SQL {
   if (!status) {
-    return or(
-      isNull(verificationStatus.status),
-      inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]),
-    )!;
+    return inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]);
   }
   if (status === 'pending') {
-    return or(
-      isNull(verificationStatus.status),
-      eq(verificationStatus.status, 'pending'),
-    )!;
+    return eq(verificationStatus.status, 'pending');
   }
   return eq(
     verificationStatus.status,
