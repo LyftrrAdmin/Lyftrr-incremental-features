@@ -75,7 +75,7 @@ export default function DashboardLifterPage() {
   const [pendingSessions, setPendingSessions] = useState<SessionDetail[]>([]);
   const [pendingLoading, setPendingLoading] = useState(true);
   const [actioningId, setActioningId] = useState<string | null>(null);
-  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [actionErrors, setActionErrors] = useState<Record<string, { text: string; showPaymentsLink: boolean }>>({});
   const [confirmTarget, setConfirmTarget] = useState<{ session: SessionDetail; action: 'accept' | 'decline' } | null>(null);
 
   const loadPending = useCallback(async (signal?: AbortSignal) => {
@@ -113,7 +113,7 @@ export default function DashboardLifterPage() {
 
   async function handleAccept(id: string): Promise<boolean> {
     setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: '' }));
+    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
     try {
       await acceptSession(id);
       setPendingSessions((prev) => prev.filter((s) => s.id !== id));
@@ -124,10 +124,10 @@ export default function DashboardLifterPage() {
         ...prev,
         [id]:
           message === 'fund_account_required'
-            ? 'Add a bank account or UPI ID in your profile settings before accepting sessions.'
+            ? { text: 'Add a bank account or UPI ID before accepting sessions.', showPaymentsLink: true }
             : message === 'payment_required'
-              ? "This Riser's payment hasn't been confirmed yet — try again shortly."
-              : 'Could not accept this request. Try again.',
+              ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly.", showPaymentsLink: false }
+              : { text: 'Could not accept this request. Try again.', showPaymentsLink: false },
       }));
       return false;
     } finally {
@@ -137,13 +137,16 @@ export default function DashboardLifterPage() {
 
   async function handleDecline(id: string): Promise<boolean> {
     setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: '' }));
+    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
     try {
       await declineSession(id);
       setPendingSessions((prev) => prev.filter((s) => s.id !== id));
       return true;
     } catch {
-      setActionErrors((prev) => ({ ...prev, [id]: 'Could not decline this request. Try again.' }));
+      setActionErrors((prev) => ({
+        ...prev,
+        [id]: { text: 'Could not decline this request. Try again.', showPaymentsLink: false },
+      }));
       return false;
     } finally {
       setActioningId(null);
@@ -268,8 +271,18 @@ export default function DashboardLifterPage() {
                             </button>
                           </div>
                         </div>
-                        {actionErrors[s.id] && (
-                          <p className="mt-2 font-urbanist text-xs text-dash-badge-red">{actionErrors[s.id]}</p>
+                        {actionErrors[s.id]?.text && (
+                          <p className="mt-2 font-urbanist text-xs text-dash-badge-red">
+                            {actionErrors[s.id].text}
+                            {actionErrors[s.id].showPaymentsLink && (
+                              <>
+                                {' '}
+                                <Link href="/dashboardlifter/payments" className="underline hover:text-dash-badge-red/80">
+                                  Set it up →
+                                </Link>
+                              </>
+                            )}
+                          </p>
                         )}
                       </div>
                     );
@@ -373,9 +386,17 @@ export default function DashboardLifterPage() {
                         ? "You're agreeing to host this session."
                         : "This will cancel the request and the Riser will be shown other Lifters as alternatives. This can't be undone."}
                     </p>
-                    {actionErrors[confirmTarget.session.id] && (
+                    {actionErrors[confirmTarget.session.id]?.text && (
                       <p className="mt-3 font-urbanist text-xs text-dash-badge-red">
-                        {actionErrors[confirmTarget.session.id]}
+                        {actionErrors[confirmTarget.session.id].text}
+                        {actionErrors[confirmTarget.session.id].showPaymentsLink && (
+                          <>
+                            {' '}
+                            <Link href="/dashboardlifter/payments" className="underline hover:text-dash-badge-red/80">
+                              Set it up →
+                            </Link>
+                          </>
+                        )}
                       </p>
                     )}
                     <div className="mt-6 flex justify-end gap-2">
