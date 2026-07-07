@@ -201,7 +201,7 @@ export function OtpPanel() {
               Resend
             </button>
           ) : (
-            <span>Resending in <span className="text-brand-green">{resendSeconds} secs</span></span>
+            <span>You can resend in <span className="text-brand-green">{resendSeconds} secs</span></span>
           )}
         </p>
 
