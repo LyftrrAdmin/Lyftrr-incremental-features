@@ -315,6 +315,8 @@ adminLiftersRouter.get('/:id', async (req, res) => {
           description:      serviceOfferings.description,
           delivery_format:  serviceOfferings.delivery_format,
           is_active:        serviceOfferings.is_active,
+          approval_status:  serviceOfferings.approval_status,
+          rejection_reason: serviceOfferings.rejection_reason,
         })
         .from(serviceOfferings)
         .where(eq(serviceOfferings.lifter_id, lifterId))
