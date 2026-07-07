@@ -43,4 +43,8 @@ export const profiles = pgTable('profiles', {
   date_of_birth: date('date_of_birth'),
   gender: text('gender'),
   languages: json('languages').$type<string[]>().default([]),
+  // Lifter-only "Define expertise" fields — who they mentor + how long they've
+  // been doing it (distinct from `years_experience`, which is career length).
+  who_do_you_help: json('who_do_you_help').$type<string[]>().default([]),
+  mentoring_years_experience: varchar('mentoring_years_experience', { length: 20 }),
 });

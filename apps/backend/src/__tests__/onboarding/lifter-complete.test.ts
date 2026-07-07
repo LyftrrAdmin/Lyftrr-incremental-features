@@ -20,7 +20,7 @@ const lifterData: LifterStepData & { service_offerings: ServiceOfferingInput[] }
   expertise_areas: ['system_design', 'team_leadership'],
   key_achievements: 'Led migration of 3 legacy systems',
   certifications: [{ name: 'AWS Solutions Architect' }],
-  days_of_week: ['monday', 'wednesday'],
+  availability_blocks: [{ days_of_week: ['monday', 'wednesday'], start_time: '09:00', end_time: '17:00' }],
   timezone: 'Asia/Kolkata',
   max_sessions_per_week: 2,
   service_offerings: [offering, { ...offering, title: 'Mock Interview' }],

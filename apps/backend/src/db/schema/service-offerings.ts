@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, boolean, timestamp, pgEnum, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, timestamp, pgEnum, index, json } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const serviceOfferingCategoryEnum = pgEnum('service_offering_category', [
@@ -36,6 +36,9 @@ export const serviceOfferings = pgTable('service_offerings', {
   price_inr:         integer('price_inr').notNull(),
   description:       text('description').notNull(),
   delivery_format:   deliveryFormatEnum('delivery_format').notNull(),
+  // "What you will be helping with" — free-form tags describing this offering,
+  // optional and distinct from `category` (which is a fixed enum bucket).
+  helping_with_tags: json('helping_with_tags').$type<string[]>().default([]),
   is_active:         boolean('is_active').notNull().default(true),
   approval_status:   offeringApprovalStatusEnum('approval_status').notNull().default('pending'),
   reviewed_by:       uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),

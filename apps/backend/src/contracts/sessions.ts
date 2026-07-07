@@ -63,9 +63,16 @@ export const sessionOtherPartySchema = z.object({
   title:   z.string(),
 });
 
+export const SESSION_PAYMENT_STATUSES = [
+  'created', 'paid', 'in_escrow', 'released', 'disputed', 'refunded', 'payout_reversed',
+] as const;
+
 // Read-endpoint view: a session enriched with the caller-relative other party.
+// `payment_status` is null for legacy sessions with no session_payments row —
+// lets the Lifter UI show "payment processing" and gate Accept without a second call.
 export const sessionDetailSchema = sessionViewSchema.extend({
   other_party: sessionOtherPartySchema,
+  payment_status: z.enum(SESSION_PAYMENT_STATUSES).nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the

@@ -26,7 +26,9 @@ const COMMON_TIMEZONES = [
 ];
 
 export function AvailabilityStep({ onComplete, onBack, defaultValues }: AvailabilityStepProps) {
-  const [selectedDays, setSelectedDays] = useState<string[]>(defaultValues?.days_of_week ?? []);
+  const [selectedDays, setSelectedDays] = useState<string[]>(
+    defaultValues?.availability_blocks?.[0]?.days_of_week ?? [],
+  );
   const { register, handleSubmit } = useForm({
     defaultValues: {
       timezone: defaultValues?.timezone ?? 'Asia/Kolkata',
@@ -44,7 +46,12 @@ export function AvailabilityStep({ onComplete, onBack, defaultValues }: Availabi
     <div className="flex flex-col gap-6 max-w-lg mx-auto">
       <h1 className="text-2xl font-bold text-text-primary">Your availability</h1>
       <form
-        onSubmit={handleSubmit((data) => onComplete({ ...data, days_of_week: selectedDays }))}
+        onSubmit={handleSubmit((data) => onComplete({
+          ...data,
+          availability_blocks: selectedDays.length > 0
+            ? [{ days_of_week: selectedDays, start_time: '09:00', end_time: '17:00' }]
+            : [],
+        }))}
         className="flex flex-col gap-5"
       >
         <div className="flex flex-col gap-2">

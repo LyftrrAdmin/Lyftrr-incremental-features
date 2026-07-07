@@ -6,7 +6,6 @@ import { decodeStateParam, mapDedupOutcomeToCallbackResult } from '../../service
 import { importLinkedInProfile } from '../../services/auth/linkedin-import.service';
 import { csrfNonceStore } from '../../services/auth/csrf-nonce.store';
 import { authRateLimitMiddleware } from '../../middleware/auth-rate-limit';
-import { REDIRECT_PATHS } from '@lyftrr/constants';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
 
 export const callbackRouter = Router();
