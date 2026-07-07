@@ -7,6 +7,7 @@ import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
+import type { OnboardingPath } from '@lyftrr/types';
 import { OnboardingStepBar } from '@/components/onboarding/OnboardingStepBar';
 
 type StepStatus = 'complete' | 'in_progress' | 'pending';
@@ -50,6 +51,10 @@ export default function LifterVerificationPage() {
   const [hydrated, setHydrated] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Captured at submit time, before clearStorage() resets the store — a "both" user still
+  // needs their Riser-side trajectory generated, which never otherwise happens for this path
+  // (nothing redirects to /trajectory/generating except the plain 'riser' completion flow).
+  const [completedPath, setCompletedPath] = useState<OnboardingPath | undefined>(undefined);
   const attemptedRef = useRef(false);
 
   // The store persists with skipHydration:true and rehydrates asynchronously.
@@ -70,6 +75,7 @@ export default function LifterVerificationPage() {
     setSubmitting(true);
     setError(null);
     const { lifterData, path } = store.getState();
+    setCompletedPath(path);
     try {
       // The lifter flow has no dedicated consent step (unlike the riser path),
       // so record onboarding consent here before /complete. Idempotent: the
@@ -205,10 +211,10 @@ export default function LifterVerificationPage() {
         </div>
 
         <button
-          onClick={() => router.push(LIFTER_HOME_URL)}
+          onClick={() => router.push(completedPath === 'both_lifter_phase' ? '/trajectory/generating' : LIFTER_HOME_URL)}
           className="brand-gradient-bg w-full py-4 rounded-xl font-outfit text-base font-bold text-white transition-opacity hover:opacity-90"
         >
-          Go to Dashboard
+          {completedPath === 'both_lifter_phase' ? 'Generate My Trajectory' : 'Go to Dashboard'}
         </button>
       </div>
 

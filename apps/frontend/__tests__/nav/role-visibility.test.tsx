@@ -26,8 +26,8 @@ describe('NavItem role visibility', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders for all user types when roles includes all', () => {
-    const allUsersItem: NavItem = { ...riserOnlyItem, id: 'all', roles: ['all'] };
+  it('renders for all user types when roles lists every role', () => {
+    const allUsersItem: NavItem = { ...riserOnlyItem, id: 'all', roles: ['riser', 'lifter', 'both'] };
     render(<NavItemComponent item={allUsersItem} currentUserType="lifter" />);
     expect(screen.getByText('Home')).toBeDefined();
   });
