@@ -1,5 +1,6 @@
 import type { DedupOutcome } from './dedup.service';
 import type { AuthCallbackOutcome } from '@lyftrr/types';
+import { REDIRECT_PATHS } from '@lyftrr/constants';
 
 export interface DecodedState {
   nonce: string;
@@ -45,7 +46,7 @@ export function mapDedupOutcomeToCallbackResult(
         return { outcome: 'resume_onboarding', redirectTo: '/onboarding' };
       }
 
-      const redirectTo = userType === 'lifter' ? '/dashboardrise' : '/home';
+      const redirectTo = userType === 'lifter' ? REDIRECT_PATHS.LIFTER_HOME : REDIRECT_PATHS.RISER_HOME;
       return { outcome: 'returning_user', redirectTo, userType };
     }
 
