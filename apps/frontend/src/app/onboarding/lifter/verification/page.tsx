@@ -98,6 +98,8 @@ export default function LifterVerificationPage() {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(j.error ?? `Submission failed (${res.status})`);
       }
+      // authedFetch already reloaded the Clerk session above (backend signaled the
+      // onboardingComplete=true / userType='both' metadata change via SESSION_REFRESH_HEADER).
       store.clearStorage();
       setSteps((prev) =>
         prev.map((s, i) => {
