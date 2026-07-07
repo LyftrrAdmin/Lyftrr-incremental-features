@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import {
   fetchLifterMe,
@@ -9,6 +9,7 @@ import {
   type OfferingApprovalStatus,
   type VerificationState,
 } from '@/lib/lifter-me';
+import { acceptSession, declineSession, fetchSessions, type SessionDetail } from '@/lib/sessions';
 
 const STATUS_COPY: Record<VerificationState, { badge: string; heading: string; body: string }> = {
   pending: {
@@ -61,6 +62,24 @@ export default function DashboardLifterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [pendingSessions, setPendingSessions] = useState<SessionDetail[]>([]);
+  const [pendingLoading, setPendingLoading] = useState(true);
+  const [actioningId, setActioningId] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+
+  const loadPending = useCallback(async (signal?: AbortSignal) => {
+    setPendingLoading(true);
+    try {
+      const { sessions } = await fetchSessions({ role: 'lifter', status: ['PENDING'], limit: 20 }, signal);
+      if (signal?.aborted) return;
+      setPendingSessions(sessions);
+    } catch {
+      // Non-fatal — the rest of the dashboard still renders without the pending list.
+    } finally {
+      if (!signal?.aborted) setPendingLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const ac = new AbortController();
     void (async () => {
@@ -77,8 +96,44 @@ export default function DashboardLifterPage() {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
+    void loadPending(ac.signal);
     return () => ac.abort();
-  }, []);
+  }, [loadPending]);
+
+  async function handleAccept(id: string) {
+    setActioningId(id);
+    setActionErrors((prev) => ({ ...prev, [id]: '' }));
+    try {
+      await acceptSession(id);
+      setPendingSessions((prev) => prev.filter((s) => s.id !== id));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'accept_failed';
+      setActionErrors((prev) => ({
+        ...prev,
+        [id]:
+          message === 'fund_account_required'
+            ? 'Add a bank account or UPI ID in your profile settings before accepting sessions.'
+            : message === 'payment_required'
+              ? "This Riser's payment hasn't been confirmed yet — try again shortly."
+              : 'Could not accept this request. Try again.',
+      }));
+    } finally {
+      setActioningId(null);
+    }
+  }
+
+  async function handleDecline(id: string) {
+    setActioningId(id);
+    setActionErrors((prev) => ({ ...prev, [id]: '' }));
+    try {
+      await declineSession(id);
+      setPendingSessions((prev) => prev.filter((s) => s.id !== id));
+    } catch {
+      setActionErrors((prev) => ({ ...prev, [id]: 'Could not decline this request. Try again.' }));
+    } finally {
+      setActioningId(null);
+    }
+  }
 
   return (
     <>
@@ -137,6 +192,78 @@ export default function DashboardLifterPage() {
                 </Link>
               )}
             </section>
+
+            {/* Pending session requests */}
+            {!pendingLoading && pendingSessions.length > 0 && (
+              <section className="mb-6">
+                <h2 className="mb-3 font-outfit text-lg font-semibold text-auth-text">
+                  Pending Requests
+                  <span className="ml-2 font-urbanist text-sm font-normal text-dash-text-quiet">
+                    {pendingSessions.length} awaiting your response
+                  </span>
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {pendingSessions.map((s) => {
+                    const isUnpaid = s.payment_status === 'created';
+                    return (
+                      <div
+                        key={s.id}
+                        className="rounded-[20px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-5 py-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-outfit text-[16px] font-semibold text-auth-text">{s.other_party.name}</p>
+                            <p className="mt-0.5 font-outfit text-xs text-dash-text-quiet">{s.topic}</p>
+                            <p className="mt-1 font-urbanist text-sm text-dash-text-faint">
+                              Requested for{' '}
+                              {s.scheduled_at
+                                ? `${new Date(s.scheduled_at).toLocaleDateString('en-GB', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}, ${new Date(s.scheduled_at)
+                                    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+                                    .toUpperCase()}`
+                                : '—'}
+                            </p>
+                            {s.topic_notes && (
+                              <p className="mt-1.5 font-urbanist text-sm text-dash-text-body">{s.topic_notes}</p>
+                            )}
+                            {isUnpaid && (
+                              <p className="mt-1.5 font-urbanist text-xs text-dash-badge-gold">
+                                Payment processing — you&apos;ll be able to accept once it&apos;s confirmed.
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleAccept(s.id)}
+                              disabled={actioningId === s.id || isUnpaid}
+                              title={isUnpaid ? 'Waiting for payment to be confirmed' : undefined}
+                              className="brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDecline(s.id)}
+                              disabled={actioningId === s.id}
+                              className="rounded-[10px] border-[0.5px] border-dash-badge-red px-4 py-2 font-outfit text-sm font-semibold text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:opacity-50"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                        {actionErrors[s.id] && (
+                          <p className="mt-2 font-urbanist text-xs text-dash-badge-red">{actionErrors[s.id]}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Session offerings */}
             {data.service_offerings.length > 0 && (

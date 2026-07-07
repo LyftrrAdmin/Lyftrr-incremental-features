@@ -220,6 +220,7 @@ function toDetailView(
   row: typeof sessions.$inferSelect,
   callerId: string,
   display: Map<string, { name: string; title: string }>,
+  paymentStatus: SessionDetail['payment_status'],
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
@@ -231,6 +232,7 @@ function toDetailView(
       name:    info?.name ?? '',
       title:   info?.title ?? '',
     },
+    payment_status: paymentStatus,
   };
 }
 
@@ -252,15 +254,21 @@ export async function listSessions(
         ? eq(sessions.lifter_id, ctx.userId)
         : or(eq(sessions.riser_id, ctx.userId), eq(sessions.lifter_id, ctx.userId));
 
-  // Hide unpaid sessions from the lifter: a lifter must not see (or accept) a
-  // session whose payment is still `created`. The Riser still sees their own
-  // unpaid sessions so they can retry Checkout. Sessions with no payment row
-  // (legacy, pre-payments) are always visible. Payment truth lives in
-  // session_payments, not in sessions.status.
+  // Hide unpaid, non-pending sessions from the lifter: once accepted, a session
+  // is expected to be backed by a real payment, so an unpaid ACCEPTED/SCHEDULED
+  // row (shouldn't normally happen) stays hidden defensively. A still-PENDING
+  // request IS shown to the lifter even while unpaid — payment_status lets the
+  // UI say "payment processing" and disable Accept (which the backend also
+  // enforces independently via assertSessionPaid) without hiding the request
+  // entirely, so the Lifter isn't left with no signal that a Riser is trying to
+  // book them. The Riser always sees their own unpaid sessions so they can
+  // retry Checkout. Sessions with no payment row (legacy, pre-payments) are
+  // always visible. Payment truth lives in session_payments, not sessions.status.
   const paymentVisible = or(
     ne(sessions.lifter_id, ctx.userId),        // caller is the riser here → always show
     isNull(sessionPayments.status),            // no payment row (legacy) → show
     ne(sessionPayments.status, 'created'),     // paid or beyond → show
+    eq(sessions.status, 'PENDING'),            // still awaiting the lifter's decision → show regardless
   );
 
   const where = and(
@@ -276,7 +284,7 @@ export async function listSessions(
     .where(where);
 
   const rows = await db
-    .select(getTableColumns(sessions))
+    .select({ ...getTableColumns(sessions), payment_status: sessionPayments.status })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(where)
@@ -286,7 +294,7 @@ export async function listSessions(
 
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
-    sessions: rows.map((r) => toDetailView(r, ctx.userId, display)),
+    sessions: rows.map((r) => toDetailView(r, ctx.userId, display, r.payment_status ?? null)),
     total,
     page: query.page,
     limit: query.limit,
@@ -301,7 +309,13 @@ export async function getSessionForUser(
 ): Promise<SessionDetail> {
   const row = await loadSessionForActor(sessionId, ctx, 'participant');
   const display = await loadUserDisplay([otherPartyId(row, ctx.userId)]);
-  return toDetailView(row, ctx.userId, display);
+  const db = getDb();
+  const [payment] = await db
+    .select({ status: sessionPayments.status })
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+  return toDetailView(row, ctx.userId, display, payment?.status ?? null);
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────

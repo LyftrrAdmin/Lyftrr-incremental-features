@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
-import { fetchSessions, type SessionDetail, type SessionStatus } from '@/lib/sessions';
+import { fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
@@ -35,11 +35,25 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   NO_SHOW: 'No show',
 };
 
+// Not every session_payment_status is worth surfacing to the Riser — `payout_reversed`
+// is a lifter-payout-internal concern. Anything unmapped here just renders nothing.
+const PAYMENT_STATUS_META: Partial<Record<SessionPaymentStatus, { label: string; className: string }>> = {
+  created:   { label: 'Payment processing', className: 'text-dash-badge-gold' },
+  paid:      { label: 'Payment confirmed', className: 'text-dash-success-green' },
+  in_escrow: { label: 'Escrow secured', className: 'text-dash-success-green' },
+  disputed:  { label: 'Payment disputed', className: 'text-dash-badge-red' },
+  refunded:  { label: 'Refunded', className: 'text-dash-text-quiet' },
+  released:  { label: 'Payment released', className: 'text-dash-text-quiet' },
+};
+
 const SESSIONS_PER_PAGE = 9;
 
 function formatSessionDate(iso: string | null): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const d = new Date(iso);
+  const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  return `${date}, ${time}`;
 }
 
 function CalendarIcon() {
@@ -139,6 +153,12 @@ function SessionCardShell({
           Video Meet
         </span>
       </div>
+
+      {session.payment_status && PAYMENT_STATUS_META[session.payment_status] && (
+        <p className={`mt-1.5 font-outfit text-xs ${PAYMENT_STATUS_META[session.payment_status]!.className}`}>
+          {PAYMENT_STATUS_META[session.payment_status]!.label}
+        </p>
+      )}
 
       <div className="mt-4 h-px w-full bg-dash-card-divider" aria-hidden />
 

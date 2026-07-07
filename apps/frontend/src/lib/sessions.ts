@@ -33,8 +33,19 @@ export interface SessionOtherParty {
   title: string;
 }
 
+export type SessionPaymentStatus =
+  | 'created'
+  | 'paid'
+  | 'in_escrow'
+  | 'released'
+  | 'disputed'
+  | 'refunded'
+  | 'payout_reversed';
+
 export interface SessionDetail extends SessionView {
   other_party: SessionOtherParty;
+  /** Null for legacy sessions with no payment row. `'created'` means unpaid — not yet safe for the lifter to accept. */
+  payment_status: SessionPaymentStatus | null;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */
@@ -100,6 +111,36 @@ export async function fetchSession(id: string, signal?: AbortSignal): Promise<Se
   );
   if (!res.ok) await throwApiError(res, `session_${res.status}`);
   return res.json() as Promise<SessionDetail>;
+}
+
+/** Lifter accepts a PENDING request. 400 `fund_account_required` if no payout account is on file yet. */
+export async function acceptSession(id: string, signal?: AbortSignal): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/accept`,
+    { method: 'POST', signal },
+  );
+  if (!res.ok) await throwApiError(res, `accept_${res.status}`);
+  return res.json() as Promise<SessionView>;
+}
+
+export interface AlternativeLifter {
+  lifter_id: string;
+  name: string;
+}
+
+export interface DeclineSessionResponse {
+  session: SessionView;
+  alternatives: AlternativeLifter[];
+}
+
+/** Lifter declines a PENDING/ACCEPTED/SCHEDULED request; the session moves to CANCELLED. */
+export async function declineSession(id: string, signal?: AbortSignal): Promise<DeclineSessionResponse> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/decline`,
+    { method: 'POST', signal },
+  );
+  if (!res.ok) await throwApiError(res, `decline_${res.status}`);
+  return res.json() as Promise<DeclineSessionResponse>;
 }
 
 /** sessionStorage handoff from book-session → booking-confirmed (display-only fallback). */

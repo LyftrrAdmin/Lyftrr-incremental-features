@@ -10,6 +10,7 @@ const NAV_LINKS = [
   { label: 'Rise', href: '/dashboardrise' },
   { label: 'Connect', href: '/connect-lifter' },
   { label: 'Feeds', href: '/dashboardsubscriptionuser#feeds' },
+  { label: 'Sessions', href: '/sessions-upcoming' },
 ] as const;
 
 function navIsActive(pathname: string, href: string) {
@@ -19,6 +20,9 @@ function navIsActive(pathname: string, href: string) {
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
+  if (href === '/sessions-upcoming') {
+    return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
+  }
   return pathname.startsWith(href);
 }
 
