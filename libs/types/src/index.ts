@@ -137,12 +137,14 @@ export type OnboardingPath = z.infer<typeof onboardingPathEnum>;
 // ─── Onboarding: Service Offering ────────────────────────────────────────────
 
 export const ServiceOfferingInputSchema = z.object({
-  title:            z.string().min(1).max(120),
-  category:         z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
-  duration_minutes: z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
-  price_inr:        z.number().int().min(0).max(10000),
-  description:      z.string().min(1).max(500),
-  delivery_format:  z.enum(['video_call', 'async_feedback', 'chat']),
+  title:             z.string().min(1).max(120),
+  category:          z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
+  duration_minutes:  z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
+  price_inr:         z.number().int().min(0).max(10000),
+  description:       z.string().min(1).max(500),
+  delivery_format:   z.enum(['video_call', 'async_feedback', 'chat']),
+  // "What you will be helping with" — free-form tags, distinct from `category`.
+  helping_with_tags: z.array(z.string().max(50)).max(10).optional(),
 });
 export type ServiceOfferingInput = z.infer<typeof ServiceOfferingInputSchema>;
 
@@ -197,22 +199,39 @@ export const AvailabilityBlockSchema = z
   });
 export type AvailabilityBlock = z.infer<typeof AvailabilityBlockSchema>;
 
+// Closed set from the "Who do you help?" chip select — Define Expertise step.
+export const WHO_DO_YOU_HELP_OPTIONS = [
+  'Students', 'Freshers', 'Mid Level Professionals', 'Founders', 'Managers', 'Executives',
+] as const;
+export const WhoDoYouHelpSchema = z.enum(WHO_DO_YOU_HELP_OPTIONS);
+export type WhoDoYouHelp = z.infer<typeof WhoDoYouHelpSchema>;
+
+// Distinct from `years_experience` (career length) — how long this Lifter has
+// been mentoring specifically. Exact band boundaries aren't design-specified yet
+// (the Figma dropdown ships closed with no visible options); revisit if that changes.
+export const MENTORING_EXPERIENCE_BANDS = ['<1', '1-3', '3-5', '5+'] as const;
+export const MentoringExperienceBandSchema = z.enum(MENTORING_EXPERIENCE_BANDS);
+export type MentoringExperienceBand = z.infer<typeof MentoringExperienceBandSchema>;
+
 export const LifterStepDataSchema = z.object({
-  current_role:          z.string().optional(),
-  current_company:       z.string().optional(),
-  years_experience:      ExperienceBandSchema.optional(),
-  key_achievements:      z.string().max(1000).optional(),
-  accomplishment_tags:   z.array(z.string()).optional(),
-  certifications:        z.array(CertificationEntrySchema).optional(),
-  expertise_areas:       z.array(z.string()).optional(),
-  service_offerings:     z.array(ServiceOfferingInputSchema).optional(),
+  current_role:               z.string().optional(),
+  current_company:            z.string().optional(),
+  industry:                    z.string().max(100).optional(),
+  years_experience:            ExperienceBandSchema.optional(),
+  key_achievements:            z.string().max(1000).optional(),
+  accomplishment_tags:         z.array(z.string()).optional(),
+  certifications:              z.array(CertificationEntrySchema).optional(),
+  expertise_areas:             z.array(z.string()).max(5).optional(),
+  who_do_you_help:             z.array(WhoDoYouHelpSchema).optional(),
+  mentoring_years_experience:  MentoringExperienceBandSchema.optional(),
+  service_offerings:           z.array(ServiceOfferingInputSchema).optional(),
   // General "Weekly Availability": lifter-wide windows that apply to every
   // offering (availability_windows with offering_id = NULL) — see AvailabilityBlockSchema.
-  availability_blocks:   z.array(AvailabilityBlockSchema).max(20).optional(),
-  timezone:              z.string().optional(),
-  max_sessions_per_week: z.number().int().min(1).max(20).optional(),
-  bio:                   z.string().optional(),
-  linkedin_url:          z.string().url().optional(),
+  availability_blocks:         z.array(AvailabilityBlockSchema).max(20).optional(),
+  timezone:                    z.string().optional(),
+  max_sessions_per_week:       z.number().int().min(1).max(20).optional(),
+  bio:                         z.string().optional(),
+  linkedin_url:                z.string().url().optional(),
 });
 export type LifterStepData = z.infer<typeof LifterStepDataSchema>;
 

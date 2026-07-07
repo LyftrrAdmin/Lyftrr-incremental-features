@@ -87,6 +87,8 @@ lifterRouter.get(
           key_achievements: profiles.key_achievements,
           certifications: profiles.certifications,
           expertise_areas: profiles.expertise_areas,
+          who_do_you_help: profiles.who_do_you_help,
+          mentoring_years_experience: profiles.mentoring_years_experience,
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
@@ -112,6 +114,7 @@ lifterRouter.get(
           price_inr: serviceOfferings.price_inr,
           description: serviceOfferings.description,
           delivery_format: serviceOfferings.delivery_format,
+          helping_with_tags: serviceOfferings.helping_with_tags,
           is_active: serviceOfferings.is_active,
           approval_status: serviceOfferings.approval_status,
           rejection_reason: serviceOfferings.rejection_reason,
@@ -161,6 +164,8 @@ lifterRouter.get(
       key_achievements: profile?.key_achievements ?? null,
       certifications: profile?.certifications ?? [],
       expertise_areas: profile?.expertise_areas ?? [],
+      who_do_you_help: profile?.who_do_you_help ?? [],
+      mentoring_years_experience: profile?.mentoring_years_experience ?? null,
       verification: {
         status: verification?.status ?? 'pending',
         feedback: verification?.feedback ?? null,

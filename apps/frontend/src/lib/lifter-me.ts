@@ -1,6 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import type { AvailabilityBlock, CertificationEntry, ExperienceBand } from '@lyftrr/types';
+import type { AvailabilityBlock, CertificationEntry, ExperienceBand, WhoDoYouHelp, MentoringExperienceBand } from '@lyftrr/types';
 
 export type VerificationState = 'pending' | 'under_review' | 'changes_requested' | 'approved' | 'rejected';
 export type OfferingApprovalStatus = 'pending' | 'approved' | 'rejected';
@@ -13,6 +13,7 @@ export interface LifterOffering {
   price_inr: number;
   description: string;
   delivery_format: string;
+  helping_with_tags: string[];
   is_active: boolean;
   approval_status: OfferingApprovalStatus;
   rejection_reason: string | null;
@@ -30,6 +31,8 @@ export interface LifterMe {
   key_achievements: string | null;
   certifications: CertificationEntry[];
   expertise_areas: string[];
+  who_do_you_help: WhoDoYouHelp[];
+  mentoring_years_experience: MentoringExperienceBand | null;
   verification: {
     status: VerificationState;
     feedback: string | null;

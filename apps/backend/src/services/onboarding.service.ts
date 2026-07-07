@@ -316,10 +316,13 @@ export async function completeLifterOnboarding(
         user_id: userId,
         current_role: data.current_role ?? null,
         current_company: data.current_company ?? null,
+        industry: data.industry ?? null,
         years_experience: data.years_experience ?? null,
         bio: data.bio ?? null,
         linkedin_url: data.linkedin_url ?? null,
         expertise_areas: expertiseAreas,
+        who_do_you_help: data.who_do_you_help ?? [],
+        mentoring_years_experience: data.mentoring_years_experience ?? null,
         key_achievements: data.key_achievements ?? null,
         certifications: data.certifications ?? [],
       })
@@ -328,6 +331,7 @@ export async function completeLifterOnboarding(
         set: {
           current_role: data.current_role ?? null,
           current_company: data.current_company ?? null,
+          industry: data.industry ?? null,
           years_experience: data.years_experience ?? null,
           bio: data.bio ?? null,
           // linkedin_url is saved directly by the LinkedIn OAuth connect callback
@@ -336,6 +340,8 @@ export async function completeLifterOnboarding(
           // doesn't know about it.
           linkedin_url: data.linkedin_url ?? sql`${profiles.linkedin_url}`,
           expertise_areas: expertiseAreas,
+          who_do_you_help: data.who_do_you_help ?? [],
+          mentoring_years_experience: data.mentoring_years_experience ?? null,
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
           // Draft snapshot (lifter_draft / lifter_draft_step / draft_last_updated)
@@ -357,13 +363,14 @@ export async function completeLifterOnboarding(
 
     await tx.insert(serviceOfferings).values(
       data.service_offerings.map((offering) => ({
-        lifter_id:        userId,
-        title:            offering.title,
-        category:         offering.category,
-        duration_minutes: offering.duration_minutes,
-        price_inr:        offering.price_inr,
-        description:      offering.description,
-        delivery_format:  offering.delivery_format,
+        lifter_id:         userId,
+        title:             offering.title,
+        category:          offering.category,
+        duration_minutes:  offering.duration_minutes,
+        price_inr:         offering.price_inr,
+        description:       offering.description,
+        delivery_format:   offering.delivery_format,
+        helping_with_tags: offering.helping_with_tags ?? [],
       })),
     );
 
