@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import {
   fetchLifterMe,
@@ -10,6 +11,15 @@ import {
   type VerificationState,
 } from '@/lib/lifter-me';
 import { acceptSession, declineSession, fetchSessions, type SessionDetail } from '@/lib/sessions';
+
+function formatRequestedFor(iso: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const time = new Date(iso)
+    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+    .toUpperCase();
+  return `${date}, ${time}`;
+}
 
 const STATUS_COPY: Record<VerificationState, { badge: string; heading: string; body: string }> = {
   pending: {
@@ -66,6 +76,7 @@ export default function DashboardLifterPage() {
   const [pendingLoading, setPendingLoading] = useState(true);
   const [actioningId, setActioningId] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [confirmTarget, setConfirmTarget] = useState<{ session: SessionDetail; action: 'accept' | 'decline' } | null>(null);
 
   const loadPending = useCallback(async (signal?: AbortSignal) => {
     setPendingLoading(true);
@@ -100,12 +111,13 @@ export default function DashboardLifterPage() {
     return () => ac.abort();
   }, [loadPending]);
 
-  async function handleAccept(id: string) {
+  async function handleAccept(id: string): Promise<boolean> {
     setActioningId(id);
     setActionErrors((prev) => ({ ...prev, [id]: '' }));
     try {
       await acceptSession(id);
       setPendingSessions((prev) => prev.filter((s) => s.id !== id));
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'accept_failed';
       setActionErrors((prev) => ({
@@ -117,22 +129,32 @@ export default function DashboardLifterPage() {
               ? "This Riser's payment hasn't been confirmed yet — try again shortly."
               : 'Could not accept this request. Try again.',
       }));
+      return false;
     } finally {
       setActioningId(null);
     }
   }
 
-  async function handleDecline(id: string) {
+  async function handleDecline(id: string): Promise<boolean> {
     setActioningId(id);
     setActionErrors((prev) => ({ ...prev, [id]: '' }));
     try {
       await declineSession(id);
       setPendingSessions((prev) => prev.filter((s) => s.id !== id));
+      return true;
     } catch {
       setActionErrors((prev) => ({ ...prev, [id]: 'Could not decline this request. Try again.' }));
+      return false;
     } finally {
       setActioningId(null);
     }
+  }
+
+  async function confirmPendingAction() {
+    if (!confirmTarget) return;
+    const { session, action } = confirmTarget;
+    const succeeded = action === 'accept' ? await handleAccept(session.id) : await handleDecline(session.id);
+    if (succeeded) setConfirmTarget(null);
   }
 
   return (
@@ -215,16 +237,7 @@ export default function DashboardLifterPage() {
                             <p className="font-outfit text-[16px] font-semibold text-auth-text">{s.other_party.name}</p>
                             <p className="mt-0.5 font-outfit text-xs text-dash-text-quiet">{s.topic}</p>
                             <p className="mt-1 font-urbanist text-sm text-dash-text-faint">
-                              Requested for{' '}
-                              {s.scheduled_at
-                                ? `${new Date(s.scheduled_at).toLocaleDateString('en-GB', {
-                                    day: '2-digit',
-                                    month: 'short',
-                                    year: 'numeric',
-                                  })}, ${new Date(s.scheduled_at)
-                                    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
-                                    .toUpperCase()}`
-                                : '—'}
+                              Requested for {formatRequestedFor(s.scheduled_at)}
                             </p>
                             {s.topic_notes && (
                               <p className="mt-1.5 font-urbanist text-sm text-dash-text-body">{s.topic_notes}</p>
@@ -238,7 +251,7 @@ export default function DashboardLifterPage() {
                           <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleAccept(s.id)}
+                              onClick={() => setConfirmTarget({ session: s, action: 'accept' })}
                               disabled={actioningId === s.id || isUnpaid}
                               title={isUnpaid ? 'Waiting for payment to be confirmed' : undefined}
                               className="brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
@@ -247,7 +260,7 @@ export default function DashboardLifterPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDecline(s.id)}
+                              onClick={() => setConfirmTarget({ session: s, action: 'decline' })}
                               disabled={actioningId === s.id}
                               className="rounded-[10px] border-[0.5px] border-dash-badge-red px-4 py-2 font-outfit text-sm font-semibold text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:opacity-50"
                             >
@@ -300,6 +313,106 @@ export default function DashboardLifterPage() {
           </>
         )}
       </main>
+
+      <Transition show={!!confirmTarget} as="div">
+        <Dialog onClose={() => actioningId === null && setConfirmTarget(null)} className="relative z-50">
+          <TransitionChild
+            enter="transition ease-out duration-200"
+            enterFrom="opacity-0"
+            enterTo="opacity-100"
+            leave="transition ease-in duration-150"
+            leaveFrom="opacity-100"
+            leaveTo="opacity-0"
+          >
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
+          </TransitionChild>
+
+          <div className="fixed inset-0 flex items-center justify-center p-4">
+            <TransitionChild
+              enter="transition ease-out duration-200"
+              enterFrom="opacity-0 scale-95"
+              enterTo="opacity-100 scale-100"
+              leave="transition ease-in duration-150"
+              leaveFrom="opacity-100 scale-100"
+              leaveTo="opacity-0 scale-95"
+            >
+              <DialogPanel className="w-full max-w-md rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+                {confirmTarget && (
+                  <>
+                    <DialogTitle className="font-outfit text-xl font-semibold text-auth-text">
+                      {confirmTarget.action === 'accept' ? 'Accept this session request?' : 'Decline this session request?'}
+                    </DialogTitle>
+
+                    <dl className="mt-4 flex flex-col gap-2.5 rounded-[16px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-4 py-3.5">
+                      <div>
+                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Riser</dt>
+                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">{confirmTarget.session.other_party.name}</dd>
+                      </div>
+                      <div>
+                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Offering</dt>
+                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">{confirmTarget.session.topic}</dd>
+                      </div>
+                      <div>
+                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">When</dt>
+                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">
+                          {formatRequestedFor(confirmTarget.session.scheduled_at)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
+                          What the Riser hopes to get out of this
+                        </dt>
+                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">
+                          {confirmTarget.session.topic_notes || 'No expectations shared.'}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-text-body">
+                      {confirmTarget.action === 'accept'
+                        ? "You're agreeing to host this session."
+                        : "This will cancel the request and the Riser will be shown other Lifters as alternatives. This can't be undone."}
+                    </p>
+                    {actionErrors[confirmTarget.session.id] && (
+                      <p className="mt-3 font-urbanist text-xs text-dash-badge-red">
+                        {actionErrors[confirmTarget.session.id]}
+                      </p>
+                    )}
+                    <div className="mt-6 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmTarget(null)}
+                        disabled={actioningId !== null}
+                        className="rounded-[10px] border-[0.5px] border-dash-card-border px-4 py-2 font-outfit text-sm font-semibold text-dash-text-quiet transition-colors hover:bg-white/5 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void confirmPendingAction()}
+                        disabled={actioningId !== null}
+                        className={
+                          confirmTarget.action === 'accept'
+                            ? 'brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50'
+                            : 'rounded-[10px] bg-dash-badge-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50'
+                        }
+                      >
+                        {actioningId === confirmTarget.session.id
+                          ? confirmTarget.action === 'accept'
+                            ? 'Accepting…'
+                            : 'Declining…'
+                          : confirmTarget.action === 'accept'
+                            ? 'Accept'
+                            : 'Decline'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </DialogPanel>
+            </TransitionChild>
+          </div>
+        </Dialog>
+      </Transition>
     </>
   );
 }
