@@ -43,6 +43,7 @@ import {
   resolveUserByIdentifier,
   UserNotFoundForResetError,
 } from '../services/user-reset.service';
+import { signalSessionRefresh } from '../lib/session-refresh-signal';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -144,6 +145,9 @@ usersRouter.delete('/me/reset', asyncRoute(async (req, res) => {
     const result = await resetUserData(getDb(), auth.userId, {
       actorUserId: auth.userId,
     });
+    // This clears the caller's own onboardingComplete/userType Clerk metadata (see
+    // resetUserData -> clearClerkOnboardingFlag) — self-triggered, so the signal applies.
+    signalSessionRefresh(res);
     res.json(result);
   } catch (err) {
     if (err instanceof UserNotFoundForResetError) {
@@ -155,6 +159,15 @@ usersRouter.delete('/me/reset', asyncRoute(async (req, res) => {
 }));
 
 // DELETE /api/users/:userId/reset — internal UUID or Clerk id; admin only.
+// NOTE: this resets a DIFFERENT user's (target.id) Clerk metadata than the caller
+// (auth.userId, the admin) — signaling this response would only reach the admin's own
+// browser, whose metadata never changed. The affected user's browser, if they have one
+// open, has no way to find out via this mechanism at all — the signal only fires on
+// responses to requests THEY make, and this isn't one. Their session stays stale until
+// they sign out/in or manually refresh. Fixing that for real would need server-push
+// infra (WebSocket/SSE) broadcasting to that specific user's open connections, which
+// doesn't exist today — acceptable for now since this is a QA/dev reset tool, not a
+// live-user-facing flow.
 usersRouter.delete('/:userId/reset', asyncRoute(async (req, res) => {
   const userIdParam = req.params['userId'];
   if (typeof userIdParam !== 'string' || !userIdParam) {

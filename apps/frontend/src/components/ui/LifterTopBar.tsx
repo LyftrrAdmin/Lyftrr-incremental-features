@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
+import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
@@ -24,6 +25,7 @@ export function LifterTopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
+  const isBoth = user?.publicMetadata?.userType === 'both';
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -52,6 +54,7 @@ export function LifterTopBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
+          {isBoth && <DashboardRoleSwitch active="lifter" />}
           <AccountMenu displayName={displayName} settingsHref="/settings" />
         </div>
       </div>

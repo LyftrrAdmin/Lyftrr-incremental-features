@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
+import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
@@ -39,6 +40,7 @@ export function DashboardTopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Alex Smith';
+  const isBoth = user?.publicMetadata?.userType === 'both';
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -68,6 +70,7 @@ export function DashboardTopBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
+          {isBoth && <DashboardRoleSwitch active="riser" />}
           <button
             type="button"
             aria-label="Notifications"
