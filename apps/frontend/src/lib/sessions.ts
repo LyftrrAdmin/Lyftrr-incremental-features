@@ -123,6 +123,25 @@ export async function acceptSession(id: string, signal?: AbortSignal): Promise<S
   return res.json() as Promise<SessionView>;
 }
 
+export interface SessionRoomResponse {
+  session_id: string;
+  room_id: string;
+  role: 'host' | 'guest';
+  auth_token: string;
+  can_join_from: string;
+  can_join_until: string;
+}
+
+/** Creates/reuses the 100ms room and returns a per-user join token. 403 `outside_join_window`, 503 `video_not_configured`, 502 `video_provider_error`. */
+export async function getSessionRoom(id: string, signal?: AbortSignal): Promise<SessionRoomResponse> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/room`,
+    { method: 'POST', signal },
+  );
+  if (!res.ok) await throwApiError(res, `room_${res.status}`);
+  return res.json() as Promise<SessionRoomResponse>;
+}
+
 export interface AlternativeLifter {
   lifter_id: string;
   name: string;

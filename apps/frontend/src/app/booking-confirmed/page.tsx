@@ -118,6 +118,7 @@ function BookingConfirmedContent() {
     ? formatScheduledAt(session.scheduled_at, handoff?.durationMinutes)
     : '—';
   const isPending = session.status === 'PENDING';
+  const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
 
   const instructions = [
     {
@@ -252,19 +253,35 @@ function BookingConfirmedContent() {
 
           <div className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl bg-dash-calendar-bg p-5 sm:flex-row sm:items-center">
             <div>
-              <p className="font-outfit text-sm text-dash-text-quiet">Join Session will be available</p>
-              <p className="mt-1 font-outfit text-lg font-medium text-auth-text">30 minutes before start time</p>
+              <p className="font-outfit text-sm text-dash-text-quiet">
+                {canJoin ? 'Ready to join' : 'Join Session will be available'}
+              </p>
+              <p className="mt-1 font-outfit text-lg font-medium text-auth-text">
+                {canJoin ? 'Once the Lifter is ready' : '5 minutes before start time'}
+              </p>
             </div>
-            <button
-              type="button"
-              disabled
-              className="flex h-12 shrink-0 cursor-not-allowed items-center gap-2 rounded-[10px] bg-dash-disabled-bg px-5 font-outfit text-sm text-dash-text-quiet"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
-              </svg>
-              Join Session
-            </button>
+            {canJoin ? (
+              <Link
+                href={`/live-sessions?session=${session.id}`}
+                className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
+                </svg>
+                Join Session
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex h-12 shrink-0 cursor-not-allowed items-center gap-2 rounded-[10px] bg-dash-disabled-bg px-5 font-outfit text-sm text-dash-text-quiet"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
+                </svg>
+                Join Session
+              </button>
+            )}
           </div>
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">

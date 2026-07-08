@@ -1,23 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-
-type ChatMessage = {
-  id: string;
-  sender: 'lifter' | 'you';
-  text: string;
-  time: string;
-};
-
-const INITIAL_MESSAGES: ChatMessage[] = [
-  { id: '1', sender: 'lifter', text: 'Am I audible?', time: '2:30 PM' },
-  { id: '2', sender: 'you', text: 'Audible', time: '2:31 PM' },
-  { id: '3', sender: 'lifter', text: 'www.pmcourses26.com', time: '2:30 PM' },
-  { id: '4', sender: 'lifter', text: 'www.pmcourses26.com', time: '2:30 PM' },
-  { id: '5', sender: 'lifter', text: 'www.pmcourses26.com', time: '2:30 PM' },
-  { id: '6', sender: 'lifter', text: 'www.pmcourses26.com', time: '2:30 PM' },
-];
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  selectHMSBroadcastMessages,
+  selectIsConnectedToRoom,
+  selectIsLocalAudioEnabled,
+  selectIsLocalScreenShared,
+  selectIsLocalVideoEnabled,
+  selectPeers,
+  selectVideoTrackByID,
+} from '@100mslive/hms-video-store';
+import { useAuth, useUser } from '@/lib/clerk-react';
+import { useHMSActions, useHMSStore, useVideoRef } from '@/lib/hms';
+import { initialsFromName } from '@/lib/connect';
+import { fetchSession, getSessionRoom, type SessionDetail, type SessionRoomResponse } from '@/lib/sessions';
 
 const AGENDA_ITEMS = [
   { id: 'trajectory', label: 'Trajectory review (10 mins)', active: true },
@@ -25,7 +23,11 @@ const AGENDA_ITEMS = [
   { id: 'action-plan', label: 'Action plan creation (20 mins)', active: false },
 ] as const;
 
+const JOIN_EARLY_MINUTES = 5;
+
 const PAGE_CLASS = 'flex min-h-screen w-full flex-col bg-dash-header-bg';
+
+const CENTERED_MESSAGE_CLASS = 'flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center';
 
 const HEADER_CLASS =
   'relative z-20 flex h-[73px] w-full shrink-0 items-center gap-4 bg-dash-header-bg px-4 shadow-[0px_0px_15px_0px_#DBDBDB26] sm:px-6 lg:px-10';
@@ -54,7 +56,7 @@ const HEADER_TIMER_TEXT_CLASS =
   'whitespace-nowrap font-outfit text-[16px] font-normal leading-[31.81px] tracking-[0] brand-gradient-text sm:text-[19.09px]';
 
 const HEADER_LEAVE_SESSION_CLASS =
-  'flex h-[34px] shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[#4D3838] px-4 transition-opacity hover:opacity-90 sm:px-5';
+  'flex h-[34px] shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[#4D3838] px-4 transition-opacity hover:opacity-90 sm:px-5 disabled:cursor-not-allowed disabled:opacity-60';
 
 const HEADER_LEAVE_SESSION_TEXT_CLASS =
   'whitespace-nowrap font-outfit text-[14px] font-normal leading-[24px] tracking-[0] text-[#FF6565] sm:text-[16px]';
@@ -78,10 +80,16 @@ const VIDEO_PARTICIPANT_BADGE_CLASS =
 
 const VIDEO_PARTICIPANT_NAME_CLASS = 'font-outfit text-[12px] font-normal leading-[100%] text-white';
 
-const VIDEO_PARTICIPANT_SIGNAL_CLASS = 'h-[9px] w-[14px] shrink-0 object-contain';
+const VIDEO_PLACEHOLDER_CLASS =
+  'absolute inset-0 flex flex-col items-center justify-center gap-3 bg-dash-card-bg';
+
+const VIDEO_PLACEHOLDER_AVATAR_CLASS =
+  'flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 text-lg font-bold uppercase text-text-primary';
+
+const VIDEO_PLACEHOLDER_TEXT_CLASS = 'font-outfit text-sm text-dash-text-quiet';
 
 const VIDEO_PIP_CLASS =
-  'absolute bottom-4 right-4 h-[28%] max-h-[164px] w-[26%] max-w-[273px] min-w-[110px] overflow-hidden rounded-[20px]';
+  'absolute bottom-4 right-4 h-[28%] max-h-[164px] w-[26%] max-w-[273px] min-w-[110px] overflow-hidden rounded-[20px] bg-dash-card-bg';
 
 const VIDEO_PIP_BADGE_CLASS =
   'absolute bottom-1.5 left-1.5 flex h-[21px] items-center gap-1 rounded-[8px] bg-[#0000004D] px-2';
@@ -134,20 +142,18 @@ const CHAT_MESSAGES_LIST_CLASS = 'flex flex-1 flex-col gap-4 overflow-y-auto px-
 const CHAT_MESSAGE_BUBBLE_INCOMING_CLASS =
   'box-border flex items-center rounded-tl-[20px] rounded-tr-[20px] rounded-br-[20px] bg-[#262626] p-3';
 
-const CHAT_MESSAGE_AUDIBLE_QUESTION_TEXT_CLASS =
-  'font-outfit text-[14px] font-normal leading-[24px] tracking-[0] text-white';
+const CHAT_MESSAGE_BUBBLE_OUTGOING_CLASS =
+  'rounded-2xl bg-elevated px-3 py-2 font-outfit text-sm text-white';
 
-const CHAT_MESSAGE_BUBBLE_AUDIBLE_CLASS =
-  'box-border flex items-center justify-center rounded-tl-[20px] rounded-tr-[20px] rounded-br-[20px] bg-[#DEDEDE33] p-3 font-outfit text-sm text-white -rotate-180';
-
-const CHAT_AVATAR_CLASS = 'box-border h-[40px] w-[40px] shrink-0 rounded-full object-cover';
+const CHAT_AVATAR_CLASS =
+  'flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 text-xs font-bold uppercase text-text-primary';
 
 const CHAT_MESSAGE_TIME_CLASS =
   'font-outfit text-[12px] font-normal leading-[100%] tracking-[0] text-[#BBBABD]';
 
 const CHAT_MESSAGE_TIME_ROW_CLASS = 'mt-1 flex items-center gap-1';
 
-const CHAT_MESSAGE_TIME_ICON_CLASS = 'box-border h-[14px] w-[14px] shrink-0 object-contain';
+const CHAT_EMPTY_STATE_CLASS = 'font-outfit text-sm text-dash-text-quiet';
 
 const CHAT_INPUT_ROW_CLASS = 'flex shrink-0 items-center gap-2 border-t border-solid border-[#393838] p-4';
 
@@ -157,16 +163,8 @@ const CHAT_SEARCH_BG_CLASS =
 const CHAT_SEARCH_INPUT_CLASS =
   'min-w-0 flex-1 bg-transparent font-outfit text-[14px] font-light leading-[100%] tracking-[0] text-[#93A9A2] outline-none placeholder:font-outfit placeholder:text-[14px] placeholder:font-light placeholder:text-[#93A9A2]';
 
-const CHAT_ICON_BUTTON_CLASS = 'flex h-5 w-5 shrink-0 items-center justify-center transition-opacity hover:opacity-80';
-
-const CHAT_IMAGE_ICON_CLASS = 'box-border h-5 w-5 object-contain';
-
-const CHAT_ATTACH_ICON_CLASS = 'box-border h-[19px] w-[19px] object-contain';
-
 const CHAT_SEND_BUTTON_CLASS =
-  'flex h-[47px] w-[47px] shrink-0 items-center justify-center rounded-full bg-[#0D3D49] transition-opacity hover:opacity-90';
-
-const CHAT_SEND_ICON_CLASS = 'pointer-events-none h-6 w-6 object-contain';
+  'flex h-[47px] w-[47px] shrink-0 items-center justify-center rounded-full bg-[#0D3D49] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50';
 
 const SESSION_RECORDING_ON_BG_CLASS =
   'flex h-[37px] w-full shrink-0 items-center justify-center gap-2 rounded-[8px] bg-[#3D3D3D] px-4';
@@ -250,28 +248,215 @@ function ControlButton({
   );
 }
 
-export default function LiveSessionPage() {
-  const [micOn, setMicOn] = useState(true);
-  const [cameraOn, setCameraOn] = useState(true);
-  const [sharing, setSharing] = useState(false);
+function ElapsedTimer({ since }: { since: Date }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  const totalSeconds = Math.max(0, Math.floor((now - since.getTime()) / 1000));
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return <span className={HEADER_TIMER_TEXT_CLASS}>{minutes}:{seconds}</span>;
+}
+
+function VideoTile({
+  trackId,
+  muted,
+  name,
+  waitingLabel,
+}: {
+  trackId: string | undefined;
+  muted: boolean;
+  name: string;
+  waitingLabel?: string;
+}) {
+  const trackSelector = useMemo(() => selectVideoTrackByID(trackId), [trackId]);
+  const videoTrack = useHMSStore(trackSelector);
+  const videoRef = useVideoRef(trackId);
+  const cameraOn = Boolean(trackId) && videoTrack?.enabled !== false;
+  if (!trackId || !cameraOn) {
+    return (
+      <div className={VIDEO_PLACEHOLDER_CLASS}>
+        <div className={VIDEO_PLACEHOLDER_AVATAR_CLASS}>{initialsFromName(name)}</div>
+        {waitingLabel ? <p className={VIDEO_PLACEHOLDER_TEXT_CLASS}>{waitingLabel}</p> : null}
+      </div>
+    );
+  }
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      muted={muted}
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
+
+type CallState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string; session: SessionDetail | null }
+  | { status: 'ready'; session: SessionDetail; room: SessionRoomResponse };
+
+function LiveSessionContent() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const { user } = useUser();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const sessionId = searchParams.get('session') ?? '';
+
+  const [state, setState] = useState<CallState>({ status: 'loading' });
+  const [retryCount, setRetryCount] = useState(0);
+  const hasJoinedRef = useRef(false);
+  const videoContainerRef = useRef<HTMLDivElement>(null);
+  const joinedAtRef = useRef<Date | null>(null);
+
+  const hmsActions = useHMSActions();
+  const isConnected = useHMSStore(selectIsConnectedToRoom);
+  const peers = useHMSStore(selectPeers);
+  const micOn = useHMSStore(selectIsLocalAudioEnabled);
+  const cameraOn = useHMSStore(selectIsLocalVideoEnabled);
+  const sharing = useHMSStore(selectIsLocalScreenShared);
+  const messages = useHMSStore(selectHMSBroadcastMessages);
   const [handRaised, setHandRaised] = useState(false);
   const [chatHidden, setChatHidden] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [draft, setDraft] = useState('');
 
-  function sendMessage() {
+  const localPeer = peers.find((p) => p.isLocal);
+  const remotePeer = peers.find((p) => !p.isLocal);
+
+  // Fetch session + room token, then join the 100ms room. Loads once per
+  // sessionId/retry — guarded against React StrictMode's double-invoke so we
+  // don't join twice or race a leave() against an in-flight join().
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !sessionId) return;
+    const ac = new AbortController();
+    setState({ status: 'loading' });
+    void (async () => {
+      let session: SessionDetail | null = null;
+      try {
+        [session] = await Promise.all([fetchSession(sessionId, ac.signal)]);
+        const room = await getSessionRoom(sessionId, ac.signal);
+        if (ac.signal.aborted) return;
+        setState({ status: 'ready', session, room });
+        if (!hasJoinedRef.current) {
+          hasJoinedRef.current = true;
+          await hmsActions.join({
+            userName: user?.fullName || user?.firstName || 'You',
+            authToken: room.auth_token,
+          });
+          joinedAtRef.current = new Date();
+        }
+      } catch (err) {
+        if (ac.signal.aborted) return;
+        hasJoinedRef.current = false;
+        setState({
+          status: 'error',
+          message: err instanceof Error ? err.message : 'unknown_error',
+          session,
+        });
+      }
+    })();
+    return () => {
+      ac.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, isSignedIn, sessionId, retryCount]);
+
+  // Leave the room on unmount (navigating away, closing the tab is handled
+  // server-side by 100ms's own connection-drop detection).
+  useEffect(() => {
+    return () => {
+      if (hasJoinedRef.current) {
+        hasJoinedRef.current = false;
+        void hmsActions.leave();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLeave = useCallback(async () => {
+    if (hasJoinedRef.current) {
+      hasJoinedRef.current = false;
+      await hmsActions.leave();
+    }
+    router.push('/sessions-upcoming');
+  }, [hmsActions, router]);
+
+  const sendMessage = useCallback(() => {
     const text = draft.trim();
     if (!text) return;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: String(Date.now()),
-        sender: 'you',
-        text,
-        time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-      },
-    ]);
+    void hmsActions.sendBroadcastMessage(text);
     setDraft('');
+  }, [draft, hmsActions]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void videoContainerRef.current?.requestFullscreen();
+    }
+  }, []);
+
+  if (state.status === 'loading' || !isLoaded) {
+    return (
+      <div className={PAGE_CLASS}>
+        <div className={CENTERED_MESSAGE_CLASS}>
+          <p className="font-outfit text-sm text-dash-text-quiet">Connecting to your session…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.status === 'error') {
+    const isOutsideWindow = state.message === 'outside_join_window';
+    return (
+      <div className={PAGE_CLASS}>
+        <div className={CENTERED_MESSAGE_CLASS}>
+          <p className="font-outfit text-lg font-medium text-auth-text">
+            {isOutsideWindow ? "It's not time to join yet" : "We couldn't connect you to this session"}
+          </p>
+          <p className="max-w-md font-outfit text-sm text-dash-text-quiet">
+            {isOutsideWindow
+              ? state.session?.scheduled_at
+                ? `You can join from ${JOIN_EARLY_MINUTES} minutes before the scheduled start time (${new Date(
+                    state.session.scheduled_at,
+                  ).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}).`
+                : `You can join from ${JOIN_EARLY_MINUTES} minutes before the scheduled start time.`
+              : 'Something went wrong setting up the video call. Please try again.'}
+          </p>
+          <div className="mt-2 flex gap-3">
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+            >
+              Try Again
+            </button>
+            <Link
+              href="/sessions-upcoming"
+              className="rounded-[10px] bg-dash-disabled-bg px-5 py-2.5 font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-90"
+            >
+              Back to Sessions
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const { session } = state;
+  const otherName = session.other_party.name;
+
+  if (!isConnected) {
+    return (
+      <div className={PAGE_CLASS}>
+        <div className={CENTERED_MESSAGE_CLASS}>
+          <p className="font-outfit text-sm text-dash-text-quiet">Joining the call…</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -282,57 +467,53 @@ export default function LiveSessionPage() {
         <div className={HEADER_LIVE_INFO_CLASS}>
           <LiveDot />
           <div>
-            <p className={HEADER_LIVE_TITLE_CLASS}>LIVE: Arun Kumar</p>
-            <p className={HEADER_LIVE_SUBTITLE_CLASS}>1:1 Career Strategy Session</p>
+            <p className={HEADER_LIVE_TITLE_CLASS}>LIVE: {otherName}</p>
+            <p className={HEADER_LIVE_SUBTITLE_CLASS}>{session.topic}</p>
           </div>
         </div>
         <div className="ml-auto flex items-center gap-3 sm:gap-4">
           <div className={HEADER_TIMER_CLASS}>
             <TimerIcon />
-            <span className={HEADER_TIMER_TEXT_CLASS}>20:24 / 60:00</span>
+            {joinedAtRef.current ? <ElapsedTimer since={joinedAtRef.current} /> : null}
           </div>
-          <Link href="/sessions-upcoming" className={HEADER_LEAVE_SESSION_CLASS}>
+          <button type="button" onClick={() => void handleLeave()} className={HEADER_LEAVE_SESSION_CLASS}>
             <span className={HEADER_LEAVE_SESSION_TEXT_CLASS}>Leave Session</span>
-          </Link>
+          </button>
         </div>
       </header>
 
       <main className={MAIN_CLASS}>
         <div className={LEFT_COLUMN_CLASS}>
           {/* Video */}
-          <div className={VIDEO_MAIN_CLASS}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/arun-kumar-avatar.png"
-              alt="Arun Kumar"
-              className="absolute inset-0 h-full w-full object-cover object-top"
+          <div className={VIDEO_MAIN_CLASS} ref={videoContainerRef}>
+            <VideoTile
+              trackId={remotePeer?.videoTrack}
+              muted={false}
+              name={otherName}
+              waitingLabel={`Waiting for ${otherName} to join…`}
             />
             <div className={VIDEO_MAIN_OVERLAY_CLASS} aria-hidden />
 
             <div className={VIDEO_PIP_CLASS}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/myra-smith-avatar.png"
-                alt="You"
-                className="h-full w-full object-cover object-top"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" aria-hidden />
+              <VideoTile trackId={localPeer?.videoTrack} muted name={localPeer?.name ?? 'You'} />
               <div className={VIDEO_PIP_BADGE_CLASS}>
                 <span className={VIDEO_PIP_TEXT_CLASS}>You</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/microphone-mute-icon.png" alt="" className={VIDEO_PIP_MIC_CLASS} aria-hidden />
+                {!micOn ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src="/images/microphone-mute-icon.png" alt="" className={VIDEO_PIP_MIC_CLASS} aria-hidden />
+                ) : null}
               </div>
             </div>
 
-            <button type="button" aria-label="Fullscreen" className={VIDEO_FULLSCREEN_BUTTON_CLASS}>
+            <button type="button" aria-label="Fullscreen" onClick={toggleFullscreen} className={VIDEO_FULLSCREEN_BUTTON_CLASS}>
               <FullscreenIcon />
             </button>
 
-            <div className={VIDEO_PARTICIPANT_BADGE_CLASS}>
-              <span className={VIDEO_PARTICIPANT_NAME_CLASS}>Arun Kumar</span>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/mobile-signal-icon.png" alt="" className={VIDEO_PARTICIPANT_SIGNAL_CLASS} aria-hidden />
-            </div>
+            {remotePeer ? (
+              <div className={VIDEO_PARTICIPANT_BADGE_CLASS}>
+                <span className={VIDEO_PARTICIPANT_NAME_CLASS}>{remotePeer.name}</span>
+              </div>
+            ) : null}
           </div>
 
           {/* Controls */}
@@ -340,22 +521,26 @@ export default function LiveSessionPage() {
             <ControlButton
               label="Mic"
               active={micOn}
-              onClick={() => setMicOn((v) => !v)}
+              onClick={() => void hmsActions.setLocalAudioEnabled(!micOn)}
               icon="/images/control-mic-icon.png"
             />
             <ControlButton
               label="Camera"
               active={cameraOn}
-              onClick={() => setCameraOn((v) => !v)}
+              onClick={() => void hmsActions.setLocalVideoEnabled(!cameraOn)}
               icon="/images/control-camera-icon.png"
             />
             <ControlButton
               label="Share"
               active={sharing}
-              onClick={() => setSharing((v) => !v)}
+              onClick={() => void hmsActions.setScreenShareEnabled(!sharing)}
               icon="/images/control-share-icon.png"
             />
             <ControlButton
+              // Cosmetic only for now — 100ms's core SDK has no built-in synced
+              // raise-hand action; peer.isHandRaised exists in the schema but
+              // needs a custom metadata broadcast to actually sync, which is
+              // out of scope for this pass.
               label="Raise Hand"
               active={handRaised}
               onClick={() => setHandRaised((v) => !v)}
@@ -386,53 +571,40 @@ export default function LiveSessionPage() {
           </section>
         </div>
 
-        {/* Chat sidebar */}
+        {/* Chat sidebar — real-time only via 100ms broadcast messages; not
+            persisted after the call ends (that needs a backend messages
+            table, a separate story). */}
         {!chatHidden && (
           <div className={RIGHT_COLUMN_CLASS}>
             <aside className={CHAT_SIDEBAR_CLASS}>
               <h2 className={CHAT_TITLE_CLASS}>Chat</h2>
 
               <div className={CHAT_MESSAGES_LIST_CLASS}>
-                {messages.map((msg) => {
-                  const isYou = msg.sender === 'you';
-                  return (
-                    <div key={msg.id} className={`flex gap-2 ${isYou ? 'flex-row-reverse' : ''}`}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={isYou ? '/images/myra-smith-avatar.png' : '/images/arun-kumar-avatar.png'}
-                        alt=""
-                        className={CHAT_AVATAR_CLASS}
-                        aria-hidden
-                      />
-                      <div className={`flex max-w-[75%] flex-col ${isYou ? 'items-end' : 'items-start'}`}>
-                        <div
-                          className={
-                            msg.text === 'Audible'
-                              ? CHAT_MESSAGE_BUBBLE_AUDIBLE_CLASS
-                              : isYou
-                                ? 'rounded-2xl bg-elevated px-3 py-2 font-outfit text-sm text-white'
-                                : CHAT_MESSAGE_BUBBLE_INCOMING_CLASS
-                          }
-                        >
-                          {msg.text === 'Audible' ? (
-                            <span className="rotate-180">{msg.text}</span>
-                          ) : msg.text === 'Am I audible?' ? (
-                            <span className={CHAT_MESSAGE_AUDIBLE_QUESTION_TEXT_CLASS}>{msg.text}</span>
-                          ) : (
-                            <span className="font-outfit text-sm text-dash-text-body">{msg.text}</span>
-                          )}
+                {messages.length === 0 ? (
+                  <p className={CHAT_EMPTY_STATE_CLASS}>No messages yet — say hello!</p>
+                ) : (
+                  messages.map((msg) => {
+                    const isYou = msg.sender === localPeer?.id;
+                    const senderName = isYou ? 'You' : (msg.senderName ?? otherName);
+                    return (
+                      <div key={msg.id} className={`flex gap-2 ${isYou ? 'flex-row-reverse' : ''}`}>
+                        <div className={CHAT_AVATAR_CLASS} aria-hidden>
+                          {initialsFromName(senderName)}
                         </div>
-                        <div className={`${CHAT_MESSAGE_TIME_ROW_CLASS} ${isYou ? 'justify-end' : ''}`}>
-                          <span className={CHAT_MESSAGE_TIME_CLASS}>{msg.time}</span>
-                          {msg.text !== 'Audible' ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src="/images/chat-time-icon.png" alt="" className={CHAT_MESSAGE_TIME_ICON_CLASS} aria-hidden />
-                          ) : null}
+                        <div className={`flex max-w-[75%] flex-col ${isYou ? 'items-end' : 'items-start'}`}>
+                          <div className={isYou ? CHAT_MESSAGE_BUBBLE_OUTGOING_CLASS : CHAT_MESSAGE_BUBBLE_INCOMING_CLASS}>
+                            <span className="font-outfit text-sm text-dash-text-body">{msg.message}</span>
+                          </div>
+                          <div className={`${CHAT_MESSAGE_TIME_ROW_CLASS} ${isYou ? 'justify-end' : ''}`}>
+                            <span className={CHAT_MESSAGE_TIME_CLASS}>
+                              {msg.time.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
 
               <div className={CHAT_INPUT_ROW_CLASS}>
@@ -445,22 +617,24 @@ export default function LiveSessionPage() {
                     placeholder="Type your message..."
                     className={CHAT_SEARCH_INPUT_CLASS}
                   />
-                  <button type="button" aria-label="Attach file" className={CHAT_ICON_BUTTON_CLASS}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src="/images/chat-attach-icon.png" alt="" className={CHAT_ATTACH_ICON_CLASS} aria-hidden />
-                  </button>
-                  <button type="button" aria-label="Attach image" className={CHAT_ICON_BUTTON_CLASS}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src="/images/chat-image-icon.png" alt="" className={CHAT_IMAGE_ICON_CLASS} aria-hidden />
-                  </button>
                 </div>
-                <button type="button" aria-label="Send message" onClick={sendMessage} className={CHAT_SEND_BUTTON_CLASS}>
+                <button
+                  type="button"
+                  aria-label="Send message"
+                  disabled={!draft.trim()}
+                  onClick={sendMessage}
+                  className={CHAT_SEND_BUTTON_CLASS}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/images/chat-send-icon.png" alt="" className={CHAT_SEND_ICON_CLASS} aria-hidden />
+                  <img src="/images/chat-send-icon.png" alt="" className="pointer-events-none h-6 w-6 object-contain" aria-hidden />
                 </button>
               </div>
             </aside>
 
+            {/* Static — backend has no recording-start call yet, so this is
+                display-only. Flagging rather than silently deciding: either
+                wire real 100ms recording, or change/remove this copy so it
+                doesn't assert a false claim about recording being active. */}
             <div className={SESSION_RECORDING_ON_BG_CLASS}>
               <span className={SESSION_RECORDING_ON_ELLIPSE_CLASS} aria-hidden />
               <span className={SESSION_RECORDING_ON_TEXT_CLASS}>Session recording is ON</span>
@@ -469,5 +643,21 @@ export default function LiveSessionPage() {
         )}
       </main>
     </div>
+  );
+}
+
+export default function LiveSessionPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={PAGE_CLASS}>
+          <div className={CENTERED_MESSAGE_CLASS}>
+            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+          </div>
+        </div>
+      }
+    >
+      <LiveSessionContent />
+    </Suspense>
   );
 }

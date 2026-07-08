@@ -228,9 +228,9 @@ function SessionCardShell({
   );
 }
 
-// ⚠️ The card action buttons (Cancel / Join / Add Review) are display-only for now — their
-// endpoints exist (POST /api/sessions/:id/cancel, /:id/room, /:id/feedback) but the interaction
-// flows (confirm dialog, join window, review form) are the next wiring step.
+// ⚠️ The Cancel / Add Review buttons are still display-only — their endpoints exist
+// (POST /api/sessions/:id/cancel, /:id/feedback) but the interaction flows (confirm
+// dialog, review form) are the next wiring step. Join Session is wired below.
 function UpcomingSessionCard({
   session,
   lifterProfile,
@@ -238,6 +238,7 @@ function UpcomingSessionCard({
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
 }) {
+  const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       <button
@@ -248,19 +249,31 @@ function UpcomingSessionCard({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
-      <button
-        type="button"
-        className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/video-camera-icon.png"
-          alt=""
-          className="h-[18px] w-[18px] object-contain opacity-70 transition-[filter] group-hover:brightness-0"
-          aria-hidden
-        />
-        Join Session
-      </button>
+      {canJoin ? (
+        <Link
+          href={`/live-sessions?session=${session.id}`}
+          className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/video-camera-icon.png"
+            alt=""
+            className="h-[18px] w-[18px] object-contain opacity-70 transition-[filter] group-hover:brightness-0"
+            aria-hidden
+          />
+          Join Session
+        </Link>
+      ) : (
+        <button
+          type="button"
+          disabled
+          className="flex h-11 flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text opacity-60"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/video-camera-icon.png" alt="" className="h-[18px] w-[18px] object-contain opacity-70" aria-hidden />
+          Join Session
+        </button>
+      )}
       <Link
         href={`/booking-confirmed?session=${session.id}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
