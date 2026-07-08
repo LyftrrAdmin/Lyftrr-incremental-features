@@ -126,7 +126,7 @@ export async function acceptSession(id: string, signal?: AbortSignal): Promise<S
 export interface SessionRoomResponse {
   session_id: string;
   room_id: string;
-  role: 'host' | 'guest';
+  role: 'lifter' | 'riser';
   auth_token: string;
   can_join_from: string;
   can_join_until: string;

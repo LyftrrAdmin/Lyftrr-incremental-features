@@ -113,7 +113,7 @@ export const declineResponseSchema = z.object({
 export const sessionRoomResponseSchema = z.object({
   session_id:     z.string().uuid(),
   room_id:        z.string(),
-  role:           z.enum(['host', 'guest']),
+  role:           z.enum(['lifter', 'riser']),
   auth_token:     z.string(),
   can_join_from:  z.string(),
   can_join_until: z.string(),

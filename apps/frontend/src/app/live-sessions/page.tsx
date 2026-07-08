@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  HMSNotificationTypes,
   selectHMSBroadcastMessages,
   selectIsConnectedToRoom,
   selectIsLocalAudioEnabled,
@@ -11,11 +12,19 @@ import {
   selectIsLocalVideoEnabled,
   selectPeers,
   selectVideoTrackByID,
+  type HMSException,
 } from '@100mslive/hms-video-store';
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { useHMSActions, useHMSStore, useVideoRef } from '@/lib/hms';
+import { useHMSActions, useHMSNotifications, useHMSStore, useVideoRef } from '@/lib/hms';
 import { initialsFromName } from '@/lib/connect';
 import { fetchSession, getSessionRoom, type SessionDetail, type SessionRoomResponse } from '@/lib/sessions';
+
+// Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
+// /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
+// role, so my own role is the opposite of theirs.
+function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
+  return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
+}
 
 const AGENDA_ITEMS = [
   { id: 'trajectory', label: 'Trajectory review (10 mins)', active: true },
@@ -308,11 +317,13 @@ function LiveSessionContent() {
 
   const [state, setState] = useState<CallState>({ status: 'loading' });
   const [retryCount, setRetryCount] = useState(0);
+  const [joinError, setJoinError] = useState<HMSException | null>(null);
   const hasJoinedRef = useRef(false);
   const videoContainerRef = useRef<HTMLDivElement>(null);
   const joinedAtRef = useRef<Date | null>(null);
 
   const hmsActions = useHMSActions();
+  const notifications = useHMSNotifications();
   const isConnected = useHMSStore(selectIsConnectedToRoom);
   const peers = useHMSStore(selectPeers);
   const micOn = useHMSStore(selectIsLocalAudioEnabled);
@@ -364,6 +375,17 @@ function LiveSessionContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, isSignedIn, sessionId, retryCount]);
 
+  // Async post-join failures (e.g. 100ms rejecting the token's role) surface
+  // as a one-shot notification, not a lasting store field — the reactive
+  // store's own error state gets cleared again almost immediately as part of
+  // the SDK's auto-leave cleanup, so selectRecentError can miss it depending
+  // on render timing. The notification callback doesn't have that race.
+  useEffect(() => {
+    return notifications.onNotification((notification) => {
+      setJoinError(notification.data);
+    }, HMSNotificationTypes.ERROR);
+  }, [notifications]);
+
   // Leave the room on unmount (navigating away, closing the tab is handled
   // server-side by 100ms's own connection-drop detection).
   useEffect(() => {
@@ -381,8 +403,8 @@ function LiveSessionContent() {
       hasJoinedRef.current = false;
       await hmsActions.leave();
     }
-    router.push('/sessions-upcoming');
-  }, [hmsActions, router]);
+    router.push(state.status === 'ready' ? sessionsPathFor(state.session.other_party.role) : '/sessions-upcoming');
+  }, [hmsActions, router, state]);
 
   const sendMessage = useCallback(() => {
     const text = draft.trim();
@@ -429,13 +451,16 @@ function LiveSessionContent() {
           <div className="mt-2 flex gap-3">
             <button
               type="button"
-              onClick={() => setRetryCount((c) => c + 1)}
+              onClick={() => {
+                setJoinError(null);
+                setRetryCount((c) => c + 1);
+              }}
               className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
             >
               Try Again
             </button>
             <Link
-              href="/sessions-upcoming"
+              href={state.session ? sessionsPathFor(state.session.other_party.role) : '/sessions-upcoming'}
               className="rounded-[10px] bg-dash-disabled-bg px-5 py-2.5 font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-90"
             >
               Back to Sessions
@@ -448,6 +473,42 @@ function LiveSessionContent() {
 
   const { session } = state;
   const otherName = session.other_party.name;
+
+  // hmsActions.join() can resolve successfully and still fail asynchronously
+  // once the SDK talks to 100ms's servers (e.g. a token role the room's
+  // template doesn't recognize) — surfaced via the notification subscription
+  // above, since the store's own error state doesn't reliably hold it long
+  // enough to read. Without this the page would otherwise hang forever on
+  // "Joining the call…".
+  if (!isConnected && joinError) {
+    return (
+      <div className={PAGE_CLASS}>
+        <div className={CENTERED_MESSAGE_CLASS}>
+          <p className="font-outfit text-lg font-medium text-auth-text">We couldn&apos;t connect you to this call</p>
+          <p className="max-w-md font-outfit text-sm text-dash-text-quiet">{joinError.description || joinError.message}</p>
+          <div className="mt-2 flex gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                hasJoinedRef.current = false;
+                setJoinError(null);
+                setRetryCount((c) => c + 1);
+              }}
+              className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+            >
+              Try Again
+            </button>
+            <Link
+              href={sessionsPathFor(session.other_party.role)}
+              className="rounded-[10px] bg-dash-disabled-bg px-5 py-2.5 font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-90"
+            >
+              Back to Sessions
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!isConnected) {
     return (

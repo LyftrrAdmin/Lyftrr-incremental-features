@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { HMSReactiveStore } from '@100mslive/hms-video-store';
-import type { HMSActions, HMSStore, HMSStoreWrapper } from '@100mslive/hms-video-store';
+import type { HMSActions, HMSNotifications, HMSStore, HMSStoreWrapper } from '@100mslive/hms-video-store';
 
 /**
  * @100mslive/react-sdk doesn't support React 19 yet (peerDependencies caps at
@@ -13,19 +13,32 @@ import type { HMSActions, HMSStore, HMSStoreWrapper } from '@100mslive/hms-video
  */
 let hmsStore: HMSStoreWrapper | null = null;
 let hmsActions: HMSActions | null = null;
+let hmsNotifications: HMSNotifications | null = null;
 
-function getHms(): { store: HMSStoreWrapper; actions: HMSActions } {
-  if (!hmsStore || !hmsActions) {
+function getHms(): { store: HMSStoreWrapper; actions: HMSActions; notifications: HMSNotifications } {
+  if (!hmsStore || !hmsActions || !hmsNotifications) {
     const reactiveStore = new HMSReactiveStore();
     reactiveStore.triggerOnSubscribe();
     hmsStore = reactiveStore.getStore();
     hmsActions = reactiveStore.getActions();
+    hmsNotifications = reactiveStore.getNotifications();
   }
-  return { store: hmsStore, actions: hmsActions };
+  return { store: hmsStore, actions: hmsActions, notifications: hmsNotifications };
 }
 
 export function useHMSActions(): HMSActions {
   return getHms().actions;
+}
+
+/**
+ * Event-based, unlike useHMSStore — needed for one-shot events like join
+ * errors, which the SDK clears from its own reactive-store state almost
+ * immediately after logging them (confirmed: state.errors is already []
+ * moments after a "received error from sdk" log), so selectRecentError can
+ * miss them entirely depending on render timing.
+ */
+export function useHMSNotifications(): HMSNotifications {
+  return getHms().notifications;
 }
 
 export function useHMSStore<S>(selector: (store: HMSStore) => S): S {

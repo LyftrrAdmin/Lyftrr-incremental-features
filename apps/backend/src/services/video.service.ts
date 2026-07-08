@@ -99,7 +99,7 @@ function createManagementToken(now: Date): string {
 function createAuthToken(input: {
   roomId: string;
   userId: string;
-  role: 'host' | 'guest';
+  role: 'lifter' | 'riser';
   canJoinFrom: Date;
   canJoinUntil: Date;
   now: Date;
@@ -312,7 +312,7 @@ export async function createSessionRoomForUser(
   assertInsideJoinWindow(now, canJoinFrom, canJoinUntil);
 
   const roomId = await ensureVideoRoom(session, now);
-  const role: 'host' | 'guest' = session.lifter_id === ctx.userId ? 'host' : 'guest';
+  const role: 'lifter' | 'riser' = session.lifter_id === ctx.userId ? 'lifter' : 'riser';
 
   return {
     session_id: session.id,
