@@ -407,9 +407,9 @@ export default function ConnectLifterPage() {
           <div className="min-w-0 flex-1">
             {activeTab === 'lifters' ? (
               <>
-                <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Recommended Lifters</h2>
+                <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Browse Lifters</h2>
                 <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Mentors matched to your career stage, skills and goals
+                  Search and filter mentors by experience, industry and price
                 </p>
 
                 {!isLoaded || loading ? (
