@@ -16,7 +16,10 @@ const NAV_LINKS = [
 function navIsActive(pathname: string, href: string) {
   if (href.includes('#')) return false;
   if (href === '/dashboardsubscriptionuser') {
-    return pathname === '/dashboardsubscriptionuser';
+    return (
+      pathname === '/dashboardsubscriptionuser' ||
+      pathname.startsWith('/settings-notifications-settings')
+    );
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
@@ -77,7 +80,7 @@ export function DashboardTopBar() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
             </svg>
           </button>
-          <AccountMenu displayName={displayName} settingsHref="/settings" />
+          <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
         </div>
       </div>
     </header>

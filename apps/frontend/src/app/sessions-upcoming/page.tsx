@@ -1,8 +1,7 @@
-<<<<<<< HEAD
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { Avatar } from '@/components/ui/Avatar';
@@ -346,6 +345,18 @@ const RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_CLASS =
 const RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_TEXT_CLASS =
   'box-border flex h-[24px] w-[80px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
 
+const RESCHEDULE_SUCCESS_PANEL_CLASS =
+  'absolute left-[501px] top-[408px] z-[1] box-border h-[271px] w-[438px] overflow-hidden rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
+
+const RESCHEDULE_SUCCESS_CONTENT_CLASS =
+  'flex h-full flex-col items-center justify-center px-8 pt-20 text-center';
+
+const RESCHEDULE_SUCCESS_TITLE_CLASS =
+  'box-border flex h-[24px] w-[301px] items-center justify-center text-center font-outfit text-[18px] font-semibold leading-[24px] tracking-[0] text-[#DDDDDD] opacity-100';
+
+const RESCHEDULE_SUCCESS_MESSAGE_CLASS =
+  'mt-3 box-border w-[362px] text-center font-outfit text-[14px] font-light leading-[24px] tracking-[0] text-[#8A8A8A] opacity-100';
+
 const CANCEL_BOOKING_MODAL_PANEL_CLASS =
   'absolute left-[415px] top-[258px] z-[1] box-border flex h-[403px] w-[611px] flex-col rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] px-9 py-8 opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
 
@@ -628,18 +639,42 @@ function RescheduleDateTimeModal({
   onConfirm: () => void;
 }) {
   const [selectedTime, setSelectedTime] = useState<RescheduleDatetimeTimeSlot>('2:00 PM');
+  const [showSuccess, setShowSuccess] = useState(false);
 
   if (!open) return null;
+
+  const handleClose = () => {
+    setShowSuccess(false);
+    onClose();
+  };
+
+  const handleReschedule = () => {
+    setShowSuccess(true);
+  };
 
   return (
     <div
       className={CANCEL_SESSION_MODAL_OVERLAY_CLASS}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="reschedule-datetime-modal-title"
-      onClick={onClose}
+      aria-labelledby={showSuccess ? 'reschedule-success-title' : 'reschedule-datetime-modal-title'}
+      onClick={handleClose}
     >
-      <div className={RESCHEDULE_DATETIME_MODAL_PANEL_CLASS} onClick={(event) => event.stopPropagation()}>
+      <div
+        className={showSuccess ? RESCHEDULE_SUCCESS_PANEL_CLASS : RESCHEDULE_DATETIME_MODAL_PANEL_CLASS}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {showSuccess ? (
+          <div className={RESCHEDULE_SUCCESS_CONTENT_CLASS}>
+            <h2 id="reschedule-success-title" className={RESCHEDULE_SUCCESS_TITLE_CLASS}>
+              Session Rescheduled
+            </h2>
+            <p className={RESCHEDULE_SUCCESS_MESSAGE_CLASS}>
+              Session with Arun Kumar has been rescheduled. The updated date is July 20, {selectedTime}
+            </p>
+          </div>
+        ) : (
+          <>
         <h2 id="reschedule-datetime-modal-title" className={RESCHEDULE_DATETIME_MODAL_TITLE_CLASS}>
           Reschedule Date &amp; Time
         </h2>
@@ -680,12 +715,14 @@ function RescheduleDateTimeModal({
           </div>
         </div>
 
-        <button type="button" onClick={onClose} className={RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_CLASS}>
+        <button type="button" onClick={handleClose} className={RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_CLASS}>
           <span className={RESCHEDULE_DATETIME_MODAL_CANCEL_BUTTON_TEXT_CLASS}>Cancel</span>
         </button>
-        <button type="button" onClick={onConfirm} className={RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_CLASS}>
+        <button type="button" onClick={handleReschedule} className={RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_CLASS}>
           <span className={RESCHEDULE_DATETIME_MODAL_CONFIRM_BUTTON_TEXT_CLASS}>Reschedule</span>
         </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -780,6 +817,13 @@ export default function SessionsUpcomingPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [cancelBookingModalOpen, setCancelBookingModalOpen] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('overlay') === 'reschedule') {
+      setRescheduleModalOpen(true);
+    }
+  }, []);
 
   const filteredSessions = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -1001,10 +1045,4 @@ export default function SessionsUpcomingPage() {
       />
     </div>
   );
-=======
-import { MySessionsPage } from '@/components/ui/MySessionsPage';
-
-export default function SessionsUpcomingPage() {
-  return <MySessionsPage initialTab="Upcoming" />;
->>>>>>> afe1d7c3ef86c02924e2f0215cc72838f329004e
 }

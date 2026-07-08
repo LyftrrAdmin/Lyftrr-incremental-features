@@ -44,7 +44,7 @@ export function LifterTopBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
-          <AccountMenu displayName={displayName} settingsHref="/settings" />
+          <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
         </div>
       </div>
     </header>

@@ -1,0 +1,65 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+const ACCOUNT_SETTINGS_NAV = [
+  { label: 'Profile', href: '/settings/account' },
+  { label: 'Subscription', href: '/settings' },
+  { label: 'My Sessions', href: '/sessions-upcoming' },
+  { label: 'Payment Methods', href: '/settings/payment-methods' },
+  { label: 'Notifications', href: '/settings-notifications-settings' },
+  { label: 'Support', href: '/settings/support' },
+  { label: 'Refer & Earn', href: '/settings' },
+] as const;
+
+function isActive(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+const ACCOUNT_SETTINGS_SIDEBAR_SHELL_CLASS =
+  'absolute left-[40px] top-[245px] z-10 box-border h-[713px] w-[302px] shrink-0 overflow-hidden rounded-[20px] bg-[#0C1420] opacity-100';
+
+const NAV_ITEM_ROW_CLASS =
+  'box-border flex h-[60px] w-[264px] items-center gap-[10px] px-[10px] py-[18px] opacity-100';
+
+const NAV_ITEM_INACTIVE_CLASS = NAV_ITEM_ROW_CLASS;
+
+const NAV_ITEM_ACTIVE_SHELL_CLASS =
+  'relative box-border flex h-[52px] w-[264px] items-center gap-[10px] overflow-hidden rounded-[10px] py-[18px] pl-[14px] pr-[10px] opacity-100 transition-opacity [background:linear-gradient(270deg,rgba(6,70,85,0)_0%,#064655_100%)] before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[4px] before:content-[""] before:[background:linear-gradient(349.84deg,#0B9BC1_16.73%,#16F3A2_99.91%)] hover:opacity-90';
+
+const NAV_ITEM_ACTIVE_TEXT_CLASS =
+  'box-border flex h-[24px] w-full min-w-0 items-center text-[16px] font-[300] leading-[24px] tracking-[0] text-white [font-family:var(--font-outfit)]';
+
+const NAV_ITEM_INACTIVE_TEXT_CLASS =
+  'box-border flex h-[24px] w-[244px] items-center text-[16px] font-[300] leading-[24px] tracking-[0] text-[#8A8A8A] opacity-100 transition-colors [font-family:var(--font-outfit)] hover:text-white';
+
+export function AccountSettingsSidebar({ className }: { className?: string }) {
+  const pathname = usePathname();
+
+  return (
+    <aside
+      className={className ?? ACCOUNT_SETTINGS_SIDEBAR_SHELL_CLASS}
+      aria-label="Account settings"
+    >
+      <nav className="flex flex-col gap-[10px] px-[19px] pt-6">
+        {ACCOUNT_SETTINGS_NAV.map((item) => {
+          const active = isActive(pathname, item.href);
+          if (active) {
+            return (
+              <Link key={item.label} href={item.href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
+                <span className={NAV_ITEM_ACTIVE_TEXT_CLASS}>{item.label}</span>
+              </Link>
+            );
+          }
+
+          return (
+            <Link key={item.label} href={item.href} className={NAV_ITEM_INACTIVE_CLASS}>
+              <span className={NAV_ITEM_INACTIVE_TEXT_CLASS}>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </aside>
+  );
+}
