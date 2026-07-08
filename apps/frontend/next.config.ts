@@ -28,6 +28,11 @@ function productionContentSecurityPolicy(): string {
     "https://clerk-telemetry.com",
     "https://api.razorpay.com",
     "https://lumberjack.razorpay.com",
+    // 100ms video calls (REST init + WebSocket signaling). Verify against
+    // 100ms's current domain list before shipping — not independently
+    // confirmed live from here.
+    "https://*.100ms.live",
+    "wss://*.100ms.live",
     apiOrigin,
   ].filter(Boolean);
   return [

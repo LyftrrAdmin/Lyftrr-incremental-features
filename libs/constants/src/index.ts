@@ -10,6 +10,15 @@ export * from './verification';
 
 export const PRIVACY_NOTICE_VERSION = '1.0.0';
 
+// ─── Session refresh signal ───────────────────────────────────────────────────
+// Set by the backend (see signalSessionRefresh) on any response where it just changed
+// the calling user's Clerk metadata (onboarding completion, future payment/plan changes,
+// etc). The frontend's authedFetch wrapper — the one place every authenticated call goes
+// through — watches for this header and reloads the Clerk session automatically, so no
+// individual UI call site has to remember to do it.
+
+export const SESSION_REFRESH_HEADER = 'X-Lyftrr-Refresh-Session';
+
 // ─── XP Levels ───────────────────────────────────────────────────────────────
 
 export interface XPLevel {

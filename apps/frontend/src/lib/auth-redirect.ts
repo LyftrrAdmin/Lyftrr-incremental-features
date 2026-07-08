@@ -12,6 +12,9 @@ export const ADMIN_HOME_URL = '/admin/verification';
  */
 export const LIFTER_HOME_URL: string = REDIRECT_PATHS.LIFTER_HOME;
 
+/** Where a Riser lands — same value getPostAuthRedirect falls through to by default. */
+export const RISER_HOME_URL: string = REDIRECT_PATHS.RISER_HOME;
+
 /**
  * Single source of truth for "where does a signed-in user land". Every auth success
  * path (password, OTP, 2FA, forgot-password, OAuth, the /auth guard, the landing-page

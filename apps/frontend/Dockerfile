@@ -11,6 +11,7 @@ RUN npm ci --ignore-scripts
 
 FROM node:20-alpine AS builder
 WORKDIR /repo
+ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY --from=deps /repo/node_modules ./node_modules
 COPY libs ./libs
@@ -38,6 +39,7 @@ RUN npm run build
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
 
 # Monorepo standalone: Next.js preserves the directory structure from outputFileTracingRoot,
 # so server.js lands at apps/frontend/server.js — static and public must match that path.

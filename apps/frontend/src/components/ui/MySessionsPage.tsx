@@ -5,16 +5,48 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
+import { LifterTopBar } from './LifterTopBar';
 import { fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
 type SessionTab = (typeof SESSION_TABS)[number];
 
-const TAB_ROUTES: Record<SessionTab, string | null> = {
-  Upcoming: '/sessions-upcoming',
-  Completed: '/session-completed',
-  Cancelled: null,
+export type SessionsViewerRole = 'riser' | 'lifter';
+
+// Everything that differs between a Riser and a Lifter viewing "My Sessions" —
+// same shared UI (cards, tabs, search, pagination), different chrome/copy/routes.
+// This is the one Figma design, reused across 4 routes instead of forked —
+// see dashboard-design-system skill point 6 for why forking these pages is a trap.
+const ROLE_CONFIG: Record<SessionsViewerRole, {
+  TopBar: () => React.ReactElement;
+  homeHref: string;
+  tabRoutes: Record<SessionTab, string | null>;
+  emptyCopy: Record<SessionTab, string>;
+  showBrowseLiftersCta: boolean;
+}> = {
+  riser: {
+    TopBar: DashboardTopBar,
+    homeHref: '/dashboardsubscriptionuser',
+    tabRoutes: { Upcoming: '/sessions-upcoming', Completed: '/session-completed', Cancelled: null },
+    emptyCopy: {
+      Upcoming: 'No upcoming sessions yet — book one with a lifter.',
+      Completed: 'No completed sessions yet.',
+      Cancelled: 'No cancelled sessions.',
+    },
+    showBrowseLiftersCta: true,
+  },
+  lifter: {
+    TopBar: LifterTopBar,
+    homeHref: '/dashboardlifter',
+    tabRoutes: { Upcoming: '/dashboardlifter/sessions-upcoming', Completed: '/dashboardlifter/session-completed', Cancelled: null },
+    emptyCopy: {
+      Upcoming: 'No upcoming sessions yet.',
+      Completed: 'No completed sessions yet.',
+      Cancelled: 'No cancelled sessions.',
+    },
+    showBrowseLiftersCta: false,
+  },
 };
 
 // Tab → backend status filter (GET /api/sessions?status=A,B)
@@ -196,9 +228,9 @@ function SessionCardShell({
   );
 }
 
-// ⚠️ The card action buttons (Cancel / Join / Add Review) are display-only for now — their
-// endpoints exist (POST /api/sessions/:id/cancel, /:id/room, /:id/feedback) but the interaction
-// flows (confirm dialog, join window, review form) are the next wiring step.
+// ⚠️ The Cancel / Add Review buttons are still display-only — their endpoints exist
+// (POST /api/sessions/:id/cancel, /:id/feedback) but the interaction flows (confirm
+// dialog, review form) are the next wiring step. Join Session is wired below.
 function UpcomingSessionCard({
   session,
   lifterProfile,
@@ -206,6 +238,7 @@ function UpcomingSessionCard({
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
 }) {
+  const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       <button
@@ -216,19 +249,31 @@ function UpcomingSessionCard({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
-      <button
-        type="button"
-        className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/video-camera-icon.png"
-          alt=""
-          className="h-[18px] w-[18px] object-contain opacity-70 transition-[filter] group-hover:brightness-0"
-          aria-hidden
-        />
-        Join Session
-      </button>
+      {canJoin ? (
+        <Link
+          href={`/live-sessions?session=${session.id}`}
+          className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/video-camera-icon.png"
+            alt=""
+            className="h-[18px] w-[18px] object-contain opacity-70 transition-[filter] group-hover:brightness-0"
+            aria-hidden
+          />
+          Join Session
+        </Link>
+      ) : (
+        <button
+          type="button"
+          disabled
+          className="flex h-11 flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text opacity-60"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/video-camera-icon.png" alt="" className="h-[18px] w-[18px] object-contain opacity-70" aria-hidden />
+          Join Session
+        </button>
+      )}
       <Link
         href={`/booking-confirmed?session=${session.id}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
@@ -287,15 +332,16 @@ function CancelledSessionCard({
   );
 }
 
-const EMPTY_COPY: Record<SessionTab, string> = {
-  Upcoming: 'No upcoming sessions yet — book one with a lifter.',
-  Completed: 'No completed sessions yet.',
-  Cancelled: 'No cancelled sessions.',
-};
-
-export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
+export function MySessionsPage({
+  initialTab,
+  role,
+}: {
+  initialTab: SessionTab;
+  role: SessionsViewerRole;
+}) {
   const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
+  const { TopBar, homeHref, tabRoutes, emptyCopy, showBrowseLiftersCta } = ROLE_CONFIG[role];
   const [activeTab, setActiveTab] = useState<SessionTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -315,7 +361,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
       setError(false);
       try {
         const res = await fetchSessions(
-          { status: TAB_STATUSES[activeTab], page: currentPage, limit: SESSIONS_PER_PAGE },
+          { status: TAB_STATUSES[activeTab], role, page: currentPage, limit: SESSIONS_PER_PAGE },
           ac.signal,
         );
         if (ac.signal.aborted) return;
@@ -345,7 +391,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, activeTab, currentPage]);
+  }, [isLoaded, isSignedIn, activeTab, currentPage, role]);
 
   // GET /api/sessions has no keyword param — search filters the loaded page client-side.
   const filteredSessions = useMemo(() => {
@@ -361,7 +407,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
 
   const handleTabClick = (tab: SessionTab) => {
     if (tab === activeTab) return;
-    const route = TAB_ROUTES[tab];
+    const route = tabRoutes[tab];
     if (route) {
       router.push(route);
     } else {
@@ -386,7 +432,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
-      <DashboardTopBar />
+      <TopBar />
 
       <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
@@ -397,7 +443,7 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
             </p>
           </div>
           <nav aria-label="Breadcrumb" className="shrink-0 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="hover:opacity-80">
+            <Link href={homeHref} className="hover:opacity-80">
               Home
             </Link>
             <span className="mx-2">&gt;&gt;</span>
@@ -466,9 +512,9 @@ export function MySessionsPage({ initialTab }: { initialTab: SessionTab }) {
           ) : filteredSessions.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-24">
               <p className="font-outfit text-sm text-dash-text-quiet">
-                {searchQuery.trim() ? 'No sessions match your search.' : EMPTY_COPY[activeTab]}
+                {searchQuery.trim() ? 'No sessions match your search.' : emptyCopy[activeTab]}
               </p>
-              {activeTab === 'Upcoming' && !searchQuery.trim() && (
+              {showBrowseLiftersCta && activeTab === 'Upcoming' && !searchQuery.trim() && (
                 <Link href="/connect-lifter" className="brand-gradient-text mt-3 font-outfit text-sm font-medium hover:opacity-80">
                   Browse lifters →
                 </Link>

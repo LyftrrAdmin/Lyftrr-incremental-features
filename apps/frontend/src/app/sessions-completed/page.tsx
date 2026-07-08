@@ -108,14 +108,11 @@ const DISPUTE_MODAL_EVIDENCE_LABEL_CLASS =
 const DISPUTE_MODAL_EVIDENCE_UPLOAD_CLASS =
   'absolute left-0 top-[21px] box-border flex h-[109px] w-[521px] cursor-pointer items-center justify-center gap-2 rounded-[12px] bg-[#354749] px-4 font-outfit text-sm text-[#93A9A2] opacity-100 transition-opacity hover:opacity-90';
 
-const DISPUTE_MODAL_FIELD_CLASS =
-  'w-full rounded-[12px] bg-[#354749] px-4 font-outfit text-base text-[#93A9A2] outline-none placeholder:text-[#93A9A2] focus:outline-none';
-
 const DISPUTE_MODAL_CANCEL_BUTTON_CLASS =
-  'absolute left-[35px] top-[523px] box-border flex h-[48px] w-[252.4349822998047px] items-center justify-center rounded-[10px] bg-[#56585A] font-outfit text-base text-white opacity-100 transition-opacity hover:opacity-90';
+  'absolute left-[35px] top-[523px] box-border flex h-[48px] w-[252.4349822998047px] items-center justify-center rounded-[10px] bg-[#56585A] font-outfit text-[16px] text-white opacity-100 transition-opacity hover:opacity-90';
 
 const DISPUTE_MODAL_SUBMIT_BUTTON_CLASS =
-  'absolute left-[297.4349822998047px] top-[523px] box-border flex h-[48px] w-[258.56642150878906px] items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-base text-white opacity-100 transition-opacity hover:opacity-90';
+  'absolute left-[297.4349822998047px] top-[523px] box-border flex h-[48px] w-[258.56642150878906px] items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white opacity-100 transition-opacity hover:opacity-90';
 
 const DISPUTE_SUCCESS_PANEL_CLASS =
   'absolute left-[501px] top-[408px] box-border h-[271px] w-[438px] overflow-hidden rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
@@ -238,7 +235,7 @@ function RaiseDisputeModal({
                   Select
                 </option>
                 {DISPUTE_ISSUE_TYPES.map((type) => (
-                  <option key={type} value={type} className="bg-[#12171E] text-[#93A9A2]">
+                  <option key={type} value={type} className="bg-dash-panel-bg text-auth-placeholder">
                     {type}
                   </option>
                 ))}
@@ -247,7 +244,7 @@ function RaiseDisputeModal({
                 viewBox="0 0 16 16"
                 fill="none"
                 aria-hidden
-                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#93A9A2]"
+                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-auth-placeholder"
               >
                 <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -270,7 +267,7 @@ function RaiseDisputeModal({
           <div className={DISPUTE_MODAL_EVIDENCE_GROUP_CLASS}>
             <p className={DISPUTE_MODAL_EVIDENCE_LABEL_CLASS}>Evidence (optional)</p>
             <label htmlFor="dispute-evidence" className={DISPUTE_MODAL_EVIDENCE_UPLOAD_CLASS}>
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden className="h-5 w-5 shrink-0 text-[#93A9A2]">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden className="h-5 w-5 shrink-0 text-auth-placeholder">
                 <path
                   d="M10 3.5V12.5M10 3.5L6.5 7M10 3.5L13.5 7M4.5 12.5V14.5C4.5 15.3284 5.17157 16 6 16H14C14.8284 16 15.5 15.3284 15.5 14.5V12.5"
                   stroke="currentColor"
@@ -325,11 +322,11 @@ function StarRating({ value, onChange }: { value: number; onChange: (rating: num
             onClick={() => onChange(star)}
             className="transition-opacity hover:opacity-80"
           >
-            <svg viewBox="0 0 24 24" className="h-8 w-8" aria-hidden>
+            <svg viewBox="0 0 24 24" className={`h-8 w-8 ${filled ? 'text-dash-star-gold' : 'text-gray-500'}`} aria-hidden>
               <path
                 d="M12 2l2.9 6.9 7.4.6-5.6 4.9 1.7 7.2L12 18.8 5.6 22.6l1.7-7.2L1.7 9.5l7.4-.6L12 2z"
-                className={filled ? 'fill-[#F5C542]' : 'fill-none'}
-                stroke={filled ? '#F5C542' : '#6B7280'}
+                className={filled ? 'fill-current' : 'fill-none'}
+                stroke="currentColor"
                 strokeWidth="1.5"
                 strokeLinejoin="round"
               />

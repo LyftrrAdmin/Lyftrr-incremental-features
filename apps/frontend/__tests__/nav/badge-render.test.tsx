@@ -12,7 +12,7 @@ describe('NavItem badge rendering', () => {
       icon: 'Sessions',
       label: 'Sessions',
       href: '/sessions',
-      roles: ['all'],
+      roles: ['riser', 'lifter', 'both'],
       badge: { label: 'New', variant: 'cyan' },
     };
     render(<NavItemComponent item={itemWithBadge} currentUserType="riser" />);
@@ -26,7 +26,7 @@ describe('NavItem badge rendering', () => {
       icon: 'Home',
       label: 'Home',
       href: '/home',
-      roles: ['all'],
+      roles: ['riser', 'lifter', 'both'],
     };
     render(<NavItemComponent item={itemWithoutBadge} currentUserType="riser" />);
     expect(screen.queryByRole('status')).toBeNull();

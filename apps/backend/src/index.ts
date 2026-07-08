@@ -5,6 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
+import { SESSION_REFRESH_HEADER } from '@lyftrr/constants';
 import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter, dbStatusRouter } from './routes/health';
@@ -97,6 +98,10 @@ app.use(
       'x-request-id',
       'x-lyftrr-test-user-id',
     ],
+    // Browsers only expose a small default allowlist of RESPONSE headers to JS on a
+    // cross-origin request — anything custom (like the session-refresh signal) needs
+    // to be listed here explicitly, or authedFetch's response.headers.get() sees nothing.
+    exposedHeaders: [SESSION_REFRESH_HEADER],
   }),
 );
 app.use(express.json());

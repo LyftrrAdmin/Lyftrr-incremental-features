@@ -21,11 +21,11 @@ describe('validateNavConfig', () => {
       sidebar: [
         { id: 'home',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['riser'] },
         { id: 'rise',    icon: 'Rise',    label: 'Rise',    href: '/rise',    roles: ['riser', 'both'] },
-        { id: 'connect', icon: 'Connect', label: 'Connect', href: '/connect', roles: ['lifter', 'all'] },
+        { id: 'connect', icon: 'Connect', label: 'Connect', href: '/connect', roles: ['lifter', 'both'] },
       ],
       bottomNav: [
-        { id: 'home-m',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['all'] },
-        { id: 'profile-m', icon: 'Profile', label: 'Profile', href: '/profile', roles: ['all'] },
+        { id: 'home-m',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['riser', 'lifter', 'both'] },
+        { id: 'profile-m', icon: 'Profile', label: 'Profile', href: '/profile', roles: ['riser', 'lifter', 'both'] },
       ],
     };
     expect(() => validateNavConfig(validConfig)).not.toThrow();

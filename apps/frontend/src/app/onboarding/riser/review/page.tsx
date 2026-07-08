@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
-import { useAuth, useSession } from '@clerk/nextjs';
+import { useAuth } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
@@ -37,7 +37,6 @@ function completionErrorMessage(status: number, body: CompleteErrorBody): string
 
 export default function RiserReviewPage() {
   const { store, userId } = useHydrateOnboardingStore();
-  const { session } = useSession();
   const { getToken } = useAuth();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
@@ -81,10 +80,10 @@ export default function RiserReviewPage() {
         const body = (await res.json().catch(() => ({}))) as CompleteErrorBody;
         throw new Error(completionErrorMessage(res.status, body));
       }
-      // Reload Clerk session so the updated onboardingComplete=true public
-      // metadata is embedded in the new JWT before the proxy middleware reads it.
-      // A short buffer ensures the cookie write completes before the hard nav.
-      await session?.reload();
+      // authedFetch already reloaded the Clerk session above (backend signaled the
+      // onboardingComplete=true metadata change via SESSION_REFRESH_HEADER) — this is
+      // just a short extra buffer before the hard nav below, for the cookie write to
+      // fully settle before the proxy middleware reads it on the next request.
       await new Promise(r => setTimeout(r, 300));
       store.clearStorage();
       if (path === 'both_riser_phase') {

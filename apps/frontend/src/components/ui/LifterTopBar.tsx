@@ -5,17 +5,27 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
+import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
+  { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
   { label: 'Payments', href: '/dashboardlifter/payments' },
 ] as const;
 
-// Lifter-facing pages ship here as they're added (Sessions, Offerings, ...).
+function navIsActive(pathname: string, href: string) {
+  if (href === '/dashboardlifter/sessions-upcoming') {
+    return pathname.startsWith('/dashboardlifter/sessions-upcoming') || pathname.startsWith('/dashboardlifter/session-completed');
+  }
+  return pathname === href;
+}
+
+// Lifter-facing pages ship here as they're added (Offerings, ...).
 export function LifterTopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
+  const isBoth = user?.publicMetadata?.userType === 'both';
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -28,7 +38,7 @@ export function LifterTopBar() {
 
         <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
           {NAV_LINKS.map((link) => {
-            const active = pathname === link.href;
+            const active = pathname ? navIsActive(pathname, link.href) : false;
             return (
               <Link
                 key={link.label}
@@ -44,6 +54,7 @@ export function LifterTopBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
+          {isBoth && <DashboardRoleSwitch active="lifter" />}
           <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
         </div>
       </div>

@@ -127,10 +127,7 @@ const ICONS: Record<string, ReactNode> = {
 };
 
 function visibleFor(item: NavItem, role: NavRole): boolean {
-  if (item.roles.includes('all')) return true;
-  if (item.roles.includes(role)) return true;
-  if (role === 'both') return item.roles.includes('riser') || item.roles.includes('lifter');
-  return false;
+  return item.roles.includes(role);
 }
 
 function isActive(pathname: string, href: string) {
@@ -140,12 +137,16 @@ function isActive(pathname: string, href: string) {
   return pathname.startsWith(href);
 }
 
-export function DashboardSidebar({ role = 'riser' }: { role?: NavRole }) {
+// No caller currently passes `role` explicitly — it defaults to the signed-in user's
+// own Clerk userType, so a 'both' account gets both the Rise and Legacy (Lifter) links
+// without every one of the six layouts that render this sidebar having to plumb it through.
+export function DashboardSidebar({ role }: { role?: NavRole }) {
   const pathname = usePathname();
   const { user } = useUser();
   const { signOut } = useClerk();
   const planLabel = usePlanDisplay();
-  const items = navConfig.sidebar.filter((item) => visibleFor(item, role));
+  const resolvedRole: NavRole = role ?? (user?.publicMetadata?.userType as NavRole | undefined) ?? 'riser';
+  const items = navConfig.sidebar.filter((item) => visibleFor(item, resolvedRole));
 
   const displayName = user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || 'Account';
   const email = user?.primaryEmailAddress?.emailAddress;
