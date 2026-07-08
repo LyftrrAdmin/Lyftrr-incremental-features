@@ -27,6 +27,9 @@ const HEADER_LYFTRR_LINK_CLASS = 'relative block h-[26.547916412353516px] w-[150
 const HEADER_LYFTRR_TEXT_CLASS =
   'absolute left-[37.58px] top-[4.73px] box-border flex h-[20.199966430664062px] w-[112.41429138183594px] shrink-0 items-center opacity-100 font-display text-[20px] font-extrabold leading-[20.199966430664062px] tracking-[0.08em] text-[#FFFFFF]';
 
+const HEADER_CLASS =
+  'relative h-[73px] shrink-0 bg-dash-header-bg shadow-[0px_0px_15px_0px_#DBDBDB26]';
+
 const HEADER_LYFTRR_LIVE_DIVIDER_CLASS =
   'absolute left-[214px] top-[16px] box-border h-[41.000000000000036px] w-0 border-l-[0.4px] border-solid border-[#FFFFFF] opacity-100';
 
@@ -252,69 +255,6 @@ function LiveDot() {
   return <span className={HEADER_LIVE_DOT_CLASS} aria-hidden />;
 }
 
-function MicIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5" aria-hidden>
-      {muted ? (
-        <>
-          <path strokeLinecap="round" d="M9 9v3a3 3 0 005.12 2.12M15 9V5a3 3 0 00-6 0v4" />
-          <path strokeLinecap="round" d="M12 19v3M8 23h8M5 5l14 14" />
-          <path strokeLinecap="round" d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3z" />
-        </>
-      ) : (
-        <>
-          <rect x="9" y="2" width="6" height="11" rx="3" />
-          <path strokeLinecap="round" d="M5 10a7 7 0 0014 0M12 18v3M8 21h8" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function CameraIcon({ off }: { off: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5" aria-hidden>
-      {off ? (
-        <>
-          <path strokeLinecap="round" d="M2 7l3-2h11l3 2v10l-3 2H5l-3-2V7z" />
-          <path strokeLinecap="round" d="M5 5l14 14" />
-        </>
-      ) : (
-        <>
-          <path strokeLinecap="round" d="M2 7l3-2h11l3 2v10l-3 2H5l-3-2V7z" />
-          <circle cx="12" cy="12" r="3" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function ShareIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5" aria-hidden>
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path strokeLinecap="round" d="M8 20h8M12 16v4" />
-    </svg>
-  );
-}
-
-function HandIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5" aria-hidden>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M7 11V6a2 2 0 114 0v5M11 10V5a2 2 0 114 0v6M15 11V7a2 2 0 114 0v8a5 5 0 01-5 5h-1a5 5 0 01-5-5v-3" />
-    </svg>
-  );
-}
-
-function ChatSlashIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5" aria-hidden>
-      <path strokeLinecap="round" d="M21 12a8 8 0 01-8 8H6l-4 3V12a8 8 0 018-8h5" />
-      <path strokeLinecap="round" d="M5 5l14 14" />
-    </svg>
-  );
-}
-
 function FullscreenIcon() {
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -396,7 +336,7 @@ export default function LiveSessionPage() {
   return (
     <div className={PAGE_CLASS}>
       {/* Header */}
-      <header className="relative h-[73px] shrink-0 bg-[#060E16] shadow-[0px_0px_15px_0px_#DBDBDB26]">
+      <header className={HEADER_CLASS}>
         <LiveDot />
         <div className={HEADER_LYFTRR_LIVE_DIVIDER_CLASS} aria-hidden />
         <span className={HEADER_LIVE_TITLE_CLASS}>LIVE: Arun Kumar</span>

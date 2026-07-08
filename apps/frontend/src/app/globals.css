@@ -105,6 +105,9 @@
   --color-dash-insight-badge-bg: #1A1A28;
   --color-dash-link-teal:    #006A62;
 
+  /* sessions-completed — star rating */
+  --color-dash-star-gold:    #F5C542;
+
   /* Lifter/riser cards — distinct from the skills/AI panel tone */
   --color-dash-card-bg:      #11161D;
   --color-dash-card-border:  #1E2227;
