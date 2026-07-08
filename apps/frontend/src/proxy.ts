@@ -2,7 +2,7 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { config as appConfig } from '@/config';
-import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
+import { ADMIN_HOME_URL, getPostAuthRedirect } from '@/lib/auth-redirect';
 
 const isPublicRoute = createRouteMatcher([
   '/',                // landing page — must be publicly accessible (spec 007)
@@ -51,6 +51,7 @@ export default clerkMiddleware(async (auth, request) => {
   }
 
   let onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
+  let userType = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.userType;
 
   // JWT public metadata may lag behind by up to 60s after onboarding completes.
   // Fall back to a direct Clerk API check so newly-onboarded users aren't blocked.
@@ -61,6 +62,7 @@ export default clerkMiddleware(async (auth, request) => {
       const clerkAdmin = createClerkClient({ secretKey: appConfig.CLERK_SECRET_KEY });
       const user = await clerkAdmin.users.getUser(userId);
       onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
+      userType = (user.publicMetadata as Record<string, unknown>)?.userType;
 
       // Two admin conventions coexist — current (publicMetadata.isAdmin, DB-synced)
       // and legacy (privateMetadata.role). Either qualifies; both route the same way.
@@ -80,6 +82,16 @@ export default clerkMiddleware(async (auth, request) => {
 
   if (!onboardingComplete) {
     return NextResponse.redirect(new URL('/onboarding', request.url));
+  }
+
+  // /dashboard is a legacy route (superseded by /dashboardsubscriptionuser and
+  // /dashboardlifter) kept around only so old links/nav entries don't 404 — it must
+  // never render its own stale content, so redirect at the route level, before the
+  // page ever loads, instead of touching the page component. Reuses the exact same
+  // decision getPostAuthRedirect makes client-side, so the two can't drift.
+  if (request.nextUrl.pathname === '/dashboard') {
+    const dest = getPostAuthRedirect(onboardingComplete, false, userType);
+    return NextResponse.redirect(new URL(dest, request.url));
   }
 
   return NextResponse.next();

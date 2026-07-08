@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@100mslive/hms-video-store": "^0.14.4",
     "@clerk/nextjs": "^7.3.3",
     "@headlessui/react": "^2.2.10",
     "@headlessui/tailwindcss": "^0.2.2",
