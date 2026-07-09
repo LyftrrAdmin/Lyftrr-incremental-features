@@ -5,17 +5,29 @@ import express from 'express';
 import cors from 'cors';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
+import { SESSION_REFRESH_HEADER } from '@lyftrr/constants';
 import { loggingMiddleware } from './middleware/logging';
 import { createRateLimitMiddleware } from './middleware/rate-limit';
 import { healthRouter, dbStatusRouter } from './routes/health';
 import { onboardingRouter } from './routes/onboarding';
 import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
+import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { adminTaxonomyRouter } from './routes/admin/taxonomy';
+import { adminOfferingsRouter } from './routes/admin/offerings';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
+import { hmsWebhookRouter } from './routes/webhooks/hms';
+import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
+import { sessionsRouter } from './routes/sessions';
+import { lifterRouter } from './routes/lifter';
+import { adminDisputesRouter } from './routes/admin/disputes';
+import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
+import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
+import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { callbackRouter } from './routes/auth/callback';
+import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
@@ -32,7 +44,6 @@ import { skillsRouter } from './routes/skills';
 import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
-import { sessionsRouter } from './routes/sessions';
 import { baselineRouter } from './routes/baseline-router';
 import { getDb, closeDb, ensureAuditTrigger } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
@@ -63,6 +74,16 @@ app.use(
   express.raw({ type: 'application/json' }),
   razorpayWebhookRouter,
 );
+app.use(
+  '/api/webhooks/razorpayx',
+  express.raw({ type: 'application/json' }),
+  razorpayx_webhookRouter,
+);
+app.use(
+  '/api/webhooks/100ms',
+  express.raw({ type: 'application/json' }),
+  hmsWebhookRouter,
+);
 
 app.use(
   cors({
@@ -79,6 +100,10 @@ app.use(
       'x-request-id',
       'x-lyftrr-test-user-id',
     ],
+    // Browsers only expose a small default allowlist of RESPONSE headers to JS on a
+    // cross-origin request — anything custom (like the session-refresh signal) needs
+    // to be listed here explicitly, or authedFetch's response.headers.get() sees nothing.
+    exposedHeaders: [SESSION_REFRESH_HEADER],
   }),
 );
 app.use(express.json());
@@ -90,9 +115,12 @@ app.use(createRateLimitMiddleware('general-auth'));
 app.use('/api/onboarding', onboardingRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
+app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/admin/taxonomy', adminTaxonomyRouter);
+app.use('/api/admin/offerings', adminOfferingsRouter);
 app.use('/api/auth/callback', callbackRouter);
+app.use('/api/auth/linkedin-connect', linkedinConnectRouter);
 app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
 app.use('/api/auth/link-account', linkRouter);
@@ -105,6 +133,8 @@ app.use('/api/connect', connectRouter);
 app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
 app.use('/api/baseline', baselineRouter);
+app.use('/api/lifter', lifterRouter);
+app.use('/api/admin/disputes', adminDisputesRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -163,10 +193,24 @@ async function bootstrap() {
   }
 
   try {
+    startEscrowReleaseWorker();
+    console.log('[lyftrr-api] escrow release worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] escrow release worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
-      queues: [new BullMQAdapter(getTrajectoryQueue())],
+      queues: [
+        new BullMQAdapter(getTrajectoryQueue()),
+        new BullMQAdapter(getEscrowReleaseQueue()),
+        new BullMQAdapter(getSkillPromotionsQueue()),
+      ],
       serverAdapter: bullBoardAdapter,
     });
     const boardUser = process.env['BULL_BOARD_USER'] ?? 'admin';

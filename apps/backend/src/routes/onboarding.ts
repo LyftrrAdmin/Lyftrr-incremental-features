@@ -27,6 +27,7 @@ import { handleOnboardingError } from '../lib/onboarding-errors';
 import { sanitizeDraftSkillFields } from '../services/skills-validation.service';
 import { businessLogger } from '../lib/business-log';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { signalSessionRefresh } from '../lib/session-refresh-signal';
 import { config } from '../config';
 
 export const onboardingRouter = Router();
@@ -108,11 +109,15 @@ async function requireOnboardingAuth(
 }
 
 async function markOnboardingCompleteInClerk(
+  res: Response,
   clerkUserId: string,
   userType?: 'riser' | 'lifter' | 'both',
 ): Promise<void> {
   try {
     await clerkAdapter.setOnboardingComplete(clerkUserId, userType);
+    // Every caller of this function just changed Clerk metadata — signal it here,
+    // once, instead of every call site having to remember to.
+    signalSessionRefresh(res);
   } catch (err) {
     console.warn(
       '[onboarding] failed to set onboardingComplete in Clerk metadata',
@@ -305,12 +310,12 @@ onboardingRouter.post('/complete', async (req, res) => {
         (riserData as never) ?? {},
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId, 'riser');
+      await markOnboardingCompleteInClerk(res, userId, 'riser');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'riser',
       });
-      res.json({ success: true, redirectTo: '/rise/loading' });
+      res.json({ success: true, redirectTo: '/trajectory/generating' });
     } else if (path === 'lifter') {
       if (
         !lifterData?.service_offerings ||
@@ -328,7 +333,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId, 'lifter');
+      await markOnboardingCompleteInClerk(res, userId, 'lifter');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'lifter',
@@ -361,7 +366,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(userId, 'both');
+      await markOnboardingCompleteInClerk(res, userId, 'both');
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'both_lifter_phase',

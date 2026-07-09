@@ -77,7 +77,7 @@ function PricingPageInner() {
 
   async function handleCta(tierId: string) {
     if (tierId === 'discover') {
-      router.push(returnTo || '/rise');
+      router.push(returnTo || '/dashboardrise');
       return;
     }
     const slug = isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
@@ -118,7 +118,7 @@ function PricingPageInner() {
               // Refresh plan status
               if (token) fetchMyPlanStatus(token).then(setPlanStatus).catch(() => {});
             } else {
-              router.push(returnTo || '/rise');
+              router.push(returnTo || '/dashboardrise');
             }
           } catch {
             setPayError('Payment succeeded but activation failed. Please contact support.');
@@ -332,7 +332,7 @@ function PricingPageInner() {
               runs until <span className="text-white font-semibold">{fmt(stackedInfo.endsOn)}</span>.
             </p>
             <button
-              onClick={() => router.push(returnTo || '/rise')}
+              onClick={() => router.push(returnTo || '/dashboardrise')}
               className="mt-3 text-xs text-accent-cyan hover:underline"
             >
               Back to dashboard →

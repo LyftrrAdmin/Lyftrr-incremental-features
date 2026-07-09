@@ -22,11 +22,9 @@ export interface DashboardData {
     nextMilestone: { name: string; etaLabel: string } | null;
     skillProgress: { skill: string; acquiredPct: number; etaLabel: string }[];
     thisWeekActions: {
-      id: string;
       action: string;
-      detailLabel: string;
-      completed: boolean;
-      completedAt: string | null;
+      stageName: string;
+      stageNumber: number;
     }[];
     thisWeekActionsRefreshOn: string;
   } | null;

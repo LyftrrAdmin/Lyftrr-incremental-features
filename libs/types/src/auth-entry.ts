@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REDIRECT_PATHS } from '@lyftrr/constants';
 
 export const OAuthProviderSchema = z.enum(['google', 'linkedin', 'apple']);
 export type OAuthProvider = z.infer<typeof OAuthProviderSchema>;
@@ -33,7 +34,7 @@ export const AuthCallbackOutcomeSchema = z.discriminatedUnion('outcome', [
   }),
   z.object({
     outcome:    z.literal('returning_user'),
-    redirectTo: z.union([z.literal('/home'), z.literal('/rise')]),
+    redirectTo: z.union([z.literal(REDIRECT_PATHS.RISER_HOME), z.literal(REDIRECT_PATHS.LIFTER_HOME)]),
     userType:   UserTypeAuthSchema,
   }),
   z.object({
@@ -66,7 +67,7 @@ export type LinkAccountConfirmRequest = z.infer<typeof LinkAccountConfirmRequest
 export const LinkAccountConfirmResponseSchema = z.object({
   success:        z.literal(true),
   linkedProvider: OAuthProviderSchema,
-  redirectTo:     z.union([z.literal('/home'), z.literal('/rise')]),
+  redirectTo:     z.union([z.literal(REDIRECT_PATHS.RISER_HOME), z.literal(REDIRECT_PATHS.LIFTER_HOME)]),
 });
 export type LinkAccountConfirmResponse = z.infer<typeof LinkAccountConfirmResponseSchema>;
 

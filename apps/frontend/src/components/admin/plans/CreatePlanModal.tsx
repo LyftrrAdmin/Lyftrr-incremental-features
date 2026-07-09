@@ -6,7 +6,6 @@ import { Dialog, Transition, TransitionChild } from '@headlessui/react';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
-import { Button } from '@/components/ui/Button';
 import type { Plan } from '@/app/admin/plans/page';
 
 interface Props {
@@ -28,8 +27,8 @@ interface FormValues {
 }
 
 const INPUT_CLASS =
-  'w-full bg-elevated text-text-primary rounded-md px-3 py-2 text-sm border border-elevated focus:outline-none focus:ring-1 focus:ring-accent-cyan placeholder:text-text-muted disabled:opacity-60 disabled:cursor-not-allowed';
-const LABEL_CLASS = 'block text-sm text-text-secondary mb-1';
+  'w-full rounded-[10px] border border-dash-input-border bg-dash-input-bg px-3.5 py-2.5 font-outfit text-[16px] text-auth-text outline-none focus:border-brand-cyan placeholder:text-dash-placeholder disabled:opacity-60 disabled:cursor-not-allowed';
+const LABEL_CLASS = 'mb-1.5 block font-outfit text-sm text-dash-text-quiet';
 
 export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
   const { getToken } = useAuth();
@@ -140,14 +139,14 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <Dialog.Panel className="bg-card rounded-lg p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
-              <Dialog.Title className="text-base font-semibold text-text-primary mb-5">
+            <Dialog.Panel className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+              <Dialog.Title className="mb-5 font-outfit text-xl font-semibold text-auth-text">
                 {prefill ? `New Version of "${prefill.display_name}"` : 'Create Plan'}
               </Dialog.Title>
 
               {/* Success toast */}
               {successMsg && (
-                <div className="mb-4 rounded-md bg-accent-green/10 border border-accent-green/30 px-3 py-2 text-sm text-accent-green">
+                <div className="mb-4 rounded-[10px] border border-dash-success-green/30 bg-dash-success-green/10 px-3.5 py-2.5 font-outfit text-sm text-dash-success-green">
                   Plan created successfully!
                 </div>
               )}
@@ -157,7 +156,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                   {/* Slug */}
                   <div>
                     <label htmlFor="slug" className={LABEL_CLASS}>
-                      Slug <span className="text-accent-red">*</span>
+                      Slug <span className="text-dash-badge-red">*</span>
                     </label>
                     <input
                       id="slug"
@@ -168,14 +167,14 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                       {...register('slug', { required: 'Slug is required' })}
                     />
                     {errors.slug && (
-                      <p className="mt-1 text-xs text-accent-red">{errors.slug.message}</p>
+                      <p className="mt-1 font-outfit text-xs text-dash-badge-red">{errors.slug.message}</p>
                     )}
                   </div>
 
                   {/* Plan Name */}
                   <div>
                     <label htmlFor="display_name" className={LABEL_CLASS}>
-                      Plan Name <span className="text-accent-red">*</span>
+                      Plan Name <span className="text-dash-badge-red">*</span>
                     </label>
                     <input
                       id="display_name"
@@ -185,7 +184,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                       {...register('display_name', { required: 'Plan name is required' })}
                     />
                     {errors.display_name && (
-                      <p className="mt-1 text-xs text-accent-red">{errors.display_name.message}</p>
+                      <p className="mt-1 font-outfit text-xs text-dash-badge-red">{errors.display_name.message}</p>
                     )}
                   </div>
 
@@ -207,7 +206,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="amount" className={LABEL_CLASS}>
-                        Amount (₹) <span className="text-accent-red">*</span>
+                        Amount (₹) <span className="text-dash-badge-red">*</span>
                       </label>
                       <input
                         id="amount"
@@ -221,7 +220,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                         })}
                       />
                       {errors.amount && (
-                        <p className="mt-1 text-xs text-accent-red">{errors.amount.message}</p>
+                        <p className="mt-1 font-outfit text-xs text-dash-badge-red">{errors.amount.message}</p>
                       )}
                     </div>
                     <div>
@@ -242,16 +241,16 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                   {/* Session Limit */}
                   <div>
                     <label className={LABEL_CLASS}>Session Limit</label>
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="mb-2 flex items-center gap-3">
                       <input
                         id="unlimited_sessions"
                         type="checkbox"
-                        className="h-4 w-4 rounded border-elevated accent-accent-cyan"
+                        className="h-4 w-4 rounded border-dash-input-border accent-brand-cyan"
                         {...register('unlimited_sessions')}
                       />
                       <label
                         htmlFor="unlimited_sessions"
-                        className="text-sm text-text-secondary cursor-pointer"
+                        className="cursor-pointer font-outfit text-sm text-dash-text-quiet"
                       >
                         Unlimited
                       </label>
@@ -268,7 +267,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                       })}
                     />
                     {errors.session_limit && (
-                      <p className="mt-1 text-xs text-accent-red">
+                      <p className="mt-1 font-outfit text-xs text-dash-badge-red">
                         {errors.session_limit.message}
                       </p>
                     )}
@@ -289,7 +288,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                           <button
                             type="button"
                             onClick={() => remove(index)}
-                            className="shrink-0 text-text-muted hover:text-accent-red transition-colors text-lg leading-none"
+                            className="shrink-0 text-lg leading-none text-dash-text-quiet transition-colors hover:text-dash-badge-red"
                             aria-label="Remove feature"
                           >
                             ×
@@ -300,7 +299,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                     <button
                       type="button"
                       onClick={() => append({ value: '' })}
-                      className="mt-2 text-sm text-accent-cyan hover:opacity-80 transition-opacity"
+                      className="brand-gradient-text mt-2 font-outfit text-sm transition-opacity hover:opacity-80"
                     >
                       + Add feature
                     </button>
@@ -309,19 +308,27 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
 
                 {/* Submit error */}
                 {submitError && (
-                  <div className="mt-4 rounded-md bg-accent-red/10 border border-accent-red/30 px-3 py-2 text-sm text-accent-red">
+                  <div className="mt-4 rounded-[10px] border border-dash-badge-red/30 bg-dash-badge-red/10 px-3.5 py-2.5 font-outfit text-sm text-dash-badge-red">
                     {submitError}
                   </div>
                 )}
 
                 {/* Actions */}
                 <div className="mt-6 flex items-center justify-end gap-3">
-                  <Button type="button" variant="ghost" size="md" onClick={onClose}>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-[10px] px-5 py-2.5 font-outfit text-sm text-dash-text-quiet transition-colors hover:text-white"
+                  >
                     Cancel
-                  </Button>
-                  <Button type="submit" variant="primary" size="md" loading={isSubmitting}>
-                    {prefill ? 'Create New Version' : 'Create Plan'}
-                  </Button>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="brand-gradient-bg rounded-[10px] px-5 py-2.5 font-outfit text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isSubmitting ? 'Working…' : prefill ? 'Create New Version' : 'Create Plan'}
+                  </button>
                 </div>
               </form>
             </Dialog.Panel>

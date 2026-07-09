@@ -28,6 +28,8 @@ interface ClerkUserPayload {
   first_name: string | null;
   last_name: string | null;
   image_url: string | null;
+  // Client-writable sign-up metadata — registration profile fields from /auth/register
+  unsafe_metadata?: Record<string, unknown>;
 }
 
 interface ClerkSessionPayload {
@@ -47,6 +49,40 @@ function getFullName(data: ClerkUserPayload): string {
   return (
     [data.first_name, data.last_name].filter(Boolean).join(' ') || 'New User'
   );
+}
+
+/**
+ * Registration profile fields the register screen stashes in Clerk unsafeMetadata.
+ * unsafe_metadata is client-writable, so every field is re-validated here before
+ * it touches the DB; anything malformed is dropped, never rejected (the sign-up
+ * itself already succeeded — profile data is best-effort).
+ */
+function extractRegistrationProfile(
+  meta: Record<string, unknown> | undefined,
+): Partial<typeof schema.profiles.$inferInsert> {
+  if (!meta) return {};
+  const profile: Partial<typeof schema.profiles.$inferInsert> = {};
+
+  if (typeof meta['phone'] === 'string' && /^\+?[0-9][0-9 -]{5,17}$/.test(meta['phone'].trim())) {
+    profile.phone = meta['phone'].trim();
+  }
+  if (
+    typeof meta['date_of_birth'] === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(meta['date_of_birth']) &&
+    !Number.isNaN(Date.parse(meta['date_of_birth']))
+  ) {
+    profile.date_of_birth = meta['date_of_birth'];
+  }
+  if (typeof meta['gender'] === 'string' && meta['gender'].length > 0 && meta['gender'].length <= 40) {
+    profile.gender = meta['gender'];
+  }
+  if (
+    Array.isArray(meta['languages']) &&
+    meta['languages'].every((l): l is string => typeof l === 'string' && l.length > 0 && l.length <= 40)
+  ) {
+    profile.languages = meta['languages'].slice(0, 20);
+  }
+  return profile;
 }
 
 async function insertUserIfPossible(
@@ -129,6 +165,20 @@ clerkWebhookRouter.post('/', async (req, res) => {
           internalUserId: newUser.id,
         });
         await insertDefaultUserSettings(newUser.id);
+
+        const registrationProfile = extractRegistrationProfile(data.unsafe_metadata);
+        if (Object.keys(registrationProfile).length > 0) {
+          await db
+            .insert(schema.profiles)
+            .values({ user_id: newUser.id, ...registrationProfile })
+            .onConflictDoNothing();
+          webhookLog.info({
+            event: 'webhook.clerk.registration_profile_synced',
+            correlationId,
+            internalUserId: newUser.id,
+            fields: Object.keys(registrationProfile),
+          });
+        }
         await insertAudit(db, {
           actor_user_id: newUser.id,
           action: 'USER_CREATED',

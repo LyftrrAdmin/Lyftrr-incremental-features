@@ -32,7 +32,7 @@ beforeEach(() => {
   mockPush.mockReset();
   globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
-    json: async () => ({ success: true, redirectTo: '/rise/loading' }),
+    json: async () => ({ success: true, redirectTo: '/trajectory/generating' }),
   });
 });
 
@@ -160,7 +160,7 @@ describe('Full Riser E2E flow (US3)', () => {
 
     await waitFor(() => {
       expect(clearSpy).toHaveBeenCalled();
-      expect(redirectTo).toBe('/rise/loading');
+      expect(redirectTo).toBe('/trajectory/generating');
     });
   });
 

@@ -1,4 +1,4 @@
-import { eq, or } from 'drizzle-orm';
+import { eq, or, inArray } from 'drizzle-orm';
 import { ClerkAuthAdapter } from '@lyftrr/auth';
 import type { DrizzleDB } from '../db';
 import {
@@ -14,6 +14,10 @@ import {
   profiles,
   serviceOfferings,
   sessions,
+  sessionFeedback,
+  sessionPayments,
+  lifterPayouts,
+  sessionDisputes,
   subscriptionRecords,
   trajectoryPathOptions,
   users,
@@ -107,6 +111,38 @@ export async function resetUserData(
       entity_id: userId,
       metadata: { reason: 'qa_reset', clerk_id: user.clerk_id },
     });
+
+    // Feedback references sessions (ON DELETE RESTRICT), so clear it first.
+    await tx
+      .delete(sessionFeedback)
+      .where(
+        or(eq(sessionFeedback.author_id, userId), eq(sessionFeedback.subject_id, userId)),
+      );
+
+    // Session payments reference sessions (ON DELETE RESTRICT), and are in turn
+    // referenced by lifter_payouts and session_disputes (also RESTRICT). Clear
+    // the whole financial chain innermost-first before deleting the sessions.
+    const paymentRows = await tx
+      .select({ id: sessionPayments.id })
+      .from(sessionPayments)
+      .where(
+        or(
+          eq(sessionPayments.riser_id, userId),
+          eq(sessionPayments.lifter_id, userId),
+        ),
+      );
+    const paymentIds = paymentRows.map((r) => r.id);
+    if (paymentIds.length > 0) {
+      await tx
+        .delete(lifterPayouts)
+        .where(inArray(lifterPayouts.session_payment_id, paymentIds));
+      await tx
+        .delete(sessionDisputes)
+        .where(inArray(sessionDisputes.session_payment_id, paymentIds));
+      await tx
+        .delete(sessionPayments)
+        .where(inArray(sessionPayments.id, paymentIds));
+    }
 
     await tx
       .delete(sessions)

@@ -14,6 +14,14 @@ const BackendConfigSchema = z.object({
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  HMS_ACCESS_KEY: z.string().optional(),
+  HMS_SECRET: z.string().optional(),
+  HMS_TEMPLATE_ID: z.string().optional(),
+  HMS_WEBHOOK_SECRET: z.string().optional(),
+  HMS_WEBHOOK_HEADER_NAME: z.string().default('x-hms-webhook-secret'),
+  // RazorPayX — same key pair as Razorpay; account number is the source balance for payouts
+  RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
+  RAZORPAYX_WEBHOOK_SECRET: z.string().optional(),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z
@@ -36,6 +44,13 @@ const BackendConfigSchema = z.object({
     .default(60_000),
   /** Public GCS bucket for user uploads (e.g. profile pictures). Omit to disable uploads. */
   GCS_BUCKET: z.string().optional(),
+  // LinkedIn OAuth (authorization-code flow, separate from Clerk's own OIDC connection) —
+  // used to fetch and save a Lifter's real profile URL during onboarding. Requires the
+  // `r_profile_basicinfo` scope on the LinkedIn app; LINKEDIN_REDIRECT_URI must exactly match
+  // an Authorized Redirect URL registered in the LinkedIn Developer Console for that app.
+  LINKEDIN_CLIENT_ID: z.string().optional(),
+  LINKEDIN_CLIENT_SECRET: z.string().optional(),
+  LINKEDIN_REDIRECT_URI: z.string().optional(),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

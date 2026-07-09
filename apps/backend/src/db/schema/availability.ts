@@ -13,7 +13,8 @@ export const availabilityExceptionTypeEnum = pgEnum('availability_exception_type
 
 // Recurring weekly availability a Lifter offers, in the Lifter's timezone
 // (user_settings.timezone). The booking engine projects these forward and
-// subtracts blackouts + booked sessions to produce open slots.
+// subtracts blackouts + booked sessions to produce open slots. Availability is
+// lifter-wide and applies to every service offering.
 export const availabilityWindows = pgTable('availability_windows', {
   id:          uuid('id').primaryKey().defaultRandom(),
   lifter_id:   uuid('lifter_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

@@ -1,4 +1,17 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+
+// bookSession now creates a Razorpay order as part of booking. Stub it so these
+// DB-level tests don't need Razorpay credentials. We deliberately do NOT insert a
+// session_payments row, so booked sessions stay visible in listSessions (the
+// payment-visibility gate only hides sessions that have a `created` payment row).
+vi.mock('../../services/session-payment', () => ({
+  createSessionOrder: vi.fn(async (sessionId: string) => ({
+    orderId: `order_test_${sessionId}`,
+    amount: 100_000,
+    currency: 'INR',
+    sessionPaymentId: '00000000-0000-0000-0000-000000000000',
+  })),
+}));
 import {
   bookSession,
   listSessions,
@@ -34,10 +47,12 @@ function ctx(userId: string, plan = 'accelerate', userType: 'riser' | 'lifter' |
 // Build a parsed list query the way the route does (applies page/limit defaults).
 const q = (over: Record<string, unknown> = {}) => listSessionsQuerySchema.parse(over);
 
-// Mondays/Wednesdays in the same ISO week for cap testing.
-const MON = '2026-07-06T09:00:00Z';   // within lifterA Mon 09:00–12:00
-const WED = '2026-07-08T14:00:00Z';   // within lifterA Wed 14:00–17:00
-const OUTSIDE = '2026-07-06T20:00:00Z'; // outside any window
+// Mondays/Wednesdays in the same ISO week for cap testing. These are true UTC
+// instants (what the client sends as slot.start_utc); lifterA's tz is Asia/Kolkata
+// (UTC+5:30), so the in-window slots map: 09:00 IST = 03:30Z, 14:00 IST = 08:30Z.
+const MON = '2026-07-06T03:30:00Z';   // 09:00 IST, within lifterA Mon 09:00–12:00
+const WED = '2026-07-08T08:30:00Z';   // 14:00 IST, within lifterA Wed 14:00–17:00
+const OUTSIDE = '2026-07-06T20:00:00Z'; // 01:30 IST (next day) — outside any window
 
 d('session booking (integration)', () => {
   beforeAll(async () => {

@@ -5,6 +5,7 @@ import { ClerkAuthAdapter } from '@lyftrr/auth';
 import { getDb, schema } from '../../db';
 import { eq } from 'drizzle-orm';
 import type { OAuthProvider, LinkAccountConfirmResponse } from '@lyftrr/types';
+import { REDIRECT_PATHS } from '@lyftrr/constants';
 
 export const linkConfirmRouter = Router();
 
@@ -68,7 +69,7 @@ linkConfirmRouter.post('/', async (req, res): Promise<void> => {
     return;
   }
 
-  const redirectTo = user.user_type === 'lifter' ? '/rise' : '/home';
+  const redirectTo = user.user_type === 'lifter' ? REDIRECT_PATHS.LIFTER_HOME : REDIRECT_PATHS.RISER_HOME;
   const response: LinkAccountConfirmResponse = {
     success:        true,
     linkedProvider: pendingProvider,

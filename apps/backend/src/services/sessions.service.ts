@@ -1,7 +1,8 @@
-import { and, count, desc, eq, gte, inArray, lt, ne, or } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
+  sessionPayments,
   serviceOfferings,
   users,
   profiles,
@@ -10,18 +11,22 @@ import {
   userSettings,
 } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
-import { getAvailability, timeToMinutes } from './availability.service';
+import { getAvailability } from './availability.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+import { sessionViewSchema } from '../contracts/sessions';
 import type {
   SessionView,
   SessionDetail,
+  SessionOrder,
+  BookSessionResponse,
   AlternativeLifter,
   BookSessionRequest,
   RescheduleRequest,
   ListSessionsQuery,
   ListSessionsResponse,
 } from '../contracts/sessions';
+import { createSessionOrder } from './session-payment';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -37,6 +42,7 @@ export class SlotUnavailableError extends Error { constructor() { super('slot_un
 export class WeeklyCapReachedError extends Error { constructor() { super('weekly_cap_reached'); } }
 export class AlreadyRequestedError extends Error { constructor() { super('already_requested'); } }
 export class BookingValidationError extends Error { constructor(msg: string) { super(msg); } }
+export class PaymentRequiredError extends Error { constructor() { super('payment_required'); } }
 
 // ─── State machine ────────────────────────────────────────────────────────────
 
@@ -58,8 +64,8 @@ const TRANSITIONS: Record<string, {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function toView(row: typeof sessions.$inferSelect): SessionView {
-  return {
+export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
+  return sessionViewSchema.parse({
     id:           row.id,
     riser_id:     row.riser_id,
     lifter_id:    row.lifter_id,
@@ -68,8 +74,11 @@ function toView(row: typeof sessions.$inferSelect): SessionView {
     topic:        row.topic,
     topic_notes:  row.topic_notes ?? null,
     scheduled_at: row.scheduled_at ? row.scheduled_at.toISOString() : null,
+    video_room_id: row.video_room_id ?? null,
+    started_at:   row.started_at ? row.started_at.toISOString() : null,
+    ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
     created_at:   row.created_at.toISOString(),
-  };
+  });
 }
 
 function resolvePlan(ctx: TrajectoryAuthContext): PlanSlug {
@@ -102,13 +111,18 @@ async function assertSlotBookable(
   durationMinutes: number,
   excludeSessionId?: string,
 ): Promise<void> {
-  const dateStr = proposedTime.toISOString().slice(0, 10);
-  const startMin = proposedTime.getUTCHours() * 60 + proposedTime.getUTCMinutes();
-  const endMin = startMin + durationMinutes;
+  // proposedTime and the open slots are both true UTC instants, so the check is a
+  // pure containment test — no timezone math in the booking path.
+  const endTime = new Date(proposedTime.getTime() + durationMinutes * 60_000);
 
-  const avail = await getAvailability(lifterId, { from: dateStr, to: dateStr, excludeSessionId });
+  // Fetch ±1 day around the instant so the relevant slots are present regardless of
+  // how the lifter-local date lines up against UTC day boundaries.
+  const from = new Date(proposedTime.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const to = new Date(proposedTime.getTime() + 86_400_000).toISOString().slice(0, 10);
+
+  const avail = await getAvailability(lifterId, { from, to, excludeSessionId });
   const fits = (avail?.open_slots ?? []).some(
-    (s) => s.date === dateStr && timeToMinutes(s.start_time) <= startMin && endMin <= timeToMinutes(s.end_time),
+    (s) => new Date(s.start_utc) <= proposedTime && endTime <= new Date(s.end_utc),
   );
   if (!fits) throw new SlotUnavailableError();
 }
@@ -144,6 +158,21 @@ async function writeAudit(
     entity_id: sessionId,
     metadata,
   });
+}
+
+/**
+ * Guard the accept path: a lifter can only accept a session once its payment has
+ * been captured. A payment row still at `created` means the Riser hasn't paid yet.
+ * Sessions with no payment row (legacy, pre-payments) are allowed through.
+ */
+export async function assertSessionPaid(sessionId: string): Promise<void> {
+  const db = getDb();
+  const [sp] = await db
+    .select({ status: sessionPayments.status })
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+  if (sp && sp.status === 'created') throw new PaymentRequiredError();
 }
 
 function mapsUniqueViolation(err: unknown): boolean {
@@ -191,17 +220,19 @@ function toDetailView(
   row: typeof sessions.$inferSelect,
   callerId: string,
   display: Map<string, { name: string; title: string }>,
+  paymentStatus: SessionDetail['payment_status'],
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
   return {
-    ...toView(row),
+    ...toSessionView(row),
     other_party: {
       user_id: otherId,
       role:    row.riser_id === callerId ? 'lifter' : 'riser',
       name:    info?.name ?? '',
       title:   info?.title ?? '',
     },
+    payment_status: paymentStatus,
   };
 }
 
@@ -223,19 +254,39 @@ export async function listSessions(
         ? eq(sessions.lifter_id, ctx.userId)
         : or(eq(sessions.riser_id, ctx.userId), eq(sessions.lifter_id, ctx.userId));
 
+  // Hide unpaid, non-pending sessions from the lifter: once accepted, a session
+  // is expected to be backed by a real payment, so an unpaid ACCEPTED/SCHEDULED
+  // row (shouldn't normally happen) stays hidden defensively. A still-PENDING
+  // request IS shown to the lifter even while unpaid — payment_status lets the
+  // UI say "payment processing" and disable Accept (which the backend also
+  // enforces independently via assertSessionPaid) without hiding the request
+  // entirely, so the Lifter isn't left with no signal that a Riser is trying to
+  // book them. The Riser always sees their own unpaid sessions so they can
+  // retry Checkout. Sessions with no payment row (legacy, pre-payments) are
+  // always visible. Payment truth lives in session_payments, not sessions.status.
+  const paymentVisible = or(
+    ne(sessions.lifter_id, ctx.userId),        // caller is the riser here → always show
+    isNull(sessionPayments.status),            // no payment row (legacy) → show
+    ne(sessionPayments.status, 'created'),     // paid or beyond → show
+    eq(sessions.status, 'PENDING'),            // still awaiting the lifter's decision → show regardless
+  );
+
   const where = and(
     sideFilter,
     query.status?.length ? inArray(sessions.status, query.status) : undefined,
+    paymentVisible,
   );
 
   const [{ total }] = await db
     .select({ total: count() })
     .from(sessions)
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(where);
 
   const rows = await db
-    .select()
+    .select({ ...getTableColumns(sessions), payment_status: sessionPayments.status })
     .from(sessions)
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(where)
     .orderBy(desc(sessions.created_at))
     .limit(query.limit)
@@ -243,7 +294,7 @@ export async function listSessions(
 
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
-    sessions: rows.map((r) => toDetailView(r, ctx.userId, display)),
+    sessions: rows.map((r) => toDetailView(r, ctx.userId, display, r.payment_status ?? null)),
     total,
     page: query.page,
     limit: query.limit,
@@ -258,7 +309,13 @@ export async function getSessionForUser(
 ): Promise<SessionDetail> {
   const row = await loadSessionForActor(sessionId, ctx, 'participant');
   const display = await loadUserDisplay([otherPartyId(row, ctx.userId)]);
-  return toDetailView(row, ctx.userId, display);
+  const db = getDb();
+  const [payment] = await db
+    .select({ status: sessionPayments.status })
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+  return toDetailView(row, ctx.userId, display, payment?.status ?? null);
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────
@@ -266,23 +323,29 @@ export async function getSessionForUser(
 export async function bookSession(
   ctx: TrajectoryAuthContext,
   input: BookSessionRequest,
-): Promise<SessionView> {
+): Promise<BookSessionResponse> {
   if (!computeBookable(resolvePlan(ctx))) throw new TierForbiddenError();
 
   const db = getDb();
   const [offering] = await db
     .select({
-      id:       serviceOfferings.id,
-      lifterId: serviceOfferings.lifter_id,
-      title:    serviceOfferings.title,
-      duration: serviceOfferings.duration_minutes,
-      isActive: serviceOfferings.is_active,
+      id:             serviceOfferings.id,
+      lifterId:       serviceOfferings.lifter_id,
+      title:          serviceOfferings.title,
+      duration:       serviceOfferings.duration_minutes,
+      priceInr:       serviceOfferings.price_inr,
+      isActive:       serviceOfferings.is_active,
+      approvalStatus: serviceOfferings.approval_status,
     })
     .from(serviceOfferings)
     .where(eq(serviceOfferings.id, input.offering_id))
     .limit(1);
 
-  if (!offering || !offering.isActive) throw new BookingValidationError('offering_not_found');
+  // Not admin-approved offerings must be unbookable even if someone has the id directly
+  // (e.g. a stale link from before rejection) — not just absent from browse/search results.
+  if (!offering || !offering.isActive || offering.approvalStatus !== 'approved') {
+    throw new BookingValidationError('offering_not_found');
+  }
   if (offering.lifterId === ctx.userId) throw new BookingValidationError('cannot_book_self');
 
   const proposedTime = new Date(input.proposed_time);
@@ -330,7 +393,25 @@ export async function bookSession(
   }
 
   await writeAudit(ctx.userId, 'SESSION_CREATED', row.id, { offering_id: offering.id });
-  return toView(row);
+
+  // Create the Razorpay order for this booking. Amount is the offering's price in
+  // paise — derived server-side, never taken from the client. If order creation
+  // fails, roll back the just-inserted session so we don't leave an orphan with no
+  // way to pay (nothing external has observed it yet, so a hard delete is safe).
+  let payment: SessionOrder;
+  try {
+    payment = await createSessionOrder(
+      row.id,
+      row.riser_id,
+      row.lifter_id,
+      offering.priceInr * 100,
+    );
+  } catch (err) {
+    await db.delete(sessions).where(eq(sessions.id, row.id));
+    throw err;
+  }
+
+  return { ...toSessionView(row), payment };
 }
 
 // ─── Generic transition (accept / start / complete / cancel) ──────────────────
@@ -376,7 +457,7 @@ export async function transitionSession(
   }
 
   if (rule.audit) await writeAudit(ctx.userId, rule.audit, sessionId, { action, from: row.status, to: rule.to });
-  return toView(updated);
+  return toSessionView(updated);
 }
 
 // ─── Decline (lifter) → cancel + alternative match suggestions ────────────────
@@ -399,7 +480,7 @@ export async function declineSession(
 
   await writeAudit(ctx.userId, 'SESSION_CANCELLED', sessionId, { reason: 'declined' });
   const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
-  return { session: toView(updated), alternatives };
+  return { session: toSessionView(updated), alternatives };
 }
 
 /** Other approved Lifters offering the same category — so a declined Riser isn't stuck. */
@@ -439,6 +520,7 @@ export async function findAlternativeLifters(
     .where(
       and(
         eq(serviceOfferings.is_active, true),
+        eq(serviceOfferings.approval_status, 'approved'),
         ne(serviceOfferings.lifter_id, declinedLifterId),
         category ? eq(serviceOfferings.category, category as never) : undefined,
       ),
@@ -490,5 +572,5 @@ export async function rescheduleSession(
   }
 
   await writeAudit(ctx.userId, 'SESSION_ACCEPTED', sessionId, { action: 'reschedule', scheduled_at: proposedTime.toISOString() });
-  return toView(updated);
+  return toSessionView(updated);
 }

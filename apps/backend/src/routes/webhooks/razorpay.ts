@@ -4,6 +4,7 @@ import { config } from '../../config';
 import { getDb } from '../../db';
 import { subscriptionRecords, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
+import { handlePaymentCaptured } from '../../services/session-payment';
 
 export const razorpayWebhookRouter = Router();
 
@@ -46,6 +47,28 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
 
   const eventType = event['event'] as string;
   const payload = event['payload'] as Record<string, unknown>;
+
+  // ── payment.captured — session order payment ────────────────────────────
+  if (eventType === 'payment.captured') {
+    const paymentEntity = (payload?.['payment'] as Record<string, unknown>)?.['entity'] as Record<string, unknown> | undefined;
+    if (paymentEntity) {
+      const orderId = paymentEntity['order_id'] as string | undefined;
+      const paymentId = paymentEntity['id'] as string | undefined;
+      const notes = paymentEntity['notes'] as Record<string, string> | undefined;
+
+      // Only handle session payments — subscription payments have no session_payment_type note
+      if (orderId && paymentId && notes?.['session_payment_type'] === 'session') {
+        try {
+          await handlePaymentCaptured(orderId, paymentId);
+        } catch (err) {
+          console.error('[razorpay-webhook] payment.captured error', { orderId, paymentId, err });
+        }
+      }
+    }
+    res.status(200).json({ received: true });
+    return;
+  }
+
   const subscriptionData = (payload?.['subscription'] as Record<string, unknown>)?.['entity'] as Record<string, unknown>;
 
   if (!subscriptionData) {

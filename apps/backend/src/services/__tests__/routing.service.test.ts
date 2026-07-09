@@ -44,22 +44,22 @@ describe('mapDedupOutcomeToCallbackResult', () => {
     if (result.outcome === 'new_user') expect(result.planTier).toBe('rise');
   });
 
-  it('maps returning_user (riser) to /home', () => {
+  it('maps returning_user (riser) to /dashboardsubscriptionuser', () => {
     const result = mapDedupOutcomeToCallbackResult(
       { outcome: 'returning_user', userId: 'u1', userType: 'riser' },
       { nonce: 'n', planTier: undefined, linkPendingProviderId: undefined },
     );
     expect(result.outcome).toBe('returning_user');
-    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/home');
+    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboardsubscriptionuser');
   });
 
-  it('maps returning_user (lifter) to /rise', () => {
+  it('maps returning_user (lifter) to /dashboardlifter', () => {
     const result = mapDedupOutcomeToCallbackResult(
       { outcome: 'returning_user', userId: 'u1', userType: 'lifter' },
       { nonce: 'n', planTier: undefined, linkPendingProviderId: undefined },
     );
     expect(result.outcome).toBe('returning_user');
-    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/rise');
+    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboardlifter');
   });
 
   it('maps dedup_collision to link-account redirect', () => {

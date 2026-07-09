@@ -117,7 +117,12 @@ export async function getLifters(
       ),
     })
     .from(serviceOfferings)
-    .where(eq(serviceOfferings.is_active, true))
+    .where(
+      and(
+        eq(serviceOfferings.is_active, true),
+        eq(serviceOfferings.approval_status, 'approved'),
+      ),
+    )
     .groupBy(serviceOfferings.lifter_id)
     .as('price_agg');
 
@@ -128,6 +133,7 @@ export async function getLifters(
       photoUrl: users.avatar_url,
       currentRole: profiles.current_role,
       currentCompany: profiles.current_company,
+      bio: profiles.bio,
       yearsExperience: profiles.years_experience,
       expertiseAreas: profiles.expertise_areas,
       minInr: priceAgg.minInr,
@@ -154,6 +160,7 @@ export async function getLifters(
       lifter_id: row.lifterId,
       name: row.name,
       title: buildLifterTitle(row.currentRole, row.currentCompany),
+      bio: row.bio ?? null,
       years_experience: row.yearsExperience ?? null,
       expertise_tags: mapExpertiseTags(row.expertiseAreas),
       rating: null,
@@ -259,6 +266,7 @@ export async function getLifterProfile(
       and(
         eq(serviceOfferings.lifter_id, lifterId),
         eq(serviceOfferings.is_active, true),
+        eq(serviceOfferings.approval_status, 'approved'),
       ),
     )
     .orderBy(serviceOfferings.price_inr);

@@ -84,10 +84,12 @@ export const availabilityExceptionSchema = z.object({
   end_time:   timeStringSchema.nullable(),
 });
 
+// A concrete bookable slot is a true UTC instant range. The lifter-local label is
+// derived client-side by formatting start_utc in the response's `timezone`.
 export const openSlotSchema = z.object({
-  date:       dateStringSchema,
-  start_time: timeStringSchema,
-  end_time:   timeStringSchema,
+  date:      dateStringSchema, // lifter-local calendar date, for grouping/labels
+  start_utc: z.string().datetime(),
+  end_utc:   z.string().datetime(),
 });
 
 export const availabilityResponseSchema = z.object({

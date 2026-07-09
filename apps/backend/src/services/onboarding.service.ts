@@ -1,9 +1,10 @@
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import type { DrizzleDB } from '../db';
 import {
   profiles,
   learningPreferences,
   serviceOfferings,
+  availabilityWindows,
   verificationStatus,
   auditLogs,
   users,
@@ -13,6 +14,7 @@ import { requireConsent, ConsentRequiredError } from './consent.service';
 import { VerificationCooldownError } from '../lib/onboarding-errors';
 import {
   PROFILE_SKILLS_MIN,
+  resolveOrCreateProfileSkills,
   validateProfileSkillKeys,
 } from './skills-validation.service';
 import { VERIFICATION_REAPPLY_COOLDOWN_DAYS } from '@lyftrr/constants';
@@ -21,6 +23,7 @@ import type {
   LifterStepData,
   ServiceOfferingInput,
   ExperienceBand,
+  AvailabilityBlock,
 } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
@@ -35,6 +38,57 @@ type RiserPersistenceInput = RiserStepData & {
   skills?: string[];
   current_skills?: string[];
 };
+
+const DAY_OF_WEEK_VALUES = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const;
+type DayOfWeek = (typeof DAY_OF_WEEK_VALUES)[number];
+const VALID_DAYS = new Set<string>(DAY_OF_WEEK_VALUES);
+
+/**
+ * Replace the Lifter's weekly availability from the onboarding "Weekly Availability"
+ * picker: each block is a set of days sharing one exact start/end time, and every
+ * (day, block) pair becomes its own availability_windows row — so a Lifter can have
+ * disjoint ranges on the same day (e.g. 07:00–09:00 and 18:00–21:00 on Monday) by
+ * submitting two blocks that both include Monday. Availability is lifter-wide and
+ * applies to every offering. The prior set is wiped first so a re-submit replaces,
+ * not stacks.
+ */
+async function seedGeneralAvailability(
+  tx: Pick<DrizzleDB, 'insert' | 'delete'>,
+  userId: string,
+  blocks: AvailabilityBlock[] | undefined,
+): Promise<void> {
+  await tx
+    .delete(availabilityWindows)
+    .where(eq(availabilityWindows.lifter_id, userId));
+
+  const rows = (blocks ?? []).flatMap((block) => {
+    if (
+      !block.start_time ||
+      !block.end_time ||
+      block.start_time >= block.end_time
+    )
+      return [];
+    const days = block.days_of_week.filter((d): d is DayOfWeek =>
+      VALID_DAYS.has(d),
+    );
+    return days.map((day) => ({
+      lifter_id: userId,
+      day_of_week: day,
+      start_time: block.start_time,
+      end_time: block.end_time,
+    }));
+  });
+  if (rows.length === 0) return;
+  await tx.insert(availabilityWindows).values(rows);
+}
 
 function normalizeStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -54,7 +108,9 @@ async function getValidatedRiserSkills(
   db: DrizzleDB,
   data: RiserPersistenceInput,
 ): Promise<string[]> {
-  return validateProfileSkillKeys(db, getRiserSkillsRaw(data), {
+  // Free text is accepted: unknown skills are created as verified=false rows
+  // (excluded from search/recommendations) instead of failing the completion.
+  return resolveOrCreateProfileSkills(db, getRiserSkillsRaw(data), {
     minCount: PROFILE_SKILLS_MIN,
   });
 }
@@ -294,10 +350,13 @@ export async function completeLifterOnboarding(
         user_id: userId,
         current_role: data.current_role ?? null,
         current_company: data.current_company ?? null,
+        industry: data.industry ?? null,
         years_experience: data.years_experience ?? null,
         bio: data.bio ?? null,
         linkedin_url: data.linkedin_url ?? null,
         expertise_areas: expertiseAreas,
+        who_do_you_help: data.who_do_you_help ?? [],
+        mentoring_years_experience: data.mentoring_years_experience ?? null,
         key_achievements: data.key_achievements ?? null,
         certifications: data.certifications ?? [],
       })
@@ -306,10 +365,17 @@ export async function completeLifterOnboarding(
         set: {
           current_role: data.current_role ?? null,
           current_company: data.current_company ?? null,
+          industry: data.industry ?? null,
           years_experience: data.years_experience ?? null,
           bio: data.bio ?? null,
-          linkedin_url: data.linkedin_url ?? null,
+          // linkedin_url is saved directly by the LinkedIn OAuth connect callback
+          // (routes/auth/linkedin-connect.ts), not carried in this payload — never
+          // overwrite an existing value with null just because this submission
+          // doesn't know about it.
+          linkedin_url: data.linkedin_url ?? sql`${profiles.linkedin_url}`,
           expertise_areas: expertiseAreas,
+          who_do_you_help: data.who_do_you_help ?? [],
+          mentoring_years_experience: data.mentoring_years_experience ?? null,
           key_achievements: data.key_achievements ?? null,
           certifications: data.certifications ?? [],
           // Draft snapshot (lifter_draft / lifter_draft_step / draft_last_updated)
@@ -346,8 +412,14 @@ export async function completeLifterOnboarding(
         price_inr: offering.price_inr,
         description: offering.description,
         delivery_format: offering.delivery_format,
+        helping_with_tags: offering.helping_with_tags ?? [],
       })),
     );
+
+    // "Weekly Availability" from the onboarding screen: each block's days × its
+    // own exact start/end time expand into lifter-wide availability windows that
+    // apply to every offering. Re-submits wipe the prior set first so they don't stack.
+    await seedGeneralAvailability(tx, userId, data.availability_blocks);
 
     // Verification status state-machine rules for a submit / re-submit:
     //

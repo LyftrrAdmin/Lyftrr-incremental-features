@@ -20,10 +20,17 @@ export const PLAN_LIMITS: Record<
   accelerate: { pulseInsightsPerWeek: null }, // unlimited
 } as const;
 
+// Single source of truth for "where does a signed-in user land" — every call
+// site (frontend auth-redirect.ts, backend routing.service.ts/link-confirm.ts,
+// the AuthCallbackOutcome contract in libs/types) must reference these instead
+// of inlining a literal path. That duplication is exactly what let RISER_HOME
+// and LIFTER_HOME drift to a retired page (/home) and the wrong role's
+// dashboard (/dashboardrise) independently in three different files.
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
-  HOME:         '/home',
-  RISE:         '/rise',
+  RISER_HOME:   '/dashboardsubscriptionuser',
+  LIFTER_HOME:  '/dashboardlifter',
+  RISE:         '/dashboardrise',
   LINK_ACCOUNT: '/auth/link-account',
   AUTH_ERROR:   '/auth/error',
   UPGRADE:      '/upgrade',

@@ -93,7 +93,7 @@ function LinkCompleteContent() {
         </p>
 
         <button
-          onClick={() => router.replace("/rise")}
+          onClick={() => router.replace("/dashboardrise")}
           className="px-6 py-2.5 rounded-xl bg-[var(--color-accent-cyan)] text-zinc-900 text-sm font-semibold hover:opacity-90 transition-opacity"
         >
           Continue to home

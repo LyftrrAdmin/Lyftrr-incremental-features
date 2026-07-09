@@ -47,6 +47,9 @@ export const sessionViewSchema = z.object({
   topic:        z.string(),
   topic_notes:  z.string().nullable(),
   scheduled_at: z.string().nullable(),          // ISO
+  video_room_id: z.string().nullable(),
+  started_at:   z.string().nullable(),
+  ended_at:     z.string().nullable(),
   created_at:   z.string(),
 });
 
@@ -60,9 +63,31 @@ export const sessionOtherPartySchema = z.object({
   title:   z.string(),
 });
 
+export const SESSION_PAYMENT_STATUSES = [
+  'created', 'paid', 'in_escrow', 'released', 'disputed', 'refunded', 'payout_reversed',
+] as const;
+
 // Read-endpoint view: a session enriched with the caller-relative other party.
+// `payment_status` is null for legacy sessions with no session_payments row —
+// lets the Lifter UI show "payment processing" and gate Accept without a second call.
 export const sessionDetailSchema = sessionViewSchema.extend({
   other_party: sessionOtherPartySchema,
+  payment_status: z.enum(SESSION_PAYMENT_STATUSES).nullable(),
+});
+
+// Razorpay order details returned alongside a freshly-booked session, so the
+// client can open Checkout immediately. `amount` is in paise. camelCase mirrors
+// the /create-order endpoint the frontend already consumes.
+export const sessionOrderSchema = z.object({
+  orderId:          z.string(),
+  amount:           z.number().int().positive(),
+  currency:         z.string(),
+  sessionPaymentId: z.string().uuid(),
+});
+
+// POST /api/sessions/book response: the session plus its payment order.
+export const bookSessionResponseSchema = sessionViewSchema.extend({
+  payment: sessionOrderSchema,
 });
 
 // Paginated envelope for GET /api/sessions (mirrors the connect list shape).
@@ -85,12 +110,24 @@ export const declineResponseSchema = z.object({
   alternatives: z.array(alternativeLifterSchema),
 });
 
+export const sessionRoomResponseSchema = z.object({
+  session_id:     z.string().uuid(),
+  room_id:        z.string(),
+  role:           z.enum(['lifter', 'riser']),
+  auth_token:     z.string(),
+  can_join_from:  z.string(),
+  can_join_until: z.string(),
+});
+
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
 export type RescheduleRequest   = z.infer<typeof rescheduleRequestSchema>;
 export type ListSessionsQuery   = z.infer<typeof listSessionsQuerySchema>;
 export type SessionView         = z.infer<typeof sessionViewSchema>;
 export type SessionOtherParty   = z.infer<typeof sessionOtherPartySchema>;
 export type SessionDetail       = z.infer<typeof sessionDetailSchema>;
+export type SessionOrder        = z.infer<typeof sessionOrderSchema>;
+export type BookSessionResponse = z.infer<typeof bookSessionResponseSchema>;
 export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type AlternativeLifter   = z.infer<typeof alternativeLifterSchema>;
 export type DeclineResponse     = z.infer<typeof declineResponseSchema>;
+export type SessionRoomResponse = z.infer<typeof sessionRoomResponseSchema>;

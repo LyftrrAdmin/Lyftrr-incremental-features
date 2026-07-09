@@ -9,13 +9,14 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@100mslive/hms-video-store": "^0.14.4",
     "@clerk/nextjs": "^7.3.3",
     "@headlessui/react": "^2.2.10",
     "@headlessui/tailwindcss": "^0.2.2",
     "@hookform/resolvers": "^5.2.2",
     "@microsoft/fetch-event-source": "^2.0.1",
     "@testing-library/user-event": "^14.6.1",
-    "next": "16.2.3",
+    "next": "^16.2.9",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-hook-form": "^7.73.1",

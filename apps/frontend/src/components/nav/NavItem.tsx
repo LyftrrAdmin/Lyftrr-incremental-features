@@ -8,9 +8,7 @@ interface NavItemProps {
 }
 
 function roleMatches(itemRoles: NavRole[], userType: UserType): boolean {
-  return itemRoles.some(
-    (role) => role === 'all' || role === userType || (role === 'both' && userType === 'both')
-  );
+  return itemRoles.includes(userType);
 }
 
 export function NavItem({ item, currentUserType }: NavItemProps) {

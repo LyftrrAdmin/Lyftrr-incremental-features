@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, SQL } from 'drizzle-orm';
 import { getDb } from '../../db';
 import {
   users,
@@ -18,18 +18,18 @@ export const adminLiftersRouter = Router();
 
 const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
 
+// A NULL verification_status.status means the Lifter selected the role (users.user_type
+// set by POST /api/users/role) but never actually submitted the onboarding wizard —
+// completeLifterOnboarding is the only place a verification_status row gets inserted.
+// That's not a real application awaiting review, so it must never be treated as "pending"
+// here — otherwise the admin queue shows applicants with no offerings/expertise data to
+// review at all, and any decision on them 404s downstream (there's nothing to act on).
 function buildStatusWhere(status?: string): SQL {
   if (!status) {
-    return or(
-      isNull(verificationStatus.status),
-      inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]),
-    )!;
+    return inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]);
   }
   if (status === 'pending') {
-    return or(
-      isNull(verificationStatus.status),
-      eq(verificationStatus.status, 'pending'),
-    )!;
+    return eq(verificationStatus.status, 'pending');
   }
   return eq(
     verificationStatus.status,
@@ -95,8 +95,14 @@ adminLiftersRouter.get('/', async (req, res) => {
           current_company:  profiles.current_company,
           years_experience: profiles.years_experience,
           industry:         profiles.industry,
+          bio:              profiles.bio,
+          key_achievements: profiles.key_achievements,
+          expertise_areas:  profiles.expertise_areas,
+          linkedin_url:     profiles.linkedin_url,
+          certifications:   profiles.certifications,
           status:           verificationStatus.status,
           score:            verificationStatus.score,
+          feedback:         verificationStatus.feedback,
           reviewed_at:      verificationStatus.reviewed_at,
         })
         .from(users)
@@ -110,14 +116,50 @@ adminLiftersRouter.get('/', async (req, res) => {
 
     const total = countResult[0]?.total ?? 0;
 
+    // Offerings a Lifter submitted during onboarding — admin reviews these right here
+    // alongside the Lifter application itself, not on a separate screen.
+    const lifterIds = rows.map((r) => r.id);
+    const offeringRows = lifterIds.length
+      ? await db
+          .select({
+            id:               serviceOfferings.id,
+            lifter_id:        serviceOfferings.lifter_id,
+            title:            serviceOfferings.title,
+            category:         serviceOfferings.category,
+            duration_minutes: serviceOfferings.duration_minutes,
+            price_inr:        serviceOfferings.price_inr,
+            description:      serviceOfferings.description,
+            delivery_format:  serviceOfferings.delivery_format,
+            approval_status:  serviceOfferings.approval_status,
+            rejection_reason: serviceOfferings.rejection_reason,
+          })
+          .from(serviceOfferings)
+          .where(inArray(serviceOfferings.lifter_id, lifterIds))
+          .orderBy(serviceOfferings.created_at)
+      : [];
+
+    const offeringsByLifter = new Map<string, typeof offeringRows>();
+    for (const o of offeringRows) {
+      const list = offeringsByLifter.get(o.lifter_id) ?? [];
+      list.push(o);
+      offeringsByLifter.set(o.lifter_id, list);
+    }
+
+    // `linkedin_url` is only ever written by the LinkedIn OAuth connect callback
+    // (see routes/auth/linkedin-connect.ts) — presence of a value is itself proof
+    // the Lifter completed that OAuth exchange, so no separate Clerk lookup is needed.
+    const lifters = rows.map((r) => ({
+      ...r,
+      linkedin_verified: Boolean(r.linkedin_url),
+      status:            r.status ?? 'pending',
+      created_at:        r.created_at?.toISOString() ?? null,
+      reviewed_at:       r.reviewed_at?.toISOString() ?? null,
+      service_offerings: offeringsByLifter.get(r.id) ?? [],
+    }));
+
     res.json({
-      lifters: rows.map((r) => ({
-        ...r,
-        status:      r.status ?? 'pending',
-        created_at:  r.created_at?.toISOString() ?? null,
-        reviewed_at: r.reviewed_at?.toISOString() ?? null,
-      })),
-      count:      rows.length,
+      lifters,
+      count:      lifters.length,
       total,
       page,
       limit,
@@ -168,7 +210,6 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
       db
         .select({
           id:               users.id,
-          clerk_id:         users.clerk_id,
           name:             users.name,
           email:            users.email,
           avatar_url:       users.avatar_url,
@@ -180,6 +221,7 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
           industry:         profiles.industry,
           expertise_areas:  profiles.expertise_areas,
           key_achievements: profiles.key_achievements,
+          linkedin_url:     profiles.linkedin_url,
           status:           verificationStatus.status,
           score:            verificationStatus.score,
           feedback:         verificationStatus.feedback,
@@ -196,28 +238,14 @@ adminLiftersRouter.get('/verification-queue', async (req, res) => {
 
     const total = countResult[0]?.total ?? 0;
 
-    const { createClerkClient } = await import('@clerk/backend');
-    const clerk = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
-
-    const applications = await Promise.all(
-      rows.map(async (r) => {
-        let linkedin_verified = false;
-        try {
-          const cu = await clerk.users.getUser(r.clerk_id);
-          linkedin_verified = cu.externalAccounts.some(
-            (a) => a.provider.includes('linkedin') && a.verification?.status === 'verified',
-          );
-        } catch { /* degrade to false */ }
-        const { clerk_id: _clerk_id, ...rest } = r;
-        return {
-          ...rest,
-          status:      rest.status ?? 'pending',
-          linkedin_verified,
-          created_at:  r.created_at?.toISOString() ?? null,
-          reviewed_at: r.reviewed_at?.toISOString() ?? null,
-        };
-      }),
-    );
+    // See the GET / handler above — linkedin_url presence implies OAuth-verified.
+    const applications = rows.map((r) => ({
+      ...r,
+      status:            r.status ?? 'pending',
+      linkedin_verified: Boolean(r.linkedin_url),
+      created_at:        r.created_at?.toISOString() ?? null,
+      reviewed_at:       r.reviewed_at?.toISOString() ?? null,
+    }));
 
     res.json({
       applications,
@@ -251,7 +279,6 @@ adminLiftersRouter.get('/:id', async (req, res) => {
       db
         .select({
           id:               users.id,
-          clerk_id:         users.clerk_id,
           name:             users.name,
           email:            users.email,
           avatar_url:       users.avatar_url,
@@ -288,6 +315,8 @@ adminLiftersRouter.get('/:id', async (req, res) => {
           description:      serviceOfferings.description,
           delivery_format:  serviceOfferings.delivery_format,
           is_active:        serviceOfferings.is_active,
+          approval_status:  serviceOfferings.approval_status,
+          rejection_reason: serviceOfferings.rejection_reason,
         })
         .from(serviceOfferings)
         .where(eq(serviceOfferings.lifter_id, lifterId))
@@ -332,21 +361,11 @@ adminLiftersRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    let linkedin_verified = false;
-    try {
-      const { createClerkClient } = await import('@clerk/backend');
-      const clerk = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
-      const cu = await clerk.users.getUser(profile.clerk_id);
-      linkedin_verified = cu.externalAccounts.some(
-        (a) => a.provider.includes('linkedin') && a.verification?.status === 'verified',
-      );
-    } catch { /* degrade to false */ }
-
-    const { clerk_id: _clerk_id, vs_status, vs_score, vs_feedback, vs_reviewed_by, vs_reviewed_at, ...rest } = profile;
+    const { vs_status, vs_score, vs_feedback, vs_reviewed_by, vs_reviewed_at, ...rest } = profile;
 
     res.json({
       ...rest,
-      linkedin_verified,
+      linkedin_verified: Boolean(profile.linkedin_url),
       created_at: profile.created_at?.toISOString() ?? null,
       verification: {
         status:      vs_status ?? 'pending',
