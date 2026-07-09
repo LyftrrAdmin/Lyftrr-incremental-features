@@ -11,7 +11,7 @@ import {
   type LifterAvailability,
   type LifterProfile,
 } from '@/lib/connect';
-import { bookSession, saveBookingHandoff } from '@/lib/sessions';
+import { bookSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
 import { openOrderCheckout } from '@/lib/razorpay-checkout';
 
 // Offering category chips cycle through the four Figma tag palettes (same as the lifter profile).
@@ -323,7 +323,22 @@ function BookSessionContent() {
         userName: user?.fullName ?? '',
         userEmail: user?.primaryEmailAddress?.emailAddress ?? '',
         planDisplayName: selectedOffering.title,
-        onSuccess: () => {
+        onSuccess: async (response) => {
+          // Best-effort: verify synchronously so booking-confirmed can show a definite
+          // "paid" state immediately. Payment already succeeded on Razorpay's side by this
+          // point, so a verify failure (network hiccup, slow client) must not block
+          // navigation or imply the booking failed — the webhook reconciles it either way.
+          if (response.razorpay_order_id) {
+            try {
+              await verifySessionPayment(result.id, {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+            } catch (err) {
+              console.error('[book-session] verify-payment failed, relying on webhook', err);
+            }
+          }
           router.push(`/booking-confirmed?session=${result.id}`);
         },
         onDismiss: () => {

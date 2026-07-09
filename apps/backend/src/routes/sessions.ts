@@ -1,11 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
+import { config } from '../config';
 import { getDb } from '../db';
 import { sessions, sessionPayments, profiles, serviceOfferings } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import { users } from '../db/schema';
 import {
   createSessionOrder,
+  handlePaymentCaptured,
   raiseDispute,
 } from '../services/session-payment';
 import { z } from 'zod';
@@ -516,6 +519,104 @@ sessionsRouter.post(
       offering.price_inr * 100,
     );
     res.status(201).json(result);
+  }),
+);
+
+// POST /api/sessions/:id/verify-payment
+// Called by the frontend right after the Razorpay checkout modal reports success. Verifies
+// the HMAC signature and, if valid, applies the same payment-captured transition the
+// Razorpay webhook applies (handlePaymentCaptured is idempotent on session_payments.status
+// 'created', so this and the webhook can both fire without double-processing). This closes
+// the gap where the booking-confirmed page had no signal that payment actually landed —
+// the webhook remains the source of truth for cases where the client never calls this
+// (tab closed mid-checkout, etc).
+sessionsRouter.post(
+  '/:id/verify-payment',
+  asyncRoute(async (req, res) => {
+    const clerkId = await verifiedClerkUserId(req);
+    if (!clerkId) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+
+    const db = getDb();
+    const [caller] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.clerk_id, clerkId))
+      .limit(1);
+
+    if (!caller) {
+      res.status(401).json({ error: 'user_not_found' });
+      return;
+    }
+
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as {
+      razorpay_order_id?: string;
+      razorpay_payment_id?: string;
+      razorpay_signature?: string;
+    };
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      res.status(400).json({ error: 'missing_payment_fields' });
+      return;
+    }
+
+    const [sp] = await db
+      .select()
+      .from(sessionPayments)
+      .where(eq(sessionPayments.session_id, req.params['id'] as string))
+      .limit(1);
+
+    if (!sp) {
+      res.status(404).json({ error: 'session_payment_not_found' });
+      return;
+    }
+
+    if (sp.riser_id !== caller.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    // The order id the client is verifying must be the one we actually created for this
+    // session — otherwise a signature valid for a *different* order could be replayed here.
+    if (sp.razorpay_order_id !== razorpay_order_id) {
+      res.status(400).json({ error: 'order_mismatch' });
+      return;
+    }
+
+    const keySecret = config.RAZORPAY_KEY_SECRET;
+    if (!keySecret) {
+      res.status(500).json({ error: 'razorpay_not_configured' });
+      return;
+    }
+
+    const expectedSig = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex');
+
+    if (expectedSig !== razorpay_signature) {
+      res.status(400).json({ error: 'invalid_signature' });
+      return;
+    }
+
+    await handlePaymentCaptured(razorpay_order_id, razorpay_payment_id);
+
+    const [updated] = await db
+      .select({ status: sessionPayments.status })
+      .from(sessionPayments)
+      .where(eq(sessionPayments.id, sp.id))
+      .limit(1);
+
+    businessLogger(req)?.info({
+      event: 'session_payment.verified',
+      userId: caller.id,
+      sessionId: req.params['id'],
+      sessionPaymentId: sp.id,
+    });
+
+    res.json({ ok: true, paymentStatus: updated?.status ?? 'paid' });
   }),
 );
 

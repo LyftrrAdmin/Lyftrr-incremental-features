@@ -142,6 +142,32 @@ export async function getSessionRoom(id: string, signal?: AbortSignal): Promise<
   return res.json() as Promise<SessionRoomResponse>;
 }
 
+export interface VerifySessionPaymentResponse {
+  ok: boolean;
+  paymentStatus: SessionPaymentStatus;
+}
+
+/** Verifies the Razorpay signature right after checkout success and applies the same
+ * payment-captured transition the webhook applies. 400 `invalid_signature`/`order_mismatch`,
+ * 403 `forbidden` if the caller isn't the riser on this session. */
+export async function verifySessionPayment(
+  sessionId: string,
+  payment: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string },
+  signal?: AbortSignal,
+): Promise<VerifySessionPaymentResponse> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(sessionId)}/verify-payment`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payment),
+      signal,
+    },
+  );
+  if (!res.ok) await throwApiError(res, `verify_payment_${res.status}`);
+  return res.json() as Promise<VerifySessionPaymentResponse>;
+}
+
 export interface AlternativeLifter {
   lifter_id: string;
   name: string;
