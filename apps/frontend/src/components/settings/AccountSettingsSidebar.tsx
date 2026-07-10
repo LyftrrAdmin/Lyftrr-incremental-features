@@ -4,16 +4,23 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const ACCOUNT_SETTINGS_NAV = [
-  { label: 'Profile', href: '/settings/account' },
-  { label: 'Subscription', href: '/settings' },
+  { label: 'Profile', href: '/settings-profile' },
+  { label: 'Subscription', href: '/settings-subscription' },
   { label: 'My Sessions', href: '/sessions-upcoming' },
-  { label: 'Payment Methods', href: '/settings/payment-methods' },
+  { label: 'Payment Methods', href: '/settings-payment-methods' },
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings/support' },
-  { label: 'Refer & Earn', href: '/settings' },
+  { label: 'Refer & Earn', href: '/refer-and-earn' },
 ] as const;
 
 function isActive(pathname: string, href: string) {
+  if (href === '/refer-and-earn') {
+    return (
+      pathname === href ||
+      pathname.startsWith(`${href}/`) ||
+      pathname.startsWith('/invite-friends')
+    );
+  }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 

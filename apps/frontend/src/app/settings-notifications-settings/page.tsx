@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { AccountSettingsSidebar } from '@/components/settings/AccountSettingsSidebar';
 
-const PAGE_CLASS = 'relative min-h-[max(100vh,1018px)] w-full overflow-x-hidden bg-dash-header-bg';
+const PAGE_CLASS = 'relative min-h-[max(100vh,1018px)] w-full overflow-x-clip bg-dash-header-bg';
 
 const PAGE_HEADER_CLASS =
   'absolute left-[40px] top-[126px] z-10 box-border flex h-[60px] w-[1362px] items-center justify-end opacity-100';

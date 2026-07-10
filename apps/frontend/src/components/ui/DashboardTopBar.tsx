@@ -19,7 +19,12 @@ function navIsActive(pathname: string, href: string) {
   if (href === '/dashboardsubscriptionuser') {
     return (
       pathname === '/dashboardsubscriptionuser' ||
-      pathname.startsWith('/settings-notifications-settings')
+      pathname.startsWith('/settings-notifications-settings') ||
+      pathname.startsWith('/settings-profile') ||
+      pathname.startsWith('/settings-subscription') ||
+      pathname.startsWith('/settings-payment-methods') ||
+      pathname.startsWith('/refer-and-earn') ||
+      pathname.startsWith('/invite-friends')
     );
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');

@@ -17,7 +17,7 @@ const urbanist = Urbanist({
 
 export default function SettingsNotificationsSettingsLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={`${outfit.variable} ${urbanist.variable} min-h-screen overflow-x-hidden bg-dash-header-bg`}>
+    <div className={`${outfit.variable} ${urbanist.variable} min-h-screen overflow-x-clip bg-dash-header-bg`}>
       {children}
     </div>
   );
