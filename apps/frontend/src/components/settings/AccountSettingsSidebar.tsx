@@ -9,7 +9,7 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'My Sessions', href: '/sessions-upcoming' },
   { label: 'Payment Methods', href: '/settings-payment-methods' },
   { label: 'Notifications', href: '/settings-notifications-settings' },
-  { label: 'Support', href: '/settings/support' },
+  { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
 ] as const;
 

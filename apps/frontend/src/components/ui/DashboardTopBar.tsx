@@ -23,6 +23,7 @@ function navIsActive(pathname: string, href: string) {
       pathname.startsWith('/settings-profile') ||
       pathname.startsWith('/settings-subscription') ||
       pathname.startsWith('/settings-payment-methods') ||
+      pathname.startsWith('/settings-support') ||
       pathname.startsWith('/refer-and-earn') ||
       pathname.startsWith('/invite-friends')
     );

@@ -99,30 +99,43 @@ const EARN_PANEL_CLASS =
   'absolute left-[389px] top-[1071px] z-[11] box-border flex h-[233px] w-[1026px] flex-col items-center rounded-[40px] bg-[#11161D] px-[40px] py-[32px] opacity-100';
 
 const EARN_TITLE_CLASS =
-  'absolute left-[346px] top-[896px] z-[12] box-border flex h-[34px] w-[334.11114501953125px] items-center justify-center text-center text-[24px] font-semibold leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const EARN_COLUMNS_CLASS = 'box-border mt-[36px] flex w-full items-start justify-center gap-[80px] opacity-100';
+  'absolute left-[690px] top-[1106px] z-[12] box-border flex h-[34px] w-[334.11114501953125px] items-center justify-center text-center text-[24px] font-semibold leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
 
 const EARN_COLUMN_CLASS =
-  'relative box-border flex w-[337px] flex-col items-center text-center opacity-100';
+  'relative box-border flex w-[336.9258117675781px] flex-col items-center text-center opacity-100';
+
+const EARN_COLUMN_SUBSCRIBE_CLASS =
+  'relative left-[54px] box-border flex w-[336.9258117675781px] flex-col items-center text-center opacity-100';
+
+const EARN_COLUMNS_CLASS =
+  'absolute left-[73.07px] top-[112px] z-[1] box-border flex w-[870.1453857421875px] items-start gap-[75px] opacity-100';
+
+const EARN_HEADING_ROW_JOIN_CLASS =
+  'box-border relative left-[-78px] flex h-[44px] w-full items-center justify-center gap-[10px] opacity-100';
 
 const EARN_ICON_SHELL_CLASS =
-  'relative box-border mb-[16px] h-[56px] w-[56px] shrink-0 rounded-full bg-[#1B2731] opacity-100';
+  'relative box-border flex h-[43.994140625px] w-[44.646873474121094px] shrink-0 items-center justify-center rounded-full bg-[#1B2731] opacity-100';
 
 const EARN_JOIN_ICON_CLASS =
   'absolute left-[11.93px] top-[11px] box-border h-[21px] w-[21px] object-contain opacity-100';
 
-const EARN_HEADING_CLASS =
-  'box-border flex h-[22px] w-[336.9258117675781px] items-center justify-center text-center text-[20px] font-medium leading-none tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+const EARN_HEADING_JOIN_CLASS =
+  'relative top-[-8px] box-border flex h-[22px] shrink-0 items-center whitespace-nowrap text-[20px] font-medium leading-none tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
 
-const EARN_BODY_CLASS =
-  'box-border mt-[8px] flex h-[23px] w-[336.9258117675781px] items-center justify-center text-center text-[16px] font-light leading-none tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
+const EARN_BODY_JOIN_CLASS =
+  'box-border relative left-[45px] mt-[2px] flex h-[23px] w-[336.9258117675781px] items-center justify-center text-center text-[16px] font-light leading-none tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
 
-const EARN_TEXT_BLOCK_CLASS =
-  'relative box-border flex min-h-[86px] w-[336.9258117675781px] flex-col items-center opacity-100';
+const EARN_BODY_SUBSCRIBE_CLASS =
+  'box-border relative left-[-18px] mt-[2px] flex h-[23px] w-[336.9258117675781px] items-center justify-center text-center text-[16px] font-light leading-none tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
 
-const REWARD_BADGE_CLASS =
-  'absolute left-1/2 top-[57px] box-border inline-flex h-[29px] w-[73px] -translate-x-1/2 items-center justify-center rounded-[6px] bg-[#1D232B] opacity-100';
+const EARN_TEXT_BLOCK_JOIN_CLASS =
+  'relative top-[-18px] box-border flex w-full flex-col items-center opacity-100';
+
+const REWARD_BADGE_JOIN_CLASS =
+  'relative left-[-65px] box-border mt-[12px] inline-flex h-[29px] w-[73px] items-center justify-center rounded-[6px] bg-[#1D232B] opacity-100';
+
+const REWARD_BADGE_SUBSCRIBE_CLASS =
+  'relative left-[-95px] box-border mt-[12px] inline-flex h-[29px] w-[73px] items-center justify-center rounded-[6px] bg-[#1D232B] opacity-100';
 
 const REWARD_BADGE_LABEL_CLASS =
   'absolute left-4 top-[5px] box-border flex h-5 w-[41px] items-center justify-center text-center text-[18px] font-semibold leading-5 tracking-[0px] opacity-100 bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent [font-family:var(--font-outfit)]';
@@ -356,25 +369,29 @@ export default function InviteFriendsPage() {
       <section className={EARN_PANEL_CLASS} aria-label="How you earn">
         <div className={EARN_COLUMNS_CLASS}>
           <div className={EARN_COLUMN_CLASS}>
-            <div className={EARN_ICON_SHELL_CLASS}>
-              <FriendsJoinIcon />
+            <div className={EARN_HEADING_ROW_JOIN_CLASS}>
+              <div className={EARN_ICON_SHELL_CLASS}>
+                <FriendsJoinIcon />
+              </div>
+              <p className={EARN_HEADING_JOIN_CLASS}>Friends Join</p>
             </div>
-            <div className={EARN_TEXT_BLOCK_CLASS}>
-              <p className={EARN_HEADING_CLASS}>Friends Join</p>
-              <p className={EARN_BODY_CLASS}>They signup using your referral link or code.</p>
-              <span className={REWARD_BADGE_CLASS}>
+            <div className={EARN_TEXT_BLOCK_JOIN_CLASS}>
+              <p className={EARN_BODY_JOIN_CLASS}>They signup using your referral link or code.</p>
+              <span className={REWARD_BADGE_JOIN_CLASS}>
                 <span className={REWARD_BADGE_LABEL_CLASS}>₹100</span>
               </span>
             </div>
           </div>
-          <div className={EARN_COLUMN_CLASS}>
-            <div className={EARN_ICON_SHELL_CLASS}>
-              <FriendsSubscribeIcon />
+          <div className={EARN_COLUMN_SUBSCRIBE_CLASS}>
+            <div className={EARN_HEADING_ROW_JOIN_CLASS}>
+              <div className={EARN_ICON_SHELL_CLASS}>
+                <FriendsSubscribeIcon />
+              </div>
+              <p className={EARN_HEADING_JOIN_CLASS}>Friends Subscribes</p>
             </div>
-            <div className={EARN_TEXT_BLOCK_CLASS}>
-              <p className={EARN_HEADING_CLASS}>Friends Subscribes</p>
-              <p className={EARN_BODY_CLASS}>They subscribe to any paid plan.</p>
-              <span className={REWARD_BADGE_CLASS}>
+            <div className={EARN_TEXT_BLOCK_JOIN_CLASS}>
+              <p className={EARN_BODY_SUBSCRIBE_CLASS}>They subscribe to any paid plan.</p>
+              <span className={REWARD_BADGE_SUBSCRIBE_CLASS}>
                 <span className={REWARD_BADGE_LABEL_CLASS}>₹500</span>
               </span>
             </div>
