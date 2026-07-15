@@ -30,8 +30,16 @@ function navIsActive(pathname: string, href: string) {
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/feeds-all') return pathname.startsWith('/feeds-all') || pathname.startsWith('/feeds-post');
-  if (href === '/sessions-upcoming') {
+  if (href === '/feeds-all') {
+    return (
+      pathname.startsWith('/feeds-all') ||
+      pathname.startsWith('/feeds-post') ||
+      pathname.startsWith('/feeds-articles') ||
+      pathname.startsWith('/feeds-details') ||
+      pathname.startsWith('/create-post') ||
+      pathname.startsWith('/create-article')
+    );
+  }  if (href === '/sessions-upcoming') {
     return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
   }
   return pathname.startsWith(href);

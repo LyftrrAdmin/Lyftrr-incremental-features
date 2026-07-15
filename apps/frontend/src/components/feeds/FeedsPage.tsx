@@ -11,7 +11,7 @@ export type FeedTab = (typeof FEED_TABS)[number];
 const FEED_TAB_HREFS: Record<FeedTab, string> = {
   'For You': '/feeds-all',
   Posts: '/feeds-post',
-  Articles: '/feeds-all',
+  Articles: '/feeds-articles',
 };
 
 const PAGE_HEADER_CLASS =
@@ -77,15 +77,98 @@ const FEEDS_COMPOSER_CREATE_BUTTON_ARROW_CLASS =
   'absolute left-[66px] top-[8.5px] box-border h-4 w-4 text-white opacity-100';
 
 const FEEDS_TABS_CONTAINER_CLASS =
-  'absolute left-[374px] top-[281px] z-10 box-border flex h-[42px] w-[265px] items-center overflow-hidden rounded-[15px] opacity-100 [background:linear-gradient(0deg,#9999994D,#9999994D),linear-gradient(0deg,#33333373,#33333373),#000000] [background-blend-mode:darken,luminosity,normal] [box-shadow:0px_0px_36.66px_0px_#F2F2F2_inset,0px_0px_6.87px_0px_#FFFFFF80_inset,-2.29px_-2.29px_1.15px_-2.29px_#FFFFFF_inset,2.29px_2.29px_1.15px_-2.29px_#FFFFFF_inset,-2.29px_-2.29px_0px_-1.15px_#262626_inset,2.29px_2.29px_0px_-1.15px_#333333_inset]';
+  'absolute left-[374px] top-[281px] z-10 box-border flex h-[42px] w-[265px] items-center overflow-hidden rounded-[15px] border border-[#000000] bg-[#000000] opacity-100 [box-shadow:inset_0_0_0_1px_#9999994D,inset_0_0_0_1px_#33333373]';
 
 const FEEDS_TABS_ACTIVE_BG_CLASS =
   'absolute top-[8px] z-0 box-border h-[28px] w-[75px] rounded-[10px] bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] opacity-100 transition-[left] duration-200 ease-out';
 
-const FEED_TAB_ACTIVE_LEFTS = FEED_TABS.map((_, index) => 11 + (265 / 3) * index);
+const FEED_TAB_ACTIVE_LEFTS = [11, 95, 179] as const;
 
 const FEEDS_DIVIDER_CLASS =
   'absolute left-[375px] top-[355px] z-10 box-border h-0 w-[692px] border-t-[0.5px] border-solid border-[#454545] opacity-100';
+
+const FEEDS_ARTICLE_CARD_ENGAGEMENT_ITEM_CLASS =
+  'box-border flex h-[29px] items-center gap-1 opacity-100';
+
+const FEEDS_ARTICLE_SHELL_CLASS =
+  'absolute left-[374px] z-[10] box-border h-[126px] w-[692px] opacity-100';
+
+const FEEDS_ARTICLE_TITLE_CLASS =
+  'absolute left-[374px] z-[11] box-border flex h-[28px] w-[524px] items-center text-[20px] font-normal leading-[15px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
+
+const FEEDS_ARTICLE_READ_TIME_CLASS =
+  'absolute left-[375px] z-[11] box-border flex h-4 w-[137px] items-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[16px] font-medium leading-[11.11px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
+
+const FEEDS_ARTICLE_META_DOT_CLASS =
+  'absolute left-[469px] z-[11] box-border h-1 w-1 rounded-full bg-[#898585] opacity-100';
+
+const FEEDS_ARTICLE_AUTHOR_CLASS =
+  'absolute left-[484px] z-[11] box-border flex h-4 w-[124px] items-center text-[16px] font-medium leading-[11.11px] tracking-[0px] text-[#898585] opacity-100 [font-family:var(--font-outfit)]';
+
+const FEEDS_ARTICLE_ENGAGEMENT_CLASS =
+  'absolute left-[374px] z-[11] box-border flex h-[29px] w-[200px] items-center gap-[16px] opacity-100';
+
+const FEEDS_ARTICLE_THUMBNAIL_CLASS =
+  'absolute left-[908px] z-[11] box-border h-[66px] w-[158px] overflow-hidden rounded-[10px] object-cover opacity-100';
+
+const FEEDS_ARTICLE_DIVIDER_CLASS =
+  'absolute left-[374px] z-10 box-border h-0 w-[692px] border-t-[0.5px] border-solid border-[#454545] opacity-100';
+
+const ARTICLE_ROW_OFFSET = 154;
+
+const ARTICLE_LAYOUT = {
+  shellTop: 379,
+  titleTop: 379,
+  readTimeTop: 418,
+  metaDotTop: 424,
+  authorTop: 418,
+  engagementTop: 452,
+  thumbnailTop: 380,
+  dividerTop: 505,
+} as const;
+
+const FEED_ARTICLES = [
+  {
+    id: '1',
+    title: '5 PM Interview mistakes (and how to avoid them)',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+  {
+    id: '2',
+    title: 'How I moved from Engineering to Product Management',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+  {
+    id: '3',
+    title: 'Roadmap to become a Senior PM in 2026',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+  {
+    id: '4',
+    title: '5 PM Interview mistakes (and how to avoid them)',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+  {
+    id: '5',
+    title: 'How to Crack Product Sense Interviews',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+  {
+    id: '6',
+    title: 'Building a Strong Case Study Portfolio',
+    readTime: '10 min read',
+    author: 'by Priya Kapoor',
+  },
+] as const;
+
+function articleTop(base: number, index: number) {
+  return base + index * ARTICLE_ROW_OFFSET;
+}
 
 const FEEDS_TRENDING_HEADER_CLASS =
   'absolute left-[1099px] top-[183px] z-[11] box-border h-[59px] w-[302px] rounded-t-[30px] border-b-[0.5px] border-solid border-[#5B5B5B] bg-[#171B22] opacity-100 shadow-[0px_0px_15px_0px_#00000014]';
@@ -252,9 +335,11 @@ const FEEDS_POST_ARTICLE_THUMBNAIL_CLASS =
 const FEEDS_POST_ARTICLE_READ_TIME_CLASS =
   'absolute left-[375px] top-[605px] z-[11] box-border flex h-4 w-[137px] items-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[16px] font-medium leading-[11.11px] tracking-[0] text-transparent opacity-100 [font-family:var(--font-outfit)]';
 
+const FEEDS_POST_ARTICLE_META_DOT_CLASS =
+  'absolute left-[469px] top-[611px] z-[11] box-border h-1 w-1 rounded-full bg-[#898585] opacity-100';
+
 const FEEDS_POST_ARTICLE_AUTHOR_CLASS =
   'absolute left-[484px] top-[605px] z-[11] box-border flex h-4 w-[124px] items-center text-[16px] font-medium leading-[11.11px] tracking-[0] text-[#898585] opacity-100 [font-family:var(--font-outfit)]';
-
 const FEEDS_POST_ARTICLE_ENGAGEMENT_LIKES_CLASS =
   'absolute left-[374px] top-[639px] z-[11] box-border flex h-[29px] w-[42px] items-center gap-1 opacity-100';
 
@@ -701,13 +786,14 @@ export function FeedsPage({
 }) {
   const router = useRouter();
   const activeTab = initialTab;
+  const articlesOnly = activeTab === 'Articles';
 
   const handleTabClick = (tab: FeedTab) => {
     router.push(FEED_TAB_HREFS[tab]);
   };
 
   return (
-    <div className="relative min-h-[max(100vh,1476px)] w-full overflow-x-hidden bg-dash-header-bg">
+    <div className="relative min-h-[max(100vh,1600px)] w-full overflow-x-hidden bg-dash-header-bg">
       <DashboardTopBar />
 
       <header className={PAGE_HEADER_CLASS}>
@@ -740,7 +826,11 @@ export function FeedsPage({
           placeholder="What's on your mind?"
           className={FEEDS_COMPOSER_INPUT_CLASS}
         />
-        <button type="button" className={FEEDS_COMPOSER_CREATE_BUTTON_CLASS}>
+        <button
+          type="button"
+          className={FEEDS_COMPOSER_CREATE_BUTTON_CLASS}
+          onClick={() => router.push(articlesOnly ? '/create-article' : '/create-post')}
+        >
           <span className={FEEDS_COMPOSER_CREATE_BUTTON_LABEL_CLASS}>Create</span>
           <svg viewBox="0 0 12 12" fill="none" className={FEEDS_COMPOSER_CREATE_BUTTON_ARROW_CLASS} aria-hidden>
             <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
@@ -761,8 +851,8 @@ export function FeedsPage({
               key={tab}
               type="button"
               onClick={() => handleTabClick(tab)}
-              className={`relative z-[1] flex-1 font-outfit text-[14px] transition-colors ${
-                active ? 'text-white' : 'text-[#8C8C8C] hover:text-white'
+              className={`relative z-[1] flex h-[28px] flex-1 items-center justify-center text-center text-[14px] font-normal leading-[28px] tracking-[0px] transition-colors [font-family:var(--font-outfit)] ${
+                active ? 'text-[#1D1D1D]' : 'text-[#8C8C8C] hover:text-white'
               }`}
             >
               {tab}
@@ -773,6 +863,70 @@ export function FeedsPage({
 
       <div className={FEEDS_DIVIDER_CLASS} aria-hidden />
 
+      {articlesOnly ? (
+        <>
+          {FEED_ARTICLES.map((article, index) => (
+            <div key={article.id}>
+              <div
+                className={FEEDS_ARTICLE_SHELL_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.shellTop, index)}px` }}
+                aria-hidden
+              />
+              <Link
+                href="/feeds-details"
+                className={FEEDS_ARTICLE_TITLE_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.titleTop, index)}px` }}
+              >
+                {article.title}
+              </Link>
+              <p
+                className={FEEDS_ARTICLE_READ_TIME_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.readTimeTop, index)}px` }}
+              >
+                {article.readTime}
+              </p>
+              <div
+                className={FEEDS_ARTICLE_META_DOT_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.metaDotTop, index)}px` }}
+                aria-hidden
+              />
+              <p
+                className={FEEDS_ARTICLE_AUTHOR_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.authorTop, index)}px` }}
+              >
+                {article.author}
+              </p>
+              <div
+                className={FEEDS_ARTICLE_ENGAGEMENT_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.engagementTop, index)}px` }}
+              >
+                <FeedsEngagementLikes className={FEEDS_ARTICLE_CARD_ENGAGEMENT_ITEM_CLASS} />
+                <FeedsEngagementComments className={FEEDS_ARTICLE_CARD_ENGAGEMENT_ITEM_CLASS} />
+                <FeedsEngagementShare className={FEEDS_ARTICLE_CARD_ENGAGEMENT_ITEM_CLASS} />
+                <span className="font-outfit text-[14px] text-[#BCBCBC]">10</span>
+              </div>
+              <Link
+                href="/feeds-details"
+                className={FEEDS_ARTICLE_THUMBNAIL_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.thumbnailTop, index)}px` }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/feeds-article-thumbnail.png"
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              </Link>
+              <div
+                className={FEEDS_ARTICLE_DIVIDER_CLASS}
+                style={{ top: `${articleTop(ARTICLE_LAYOUT.dividerTop, index)}px` }}
+                aria-hidden
+              />
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
       <p className={FEEDS_POST_AUTHOR_NAME_CLASS}>Priya Kapoor</p>
       <div className={FEEDS_POST_AUTHOR_AVATAR_CLASS}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -834,6 +988,7 @@ export function FeedsPage({
             className={FEEDS_POST_ARTICLE_THUMBNAIL_CLASS}
           />
           <p className={FEEDS_POST_ARTICLE_READ_TIME_CLASS}>10 min read</p>
+          <div className={FEEDS_POST_ARTICLE_META_DOT_CLASS} aria-hidden />
           <p className={FEEDS_POST_ARTICLE_AUTHOR_CLASS}>by Priya Kapoor</p>
           <FeedsEngagementLikes className={FEEDS_POST_ARTICLE_ENGAGEMENT_LIKES_CLASS} />
           <FeedsEngagementComments className={FEEDS_POST_ARTICLE_ENGAGEMENT_COMMENTS_CLASS} />
@@ -896,6 +1051,8 @@ export function FeedsPage({
         <span className={FEEDS_ENGAGEMENT_REPOSTS_LABEL_CLASS}>10</span>
       </button>
       <div className={FEEDS_AARAV_POST_DIVIDER_CLASS} aria-hidden />
+        </>
+      )}
 
       <main className={FEEDS_MAIN_CLASS}>
             <article className={FEEDS_POST_CLASS} aria-hidden />
