@@ -16,16 +16,16 @@ const CLOSE_BUTTON_CLASS =
   'absolute left-[1059px] top-[582px] z-[102] box-border flex h-[27px] w-[27px] items-center justify-center rounded-full bg-[#2A2A2A] text-[#A9A9A9] opacity-100 transition-colors hover:text-white';
 
 const EDITOR_CLASS =
-  'absolute left-[352px] top-[620px] z-[102] box-border h-[199px] w-[732px] overflow-hidden rounded-[15px] border-2 border-solid border-[#656363] bg-[#354749] opacity-100';
+  'absolute left-[352px] top-[640px] z-[102] box-border h-[226px] w-[732px] overflow-hidden rounded-[15px] border-2 border-solid border-[#656363] bg-[#354749] opacity-100';
 
 const EDITOR_DIVIDER_CLASS =
-  'absolute left-[3px] top-[168px] z-[1] box-border h-0 w-[725px] border-t-[0.3px] border-solid border-[#656363] opacity-100';
+  'absolute left-[3px] top-[176px] z-[1] box-border h-0 w-[725px] border-t-[0.3px] border-solid border-[#656363] opacity-100';
 
 const TEXTAREA_CLASS =
-  'box-border h-[148px] w-full resize-none bg-transparent px-[18px] pt-[16px] text-[14px] font-normal leading-[100%] tracking-[0px] text-white outline-none placeholder:text-[#535B59] opacity-100 [font-family:var(--font-outfit)]';
+  'box-border h-[174px] w-full resize-none bg-transparent px-[18px] pt-[21px] text-[14px] font-normal leading-[100%] tracking-[0px] text-white outline-none placeholder:text-[#93A9A2] opacity-100 [font-family:var(--font-outfit)]';
 
 const TOOLBAR_CLASS =
-  'absolute bottom-0 left-0 right-0 z-[2] box-border flex h-[31px] items-center justify-between px-4 opacity-100';
+  'absolute bottom-[4px] left-0 right-0 z-[2] box-border flex h-[36px] items-center justify-between px-4 opacity-100';
 
 const TOOLS_LEFT_CLASS = 'box-border flex items-center gap-5 opacity-100';
 
@@ -35,10 +35,10 @@ const TOOL_BUTTON_CLASS =
   'box-border flex items-center gap-[6px] text-[14px] font-normal leading-[18px] tracking-[0px] text-[#A9A9A9] transition-colors hover:text-white opacity-100 [font-family:var(--font-outfit)]';
 
 const DRAFT_CLASS =
-  'box-border flex h-[24px] w-[85px] items-center justify-center text-center text-[14px] font-normal leading-[24px] tracking-[0px] text-[#A9A9A9] transition-colors hover:text-white opacity-100 [font-family:var(--font-outfit)]';
+  'box-border flex h-[24px] w-[85px] shrink-0 items-center justify-center text-center text-[14px] font-normal leading-[24px] tracking-[0px] text-[#A9A9A9] opacity-100 [font-family:var(--font-outfit)]';
 
 const POST_BUTTON_CLASS =
-  'box-border flex h-[28px] w-[72px] items-center justify-center rounded-[8px] bg-white text-[14px] font-medium leading-[20px] tracking-[0px] text-[#12171E] transition-opacity hover:opacity-90 opacity-100 [font-family:var(--font-outfit)]';
+  'box-border flex h-[32px] w-[112px] items-center justify-center gap-2 rounded-[10px] bg-[#FFFFFF] px-[19.69px] py-3 pr-[19.68px] text-[14px] font-medium leading-[20px] tracking-[0px] text-[#12171E] transition-opacity hover:opacity-90 opacity-100 [font-family:var(--font-outfit)]';
 
 function PhotoIcon() {
   return (
