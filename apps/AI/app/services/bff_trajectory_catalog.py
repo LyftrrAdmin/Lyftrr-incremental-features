@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from rapidfuzz import fuzz
@@ -80,6 +80,8 @@ class ProfileFields:
     resolved_target_level_id: Optional[str] = None
     role_resolution_input_hash: Optional[str] = None
     professional_function: str = ""
+    # Canonical skill_key → BARS 0–3 from user_skills (empty when unknown).
+    skill_proficiency: Mapping[str, int] = field(default_factory=dict)
     raw_profile: Optional[Mapping[str, Any]] = None
 
 
@@ -88,6 +90,22 @@ class DualFitScore:
     role_fit: float
     skill_fit: float | None
     combined_fit: float
+
+
+def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
+    raw = profile.get("skill_proficiency") or profile.get("skillProficiency") or {}
+    if not isinstance(raw, Mapping):
+        return {}
+    out: Dict[str, int] = {}
+    for key, value in raw.items():
+        k = str(key or "").strip()
+        if not k:
+            continue
+        try:
+            out[k] = max(0, min(3, int(value)))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
@@ -108,6 +126,7 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
         professional_function=str(
             profile.get("professional_function") or profile.get("function") or ""
         ),
+        skill_proficiency=_parse_skill_proficiency(profile),
         raw_profile=profile,
     )
 
@@ -991,22 +1010,36 @@ def map_catalog_document_to_milestones_payload(
         )
 
     skill_gaps = _target_role_skill_gaps(doc, profile)
+    core_gaps: List[str] = []
+    readiness_prof: Mapping[str, int] = dict(profile.skill_proficiency or {})
 
     try:
         from ..skill_readiness import assess_readiness, core_gap_skill_keys
 
         roles = resolve_roles_for_profile(profile)
+        profile_keys = sorted(_profile_resolved_skill_keys(profile) | set(readiness_prof))
         readiness = assess_readiness(
             start_level_id=roles.start.level_id if roles.start else None,
             target_level_id=roles.target.level_id if roles.target else None,
-            profile_skill_keys=profile.skills,
+            profile_skill_keys=profile_keys,
+            skill_proficiency=readiness_prof or None,
         )
         core_gaps = core_gap_skill_keys(readiness)
-        existing = {g.lower() for g in skill_gaps}
+        existing = {
+            (g.get("name") if isinstance(g, dict) else str(g)).lower()
+            for g in skill_gaps
+        }
         for key in core_gaps:
-            label = key.replace("_", " ").title()
+            skill_rec = get_skill_by_key(key)
+            label = skill_rec.label if skill_rec else key.replace("_", " ").title()
             if label.lower() not in existing:
-                skill_gaps = [label, *skill_gaps]
+                skill_gaps = [
+                    {
+                        "name": label,
+                        "criticality": "critical",
+                    },
+                    *skill_gaps,
+                ]
     except Exception:
         log.debug("readiness.personalization skipped", exc_info=True)
 
@@ -1031,13 +1064,20 @@ def map_catalog_document_to_milestones_payload(
 
     sp: List[Dict[str, Any]] = []
     for idx, nm in enumerate(all_skill_names[:6]):
-        seed = sum(ord(c) for c in nm) if nm else idx
-        acquired = 35 + seed % 40
+        key = lookup_skill_key(nm)
+        if key is not None and key in readiness_prof:
+            acquired = int(round((int(readiness_prof[key]) / 3) * 100))
+            eta_months = max(1, 3 * (3 - int(readiness_prof[key])))
+        else:
+            # Display placeholder only — not a readiness signal.
+            seed = sum(ord(c) for c in nm) if nm else idx
+            acquired = 35 + seed % 40
+            eta_months = 3 + seed % 5
         sp.append(
             {
                 "skill": nm,
                 "acquiredPct": acquired,
-                "etaLabel": f"~{3 + seed % 5} months",
+                "etaLabel": f"~{eta_months} months",
             }
         )
 
@@ -1045,6 +1085,7 @@ def map_catalog_document_to_milestones_payload(
         "skillGaps": skill_gaps[:6],
         "yearByYear": year_rows,
         "skillProgress": sp,
+        "coreGapSkillKeys": core_gaps[:12],
     }
     details_cache = apply_focus_to_details_cache(
         stages_out,
@@ -1104,10 +1145,13 @@ async def milestones_payload_for_catalog_id(
             duration_ms=round((time.perf_counter() - t0) * 1000, 2),
         )
         raise
+    gap_keys = (payload.get("detailsCache") or {}).get("coreGapSkillKeys") or []
     payload = await enrich_milestones_payload(
         payload,
         catalog_trajectory_id=tid,
         catalog_doc=doc,
+        skill_proficiency=dict(profile.skill_proficiency or {}),
+        gap_skill_keys=[str(k) for k in gap_keys if k],
     )
     stages = payload.get("stages") or []
     emit_json(

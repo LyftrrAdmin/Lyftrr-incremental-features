@@ -335,6 +335,7 @@ async def drift_regen_trajectory(
                 payload,
                 catalog_trajectory_id=catalog_id,
                 catalog_doc={},
+                skill_proficiency=dict(profile.skill_proficiency or {}),
             )
         except Exception as exc:
             emit_json(

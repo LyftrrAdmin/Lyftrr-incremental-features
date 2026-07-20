@@ -22,7 +22,9 @@ import {
   attachProgressFromSnapshotToAiPayload,
   type AiMilestoneRow,
   type AiMilestonesPayload,
+  type AiSkillToDevelop,
   type AiStageRow,
+  type AiTaggedActivity,
 } from './trajectory-snapshot';
 import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
@@ -31,6 +33,10 @@ import {
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
+import {
+  insertActivitiesForMilestone,
+  proficiencyTargetToInt,
+} from './trajectory-activity-rollup';
 import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
 import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
 import type { z } from 'zod';
@@ -379,6 +385,10 @@ async function persistMilestonesPayload(
       const mRow = m as AiMilestoneRow & {
         _prevStatus?: string;
         _prevCompletionPercent?: number;
+        taggedActivities?: AiTaggedActivity[];
+        skillsToDevelop?: AiSkillToDevelop[];
+        tagged_activities?: AiTaggedActivity[];
+        skills_to_develop?: AiSkillToDevelop[];
       };
       const stParsed = milestoneStatusSchema.safeParse(mRow._prevStatus);
       const msStatus = stParsed.success ? stParsed.data : 'not_started';
@@ -386,20 +396,70 @@ async function persistMilestonesPayload(
       if (msStatus === 'done') {
         completion = 100;
       }
-      await db.insert(trajectoryMilestones).values({
-        stage_id: sid,
-        trajectory_id: trajectoryRowId,
-        milestone_order: m.sortOrder ?? sortOrder,
-        name: m.name.slice(0, 200),
-        description: m.description.slice(0, 2000),
-        rationale: m.rationale.slice(0, 2000),
-        recommended_actions: (m.recommendedActions ?? []).map((s) =>
-          s.slice(0, 500),
-        ),
-        career_value_inr: Math.max(0, Math.floor(m.careerValueInr)),
-        status: msStatus,
-        completion_percent: Math.max(0, Math.min(100, completion)),
-      });
+      const [msInserted] = await db
+        .insert(trajectoryMilestones)
+        .values({
+          stage_id: sid,
+          trajectory_id: trajectoryRowId,
+          milestone_order: m.sortOrder ?? sortOrder,
+          name: m.name.slice(0, 200),
+          description: m.description.slice(0, 2000),
+          rationale: m.rationale.slice(0, 2000),
+          recommended_actions: (m.recommendedActions ?? []).map((s) =>
+            s.slice(0, 500),
+          ),
+          career_value_inr: Math.max(0, Math.floor(m.careerValueInr)),
+          status: msStatus,
+          completion_percent: Math.max(0, Math.min(100, completion)),
+        })
+        .returning({ id: trajectoryMilestones.id });
+
+      const taggedRaw =
+        mRow.taggedActivities ??
+        mRow.tagged_activities ??
+        (m as AiMilestoneRow).taggedActivities ??
+        [];
+      const developRaw =
+        mRow.skillsToDevelop ??
+        mRow.skills_to_develop ??
+        (m as AiMilestoneRow).skillsToDevelop ??
+        [];
+      const skillTargets = new Map<string, number>();
+      for (const sk of developRaw) {
+        const key = String(
+          (sk as AiSkillToDevelop).skillKey ??
+            (sk as { skill_key?: string }).skill_key ??
+            '',
+        ).trim();
+        if (!key) continue;
+        skillTargets.set(
+          key,
+          proficiencyTargetToInt(
+            (sk as AiSkillToDevelop).proficiencyTarget ??
+              (sk as { proficiency_target?: string }).proficiency_target,
+          ),
+        );
+      }
+      const tagged = (Array.isArray(taggedRaw) ? taggedRaw : [])
+        .map((t) => {
+          const row = t as AiTaggedActivity & {
+            skill_key?: string;
+            action?: string;
+          };
+          return {
+            action: String(row.action ?? '').trim(),
+            skillKey: String(row.skillKey ?? row.skill_key ?? '').trim(),
+          };
+        })
+        .filter((t) => t.action && t.skillKey);
+      if (msInserted && tagged.length > 0) {
+        await insertActivitiesForMilestone(
+          trajectoryRowId,
+          msInserted.id,
+          tagged,
+          skillTargets,
+        );
+      }
     }
     for (const sk of st.skills) {
       const skRow = sk as { name: string; _prevSkillStatus?: string };

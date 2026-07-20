@@ -45,6 +45,8 @@ import {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
 } from './role-resolution.service';
+import { loadUserSkillProficiency } from './user-skills.service';
+import { completeMilestoneActivitiesAndRollup } from './trajectory-activity-rollup';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
 import {
   milestoneStatusSchema,
@@ -60,6 +62,7 @@ type SkillStatus = z.infer<typeof skillStatusSchema>;
 
 export async function loadProfileSnapshot(userId: string) {
   const db = getDb();
+  const skillProficiency = await loadUserSkillProficiency(userId);
   const [p] = await db
     .select()
     .from(profiles)
@@ -77,6 +80,7 @@ export async function loadProfileSnapshot(userId: string) {
       resolved_current_level_id: null as string | null,
       resolved_target_level_id: null as string | null,
       role_resolution_input_hash: null as string | null,
+      skill_proficiency: skillProficiency,
     };
   }
   const sk = (p.skills as string[] | null) ?? [];
@@ -103,6 +107,7 @@ export async function loadProfileSnapshot(userId: string) {
     resolved_target_level_id: p.resolved_target_level_id ?? null,
     role_resolution_input_hash:
       meta?.current?.inputHash ?? computeRoleResolutionInputHash(input),
+    skill_proficiency: skillProficiency,
   };
 }
 
@@ -965,6 +970,19 @@ export async function patchMilestone(
     .update(trajectoryMilestones)
     .set({ status, updated_at: new Date(), completion_percent: newPct })
     .where(eq(trajectoryMilestones.id, msId));
+
+  // Close readiness loop: activity done → skill proficiency → next readiness.
+  if (status === 'done' || status === 'already_known') {
+    await completeMilestoneActivitiesAndRollup(ctx.userId, msId).catch(
+      (err: unknown) => {
+        console.warn(
+          '[trajectory-activities] rollup failed for',
+          msId,
+          (err as Error).message,
+        );
+      },
+    );
+  }
 
   const stageMs = await db
     .select()

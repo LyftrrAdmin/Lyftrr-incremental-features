@@ -39,6 +39,31 @@ export async function upsertUserSkills(
   });
 }
 
+/**
+ * Milestone/activity rollup: proficiency only moves up (max). Writes when the
+ * skill is new or the incoming proficiency exceeds the stored value.
+ */
+export async function upsertUserSkillsMax(
+  userId: string,
+  skills: UserSkillUpsert[],
+): Promise<void> {
+  if (skills.length === 0) return;
+  const current = await loadUserSkillProficiency(userId);
+  const toWrite: UserSkillUpsert[] = [];
+  for (const skill of skills) {
+    const prof = Math.max(0, Math.min(3, skill.proficiency));
+    const existing = current[skill.skillKey];
+    if (existing === undefined || prof > existing) {
+      toWrite.push({
+        skillKey: skill.skillKey,
+        proficiency: prof,
+        source: skill.source,
+      });
+    }
+  }
+  await upsertUserSkills(userId, toWrite);
+}
+
 export async function loadUserSkillProficiency(
   userId: string,
 ): Promise<Record<string, number>> {

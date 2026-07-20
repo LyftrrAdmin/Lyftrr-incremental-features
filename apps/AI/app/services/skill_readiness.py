@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Sequence
 
-from .role_level_skills_loader import LevelSkillExpectation, get_level_skill_expectations
+from .taxonomy.role_level_skills_loader import (
+    LevelSkillExpectation,
+    get_level_skill_expectations,
+)
 
 
 @dataclass(frozen=True)
@@ -29,13 +32,23 @@ def _proficiency_map(
     skill_keys: Sequence[str],
     skill_proficiency: Mapping[str, int] | None,
 ) -> Dict[str, int]:
+    """Build proficiency-by-key for gap compare.
+
+    When ``skill_proficiency`` is omitted, listed profile skills default to 2
+    (presence-only heuristic). When it is provided (BARS / ``user_skills``),
+    assessed values win and unknown keys default to 0 — never invent a 2.
+    """
     out: Dict[str, int] = {}
     prof = skill_proficiency or {}
+    default = 2 if skill_proficiency is None else 0
     for key in skill_keys:
         if key in prof:
             out[key] = max(0, min(3, int(prof[key])))
         else:
-            out[key] = 2
+            out[key] = default
+    for key, value in prof.items():
+        if key not in out:
+            out[key] = max(0, min(3, int(value)))
     return out
 
 
@@ -73,7 +86,7 @@ def assess_readiness(
     skill_proficiency: Mapping[str, int] | None = None,
 ) -> ReadinessAssessment:
     """Compare user proficiency to role_level_skills for start and target levels."""
-    keys = list(profile_skill_keys)
+    keys = list(dict.fromkeys([*list(profile_skill_keys), *(skill_proficiency or {})]))
     prof_map = _proficiency_map(keys, skill_proficiency)
     start_gaps = _gaps_for_level(start_level_id, prof_map)
     target_gaps = _gaps_for_level(target_level_id, prof_map)
