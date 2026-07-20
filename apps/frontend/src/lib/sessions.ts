@@ -188,6 +188,16 @@ export async function declineSession(id: string, signal?: AbortSignal): Promise<
   return res.json() as Promise<DeclineSessionResponse>;
 }
 
+/** Either participant cancels an upcoming session; disables the 100ms room if one exists. */
+export async function cancelSession(id: string, signal?: AbortSignal): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/cancel`,
+    { method: 'POST', signal },
+  );
+  if (!res.ok) await throwApiError(res, `cancel_${res.status}`);
+  return res.json() as Promise<SessionView>;
+}
+
 /** sessionStorage handoff from book-session → booking-confirmed (display-only fallback). */
 export interface LastBookingHandoff {
   sessionId: string;
