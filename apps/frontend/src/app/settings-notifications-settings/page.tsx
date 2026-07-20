@@ -7,6 +7,19 @@ import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import {
+  fetchUserSettings,
+  patchUserSettings,
+  type NotificationCategory,
+  type NotificationPrefs,
+} from '@/lib/user-settings';
+
+const ALL_CATEGORIES: NotificationCategory[] = [
+  'sessionReminders',
+  'trajectoryUpdates',
+  'communityActivity',
+  'systemAlerts',
+];
 
 type NotificationItem = {
   id: string;
@@ -17,6 +30,9 @@ type NotificationItem = {
   link?: { label: string; href?: string; action?: 'session-cancelled' };
 };
 
+// This feed has no backend of its own yet — `in-app-notifications` exists as a DB
+// schema table but no route exposes it (DRIFT-018). Kept as mock, delete-only,
+// same as before this page was wired.
 const MOCK_NOTIFICATIONS: NotificationItem[] = [
   {
     id: '1',
@@ -60,11 +76,13 @@ function ToggleSwitch({
   onChange,
   label,
   description,
+  disabled = false,
 }: {
   enabled: boolean;
   onChange: (value: boolean) => void;
   label: string;
   description: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex w-full items-center justify-between gap-4">
@@ -77,8 +95,9 @@ function ToggleSwitch({
         role="switch"
         aria-checked={enabled}
         aria-label={label}
+        disabled={disabled}
         onClick={() => onChange(!enabled)}
-        className={`relative h-6 w-12 shrink-0 rounded-full transition-colors ${
+        className={`relative h-6 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
           enabled ? 'bg-dash-toggle-on-bg' : 'bg-dash-track-bg'
         }`}
       >
@@ -325,12 +344,49 @@ function RefundInitiatedModal({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export default function SettingsNotificationsSettingsPage() {
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [savingChannel, setSavingChannel] = useState<'push' | 'inApp' | null>(null);
   const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
   const [sessionCancelledOpen, setSessionCancelledOpen] = useState(false);
   const [initiateRefundOpen, setInitiateRefundOpen] = useState(false);
   const [refundInitiatedOpen, setRefundInitiatedOpen] = useState(false);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void fetchUserSettings(ac.signal)
+      .then((s) => !ac.signal.aborted && setPrefs(s.notificationPrefs))
+      .catch(() => {})
+      .finally(() => !ac.signal.aborted && setPrefsLoading(false));
+    return () => ac.abort();
+  }, []);
+
+  // These two switches collapse the real per-category (session reminders,
+  // trajectory updates, community activity, system alerts) × channel prefs
+  // into one master on/off per channel — "on" means every category has that
+  // channel enabled. Toggling flips all 4 categories together.
+  const pushEnabled = prefs ? ALL_CATEGORIES.every((c) => prefs[c].push) : true;
+  const inAppEnabled = prefs ? ALL_CATEGORIES.every((c) => prefs[c].inApp) : true;
+
+  async function setChannel(channel: 'push' | 'inApp', value: boolean) {
+    if (!prefs) return;
+    const previous = prefs;
+    const next: NotificationPrefs = { ...prefs };
+    for (const category of ALL_CATEGORIES) {
+      next[category] = { ...next[category], [channel]: value };
+    }
+    setPrefs(next);
+    setSavingChannel(channel);
+    try {
+      const patch = Object.fromEntries(ALL_CATEGORIES.map((c) => [c, { [channel]: value }]));
+      const updated = await patchUserSettings({ notificationPrefs: patch });
+      setPrefs(updated.notificationPrefs);
+    } catch {
+      setPrefs(previous);
+    } finally {
+      setSavingChannel(null);
+    }
+  }
 
   function removeNotification(id: string) {
     setNotifications((items) => items.filter((item) => item.id !== id));
@@ -372,13 +428,17 @@ export default function SettingsNotificationsSettingsPage() {
                   label="Push Notifications"
                   description="Receive app notifications"
                   enabled={pushEnabled}
-                  onChange={setPushEnabled}
+                  disabled={prefsLoading || savingChannel !== null}
+                  onChange={(value) => void setChannel('push', value)}
                 />
+                {/* The real backend has push/in-app channels, not push/email — renamed
+                    to match what this toggle actually controls (DRIFT-018). */}
                 <ToggleSwitch
-                  label="Email Notifications"
-                  description="Receive email notifications"
-                  enabled={emailEnabled}
-                  onChange={setEmailEnabled}
+                  label="In-App Notifications"
+                  description="Receive notifications inside Lyftrr"
+                  enabled={inAppEnabled}
+                  disabled={prefsLoading || savingChannel !== null}
+                  onChange={(value) => void setChannel('inApp', value)}
                 />
               </div>
 

@@ -1,22 +1,53 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
+import {
+  createOrder,
+  openOrderCheckout,
+  verifyPayment,
+  fetchMyPlanStatus,
+  type PlanStatus,
+} from '@/lib/razorpay-checkout';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
 
-const CURRENT_PLAN_FEATURES = [
-  'AI Trajectory',
-  'Milestone Tracking',
-  'Career-Value ROI',
-  'Weekly Actions AI',
-  'Pulse Insights (3/wk)',
-  'Lifter Browsing',
-] as const;
+type PlanFeature = { label: string; included: boolean };
+type PlanTier = 'discover' | 'rise' | 'accelerate';
 
+const FEATURES_BY_TIER: Record<PlanTier, readonly PlanFeature[]> = {
+  discover: [
+    { label: 'Preview Trajectory', included: true },
+    { label: '1 trajectory generation per month', included: true },
+    { label: 'Limited Skill Mapping', included: true },
+    { label: 'No Milestone Tracking', included: false },
+    { label: 'No Lifter Browsing', included: false },
+    { label: 'No Pulse Insights', included: false },
+  ],
+  rise: [
+    { label: 'Full AI Trajectory', included: true },
+    { label: 'Milestone Tracking + ROI', included: true },
+    { label: 'Weekly AI Actions', included: true },
+    { label: 'Pulse Insights (3/wk)', included: true },
+    { label: 'Lifter Browsing', included: true },
+    { label: 'No Session Booking', included: false },
+  ],
+  accelerate: [
+    { label: 'Everything in Rise', included: true },
+    { label: 'Unlimited Mentor Sessions', included: true },
+    { label: 'Community Access', included: true },
+    { label: 'Unlimited Pulse Insights', included: true },
+    { label: 'Priority AI regeneration', included: true },
+    { label: 'Advanced Career Analytics', included: true },
+  ],
+} as const;
+
+// Accelerate-exclusive callouts — shown to Discover/Rise users, hidden once already on Accelerate.
 const MISSING_FEATURES = [
   {
     title: 'Unlimited Lifter Sessions',
@@ -34,33 +65,6 @@ const MISSING_FEATURES = [
     title: 'Priority AI Regeneration',
     description: 'Refresh your roadmap instantly with priority processing.',
   },
-] as const;
-
-const DISCOVER_FEATURES = [
-  { label: 'Preview Trajectory', included: true },
-  { label: '1 trajectory generation per month', included: true },
-  { label: 'Limited Skill Mapping', included: true },
-  { label: 'No Milestone Tracking', included: false },
-  { label: 'No Lifter Browsing', included: false },
-  { label: 'No Pulse Insights', included: false },
-] as const;
-
-const RISE_FEATURES = [
-  { label: 'Full AI Trajectory', included: true },
-  { label: 'Milestone Tracking + ROI', included: true },
-  { label: 'Weekly AI Actions', included: true },
-  { label: 'Pulse Insights (3/wk)', included: true },
-  { label: 'Lifter Browsing', included: true },
-  { label: 'No Session Booking', included: false },
-] as const;
-
-const ACCELERATE_FEATURES = [
-  { label: 'Everything in Rise', included: true },
-  { label: 'Unlimited Mentor Sessions', included: true },
-  { label: 'Community Access', included: true },
-  { label: 'Unlimited Pulse Insights', included: true },
-  { label: 'Priority AI regeneration', included: true },
-  { label: 'Advanced Career Analytics', included: true },
 ] as const;
 
 const TRUST_ITEMS = [
@@ -88,6 +92,28 @@ const TRUST_ITEMS = [
 
 const DISABLED_PLAN_BUTTON_CLASS =
   'mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-dash-disabled-btn-bg font-outfit text-[15px] text-dash-disabled-btn-text disabled:cursor-not-allowed';
+
+const PLAN_PRICES: Record<'rise' | 'accelerate', number> = {
+  rise: 999,
+  accelerate: 1999,
+};
+
+function fmtDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  return new Date(dateStr).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function baseTier(slug: string): string {
+  return slug.replace(/-monthly$|-yearly$/, '');
+}
+
+function tierLabel(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
 
 function MissingCard({ title, description }: { title: string; description: string }) {
   return (
@@ -136,7 +162,7 @@ function PlanCard({
   price: ReactNode;
   priceClassName?: string;
   badge?: string;
-  features: ReadonlyArray<{ label: string; included: boolean }>;
+  features: readonly PlanFeature[];
   isCurrent?: boolean;
   cta: ReactNode;
 }) {
@@ -204,6 +230,93 @@ function TrustItem({ icon, title, description }: { icon: string; title: string; 
 }
 
 export default function SettingsSubscriptionPage() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { user } = useUser();
+  const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
+  const [paying, setPaying] = useState<PlanTier | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [paySuccess, setPaySuccess] = useState(false);
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+    getToken()
+      .then((token) => (token ? fetchMyPlanStatus(token) : null))
+      .then((status) => {
+        if (status) setPlanStatus(status);
+      })
+      .catch(() => {});
+
+    fetch(`${config.NEXT_PUBLIC_API_URL}/api/payments/plans`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data: { plans: { slug: string; price_inr: number }[] }) => {
+        const prices = { ...PLAN_PRICES };
+        for (const plan of data.plans) {
+          const tier = baseTier(plan.slug);
+          if (plan.slug.endsWith('-monthly') && (tier === 'rise' || tier === 'accelerate')) {
+            prices[tier] = plan.price_inr;
+          }
+        }
+        setLivePrices(prices);
+      })
+      .catch(() => {});
+  }, [isSignedIn, getToken]);
+
+  async function handleUpgrade(tier: 'rise' | 'accelerate') {
+    if (!isSignedIn || !user) return;
+    setPaying(tier);
+    setPayError(null);
+    setPaySuccess(false);
+    try {
+      const token = await getToken();
+      if (!token) {
+        setPayError('Session expired — please sign in again.');
+        setPaying(null);
+        return;
+      }
+      const { orderId, planDisplayName, priceInr } = await createOrder(`${tier}-monthly`, token);
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
+        planDisplayName,
+        userName: user.fullName ?? '',
+        userEmail: user.primaryEmailAddress?.emailAddress ?? '',
+        onSuccess: async (response) => {
+          try {
+            await verifyPayment(
+              response.razorpay_order_id!,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            const fresh = await fetchMyPlanStatus(token).catch(() => null);
+            if (fresh) setPlanStatus(fresh);
+            setPaySuccess(true);
+          } catch {
+            setPayError('Payment verified but plan update is pending. Refresh in a moment.');
+          } finally {
+            setPaying(null);
+          }
+        },
+        onDismiss: () => setPaying(null),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'checkout_failed';
+      setPayError(msg === 'order_creation_failed' ? 'Could not create order. Please try again.' : 'Checkout failed. Please try again.');
+      setPaying(null);
+    }
+  }
+
+  const currentTier = (planStatus?.active ? baseTier(planStatus.active.planSlug) : (planStatus?.plan ?? 'discover')) as PlanTier;
+  const currentPlanLabel = tierLabel(currentTier);
+  const nextBilling = planStatus?.active?.periodEnd ?? null;
+  const queued = planStatus?.queued ?? null;
+  const queuedTier = queued ? baseTier(queued.planSlug) : null;
+  const isDiscover = currentTier === 'discover';
+  const isRise = currentTier === 'rise';
+  const isAccelerate = currentTier === 'accelerate';
+  const currentPrice = isAccelerate ? livePrices.accelerate : isRise ? livePrices.rise : 0;
+  const currentFeatures = FEATURES_BY_TIER[currentTier] ?? FEATURES_BY_TIER.discover;
+
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
       <DashboardTopBar />
@@ -225,139 +338,194 @@ export default function SettingsSubscriptionPage() {
           </p>
         </header>
 
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
+        {!isLoaded || !isSignedIn ? (
+          <p className="font-outfit text-sm text-dash-text-quiet">
+            {!isLoaded ? 'Loading…' : 'Sign in to manage your subscription.'}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
 
-          <div className="flex min-w-0 flex-1 flex-col gap-10">
-            {/* Current plan */}
-            <section className="relative overflow-hidden rounded-[24px] p-5 sm:p-8 lg:rounded-[40px]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/subscriptions.png"
-                alt=""
-                className="absolute inset-0 h-full w-full object-cover"
-                aria-hidden
-              />
-              <div className="relative flex flex-col gap-3">
-                <p className="brand-gradient-text font-outfit text-[16px] font-semibold">Current Plan</p>
-                <p className="font-outfit text-[26px] font-medium text-white sm:text-[30px]">
-                  <span className="text-brand-green">Rise</span>{' '}
-                  <span>
-                    (Rs. 999 <span className="relative top-[2px] text-sm text-dash-price-suffix">/ month</span>)
-                  </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-10">
+              {/* Current plan */}
+              <section className="relative overflow-hidden rounded-[24px] p-5 sm:p-8 lg:rounded-[40px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/subscriptions.png"
+                  alt=""
+                  className="absolute inset-0 h-full w-full object-cover"
+                  aria-hidden
+                />
+                <div className="relative flex flex-col gap-3">
+                  <p className="brand-gradient-text font-outfit text-[16px] font-semibold">Current Plan</p>
+                  <p className="font-outfit text-[26px] font-medium text-white sm:text-[30px]">
+                    <span className="text-brand-green">{currentPlanLabel}</span>{' '}
+                    {currentPrice > 0 && (
+                      <span>
+                        (Rs. {currentPrice.toLocaleString('en-IN')}{' '}
+                        <span className="relative top-[2px] text-sm text-dash-price-suffix">/ month</span>)
+                      </span>
+                    )}
+                  </p>
+                  <p className="font-outfit text-sm text-dash-price-suffix sm:text-[16px]">
+                    {nextBilling
+                      ? `renews on ${fmtDate(nextBilling)}`
+                      : isDiscover
+                        ? 'Free plan — no billing'
+                        : ''}
+                    {queuedTier && (
+                      <span className="ml-2 text-brand-green">
+                        · switching to {tierLabel(queuedTier)} on {fmtDate(queued?.periodStart)}
+                      </span>
+                    )}
+                  </p>
+
+                  <p className="mt-3 font-outfit text-[16px] font-medium text-auth-text">Features Included</p>
+                  <div className="flex flex-wrap gap-2">
+                    {currentFeatures
+                      .filter((f) => f.included)
+                      .map((feature) => (
+                        <span
+                          key={feature.label}
+                          className="inline-flex items-center rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs"
+                        >
+                          <span className="brand-gradient-text">{feature.label}</span>
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              </section>
+
+              {/* What you are missing */}
+              {!isAccelerate && (
+                <section aria-label="What you are missing">
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">What you are missing</h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Upgrade to Accelerate and unlock your full potential
+                  </p>
+                  <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                    {MISSING_FEATURES.map((feature) => (
+                      <MissingCard key={feature.title} {...feature} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Compare plans */}
+              <section aria-label="Compare plans">
+                <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Compare Plans</h2>
+                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                  Choose the plan that fits your goals
                 </p>
-                <p className="font-outfit text-sm text-dash-price-suffix sm:text-[16px]">renews on Dec 24, 2027</p>
 
-                <p className="mt-3 font-outfit text-[16px] font-medium text-auth-text">Features Included</p>
-                <div className="flex flex-wrap gap-2">
-                  {CURRENT_PLAN_FEATURES.map((feature) => (
-                    <span
-                      key={feature}
-                      className="inline-flex items-center rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs"
-                    >
-                      <span className="brand-gradient-text">{feature}</span>
-                    </span>
+                {payError && <p className="mt-4 font-outfit text-sm text-accent-red">{payError}</p>}
+                {paySuccess && <p className="mt-4 font-outfit text-sm text-accent-green">Plan upgraded successfully!</p>}
+
+                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+                  <PlanCard
+                    title="Discover"
+                    titleClassName="brand-gradient-text"
+                    price="Free Plan"
+                    badge={isDiscover ? 'Current Plan' : undefined}
+                    features={FEATURES_BY_TIER.discover}
+                    isCurrent={isDiscover}
+                    cta={
+                      <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                        {isDiscover ? 'Your Plan' : 'Current Users Only'}
+                      </button>
+                    }
+                  />
+
+                  <PlanCard
+                    title="Rise"
+                    titleClassName="brand-gradient-text"
+                    badge={isRise ? 'Current Plan' : undefined}
+                    price={
+                      <>
+                        <span className="text-brand-green">Rs. {livePrices.rise.toLocaleString('en-IN')}</span>{' '}
+                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                      </>
+                    }
+                    features={FEATURES_BY_TIER.rise}
+                    isCurrent={isRise}
+                    cta={
+                      isRise ? (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Your Current Plan
+                        </button>
+                      ) : isDiscover ? (
+                        <button
+                          type="button"
+                          disabled={paying !== null}
+                          onClick={() => void handleUpgrade('rise')}
+                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                        >
+                          {paying === 'rise' ? 'Opening checkout…' : 'Upgrade to Rise'}
+                        </button>
+                      ) : (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Included in Accelerate
+                        </button>
+                      )
+                    }
+                  />
+
+                  <PlanCard
+                    title="Accelerate"
+                    titleClassName="dash-insight-gradient-text"
+                    badge={isAccelerate ? 'Current Plan' : undefined}
+                    price={
+                      <>
+                        <span className="text-dash-tag-purple-text">Rs. {livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
+                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                      </>
+                    }
+                    features={FEATURES_BY_TIER.accelerate}
+                    isCurrent={isAccelerate}
+                    cta={
+                      isAccelerate ? (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Your Plan
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={paying !== null}
+                          onClick={() => void handleUpgrade('accelerate')}
+                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                        >
+                          {paying === 'accelerate' ? 'Opening checkout…' : 'Upgrade to Accelerate'}
+                        </button>
+                      )
+                    }
+                  />
+                </div>
+              </section>
+
+              {/* Trust panel */}
+              <section
+                aria-label="Safe secure hassle free"
+                className="relative overflow-hidden rounded-[24px] bg-dash-card-bg p-6 sm:p-10 lg:rounded-[40px]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/payment-trust-grid-bg.png"
+                  alt=""
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+                  aria-hidden
+                />
+                <h2 className="relative mb-8 text-center font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                  Safe. Secure. Hassle Free.
+                </h2>
+                <div className="relative grid grid-cols-1 gap-8 sm:grid-cols-2">
+                  {TRUST_ITEMS.map((item) => (
+                    <TrustItem key={item.title} {...item} />
                   ))}
                 </div>
-              </div>
-            </section>
-
-            {/* What you are missing */}
-            <section aria-label="What you are missing">
-              <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">What you are missing</h2>
-              <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                Upgrade to Accelerate and unlock your full potential
-              </p>
-              <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                {MISSING_FEATURES.map((feature) => (
-                  <MissingCard key={feature.title} {...feature} />
-                ))}
-              </div>
-            </section>
-
-            {/* Compare plans */}
-            <section aria-label="Compare plans">
-              <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Compare Plans</h2>
-              <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                Choose the plan that fits your goals
-              </p>
-              <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
-                <PlanCard
-                  title="Discover"
-                  titleClassName="brand-gradient-text"
-                  price="Free Plan"
-                  features={DISCOVER_FEATURES}
-                  cta={
-                    <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                      Current Users Only
-                    </button>
-                  }
-                />
-
-                <PlanCard
-                  title="Rise"
-                  titleClassName="brand-gradient-text"
-                  badge="Current Plan"
-                  price={
-                    <>
-                      <span className="text-brand-green">Rs. 999</span>{' '}
-                      <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
-                    </>
-                  }
-                  features={RISE_FEATURES}
-                  isCurrent
-                  cta={
-                    <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                      Your Current Plan
-                    </button>
-                  }
-                />
-
-                <PlanCard
-                  title="Accelerate"
-                  titleClassName="dash-insight-gradient-text"
-                  price={
-                    <>
-                      <span className="text-dash-tag-purple-text">Rs. 1,999</span>{' '}
-                      <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
-                    </>
-                  }
-                  features={ACCELERATE_FEATURES}
-                  cta={
-                    <Link
-                      href="/pricing"
-                      className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
-                    >
-                      Upgrade to Accelerate
-                    </Link>
-                  }
-                />
-              </div>
-            </section>
-
-            {/* Trust panel */}
-            <section
-              aria-label="Safe secure hassle free"
-              className="relative overflow-hidden rounded-[24px] bg-dash-card-bg p-6 sm:p-10 lg:rounded-[40px]"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/payment-trust-grid-bg.png"
-                alt=""
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
-                aria-hidden
-              />
-              <h2 className="relative mb-8 text-center font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
-                Safe. Secure. Hassle Free.
-              </h2>
-              <div className="relative grid grid-cols-1 gap-8 sm:grid-cols-2">
-                {TRUST_ITEMS.map((item) => (
-                  <TrustItem key={item.title} {...item} />
-                ))}
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
-        </div>
+        )}
       </main>
     </div>
   );
