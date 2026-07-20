@@ -51,7 +51,11 @@ def _infer_current_stage_number(
     stages: List[Dict[str, Any]],
     pace: Optional[PaceContext],
 ) -> int:
-    if pace is not None and pace.current_stage_number >= 1:
+    if (
+        pace is not None
+        and pace.current_stage_number is not None
+        and pace.current_stage_number >= 1
+    ):
         return pace.current_stage_number
     for st in stages:
         if not isinstance(st, dict):
@@ -73,6 +77,8 @@ def _score_candidate(
     milestone_status: str,
     trajectory_progress_pct: float,
     prefer_recommended: bool,
+    sessions_count: int = 0,
+    est_completion_months: Optional[int] = None,
 ) -> float:
     score = 100.0 - abs(stage_number - current_stage_number) * 20.0
     if milestone_status in _IN_PROGRESS_STATUSES:
@@ -88,16 +94,24 @@ def _score_candidate(
             score += 15.0
     elif stage_number == current_stage_number + 1:
         score += 10.0
+
+    if est_completion_months is not None and est_completion_months <= 6:
+        if stage_number == current_stage_number:
+            score += 12.0
+    if sessions_count > 0 and stage_number == current_stage_number:
+        score += min(10.0, float(sessions_count))
     return score
 
 
 def _collect_ranked_candidates(
     stages: List[Dict[str, Any]],
     pace: Optional[PaceContext],
-) -> List[Tuple[float, Dict[str, str]]]:
+) -> List[Tuple[float, Dict[str, Any]]]:
     current_stage = _infer_current_stage_number(stages, pace)
     progress_pct = pace.trajectory_progress_pct if pace is not None else 0.0
-    ranked: List[Tuple[float, Dict[str, str]]] = []
+    sessions_count = pace.sessions_count if pace is not None else 0
+    est_months = pace.est_completion_months if pace is not None else None
+    ranked: List[Tuple[float, Dict[str, Any]]] = []
 
     for st in stages:
         if not isinstance(st, dict):
@@ -124,11 +138,20 @@ def _collect_ranked_candidates(
                 milestone_status=status,
                 trajectory_progress_pct=progress_pct,
                 prefer_recommended=has_recommended,
+                sessions_count=sessions_count,
+                est_completion_months=est_months,
+            )
+            mid = str(
+                milestone.get("id")
+                or milestone.get("sortOrder")
+                or milestone.get("name")
+                or action_text
             )
             ranked.append(
                 (
                     score,
                     {
+                        "id": f"s{stage_number}:{mid}"[:80],
                         "action": action_text,
                         "stageName": stage_name[:200],
                         "stageNumber": stage_number,
@@ -137,6 +160,18 @@ def _collect_ranked_candidates(
             )
     ranked.sort(key=lambda item: item[0], reverse=True)
     return ranked
+
+
+def build_focus_candidates(
+    stages: List[Dict[str, Any]],
+    *,
+    pace: Optional[PaceContext] = None,
+    limit: int = 12,
+) -> List[Dict[str, Any]]:
+    """Top open-milestone candidates for LLM focus curation (deterministic scorer)."""
+    safe_stages = [s for s in stages if isinstance(s, dict)]
+    ranked = _collect_ranked_candidates(safe_stages, pace)
+    return [item[1] for item in ranked[: max(0, int(limit))]]
 
 
 def _dedupe_actions(
@@ -249,19 +284,39 @@ def curate_focus_actions(
     return result
 
 
+def dual_write_focus_actions(
+    actions: List[Dict[str, Any]],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Dual-write identical focus rows for week/month transition."""
+    cleaned: List[Dict[str, Any]] = []
+    for item in actions[:FOCUS_ACTION_COUNT]:
+        cleaned.append(
+            {
+                "action": str(item.get("action") or "")[:MAX_ACTION_TEXT_LEN],
+                "stageName": str(item.get("stageName") or "")[:200],
+                "stageNumber": int(item.get("stageNumber") or 1),
+            }
+        )
+    return {"thisWeekActions": cleaned, "thisMonthActions": list(cleaned)}
+
+
 def apply_focus_to_details_cache(
     stages: List[Dict[str, Any]],
     details_cache: Dict[str, Any],
     *,
     profile: Optional["ProfileFields"] = None,
     pace: Optional[PaceContext] = None,
+    focus_source: str = "deterministic_fallback",
 ) -> Dict[str, Any]:
-    """Populate ``detailsCache.thisWeekActions`` with curated focus actions."""
+    """Populate ``detailsCache`` focus actions (deterministic path)."""
     out = dict(details_cache)
-    out["thisWeekActions"] = curate_focus_actions(
+    actions = curate_focus_actions(
         stages,
         profile=profile,
         pace=pace,
         details_cache=details_cache,
     )
+    dual = dual_write_focus_actions(actions)
+    out.update(dual)
+    out["focusSource"] = focus_source
     return out

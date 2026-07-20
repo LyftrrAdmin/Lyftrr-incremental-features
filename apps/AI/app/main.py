@@ -36,10 +36,12 @@ _configure_app_logging()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     pool = await get_pool()
-    from .services.taxonomy.loader import load_taxonomy
-
+    from .llm.tracing import bootstrap_llm_tracing
     from .services.skills.loader import load_skills
+    from .services.taxonomy.loader import load_taxonomy
     from .services.taxonomy.role_level_skills_loader import load_role_level_skills
+
+    bootstrap_llm_tracing(chat_provider_name=get_settings().llm_chat_provider)
 
     async with pool.acquire() as conn:
         await load_taxonomy(conn)

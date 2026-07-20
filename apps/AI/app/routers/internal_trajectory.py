@@ -16,8 +16,8 @@ from ..internal_trajectory_schemas import (
     EnrichDerivationsResponse,
     GenerateMilestonesRequest,
     GeneratePathsRequest,
-    ProfileSnapshot,
     RefineTrajectoryRequest,
+    RefineTrajectoryResponse,
     ScopedRecalcRequest,
     ScopedRecalcResponse,
     ThisWeekAction,
@@ -30,7 +30,7 @@ from ..services.bff_trajectory_catalog import (
 from ..services.trajectory_milestone_fallback import milestones_payload_with_fallback
 from ..services.trajectory_retrieval import fetch_trajectories_by_ids
 from ..services.trajectory_drift import drift_regen_trajectory
-from ..services.trajectory_focus_curation import curate_focus_actions
+from ..services.trajectory_focus_llm import curate_focus_actions_llm_first
 from ..services.trajectory_scoped_recalc import scoped_recalc_stage
 
 router = APIRouter(prefix="/internal/trajectory", tags=["internal-trajectory"])
@@ -108,19 +108,20 @@ async def _load_catalog_document_for_enrich(catalog_trajectory_id: str) -> dict[
     return dict(item.document or {})
 
 
-@router.post("/refine")
+@router.post("/refine", response_model=RefineTrajectoryResponse)
 async def refine_trajectory(
     body: RefineTrajectoryRequest,
     x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
-) -> Dict[str, Any]:
+) -> RefineTrajectoryResponse:
     """Adjust an existing milestone payload using refinement constraints (no new path cards)."""
     _require_internal_key(x_internal_api_key)
     profile = profile_from_body(body.profile.model_dump())
-    return await refine_trajectory_milestones(
+    payload = await refine_trajectory_milestones(
         profile,
         body.refinement_request,
         body.current_trajectory,
     )
+    return RefineTrajectoryResponse.model_validate(payload)
 
 
 @router.post("/curate-focus", response_model=CurateFocusResponse)
@@ -131,16 +132,17 @@ async def curate_focus(
     """Return exactly three ranked focus actions for the current trajectory state."""
     _require_internal_key(x_internal_api_key)
     profile = profile_from_body(body.profile.model_dump())
-    actions = curate_focus_actions(
+    actions, focus_source = await curate_focus_actions_llm_first(
         body.stages,
         profile=profile,
         pace=body.pace,
         details_cache=body.details_cache,
     )
+    validated = [ThisWeekAction.model_validate(item) for item in actions]
     return CurateFocusResponse(
-        thisWeekActions=[
-            ThisWeekAction.model_validate(item) for item in actions
-        ],
+        thisWeekActions=validated,
+        thisMonthActions=list(validated),
+        focusSource=focus_source,
     )
 
 

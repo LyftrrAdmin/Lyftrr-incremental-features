@@ -1,4 +1,6 @@
 from functools import lru_cache
+
+from ..config import effective_embedding_dimension, get_settings
 from .base import ChatProvider, EmbeddingProvider
 from .providers.mock import MockChatProvider, MockEmbeddingProvider
 from .providers.ollama import OllamaChatProvider
@@ -7,7 +9,7 @@ from .providers.vertex_gemini import (
     VertexGeminiChatProvider,
     VertexGeminiEmbeddingProvider,
 )
-from ..config import effective_embedding_dimension, get_settings
+from .tracing import maybe_wrap_traced_chat
 
 
 @lru_cache
@@ -44,11 +46,11 @@ def get_chat_provider() -> ChatProvider:
     s = get_settings()
     p = (s.llm_chat_provider or "mock").lower()
     if p == "mock":
-        return MockChatProvider()
-    if p == "ollama":
+        provider: ChatProvider = MockChatProvider()
+    elif p == "ollama":
         base = (s.ollama_base_url or "http://127.0.0.1:11434").rstrip("/")
-        return OllamaChatProvider(base_url=base, model=s.ollama_chat_model)
-    if p in ("openai_compatible", "vllm", "openai"):
+        provider = OllamaChatProvider(base_url=base, model=s.ollama_chat_model)
+    elif p in ("openai_compatible", "vllm", "openai"):
         base = (s.openai_compatible_base_url or "").strip().rstrip("/")
         model = (s.openai_compatible_model or "").strip()
         if not base or not model:
@@ -56,12 +58,12 @@ def get_chat_provider() -> ChatProvider:
                 "openai_compatible_base_url and openai_compatible_model are required "
                 "(env OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_MODEL)"
             )
-        return OpenAICompatibleChatProvider(
+        provider = OpenAICompatibleChatProvider(
             base_url=base,
             model=model,
             api_key=s.openai_compatible_api_key,
         )
-    if p in ("vertex", "vertex_gemini", "gemini"):
+    elif p in ("vertex", "vertex_gemini", "gemini"):
         project = (s.google_cloud_project or "").strip()
         location = (s.google_cloud_location or "").strip()
         if not project:
@@ -74,9 +76,11 @@ def get_chat_provider() -> ChatProvider:
                 "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
             )
         model = (s.gemini_chat_model or "gemini-2.5-flash").strip()
-        return VertexGeminiChatProvider(
+        provider = VertexGeminiChatProvider(
             project=project,
             location=location,
             model=model,
         )
-    raise NotImplementedError(f"Chat provider not implemented: {p}")
+    else:
+        raise NotImplementedError(f"Chat provider not implemented: {p}")
+    return maybe_wrap_traced_chat(provider)

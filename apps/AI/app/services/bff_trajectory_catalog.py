@@ -1199,8 +1199,10 @@ async def refine_trajectory_milestones(
     """In-place roadmap adjustment for ``POST /internal/trajectory/refine``.
 
     Applies deterministic edits, then LLM (or fallback) enrichment for new stages
-    and free-text updates. Returns the same shape as ``generate-milestones``.
+    and free-text updates. Returns milestones shape plus grounded ``changeSummary``.
     """
+    from .trajectory_change_summary import summarize_trajectory_changes
+    from .trajectory_focus_llm import apply_focus_to_details_cache_async
     from .trajectory_refinement import enrich_refinement_payload
 
     payload = apply_deterministic_refinement(refinement, current)
@@ -1208,16 +1210,27 @@ async def refine_trajectory_milestones(
     details = payload.get("detailsCache") or {}
     if not isinstance(details, dict):
         details = {}
-    payload["detailsCache"] = apply_focus_to_details_cache(
+    payload["detailsCache"] = await apply_focus_to_details_cache_async(
         payload.get("stages") or [],
         details,
         profile=profile,
     )
+    summary = await summarize_trajectory_changes(
+        current,
+        payload,
+        trigger="refine",
+        refinement_request=refinement,
+        profile=profile,
+    )
+    payload["changeSummary"] = summary.get("changeSummary") or []
+    payload["significant"] = bool(summary.get("significant"))
     stages = payload.get("stages") or []
     emit_json(
         log,
         logging.INFO,
         "bff.refine.done",
         stage_count=len(stages) if isinstance(stages, list) else 0,
+        change_summary_count=len(payload["changeSummary"]),
+        significant=payload["significant"],
     )
     return payload

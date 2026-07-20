@@ -11,21 +11,23 @@ from ..config import get_settings
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from ..internal_trajectory_schemas import (
+    PaceContext,
     ScopedRecalcEventContext,
     ScopedRecalcScope,
     ScopedRecalcTrigger,
 )
 from .bff_trajectory_catalog import ProfileFields
-from .trajectory_focus_curation import apply_focus_to_details_cache
+from .llm_availability import llm_available as _llm_available
+from .trajectory_focus_curation import _infer_current_stage_number
+from .trajectory_focus_llm import apply_focus_to_details_cache_async
+from .trajectory_generation import _extract_json_object
 from .trajectory_internal_errors import structured_http_error
 from .trajectory_refinement import (
     _fallback_new_stage_content,
-    _llm_available,
     _normalize_milestone,
     _normalize_skills,
     _set_stage_content,
 )
-from .trajectory_generation import _extract_json_object
 
 log = logging.getLogger("app.trajectory_scoped_recalc")
 
@@ -261,18 +263,26 @@ async def scoped_recalc_stage(
     if not isinstance(details_cache, dict):
         details_cache = {}
     merged_details = {**details_cache, **details_patch}
-    merged_details = apply_focus_to_details_cache(
+
+    pace = PaceContext(
+        currentStageNumber=_infer_current_stage_number(stages_in, None),
+        trajectoryProgressPct=0.0,
+        sessionsCount=1 if trigger == "session_completed" else 0,
+    )
+    merged_details = await apply_focus_to_details_cache_async(
         stages_in,
         merged_details,
         profile=profile,
+        pace=pace,
     )
     details_patch = {
         key: merged_details[key]
         for key in merged_details
         if key not in details_cache or merged_details[key] != details_cache.get(key)
     }
-    if "thisWeekActions" in merged_details:
-        details_patch["thisWeekActions"] = merged_details["thisWeekActions"]
+    for key in ("thisWeekActions", "thisMonthActions", "focusSource"):
+        if key in merged_details:
+            details_patch[key] = merged_details[key]
 
     emit_json(
         log,
