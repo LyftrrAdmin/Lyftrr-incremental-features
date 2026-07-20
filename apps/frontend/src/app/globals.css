@@ -193,8 +193,9 @@
   /* Settings — support (ticket list, raise-concern modal) */
   --color-dash-ticket-title:      #F5F7FA;
   --color-dash-ticket-desc:       #89939E;
-  --color-dash-status-resolved:   #06CA58;
+  --color-dash-status-resolved:    #06CA58;
   --color-dash-status-in-progress: #CAC000;
+  --color-dash-status-open:        #4ECDC4;
 
   /* Settings — refer & earn (stat cards, milestone track) */
   --color-dash-refer-icon-bg:      #1B2731;

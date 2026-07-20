@@ -22,6 +22,7 @@ import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
 import { sessionsRouter } from './routes/sessions';
 import { lifterRouter } from './routes/lifter';
 import { adminDisputesRouter } from './routes/admin/disputes';
+import { adminSupportTicketsRouter } from './routes/admin/support-tickets';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
 import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
@@ -32,6 +33,7 @@ import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
 import { usersRouter } from './routes/users';
+import { supportTicketsRouter } from './routes/support-tickets';
 import { trajectoryRouter } from './routes/trajectory';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
@@ -131,6 +133,8 @@ app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
 app.use('/api/lifter', lifterRouter);
 app.use('/api/admin/disputes', adminDisputesRouter);
+app.use('/api/admin/support-tickets', adminSupportTicketsRouter);
+app.use('/api/support-tickets', supportTicketsRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.

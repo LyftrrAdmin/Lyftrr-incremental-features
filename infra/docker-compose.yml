@@ -43,6 +43,9 @@ services:
       - GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/lyftrr-vertex-sa.json
       # Public GCS bucket for user uploads (profile pictures); auth via the SA above. Override per-env in infra/.env.
       - GCS_BUCKET=${GCS_BUCKET:-lyftrr-uploads-dev}
+      # Private GCS bucket (no allUsers binding) for user-submitted attachments (e.g. support
+      # tickets), served via short-lived signed URLs; same SA as above. Override in infra/.env.
+      - GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET:-lyftrr-private-dev}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

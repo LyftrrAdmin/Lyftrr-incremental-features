@@ -2,62 +2,52 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import {
+  createSupportTicket,
+  fetchMyTickets,
+  fetchAttachmentUrl,
+  type SupportTicket,
+  type SupportTicketStatus,
+} from '@/lib/support-tickets';
 
 const RAISE_INPUT_CLASS =
   'h-[50px] w-full rounded-[12px] border-0 bg-auth-input px-4 font-outfit text-[16px] text-dash-label-text outline-none placeholder:text-auth-placeholder';
 
 const RAISE_FIELD_LABEL_CLASS = 'mb-2 block font-outfit text-[13px] font-semibold text-dash-label-text';
 
-type TicketStatus = 'Resolved' | 'In Progress';
-
-type SupportTicket = {
-  id: string;
-  title: string;
-  description: string;
-  date: string;
-  status: TicketStatus;
+const STATUS_LABEL: Record<SupportTicketStatus, string> = {
+  open: 'Open',
+  in_progress: 'In Progress',
+  resolved: 'Resolved',
 };
 
-const SUPPORT_TICKETS: SupportTicket[] = [
-  {
-    id: '1',
-    title: 'Issue with Login',
-    description: 'I am unable to login to my account',
-    date: 'Mar 12, 2026',
-    status: 'Resolved',
-  },
-  {
-    id: '2',
-    title: 'Refund not received',
-    description: "My refund was supposed to be credited 2 days ago but I still haven't received it",
-    date: 'Mar 12, 2026',
-    status: 'In Progress',
-  },
-  {
-    id: '3',
-    title: 'Unable to book session',
-    description: 'My payment to book session keeps failing again and again',
-    date: 'Mar 12, 2026',
-    status: 'Resolved',
-  },
-];
+const STATUS_COLOR_VAR: Record<SupportTicketStatus, string> = {
+  open: '--color-dash-status-open',
+  in_progress: '--color-dash-status-in-progress',
+  resolved: '--color-dash-status-resolved',
+};
 
-function StatusBadge({ status }: { status: TicketStatus }) {
-  const isResolved = status === 'Resolved';
+function formatTicketDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function StatusBadge({ status }: { status: SupportTicketStatus }) {
+  const colorVar = STATUS_COLOR_VAR[status];
   return (
     <span
       className="inline-flex h-[23px] shrink-0 items-center justify-center rounded-full px-3 font-outfit text-sm font-medium"
       style={{
-        backgroundColor: isResolved ? 'rgba(6,202,88,0.1)' : 'rgba(202,192,0,0.1)',
-        color: isResolved ? 'var(--color-dash-status-resolved)' : 'var(--color-dash-status-in-progress)',
+        backgroundColor: `color-mix(in srgb, var(${colorVar}) 10%, transparent)`,
+        color: `var(${colorVar})`,
       }}
     >
-      {status}
+      {STATUS_LABEL[status]}
     </span>
   );
 }
@@ -69,13 +59,15 @@ function RaiseConcernModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: () => void;
+  onSubmit: (data: { title: string; description: string; attachment: File | null }) => Promise<void>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [attachmentName, setAttachmentName] = useState('');
+  const [attachment, setAttachment] = useState<File | null>(null);
   const [prevOpen, setPrevOpen] = useState(open);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Reset the form when `open` flips to true — done during render (not an effect)
   // so it doesn't trigger a cascading setState-in-effect render.
@@ -84,7 +76,8 @@ function RaiseConcernModal({
     if (open) {
       setTitle('');
       setDescription('');
-      setAttachmentName('');
+      setAttachment(null);
+      setError(null);
     }
   }
 
@@ -93,6 +86,28 @@ function RaiseConcernModal({
   }, [open]);
 
   if (!open) return null;
+
+  async function handleSubmit() {
+    if (!title.trim() || !description.trim() || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSubmit({ title: title.trim(), description: description.trim(), attachment });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setError(
+        code === 'too_many_open_tickets'
+          ? 'You have too many open tickets already — please wait for one to be resolved.'
+          : code === 'unsupported_attachment_type'
+            ? 'That file type is not supported — please attach a JPEG, PNG, WebP, or PDF.'
+            : code === 'attachment_storage_not_configured'
+              ? 'Attachments are temporarily unavailable — please submit without one, or try again shortly.'
+              : 'Could not submit your concern. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div
@@ -141,10 +156,10 @@ function RaiseConcernModal({
             >
               <span
                 className={`min-w-0 flex-1 truncate text-left font-outfit text-[16px] ${
-                  attachmentName ? 'text-dash-label-text' : 'text-auth-placeholder'
+                  attachment ? 'text-dash-label-text' : 'text-auth-placeholder'
                 }`}
               >
-                {attachmentName || 'Select'}
+                {attachment?.name || 'Select'}
               </span>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -157,14 +172,17 @@ function RaiseConcernModal({
             <input
               ref={fileInputRef}
               type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                setAttachmentName(file?.name ?? '');
+                setAttachment(file ?? null);
               }}
             />
           </div>
         </div>
+
+        {error && <p className="mt-4 font-outfit text-sm text-accent-red">{error}</p>}
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
           <button
@@ -173,7 +191,8 @@ function RaiseConcernModal({
               event.stopPropagation();
               onClose();
             }}
-            className="dash-cancel-btn-gradient-border flex h-[44px] flex-1 items-center justify-center rounded-[10px] font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+            disabled={submitting}
+            className="dash-cancel-btn-gradient-border flex h-[44px] flex-1 items-center justify-center rounded-[10px] font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
           >
             Cancel
           </button>
@@ -181,11 +200,12 @@ function RaiseConcernModal({
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              onSubmit();
+              void handleSubmit();
             }}
-            className="flex h-[44px] flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+            disabled={submitting || !title.trim() || !description.trim()}
+            className="flex h-[44px] flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
           >
-            Submit
+            {submitting ? 'Submitting…' : 'Submit'}
           </button>
         </div>
       </div>
@@ -217,8 +237,8 @@ function ConcernRaisedModal({ open, onClose }: { open: boolean; onClose: () => v
           Concern Raised
         </h2>
         <p className="font-outfit text-sm font-light text-dash-filter-label">
-          Your concern has been raised. You will be receiving an update on the same on your email in the next 48
-          hours
+          Your concern has been raised. Track its status right here — you&apos;ll see it update once our team
+          picks it up.
         </p>
       </div>
     </div>
@@ -226,8 +246,49 @@ function ConcernRaisedModal({ open, onClose }: { open: boolean; onClose: () => v
 }
 
 export default function SettingsSupportPage() {
+  const { isLoaded, isSignedIn } = useAuth();
   const [raiseConcernOpen, setRaiseConcernOpen] = useState(false);
   const [concernRaisedOpen, setConcernRaisedOpen] = useState(false);
+
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await fetchMyTickets({ limit: 50 }, ac.signal);
+        if (!ac.signal.aborted) setTickets(res.tickets);
+      } catch {
+        if (!ac.signal.aborted) setError(true);
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  async function handleRaiseConcern(data: { title: string; description: string; attachment: File | null }) {
+    const ticket = await createSupportTicket(data);
+    setTickets((prev) => [ticket, ...prev]);
+    setRaiseConcernOpen(false);
+    setConcernRaisedOpen(true);
+  }
+
+  async function handleViewAttachment(ticketId: string) {
+    setAttachmentError(null);
+    try {
+      const url = await fetchAttachmentUrl(ticketId);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      setAttachmentError('Could not load the attachment. Please try again.');
+    }
+  }
 
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
@@ -274,23 +335,55 @@ export default function SettingsSupportPage() {
                 </button>
               </div>
 
-              <ul className="flex flex-col gap-4">
-                {SUPPORT_TICKETS.map((ticket) => (
-                  <li
-                    key={ticket.id}
-                    className="flex flex-col gap-3 rounded-[10px] bg-dash-panel-bg p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <p className="truncate font-outfit text-[16px] font-medium text-dash-ticket-title">
-                        {ticket.title}
-                      </p>
-                      <p className="truncate font-outfit text-sm text-dash-ticket-desc">{ticket.description}</p>
-                      <p className="font-outfit text-xs font-medium text-dash-text-body-muted">{ticket.date}</p>
-                    </div>
-                    <StatusBadge status={ticket.status} />
-                  </li>
-                ))}
-              </ul>
+              {attachmentError && <p className="mb-4 font-outfit text-sm text-accent-red">{attachmentError}</p>}
+
+              {!isLoaded || loading ? (
+                <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+              ) : !isSignedIn ? (
+                <p className="font-outfit text-sm text-dash-text-quiet">Sign in to view your support tickets.</p>
+              ) : error ? (
+                <p className="font-outfit text-sm text-dash-text-quiet">Could not load your tickets.</p>
+              ) : tickets.length === 0 ? (
+                <p className="font-outfit text-sm text-dash-text-quiet">
+                  No tickets yet — raise a concern above if you need help.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-4">
+                  {tickets.map((ticket) => (
+                    <li
+                      key={ticket.id}
+                      className="flex flex-col gap-3 rounded-[10px] bg-dash-panel-bg p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <p className="truncate font-outfit text-[16px] font-medium text-dash-ticket-title">
+                          {ticket.title}
+                        </p>
+                        <p className="truncate font-outfit text-sm text-dash-ticket-desc">{ticket.description}</p>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <p className="font-outfit text-xs font-medium text-dash-text-body-muted">
+                            {formatTicketDate(ticket.createdAt)}
+                          </p>
+                          {ticket.hasAttachment && (
+                            <button
+                              type="button"
+                              onClick={() => void handleViewAttachment(ticket.id)}
+                              className="font-outfit text-xs font-medium text-brand-green underline underline-offset-2 hover:opacity-80"
+                            >
+                              View attachment
+                            </button>
+                          )}
+                        </div>
+                        {ticket.status === 'resolved' && ticket.adminNotes && (
+                          <p className="mt-1 font-outfit text-xs text-dash-text-body-muted">
+                            <span className="font-semibold">Resolution:</span> {ticket.adminNotes}
+                          </p>
+                        )}
+                      </div>
+                      <StatusBadge status={ticket.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </div>
         </div>
@@ -299,10 +392,7 @@ export default function SettingsSupportPage() {
       <RaiseConcernModal
         open={raiseConcernOpen}
         onClose={() => setRaiseConcernOpen(false)}
-        onSubmit={() => {
-          setRaiseConcernOpen(false);
-          setConcernRaisedOpen(true);
-        }}
+        onSubmit={handleRaiseConcern}
       />
       <ConcernRaisedModal open={concernRaisedOpen} onClose={() => setConcernRaisedOpen(false)} />
     </div>

@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { label: 'Verification', href: '/admin/verification' },
   // { label: 'Promo Codes', href: '/admin/promo-codes' },
   { label: 'Skills', href: '/admin/skills' },
+  { label: 'Support Tickets', href: '/admin/support-tickets' },
 ] as const;
 
 function navIsActive(pathname: string, href: string) {

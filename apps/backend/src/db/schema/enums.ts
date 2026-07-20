@@ -115,6 +115,9 @@ export const auditActionEnum = pgEnum('audit_action', [
   'DISPUTE_RAISED',
   'DISPUTE_RESOLVED',
   'FUND_ACCOUNT_REGISTERED',
+  'SUPPORT_TICKET_RAISED',
+  'SUPPORT_TICKET_STATUS_CHANGED',
+  'SUPPORT_TICKET_RESOLVED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
@@ -142,4 +145,10 @@ export const sessionDisputeStatusEnum = pgEnum('session_dispute_status', [
   'under_review',
   'resolved_release',
   'resolved_refund',
+]);
+
+export const supportTicketStatusEnum = pgEnum('support_ticket_status', [
+  'open',
+  'in_progress',
+  'resolved',
 ]);
