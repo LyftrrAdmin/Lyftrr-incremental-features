@@ -2,129 +2,19 @@
 
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 
-const PAGE_TITLE_CLASS =
-  'absolute left-[40px] top-[119px] z-10 box-border flex h-[28px] w-[291px] items-center text-[30px] font-semibold leading-[60px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
+const SELECT_CLASS =
+  'h-8 appearance-none rounded-[10px] border-0 bg-feeds-editor-select-bg pl-2 pr-6 font-outfit text-sm text-white outline-none';
 
-const PREVIEW_BUTTON_CLASS =
-  'absolute left-[1147px] top-[116px] z-10 box-border flex h-[44px] w-[121px] items-center justify-center gap-2 rounded-[10px] border-[0.5px] border-solid border-transparent px-[19.69px] py-3 opacity-100 transition-colors hover:text-white [background:linear-gradient(#232C3A,#232C3A)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
+const TOOL_BUTTON_CLASS = 'flex h-6 shrink-0 items-center justify-center text-feeds-editor-icon transition-colors hover:text-white';
 
-const PREVIEW_LABEL_CLASS =
-  'box-border flex h-[24px] w-[57px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0px] text-[#BCBCBC] opacity-100 [font-family:var(--font-outfit)]';
+const TOOL_DROPDOWN_CLASS = 'flex h-6 shrink-0 items-center gap-1 text-feeds-editor-icon transition-colors hover:text-white';
 
-const PUBLISH_BUTTON_CLASS =
-  'absolute left-[1282px] top-[116px] z-10 box-border flex h-[44px] w-[118px] items-center justify-center gap-2 rounded-[10px] bg-[#064655] px-[19.69px] py-3 pr-[19.68px] opacity-100 transition-opacity hover:opacity-90';
-
-const PUBLISH_LABEL_CLASS =
-  'box-border flex h-[24px] w-[50px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
-const EDITOR_SHELL_CLASS =
-  'absolute left-[40px] top-[179px] z-10 box-border h-[930px] w-[1362px] overflow-hidden rounded-[30px] border-[0.5px] border-solid border-[#474747] bg-[#060E1680] opacity-100';
-
-const TOOLBAR_CLASS =
-  'relative box-border flex h-[67px] w-[1361px] items-center gap-3 overflow-hidden rounded-tl-[25px] rounded-tr-[25px] border-b border-solid border-[#474747] bg-[#181D24] px-4 py-[18px] opacity-100';
-
-const PARAGRAPH_SELECT_WRAP_CLASS =
-  'relative box-border h-[32px] w-[117px] shrink-0 opacity-100';
-
-const PARAGRAPH_SELECT_CLASS =
-  'box-border h-full w-full appearance-none rounded-[10px] border-0 bg-[#2B3440] pl-[8px] pr-[28px] pt-[1px] text-left text-[14px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 outline-none [font-family:var(--font-outfit)]';
-
-const PARAGRAPH_ARROW_CLASS =
-  'pointer-events-none absolute left-[91px] top-[8.5px] h-4 w-4 text-white opacity-100';
-
-const FONT_SELECT_WRAP_CLASS =
-  'absolute left-[161px] top-[18px] box-border h-[32px] w-[89px] opacity-100';
-
-const FONT_SELECT_CLASS =
-  'box-border h-full w-full appearance-none rounded-[10px] border-0 bg-[#2B3440] pl-[8px] pr-[24px] text-left text-[14px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 outline-none [font-family:var(--font-outfit)]';
-
-const FONT_ARROW_CLASS =
-  'pointer-events-none absolute left-[59px] top-[8.5px] h-4 w-4 text-white opacity-100';
-
-const MORE_SELECT_WRAP_CLASS =
-  'absolute left-[1267px] top-[18px] box-border h-[32px] w-[77px] opacity-100';
-
-const MORE_SELECT_CLASS =
-  'box-border h-full w-full appearance-none rounded-[10px] border-0 bg-[#2B3440] pl-[8px] pr-[24px] text-left text-[14px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 outline-none [font-family:var(--font-outfit)]';
-
-const MORE_ARROW_CLASS =
-  'pointer-events-none absolute left-[53px] top-[8.5px] h-4 w-4 text-white opacity-100';
-
-const BUTTON_SELECT_WRAP_CLASS =
-  'absolute left-[1153px] top-[18px] box-border h-[32px] w-[98px] opacity-100';
-
-const BUTTON_SELECT_CLASS =
-  'box-border h-full w-full cursor-pointer appearance-none rounded-[10px] border-0 bg-[#2B3440] text-transparent opacity-100 outline-none';
-
-const BUTTON_LABEL_CLASS =
-  'pointer-events-none absolute left-[13px] top-[4px] box-border flex h-[24px] w-[41px] items-center justify-center text-center text-[14px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const BUTTON_ARROW_CLASS =
-  'pointer-events-none absolute left-[67px] top-[8.5px] h-4 w-4 text-white opacity-100';
-
-const TEXT_STYLE_GROUP_CLASS =
-  'absolute left-[266px] top-[19px] box-border flex h-[25px] w-[196px] items-center gap-[14px] opacity-100';
-
-const TEXT_STYLE_BUTTON_CLASS =
-  'box-border flex h-[24.6px] w-[24.6px] shrink-0 scale-110 items-center justify-center text-[14px] font-normal leading-none tracking-[0px] text-[#C8C8C8] transition-colors hover:text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const TEXT_STYLE_COLOR_BUTTON_CLASS =
-  'box-border flex h-[25px] shrink-0 items-center gap-1 opacity-100';
-
-const TEXT_STYLE_COLOR_SWATCH_CLASS =
-  'box-border h-[14px] w-[14px] shrink-0 rounded-[3px] bg-[#16E0E8] opacity-100';
-
-const TEXT_STYLE_COLOR_ARROW_CLASS =
-  'box-border h-3 w-3 shrink-0 text-[#C8C8C8] opacity-100';
-
-const TEXT_STYLE_DIVIDER_CLASS =
-  'box-border h-[24.6px] w-[10.54px] shrink-0 border-r-[0.88px] border-solid border-[#E1E1E2] pr-[10.54px] opacity-100';
-
-const PARAGRAPH_TOOLS_GROUP_CLASS =
-  'absolute left-[500px] top-[21.5px] box-border flex h-[24.3px] w-[494.75px] items-center gap-[27.78px] opacity-100';
-
-const PARAGRAPH_TOOL_BUTTON_CLASS =
-  'box-border flex h-[24px] shrink-0 items-center justify-center text-[#C8C8C8] transition-colors hover:text-white opacity-100';
-
-const PARAGRAPH_TOOL_DROPDOWN_CLASS =
-  'box-border flex h-[24px] shrink-0 items-center gap-[3px] text-[#C8C8C8] transition-colors hover:text-white opacity-100';
-
-const TOOLBAR_DIVIDER_CLASS =
-  'absolute left-[1028px] top-[21px] box-border h-[25.26px] w-[10.83px] border-r-[0.88px] border-solid border-[#E1E1E2] pr-[10.83px] opacity-100';
-
-const TOOLBAR_DIVIDER_LEFT_CLASS =
-  'absolute left-[207px] top-[21px] box-border h-[24.6px] w-[10.54px] border-r-[0.88px] border-solid border-[#E1E1E2] pr-[10.54px] opacity-100';
-
-const ATTACHMENT_GROUP_CLASS =
-  'absolute left-[1075px] top-[21px] box-border flex h-[25.26px] w-[61.35px] items-center gap-[10.83px] opacity-100';
-
-const ATTACHMENT_BUTTON_CLASS =
-  'relative box-border flex h-[25px] w-[25px] shrink-0 items-center justify-center text-[#C8C8C8] transition-colors hover:text-white opacity-100';
-
-const LINK_ICON_CLASS =
-  'absolute left-[2.07px] top-[6.35px] h-[12.63px] w-[21.05px] text-[#9B9B9B] opacity-100';
-
-const TITLE_INPUT_CLASS =
-  'ml-[41px] mt-[26px] box-border flex h-[74px] w-[646px] items-center bg-transparent text-[50px] font-normal leading-[60px] tracking-[0px] text-[#8F8F8F] outline-none opacity-100 placeholder:text-[#8F8F8F] [font-family:var(--font-outfit)]';
-
-const SUBTITLE_INPUT_CLASS =
-  'ml-[41px] box-border flex h-[42px] w-[646px] items-center bg-transparent text-[20px] font-normal leading-[60px] tracking-[0px] text-[#8F8F8F] outline-none opacity-100 placeholder:text-[#8F8F8F] [font-family:var(--font-outfit)]';
-
-const DIVIDER_CLASS =
-  'mx-10 mt-8 box-border h-0 border-t-[0.5px] border-solid border-[#454545] opacity-100';
-
-const BODY_TEXTAREA_CLASS =
-  'mt-8 box-border min-h-[360px] w-full resize-none overflow-hidden bg-transparent px-10 pb-10 text-[16px] font-normal leading-[28px] tracking-[0] text-[#DDDDDD] outline-none placeholder:text-[#8F8F8F] opacity-100 [font-family:var(--font-outfit)]';
+const TOOLBAR_DIVIDER_CLASS = 'h-6 w-px shrink-0 bg-feeds-editor-divider';
 
 function ChevronDownIcon() {
   return (
     <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" aria-hidden>
-      <path
-        d="M4 6.5 8 10.5 12 6.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M4 6.5 8 10.5 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -132,13 +22,7 @@ function ChevronDownIcon() {
 function MiniChevronDownIcon() {
   return (
     <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" aria-hidden>
-      <path
-        d="M3 4.5 6 7.5 9 4.5"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -215,7 +99,13 @@ function AlignJustifyIcon() {
 function LineSpacingIcon() {
   return (
     <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" aria-hidden>
-      <path d="M3 3.2v9.6M3 3.2 1.7 4.5M3 3.2 4.3 4.5M3 12.8 1.7 11.5M3 12.8 4.3 11.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M3 3.2v9.6M3 3.2 1.7 4.5M3 3.2 4.3 4.5M3 12.8 1.7 11.5M3 12.8 4.3 11.5"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       <path d="M7 4h7M7 8h7M7 12h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
@@ -242,7 +132,10 @@ function IncreaseIndentIcon() {
 function ClearFormatIcon() {
   return (
     <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" aria-hidden>
-      <path d="M4.2 3.2h5.2c1.7 0 2.8 1 2.8 2.6 0 1.2-.6 2.1-1.6 2.5L13 12.8H11l-2.2-4H6.2v4H4.2V3.2Zm2 1.5v3h2.2c.9 0 1.4-.5 1.4-1.5s-.5-1.5-1.4-1.5H6.2Z" fill="currentColor" />
+      <path
+        d="M4.2 3.2h5.2c1.7 0 2.8 1 2.8 2.6 0 1.2-.6 2.1-1.6 2.5L13 12.8H11l-2.2-4H6.2v4H4.2V3.2Zm2 1.5v3h2.2c.9 0 1.4-.5 1.4-1.5s-.5-1.5-1.4-1.5H6.2Z"
+        fill="currentColor"
+      />
       <path d="M2.2 13.2 13.5 2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
@@ -250,19 +143,9 @@ function ClearFormatIcon() {
 
 function LinkIcon() {
   return (
-    <svg viewBox="0 0 22 13" className={LINK_ICON_CLASS} fill="none" aria-hidden>
-      <path
-        d="M8.2 8.2a3.6 3.6 0 0 0 5.1-.1l2-2a3.6 3.6 0 1 0-5.1-5.1L9.2 2"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      <path
-        d="M13.8 4.8a3.6 3.6 0 0 0-5.1.1l-2 2a3.6 3.6 0 1 0 5.1 5.1L12.8 11"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
+    <svg viewBox="0 0 22 13" className="h-[13px] w-[22px]" fill="none" aria-hidden>
+      <path d="M8.2 8.2a3.6 3.6 0 0 0 5.1-.1l2-2a3.6 3.6 0 1 0-5.1-5.1L9.2 2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M13.8 4.8a3.6 3.6 0 0 0-5.1.1l-2 2a3.6 3.6 0 1 0 5.1 5.1L12.8 11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -272,160 +155,175 @@ function ImageIcon() {
     <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" aria-hidden>
       <rect x="3.2" y="4.2" width="17.6" height="15.6" rx="2.2" stroke="currentColor" strokeWidth="1.6" />
       <circle cx="9" cy="9.2" r="1.5" fill="currentColor" />
-      <path
-        d="M3.8 16.8 8.2 12.6l3.2 2.8 3.4-3.6 5.2 5"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M3.8 16.8 8.2 12.6l3.2 2.8 3.4-3.6 5.2 5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
 export function CreateArticlePage() {
   return (
-    <div className="relative min-h-[max(100vh,1129px)] w-full overflow-x-clip bg-dash-header-bg">
+    <div className="min-h-screen w-full bg-dash-header-bg">
       <DashboardTopBar />
 
-      <h1 className={PAGE_TITLE_CLASS}>Create Article</h1>
-      <button type="button" className={PREVIEW_BUTTON_CLASS}>
-        <span className={PREVIEW_LABEL_CLASS}>Preview</span>
-      </button>
-      <button type="button" className={PUBLISH_BUTTON_CLASS}>
-        <span className={PUBLISH_LABEL_CLASS}>Publish</span>
-      </button>
+      <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Create Article</h1>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="dash-edit-btn-gradient-border flex h-[44px] items-center justify-center rounded-[10px] px-5 font-outfit text-[16px] text-dash-view-profile-text transition-colors hover:text-white"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              className="flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn px-5 font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+            >
+              Publish
+            </button>
+          </div>
+        </header>
 
-      <section className={EDITOR_SHELL_CLASS} aria-label="Article editor">
-        <div className={TOOLBAR_CLASS}>
-          <div className={PARAGRAPH_SELECT_WRAP_CLASS}>
-            <select className={PARAGRAPH_SELECT_CLASS} defaultValue="paragraph" aria-label="Text style">
-              <option value="paragraph">Paragraph</option>
-              <option value="h1">Heading 1</option>
-              <option value="h2">Heading 2</option>
-            </select>
-            <span className={PARAGRAPH_ARROW_CLASS} aria-hidden>
-              <ChevronDownIcon />
-            </span>
-          </div>
-          <span className={TOOLBAR_DIVIDER_LEFT_CLASS} aria-hidden />
-          <div className={FONT_SELECT_WRAP_CLASS}>
-            <select className={FONT_SELECT_CLASS} defaultValue="arial" aria-label="Font">
-              <option value="arial">Arial</option>
-              <option value="outfit">Outfit</option>
-            </select>
-            <span className={FONT_ARROW_CLASS} aria-hidden>
-              <ChevronDownIcon />
-            </span>
-          </div>
-          <div className={TEXT_STYLE_GROUP_CLASS} aria-label="Text style">
-            <button type="button" className={`${TEXT_STYLE_BUTTON_CLASS} font-bold`} aria-label="Bold">
-              B
-            </button>
-            <button type="button" className={`${TEXT_STYLE_BUTTON_CLASS} italic`} aria-label="Italic">
-              I
-            </button>
-            <button type="button" className={`${TEXT_STYLE_BUTTON_CLASS} underline`} aria-label="Underline">
-              U
-            </button>
-            <button type="button" className={`${TEXT_STYLE_BUTTON_CLASS} line-through`} aria-label="Strikethrough">
-              S
-            </button>
-            <button type="button" className={TEXT_STYLE_COLOR_BUTTON_CLASS} aria-label="Text color">
-              <span className={TEXT_STYLE_COLOR_SWATCH_CLASS} />
-              <span className={TEXT_STYLE_COLOR_ARROW_CLASS} aria-hidden>
-                <MiniChevronDownIcon />
+        <section
+          aria-label="Article editor"
+          className="overflow-hidden rounded-[24px] border-[0.5px] border-feeds-editor-shell-border bg-dash-panel-bg"
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-feeds-editor-shell-border bg-dash-calendar-bg px-4 py-3">
+            <div className="relative">
+              <select className={`${SELECT_CLASS} w-[110px]`} defaultValue="paragraph" aria-label="Text style">
+                <option value="paragraph">Paragraph</option>
+                <option value="h1">Heading 1</option>
+                <option value="h2">Heading 2</option>
+              </select>
+              <span className="pointer-events-none absolute right-2 top-2 text-white">
+                <ChevronDownIcon />
               </span>
-            </button>
-            <span className={TEXT_STYLE_DIVIDER_CLASS} aria-hidden />
-          </div>
-          <div className={PARAGRAPH_TOOLS_GROUP_CLASS} aria-label="Paragraph tools">
-            <button type="button" className={PARAGRAPH_TOOL_DROPDOWN_CLASS} aria-label="Bulleted list">
-              <ListIcon />
-              <TinyCaretIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_DROPDOWN_CLASS} aria-label="Numbered list">
-              <NumberListIcon />
-              <TinyCaretIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_DROPDOWN_CLASS} aria-label="Checklist">
-              <ChecklistIcon />
-              <TinyCaretIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Align left">
-              <AlignLeftIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Align center">
-              <AlignCenterIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Align right">
-              <AlignRightIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Justify">
-              <AlignJustifyIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Line spacing">
-              <LineSpacingIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Decrease indent">
-              <DecreaseIndentIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Increase indent">
-              <IncreaseIndentIcon />
-            </button>
-            <button type="button" className={PARAGRAPH_TOOL_BUTTON_CLASS} aria-label="Clear formatting">
-              <ClearFormatIcon />
-            </button>
-          </div>
-          <span className={TOOLBAR_DIVIDER_CLASS} aria-hidden />
-          <div className={ATTACHMENT_GROUP_CLASS} aria-label="Attachments">
-            <button type="button" className={ATTACHMENT_BUTTON_CLASS} aria-label="Insert link">
-              <LinkIcon />
-            </button>
-            <button type="button" className={ATTACHMENT_BUTTON_CLASS} aria-label="Insert image">
-              <ImageIcon />
-            </button>
-          </div>
-          <div className={BUTTON_SELECT_WRAP_CLASS}>
-            <select className={BUTTON_SELECT_CLASS} defaultValue="button" aria-label="Insert button">
-              <option value="button">Button</option>
-            </select>
-            <span className={BUTTON_LABEL_CLASS} aria-hidden>
-              Button
-            </span>
-            <span className={BUTTON_ARROW_CLASS} aria-hidden>
-              <ChevronDownIcon />
-            </span>
-          </div>
-          <div className={MORE_SELECT_WRAP_CLASS}>
-            <select className={MORE_SELECT_CLASS} defaultValue="more" aria-label="More options">
-              <option value="more">More</option>
-            </select>
-            <span className={MORE_ARROW_CLASS} aria-hidden>
-              <ChevronDownIcon />
-            </span>
-          </div>
-        </div>
+            </div>
 
-        <input
-          type="text"
-          className={TITLE_INPUT_CLASS}
-          placeholder="Title of your article..."
-          aria-label="Article title"
-        />
-        <input
-          type="text"
-          className={SUBTITLE_INPUT_CLASS}
-          placeholder="Add a subtitle (optional)"
-          aria-label="Article subtitle"
-        />
-        <div className={DIVIDER_CLASS} aria-hidden />
-        <textarea
-          className={BODY_TEXTAREA_CLASS}
-          placeholder="Start writing your article...."
-          aria-label="Article body"
-        />
-      </section>
+            <span className={TOOLBAR_DIVIDER_CLASS} aria-hidden />
+
+            <div className="relative">
+              <select className={`${SELECT_CLASS} w-[85px]`} defaultValue="arial" aria-label="Font">
+                <option value="arial">Arial</option>
+                <option value="outfit">Outfit</option>
+              </select>
+              <span className="pointer-events-none absolute right-2 top-2 text-white">
+                <ChevronDownIcon />
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3.5" aria-label="Text style">
+              <button type="button" className={`${TOOL_BUTTON_CLASS} scale-110 font-bold`} aria-label="Bold">
+                B
+              </button>
+              <button type="button" className={`${TOOL_BUTTON_CLASS} scale-110 italic`} aria-label="Italic">
+                I
+              </button>
+              <button type="button" className={`${TOOL_BUTTON_CLASS} scale-110 underline`} aria-label="Underline">
+                U
+              </button>
+              <button type="button" className={`${TOOL_BUTTON_CLASS} scale-110 line-through`} aria-label="Strikethrough">
+                S
+              </button>
+              <button type="button" className="flex h-6 shrink-0 items-center gap-1 text-feeds-editor-icon" aria-label="Text color">
+                <span className="h-3.5 w-3.5 shrink-0 rounded-[3px] bg-feeds-editor-swatch" />
+                <MiniChevronDownIcon />
+              </button>
+            </div>
+
+            <span className={TOOLBAR_DIVIDER_CLASS} aria-hidden />
+
+            <div className="flex flex-wrap items-center gap-5" aria-label="Paragraph tools">
+              <button type="button" className={TOOL_DROPDOWN_CLASS} aria-label="Bulleted list">
+                <ListIcon />
+                <TinyCaretIcon />
+              </button>
+              <button type="button" className={TOOL_DROPDOWN_CLASS} aria-label="Numbered list">
+                <NumberListIcon />
+                <TinyCaretIcon />
+              </button>
+              <button type="button" className={TOOL_DROPDOWN_CLASS} aria-label="Checklist">
+                <ChecklistIcon />
+                <TinyCaretIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Align left">
+                <AlignLeftIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Align center">
+                <AlignCenterIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Align right">
+                <AlignRightIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Justify">
+                <AlignJustifyIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Line spacing">
+                <LineSpacingIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Decrease indent">
+                <DecreaseIndentIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Increase indent">
+                <IncreaseIndentIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Clear formatting">
+                <ClearFormatIcon />
+              </button>
+            </div>
+
+            <span className={TOOLBAR_DIVIDER_CLASS} aria-hidden />
+
+            <div className="flex items-center gap-3" aria-label="Attachments">
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Insert link">
+                <LinkIcon />
+              </button>
+              <button type="button" className={TOOL_BUTTON_CLASS} aria-label="Insert image">
+                <ImageIcon />
+              </button>
+            </div>
+
+            <div className="relative ml-auto">
+              <select className={`${SELECT_CLASS} w-[90px]`} defaultValue="button" aria-label="Insert button">
+                <option value="button">Button</option>
+              </select>
+              <span className="pointer-events-none absolute right-2 top-2 text-white">
+                <ChevronDownIcon />
+              </span>
+            </div>
+
+            <div className="relative">
+              <select className={`${SELECT_CLASS} w-[70px]`} defaultValue="more" aria-label="More options">
+                <option value="more">More</option>
+              </select>
+              <span className="pointer-events-none absolute right-2 top-2 text-white">
+                <ChevronDownIcon />
+              </span>
+            </div>
+          </div>
+
+          <div className="px-6 py-8 sm:px-10">
+            <input
+              type="text"
+              className="w-full bg-transparent font-outfit text-3xl text-feeds-editor-placeholder outline-none placeholder:text-feeds-editor-placeholder sm:text-[42px]"
+              placeholder="Title of your article..."
+              aria-label="Article title"
+            />
+            <input
+              type="text"
+              className="mt-2 w-full bg-transparent font-outfit text-lg text-feeds-editor-placeholder outline-none placeholder:text-feeds-editor-placeholder"
+              placeholder="Add a subtitle (optional)"
+              aria-label="Article subtitle"
+            />
+            <div className="mt-8 border-t border-feeds-divider" />
+            <textarea
+              className="mt-8 min-h-[360px] w-full resize-none bg-transparent font-outfit text-[16px] leading-relaxed text-auth-text outline-none placeholder:text-feeds-editor-placeholder"
+              placeholder="Start writing your article...."
+              aria-label="Article body"
+            />
+          </div>
+        </section>
+      </main>
     </div>
   );
 }

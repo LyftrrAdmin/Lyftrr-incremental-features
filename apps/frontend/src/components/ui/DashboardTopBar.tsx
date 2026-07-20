@@ -14,19 +14,31 @@ const NAV_LINKS = [
   { label: 'Sessions', href: '/sessions-upcoming' },
 ] as const;
 
+/**
+ * Settings-family routes (settings-*, refer-and-earn, invite-friends) are their own
+ * section reached via the avatar/account menu, not from this main nav — so none of
+ * these tabs should show as active while on one of them, rather than falsely lighting
+ * up "Dashboard".
+ */
+const SETTINGS_FAMILY_PREFIXES = [
+  '/settings-notifications-settings',
+  '/settings-profile',
+  '/settings-subscription',
+  '/settings-payment-methods',
+  '/settings-support',
+  '/refer-and-earn',
+  '/invite-friends',
+] as const;
+
+function isSettingsFamilyRoute(pathname: string) {
+  return SETTINGS_FAMILY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 function navIsActive(pathname: string, href: string) {
   if (href.includes('#')) return false;
+  if (isSettingsFamilyRoute(pathname)) return false;
   if (href === '/dashboardsubscriptionuser') {
-    return (
-      pathname === '/dashboardsubscriptionuser' ||
-      pathname.startsWith('/settings-notifications-settings') ||
-      pathname.startsWith('/settings-profile') ||
-      pathname.startsWith('/settings-subscription') ||
-      pathname.startsWith('/settings-payment-methods') ||
-      pathname.startsWith('/settings-support') ||
-      pathname.startsWith('/refer-and-earn') ||
-      pathname.startsWith('/invite-friends')
-    );
+    return pathname === '/dashboardsubscriptionuser';
   }
   if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');

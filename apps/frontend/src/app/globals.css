@@ -204,6 +204,28 @@
 
   /* Settings — invite friends (share buttons) */
   --color-dash-share-btn-text: #ABBED1;
+
+  /* Feeds (feeds-all/articles/post, feeds-details) */
+  --color-feeds-header-band-bg: #171B22;
+  --color-feeds-grid-dark:      #131A22;
+  --color-feeds-grid-light:     #0C1219;
+  --color-feeds-like-count:     #D5D5D5;
+  --color-feeds-meta-text:      #898585;
+  --color-feeds-divider:        #454545;
+  --color-feeds-comment-border: #2A2A2A;
+  --color-feeds-comment-placeholder: #535B59;
+
+  /* Feeds — composer (create-post / create-article) */
+  --color-feeds-tool-text: #A9A9A9;
+  --color-feeds-editor-border: #656363;
+
+  /* Feeds — create-article rich text editor */
+  --color-feeds-editor-shell-border: #474747;
+  --color-feeds-editor-select-bg:    #2B3440;
+  --color-feeds-editor-icon:         #C8C8C8;
+  --color-feeds-editor-divider:      #E1E1E2;
+  --color-feeds-editor-placeholder:  #8F8F8F;
+  --color-feeds-editor-swatch:       #16E0E8;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
