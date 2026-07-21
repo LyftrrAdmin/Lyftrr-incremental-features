@@ -1,0 +1,91 @@
+# Lyftrr Production Architecture on GCP
+
+> **Status:** Draft — pending management approval
+> **GCP project:** `lyftrr-492808` · **Region:** `asia-south1` (Mumbai) · **Compute:** Cloud Run
+> **Budget posture:** lean startup — est. **$220–300/mo** excluding Vertex AI inference usage
+> A manager-friendly PDF version of this document lives at [`docs/Lyftrr-Production-Architecture-GCP.pdf`](./Lyftrr-Production-Architecture-GCP.pdf).
+
+## Context
+
+Dev currently runs on a single VPS via docker-compose (Caddy + Cloudflare, deployed over SSH from GitHub Actions on `develop`). GCP is already the provider for Cloud SQL (dev), Vertex AI, and GCS. Production moves fully to GCP: the three existing Docker images (Next.js frontend, Express backend, FastAPI AI service) deploy to Cloud Run, with managed Postgres/Redis and a hardened network/secrets posture. The `develop` → VPS pipeline is unchanged and remains the staging environment.
+
+## Production service map
+
+All images in Artifact Registry `asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr/{frontend,backend,ai}`.
+
+| GCP Service | Purpose | Config |
+|---|---|---|
+| Cloud Run `lyftrr-frontend` | Next.js app → `app.lyftrr.ai` | 1 CPU / 512Mi, min 1 / max 3, request-billed |
+| Cloud Run `lyftrr-api` | Express API → `api.lyftrr.ai` (webhooks, SSE, bull-board) | 1 CPU / 1Gi, min 1 / max 5, `--timeout=3600` (SSE) |
+| Cloud Run `lyftrr-worker` | BullMQ workers (trajectory, escrow-release), same backend image, new `worker-main.js` entrypoint | 1 CPU / 512Mi, min=max=1, **instance-based billing (CPU always on)**, internal ingress |
+| Cloud Run `lyftrr-ai` | FastAPI AI service | 1 CPU / 2Gi, min 0 / max 3, **ingress=internal** (backend reaches it via VPC; no public `ai.lyftrr.ai`) |
+| Cloud Run `lyftrr-ai-celery` | Celery RAG worker, same AI image | 1 CPU / 1Gi, min=max=1, instance-based billing, internal |
+| Cloud Run Jobs `lyftrr-migrate`, `lyftrr-ai-migrate` | Drizzle + SQL migrations, run from CI **before** deploys (no more boot-time migrations) | backend / AI images |
+| Cloud Run Job `lyftrr-plan-selections-cleanup` + **Cloud Scheduler** `0 2 * * *` UTC | replaces the in-process setTimeout nightly cron | backend image |
+| **Cloud SQL** `lyftrr-prod-pg` | Postgres 16 + pgvector, zonal, db-custom-1-3840, 20GB SSD, **private IP only** (new instance — don't reuse the public-IP dev one) | `DATABASE_URL=postgresql://lyftrr_app:…@10.x.x.x:5432/lyftrr` — works with existing `pg.Pool`, no code change |
+| **Memorystore Redis** `lyftrr-redis` | Basic 1GB, AUTH on, **TLS off** (code's redis parser drops TLS), shared by BullMQ (`bull:` prefix, db 0) + Celery (kombu keys, db 0/1) — verified no key collision | private network only |
+| **VPC + Direct VPC egress** | Private path to Cloud SQL/Redis from api/worker/ai/celery. Direct VPC egress, **not** a Serverless VPC connector (saves ~$15+/mo, GA, lower latency) | `lyftrr-vpc` + Private Service Access peering |
+| **Global External HTTPS LB** | Serverless NEGs for `app.` and `api.lyftrr.ai`, Google-managed certs, stable IP for webhooks. Backend-service timeout 3600s for SSE. Caddy retired; Cloudflare stays as DNS (proxied Full-strict OK) | ~$18–30/mo, the one non-lean line item |
+| **Secret Manager** | Clerk, Razorpay/X, 100ms, LinkedIn, internal API key, DB/Redis URLs, bull-board password → `--set-secrets`. Drop `GOOGLE_APPLICATION_CREDENTIALS` — ADC via attached SA | per-service SAs, least privilege |
+| **Artifact Registry, Cloud Logging/Monitoring, Error Reporting** | Pino JSON parses natively; uptime checks on `/health`; alerts: 5xx ratio, SQL/Redis memory, `trajectory.job.failed` | |
+
+**Unchanged:** Clerk, Razorpay, 100ms, GCS uploads bucket, Vertex AI (us-central1), the `develop` → VPS pipeline (stays as staging).
+
+## Infrastructure as Code — Terraform
+
+Foundational infra is provisioned with **Terraform** in a new `infra/terraform/` directory (state in a GCS bucket, `prod` workspace):
+
+- VPC + subnet + Private Service Access peering, Cloud SQL, Memorystore, Artifact Registry, GCS IAM, service accounts + role bindings, Workload Identity Federation pool/provider, Secret Manager secret containers (values set out-of-band, never in code/state), load balancer + NEGs + managed certs, Cloud Scheduler.
+- Cloud Run services defined in Terraform with `lifecycle { ignore_changes = [template[0].containers[0].image] }` so CI-driven image deploys don't fight Terraform.
+- Per-deploy actions (image build/push, `gcloud run deploy`, migration job execution) stay in GitHub Actions — Terraform is not run on app deploys.
+
+Division of labor: **Terraform = what exists** (run occasionally, via PR review), **GitHub Actions = what version is running** (runs on every merge to `main`).
+
+## CI/CD
+
+New `.github/workflows/deploy-prod.yml` on push to `main`:
+
+Workload Identity Federation (no SA keys) → Nx build/lint → docker build affected apps → push `:$GITHUB_SHA` → execute migrate jobs `--wait` → `gcloud run deploy`. `NEXT_PUBLIC_*` prod values passed as build args. Promotion = merge `develop` → `main`.
+
+## Required code changes (pre-req, small — ~2–3 days)
+
+1. `WORKERS_ENABLED` env gate in `apps/backend/src/index.ts` — workers currently start unconditionally.
+2. New `apps/backend/src/worker-main.ts` — starts BullMQ workers + minimal `/health` HTTP listener on `PORT`, graceful `worker.close()` on SIGTERM; second CMD path in backend Dockerfile.
+3. Migration split — new `apps/backend/src/migrate.ts` (migrate + ensureAuditTrigger); gate boot migration behind `RUN_MIGRATIONS_ON_BOOT=false`. AI already supports `SKIP_DB_MIGRATIONS=1` — no code change.
+4. Cleanup-job entrypoint `apps/backend/src/jobs/plan-selections-cleanup.ts` (calls the already-exported `runPlanSelectionsCleanup`); remove `schedulePlanSelectionsCleanup()` from index.ts.
+5. `app.set('trust proxy', 1)` + rekey `apps/backend/src/middleware/rate-limit.ts` on `req.ip` and swap `RateLimiterMemory` → `RateLimiterRedis` (per-instance limits break under autoscaling; raw `x-forwarded-for` is spoofable behind the LB).
+6. AI Dockerfile: uvicorn port hardcoded 8000 → set Cloud Run `--port=8000` (zero-code option) or honor `$PORT`.
+
+## Cutover sequence (VPS → Cloud Run)
+
+1. Provision with Terraform: VPC + PSA, Cloud SQL prod, Memorystore, Artifact Registry, secrets, SAs, WIF.
+2. Land code changes; build/push images; run migrate jobs; seed catalogs.
+3. Deploy all services + jobs; smoke-test on `*.run.app` URLs.
+4. Stand up LB + Google-managed certs for `app.`/`api.lyftrr.ai`.
+5. Maintenance window: `pg_dump` VPS Postgres → restore into `lyftrr-prod-pg`.
+6. DNS cutover in Cloudflare (low TTL); `dev-*` stays on VPS.
+7. Immediately update webhook URLs: Clerk, Razorpay, RazorpayX, 100ms dashboards → `https://api.lyftrr.ai/api/webhooks/…`; LinkedIn redirect URI; Clerk allowed origins.
+8. Watch webhooks/SSE 48h; keep VPS as DNS-revert rollback for a week, then decommission its production role.
+
+## Estimated monthly cost (lean)
+
+≈ **$220–300/mo** excluding Vertex AI usage: Cloud SQL ~$60, Redis ~$38, LB ~$25, the two always-on workers ~$90 (biggest lever — worker can drop to 0.5 vCPU), API/frontend/AI ~$25–45, misc ~$10.
+
+Upgrading later to HA Postgres + a second Redis instance adds roughly $250–450/mo — deferred until traffic justifies it.
+
+## Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Zonal (non-HA) database — zone outage causes downtime | Accepted for lean phase; automated backups + PITR; HA is a one-flag upgrade later |
+| Redis Basic has no persistence — in-flight queue jobs lost on failure | Jobs re-derivable from DB state; document a re-enqueue runbook |
+| SSE streams capped at 60 min by Cloud Run | Frontend auto-reconnects; job state lives in Redis so streams resume |
+| Webhook misconfiguration during cutover | Scripted checklist right after DNS cutover; verified in test mode first |
+| Cost overrun | GCP Billing budget alerts at 80%/100%; max-instance caps on every service |
+
+## Verification (post-deploy smoke tests)
+
+- `/health` on api + AI via `run.app`; frontend loads; trajectory generation end-to-end (SSE stream survives >5 min).
+- Book/pay a test session (Razorpay test mode) and confirm webhook delivery in Cloud Logging; escrow-release job processes in `lyftrr-worker` logs; bull-board reachable behind basic auth.
+- Cloud Scheduler manual-trigger the cleanup job once and check logs.
+- Confirm `SELECT 1` works on Memorystore (Celery result db) before wiring env.
