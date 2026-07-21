@@ -218,6 +218,13 @@
       "when": 1782000000000,
       "tag": "0028_session_reliability_and_reputation",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1782100000000,
+      "tag": "0016_profile_role_resolution",
+      "breakpoints": true
     }
   ]
 }
