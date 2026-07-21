@@ -13,6 +13,7 @@ from ..observability import emit_json
 from .activity_tagging import tag_activities_with_skills
 from .cache import get_cached_derivation, set_cached_derivation
 from .milestone_skills import derive_milestone_skills
+from .personalize import personalize_tagged_activities
 from .schemas import MilestoneDerivation
 from .taxonomy import format_stage_skills
 
@@ -183,8 +184,14 @@ async def enrich_milestones_payload(
     *,
     catalog_trajectory_id: str,
     catalog_doc: dict[str, Any],
+    skill_proficiency: dict[str, int] | None = None,
+    gap_skill_keys: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Attach derived skills and tagged activities to each milestone in a payload."""
+    """Attach derived skills and tagged activities to each milestone in a payload.
+
+    When ``skill_proficiency`` / ``gap_skill_keys`` are provided, tagged activities
+    are gated and ordered against the readiness gap (cleared skills deprioritized).
+    """
     settings = get_settings()
     if not settings.trajectory_derivation_enabled:
         return payload
@@ -193,6 +200,13 @@ async def enrich_milestones_payload(
     stages = out.get("stages")
     if not isinstance(stages, list):
         return out
+
+    details = out.get("detailsCache") if isinstance(out.get("detailsCache"), dict) else {}
+    gaps = gap_skill_keys
+    if gaps is None and isinstance(details, dict):
+        raw_gaps = details.get("coreGapSkillKeys") or []
+        if isinstance(raw_gaps, list):
+            gaps = [str(k) for k in raw_gaps if k]
 
     tid = catalog_trajectory_id.strip()
     for stage in stages:
@@ -228,6 +242,11 @@ async def enrich_milestones_payload(
                 catalog_stage=stage_context,
             )
             _apply_derivation_to_milestone(milestone, derivation)
+            personalize_tagged_activities(
+                milestone,
+                skill_proficiency=skill_proficiency,
+                gap_skill_keys=gaps,
+            )
 
     emit_json(
         log,
@@ -235,5 +254,6 @@ async def enrich_milestones_payload(
         "derivation.payload.enriched",
         trajectory_id=tid,
         stage_count=len(stages),
+        personalized=bool(skill_proficiency or gaps),
     )
     return out

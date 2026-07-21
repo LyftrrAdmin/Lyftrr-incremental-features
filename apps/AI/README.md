@@ -486,6 +486,14 @@ Request/response bodies use **camelCase** field names (`skillKey`, `domainTrack`
 | `BARS_ANCHOR_CACHE_TTL_SECONDS` | Redis TTL for cached anchor ladders (default 30 days) |
 | `BARS_TAXONOMY_VERSION` | Cache key version prefix (default `v1`) |
 | `TRAJECTORY_GROUNDED_SALARY_ENABLED` | Catalog LLM fallback uses web search for salary tiers (**default: `true`**) |
+| `LLM_MAX_SCHEMA_REFLECT` | Extra regenerations after schema validation failure before hard fallback (default `2`) |
+| `LLM_TRACING_ENABLED` | Enable Langfuse (+ Vertex OTEL when `LLM_CHAT_PROVIDER=vertex`) — default `false` |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_BASE_URL` | Langfuse project credentials when tracing is enabled |
+
+**LLM schema reflection + observability**
+
+- `app/services/llm_schema_reflect.py` — shared validate → rule-based error feedback → regenerate helper (same pattern as BARS `anchor_generator`). Call sites (focus / change summary / drift) should use this before deterministic/catalog fallback.
+- `app/llm/tracing.py` — wraps `get_chat_provider()` with Langfuse generations when tracing is enabled; bootstraps Google GenAI OpenInference instrumentation for Vertex at app startup.
 
 **Scripts**
 
@@ -547,27 +555,31 @@ Look for `milestones[].skillsToDevelop`, `taggedActivities`, and `derivationStat
 | `detailsCachePatch` | scoped-recalc response |
 | `driftContext`, `sinceGeneratedAt`, `sessionsSinceLastRun`, `milestonesCompleted`, `skillsAcquired`, `stageDeltas`, `trajectoryProgressPct` | drift-regen |
 
-**Focus action curation** (generate-milestones, refine, curate-focus, scoped-recalc, drift-regen)
+**Focus action curation** (generate-milestones, refine, curate-focus, scoped-recalc, drift-regen) — LYFTR-47
 
-`detailsCache.thisWeekActions` is always **exactly 3** items: `{ action, stageName, stageNumber }` (action text max **200** chars).
+`detailsCache.thisWeekActions` and `thisMonthActions` are always **exactly 3** identical items: `{ action, stageName, stageNumber }` (action text max **200** chars). Responses also include `focusSource`: `llm` | `deterministic_fallback`.
 
-Ranking is deterministic (no LLM on the default path):
+Path (LLM-first when chat provider is not `mock`):
 
-1. Collect candidates from **open** milestones (`status` not `done` / `completed`).
-2. Prefer `recommendedActions[0]`, else milestone `name`.
-3. Score by stage proximity to `pace.currentStageNumber`, `in_progress` > `not_started`, and whether the user is behind/ahead of `pace.trajectoryProgressPct`.
-4. Dedupe by action text; fill remaining slots with safe stage-aware fallbacks.
+1. Build top-12 open-milestone candidates (deterministic scorer: stage proximity, in-progress, pace / sessions / est completion).
+2. LLM picks/rewrites exactly 3 via `complete_with_schema_reflection` (candidate-id constrained).
+3. On reflect exhaustion / provider unavailable → deterministic ranker.
+4. Dual-write week + month actions.
 
-Pass milestone `status` on `stages[].milestones[]` when the Node worker has progress data.
+Pass milestone `status` on `stages[].milestones[]` when the Node worker has progress data. Omit `pace.currentStageNumber` to let AI infer the active stage from open milestones.
+
+**What Changed** (`changeSummary` on refine + drift-regen)
+
+AI-owned grounded summary: structural fact extract → LLM phrase → drop bullets whose `factIds` are missing → template fallback after reflection. Empty `changeSummary` only when `significant=false` (no structural delta). Backend persist of these lines is a follow-up.
 
 **Structured errors** (scoped-recalc, drift-regen)
 
-Fatal errors return **422** (or **404** for missing catalog). Transient LLM/provider failures return **503** with `retryable: true`.
+Fatal errors return **422** (or **404** for missing catalog). Transient LLM/provider failures return **503** with `retryable: true`. Overnight drift callers: treat **catalog fallback as success**; retry only on `503 LLM_UNAVAILABLE`.
 
 | `errorCode` | HTTP | `retryable` | When |
 |-------------|------|-------------|------|
 | `INVALID_SCOPE` | 422 | false | scoped-recalc: no stage matched `scope` |
-| `TRAJECTORY_EMPTY` | 422 | false | scoped-recalc: `currentTrajectory.stages` missing/empty |
+| `TRAJECTORY_EMPTY` | 422 | false | scoped-recalc / drift-regen: `currentTrajectory.stages` missing/empty |
 | `INVALID_CATALOG_ID` | 422 | false | drift-regen: empty `catalogTrajectoryId` |
 | `CATALOG_NOT_FOUND` | 404 | false | drift-regen: unknown catalog id |
 | `LLM_UNAVAILABLE` | 503 | true | LLM timeout/rate-limit after retries |
@@ -857,7 +869,7 @@ curl -s -X POST "$BASE/internal/trajectory/refine" \
 
 ## `POST /internal/trajectory/curate-focus`
 
-Return exactly **3** ranked focus actions for the current trajectory state **without** regenerating milestones. Use when the Node worker needs to refresh focus actions after progress events without calling generate-milestones or refine.
+Return exactly **3** ranked monthly focus actions (dual-written as week + month) for the current trajectory state **without** regenerating milestones. LLM-first with deterministic fallback.
 
 **Request body**
 
@@ -872,10 +884,10 @@ Return exactly **3** ranked focus actions for the current trajectory state **wit
 
 | Field | Type | Default | Notes |
 |-------|------|---------|--------|
-| `currentStageNumber` | int | `1` | Stage the user is working in |
+| `currentStageNumber` | int \| null | null | Override; when omitted, inferred from open milestones |
 | `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
-| `sessionsCount` | int | `0` | Completed sessions (logged; ranking uses progress %) |
-| `estCompletionMonths` | int \| null | null | Optional ETA hint |
+| `sessionsCount` | int | `0` | Engagement boost for current-stage candidates |
+| `estCompletionMonths` | int \| null | null | Urgency boost when ≤ 6 months |
 
 **200 — response body**
 
@@ -885,11 +897,17 @@ Return exactly **3** ranked focus actions for the current trajectory state **wit
     { "action": "Finish stakeholder review", "stageName": "Foundation", "stageNumber": 1 },
     { "action": "Draft growth plan", "stageName": "Growth", "stageNumber": 2 },
     { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Foundation", "stageNumber": 1 }
-  ]
+  ],
+  "thisMonthActions": [
+    { "action": "Finish stakeholder review", "stageName": "Foundation", "stageNumber": 1 },
+    { "action": "Draft growth plan", "stageName": "Growth", "stageNumber": 2 },
+    { "action": "Discuss next steps toward Staff Engineer with your manager", "stageName": "Foundation", "stageNumber": 1 }
+  ],
+  "focusSource": "deterministic_fallback"
 }
 ```
 
-**`thisWeekActions[]`** — always length **3**; see **Focus action curation** above.
+**`thisWeekActions[]` / `thisMonthActions[]`** — always length **3**, identical during transition; see **Focus action curation** above.
 
 **422** — invalid body (e.g. malformed `pace` values).
 
@@ -1040,7 +1058,7 @@ curl -s -X POST "$BASE/internal/trajectory/scoped-recalc" \
 
 ## `POST /internal/trajectory/drift-regen`
 
-Regenerate a **full milestones payload** using drift metadata since the last run (Type 3). Response shape matches **generate-milestones**. Backend owns merging milestone/skill **status** after regen; pass `status` on `currentTrajectory` so AI can preserve names for completed items.
+Regenerate a **full milestones payload** using drift metadata since the last run (Type 3). Response includes stages/detailsCache plus AI-owned `changeSummary` / `significant`. Empty `currentTrajectory.stages` → **422 `TRAJECTORY_EMPTY`**. Overnight callers: catalog fallback is success; retry only `503`.
 
 **Request body**
 
@@ -1049,7 +1067,7 @@ Regenerate a **full milestones payload** using drift metadata since the last run
 | `catalogTrajectoryId` | string | yes | Catalog trajectory primary key |
 | `profile` | object | yes | Same **`ProfileSnapshot`** |
 | `driftContext` | object | yes | Delta since last generation/regen |
-| `currentTrajectory` | object | yes | Current roadmap snapshot (`stages`, `detailsCache`) |
+| `currentTrajectory` | object | yes | Current roadmap snapshot (`stages` required non-empty, `detailsCache`) |
 
 **`driftContext`**
 
@@ -1061,6 +1079,7 @@ Regenerate a **full milestones payload** using drift metadata since the last run
 | `skillsAcquired` | string[] | `[]` | Skills marked acquired since last run |
 | `stageDeltas` | array | `[]` | Per-stage delta objects (see below) |
 | `trajectoryProgressPct` | float | `0` | Overall progress 0–100 |
+| `currentStageNumber` | int \| null | null | Optional override for focus stage inference |
 
 **`stageDeltas[]`**
 
@@ -1112,17 +1131,33 @@ Same shape as **generate-milestones**:
       { "action": "Schedule deep work block", "stageName": "Foundation", "stageNumber": 1 },
       { "action": "Document learnings", "stageName": "Foundation", "stageNumber": 1 },
       { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
-    ]
-  }
+    ],
+    "thisMonthActions": [
+      { "action": "Schedule deep work block", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Document learnings", "stageName": "Foundation", "stageNumber": 1 },
+      { "action": "Review progress on Foundation", "stageName": "Foundation", "stageNumber": 1 }
+    ],
+    "focusSource": "llm"
+  },
+  "changeSummary": [
+    {
+      "line": "New skill gap added: aws",
+      "rationale": "Derived from structural trajectory diff",
+      "category": "skill_gap",
+      "factIds": ["skill_gap:aws"]
+    }
+  ],
+  "significant": true
 }
 ```
 
 **Fallback policy**
 
-1. Try LLM drift-aware regen when chat provider is configured (`llm_chat_provider` not `mock`).
-2. On LLM failure, malformed JSON, or mock provider → catalog **`generate-milestones`** mapping for `catalogTrajectoryId`.
-3. Merge `status` / `_prevStatus` from `currentTrajectory` onto matching milestone names.
-4. Always re-curate exactly **3** `thisWeekActions` before returning.
+1. Schema-reflect LLM drift regen (normalize/enrich) when chat provider is configured.
+2. On reflect exhaustion / malformed JSON / mock provider → catalog mapping for `catalogTrajectoryId` (**success**).
+3. Merge `status` / `_prevStatus` from `currentTrajectory`; preserve `skillGaps`/`yearByYear` when LLM omits them.
+4. Re-curate focus (LLM-first) + attach grounded `changeSummary`.
+5. Done logs: `used_llm`, `fallback_reason`, `current_stage_inferred`, `stage_count`, `change_summary_count`, `reflect_attempts`.
 
 **404 / 422 / 503** — structured error envelope (see **Structured errors** above).
 

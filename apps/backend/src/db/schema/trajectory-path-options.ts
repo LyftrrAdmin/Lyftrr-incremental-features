@@ -37,6 +37,9 @@ export const trajectoryPathOptions = pgTable('trajectory_path_options', {
   /** AI catalog row id when paths came from retrieval service. */
   catalog_trajectory_id: text('catalog_trajectory_id'),
 
+  start_level_id: text('start_level_id'),
+  target_level_id: text('target_level_id'),
+
   created_at: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

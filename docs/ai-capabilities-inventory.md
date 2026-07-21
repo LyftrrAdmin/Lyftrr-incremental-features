@@ -151,9 +151,9 @@ These routes require header `X-Internal-Api-Key` matching `LYFTRR_INTERNAL_API_K
 | `POST` | `/internal/trajectory/generate-paths` | 3–4 path comparison cards | **Yes** |
 | `POST` | `/internal/trajectory/generate-milestones` | Stages, milestones, skills, details cache | **Yes** |
 | `POST` | `/internal/trajectory/refine` | In-place trajectory refinement | **Yes** |
-| `POST` | `/internal/trajectory/curate-focus` | Exactly 3 “This Week” focus actions | **No** — implemented, not called |
-| `POST` | `/internal/trajectory/scoped-recalc` | Single-stage recalc after events | **No** — deferred to PI 3 |
-| `POST` | `/internal/trajectory/drift-regen` | Full regen with drift metadata | **No** — deferred to PI 3 |
+| `POST` | `/internal/trajectory/curate-focus` | Exactly 3 monthly focus actions (LLM-first + dual-write week/month) | **Yes** — job processor `refreshThisWeekActions` |
+| `POST` | `/internal/trajectory/scoped-recalc` | Single-stage recalc after events | **Yes** — milestone status updates |
+| `POST` | `/internal/trajectory/drift-regen` | Full regen + `changeSummary` (batch-safe) | **No** — AI ready; overnight job still follow-up |
 
 **Router:** `apps/AI/app/routers/internal_trajectory.py`
 
@@ -437,8 +437,8 @@ Extracts: current role, skills, experience summary, industry hints → pre-fills
 | Personalized roadmap | Stages, milestones, skills after path select | **Live** (stub on AI miss) | `trajectory_milestone_fallback.py` |
 | Trajectory refinement | Reorder stages, set priorities, free text | **Live** | `trajectory_refinement.py`, `refine/page.tsx` |
 | Plan gating | Discover sees shells + upgrade CTA | **Live** | `trajectory.service.ts` |
-| This Week actions | 3 ranked actions on Rise | **Live** | `trajectory_focus_curation.py` |
-| Trajectory update banner | “What changed?” after significant refine | **Live (partial)** | `trajectory-change.ts` |
+| This Week / Month actions | 3 ranked actions (LLM-first, dual-write) | **Live (AI)** — FE still reads week | `trajectory_focus_llm.py`, `trajectory_focus_curation.py` |
+| Trajectory update banner | “What changed?” after significant refine | **Partial** — AI returns grounded `changeSummary`; persist/SSE follow-up | `trajectory_change_summary.py`, `trajectory-change.ts` |
 | Resume auto-fill | Role, skills from PDF/DOCX upload | **Live** | `resume-parser.service.ts` |
 | Catalog search / RAG | API-only career Q&A | **Live** (needs real LLM) | `rag_execute.py` |
 | Pulse insights | Proactive home-page AI cards | **Spec only** | — |
@@ -629,10 +629,10 @@ Profiles: `ai-db` (Postgres), `ai` (FastAPI + Celery worker). Web apps behind `-
 
 | Priority | Gap | Impact |
 |----------|-----|--------|
-| P1 | Wire `curate-focus` explicitly from backend if milestone events should refresh This Week | Rise actions may stale until refine |
+| P1 | Persist AI `changeSummary` / `significant` from refine+drift; expose `thisMonthActions` on roadmap API | Adaptive “What Changed” + monthly focus |
 | P1 | Implement Pulse stack (table, service, Pub/Sub, Home UI) | Core “AI enhances” differentiation missing |
 | P2 | Implement 8-signal matching + Connect UI | Session discovery quality |
-| P2 | Implement scoped-recalc / drift-regen wiring (PI 3) | Adaptive roadmap |
+| P2 | Overnight BullMQ drift job calling `drift-regen` (AI contract ready) | Adaptive Type 3 |
 | P3 | Align spec docs: trajectory AI lives in `apps/AI`, not Node Vertex | Onboarding new engineers |
 | P3 | Uncomment skill progress UI on Rise | Feature completeness |
 

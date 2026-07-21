@@ -105,6 +105,17 @@ export function skillStatusMapFromSnapshot(
   return m;
 }
 
+export type AiTaggedActivity = {
+  action: string;
+  skillKey: string;
+  needsReview?: boolean;
+};
+
+export type AiSkillToDevelop = {
+  skillKey: string;
+  proficiencyTarget?: 'entry' | 'intermediate' | 'advanced' | string;
+};
+
 export type AiMilestoneRow = {
   sortOrder: number;
   name: string;
@@ -112,6 +123,8 @@ export type AiMilestoneRow = {
   rationale: string;
   recommendedActions: string[];
   careerValueInr: number;
+  taggedActivities?: AiTaggedActivity[];
+  skillsToDevelop?: AiSkillToDevelop[];
 };
 
 export type AiStageRow = {

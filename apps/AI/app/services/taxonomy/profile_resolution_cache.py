@@ -1,0 +1,131 @@
+"""Profile role resolution cache — match Node input hash and hydrate cached levels."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Mapping, Optional
+
+from .loader import get_level_by_id
+from .role_resolution import resolve_profile_roles
+from .types import LevelRecord, ResolvedLevel, ResolvedRoles
+
+
+def compute_profile_input_hash(
+    *,
+    current_role: str,
+    target_role: str,
+    skill_keys: list[str],
+    years_experience: int | None,
+    resolve_target: bool,
+    industry: str = "",
+    professional_function: str = "",
+) -> str:
+    """Mirror Node ``computeRoleResolutionInputHash`` for cache validation."""
+    payload = {
+        "currentRole": (current_role or "").strip().lower(),
+        "targetRole": (target_role or "").strip().lower(),
+        "skillKeys": sorted(skill_keys),
+        "skillProficiency": {},
+        "yearsExperience": years_experience,
+        "resolveTarget": resolve_target,
+        "industry": (industry or "").strip().lower(),
+        "professionalFunction": (professional_function or "").strip().lower(),
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _hydrate_from_level_id(level_id: str) -> LevelRecord | None:
+    return get_level_by_id(level_id)
+
+
+def resolve_roles_for_cached_profile(
+    profile: Mapping[str, Any],
+    *,
+    skill_keys: tuple[str, ...],
+    years_experience: int | None,
+    resolve_target: bool = True,
+) -> ResolvedRoles | None:
+    """Return hydrated roles when cached level IDs match the input hash."""
+    cached_current = profile.get("resolved_current_level_id")
+    cached_target = profile.get("resolved_target_level_id")
+    cached_hash = profile.get("role_resolution_input_hash")
+    if not cached_hash or not cached_current:
+        return None
+
+    current_role = str(profile.get("current_role") or "")
+    target_role = str(profile.get("target_role") or "")
+    industry = str(profile.get("industry") or "")
+    prof_fn = str(profile.get("professional_function") or profile.get("function") or "")
+
+    expected_hash = compute_profile_input_hash(
+        current_role=current_role,
+        target_role=target_role,
+        skill_keys=list(skill_keys),
+        years_experience=years_experience,
+        resolve_target=resolve_target,
+        industry=industry,
+        professional_function=prof_fn,
+    )
+    if expected_hash != cached_hash:
+        return None
+
+    start_lv = _hydrate_from_level_id(str(cached_current))
+    if start_lv is None:
+        return None
+
+    target_lv: LevelRecord | None = None
+    if resolve_target and cached_target:
+        target_lv = _hydrate_from_level_id(str(cached_target))
+
+    start_res = ResolvedLevel(
+        level=start_lv,
+        confidence="high",
+        method="alias_exact",
+        score=100.0,
+    )
+    target_res = (
+        ResolvedLevel(
+            level=target_lv,
+            confidence="high",
+            method="alias_exact",
+            score=100.0,
+        )
+        if target_lv
+        else None
+    )
+    return ResolvedRoles(
+        start=start_lv,
+        target=target_lv,
+        start_resolution=start_res,
+        target_resolution=target_res,
+    )
+
+
+def resolve_roles_with_cache(
+    profile: Mapping[str, Any],
+    *,
+    skill_keys: tuple[str, ...],
+    years_experience: int | None,
+    resolve_target: bool = True,
+) -> ResolvedRoles:
+    cached = resolve_roles_for_cached_profile(
+        profile,
+        skill_keys=skill_keys,
+        years_experience=years_experience,
+        resolve_target=resolve_target,
+    )
+    if cached is not None:
+        return cached
+    return resolve_profile_roles(
+        str(profile.get("current_role") or ""),
+        str(profile.get("target_role") or "") if resolve_target else "",
+        skill_keys=skill_keys,
+        years_experience=years_experience,
+        industry=str(profile.get("industry") or "") or None,
+        professional_function=str(
+            profile.get("professional_function") or profile.get("function") or ""
+        )
+        or None,
+    )

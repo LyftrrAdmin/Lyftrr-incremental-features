@@ -123,6 +123,16 @@ class Settings(BaseSettings):
     role_level_skills_source: str = "postgres"
     role_level_skills_json_path: str = ""
     role_resolution_skill_min_score: float = 35.0
+    # Schema reflection: extra regenerations after first failed validation (BARS-style).
+    llm_max_schema_reflect: int = Field(default=2, validation_alias="LLM_MAX_SCHEMA_REFLECT")
+    # LLM observability (Langfuse + optional Vertex/GenAI OTEL). Off unless explicitly enabled.
+    llm_tracing_enabled: bool = Field(default=False, validation_alias="LLM_TRACING_ENABLED")
+    langfuse_public_key: str = Field(default="", validation_alias="LANGFUSE_PUBLIC_KEY")
+    langfuse_secret_key: str = Field(default="", validation_alias="LANGFUSE_SECRET_KEY")
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias="LANGFUSE_BASE_URL",
+    )
 
     @model_validator(mode="after")
     def _embedding_dimension_alignment(self):

@@ -61,6 +61,8 @@ def test_curate_focus_route_returns_three_actions() -> None:
     assert res.status_code == 200
     body = res.json()
     assert len(body["thisWeekActions"]) == 3
+    assert len(body["thisMonthActions"]) == 3
+    assert body["focusSource"] in ("llm", "deterministic_fallback")
 
 
 def test_scoped_recalc_route_returns_stage_patch() -> None:
@@ -112,6 +114,8 @@ def test_drift_regen_route_returns_full_payload() -> None:
                 {"action": "C", "stageName": "Foundation", "stageNumber": 1},
             ]
         },
+        "changeSummary": [],
+        "significant": False,
     }
     with patch("app.routers.internal_trajectory.get_settings") as mock_settings, patch(
         "app.routers.internal_trajectory.drift_regen_trajectory",
@@ -136,6 +140,8 @@ def test_drift_regen_route_returns_full_payload() -> None:
     body = res.json()
     assert len(body["stages"]) == 1
     assert len(body["detailsCache"]["thisWeekActions"]) == 3
+    assert body["changeSummary"] == []
+    assert body["significant"] is False
 
 
 def test_enrich_derivations_route() -> None:

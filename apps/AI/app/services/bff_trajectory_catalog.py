@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from rapidfuzz import fuzz
@@ -76,6 +76,13 @@ class ProfileFields:
     industry: str = ""
     career_ambition: Optional[str] = None
     target_timeline: Optional[str] = None
+    resolved_current_level_id: Optional[str] = None
+    resolved_target_level_id: Optional[str] = None
+    role_resolution_input_hash: Optional[str] = None
+    professional_function: str = ""
+    # Canonical skill_key → BARS 0–3 from user_skills (empty when unknown).
+    skill_proficiency: Mapping[str, int] = field(default_factory=dict)
+    raw_profile: Optional[Mapping[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,22 @@ class DualFitScore:
     role_fit: float
     skill_fit: float | None
     combined_fit: float
+
+
+def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
+    raw = profile.get("skill_proficiency") or profile.get("skillProficiency") or {}
+    if not isinstance(raw, Mapping):
+        return {}
+    out: Dict[str, int] = {}
+    for key, value in raw.items():
+        k = str(key or "").strip()
+        if not k:
+            continue
+        try:
+            out[k] = max(0, min(3, int(value)))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
@@ -97,17 +120,38 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
         industry=str(profile.get("industry") or ""),
         career_ambition=profile.get("career_ambition"),
         target_timeline=profile.get("target_timeline"),
+        resolved_current_level_id=profile.get("resolved_current_level_id"),
+        resolved_target_level_id=profile.get("resolved_target_level_id"),
+        role_resolution_input_hash=profile.get("role_resolution_input_hash"),
+        professional_function=str(
+            profile.get("professional_function") or profile.get("function") or ""
+        ),
+        skill_proficiency=_parse_skill_proficiency(profile),
+        raw_profile=profile,
     )
 
 
 def resolve_roles_for_profile(profile: ProfileFields):
-    """Resolve taxonomy levels for a BFF profile, using skills when configured."""
+    """Resolve taxonomy levels for a BFF profile, using cache when hash matches."""
+    from .taxonomy.profile_resolution_cache import resolve_roles_with_cache
+
     years = profile.years_experience if profile.years_experience > 0 else None
-    return resolve_profile_roles(
-        profile.current_role,
-        profile.target_role,
+    body = profile.raw_profile or {
+        "current_role": profile.current_role,
+        "target_role": profile.target_role,
+        "years_experience": profile.years_experience,
+        "skills": list(profile.skills),
+        "industry": profile.industry,
+        "professional_function": profile.professional_function,
+        "resolved_current_level_id": profile.resolved_current_level_id,
+        "resolved_target_level_id": profile.resolved_target_level_id,
+        "role_resolution_input_hash": profile.role_resolution_input_hash,
+    }
+    return resolve_roles_with_cache(
+        body,
         skill_keys=profile.skills,
         years_experience=years,
+        resolve_target=True,
     )
 
 
@@ -966,6 +1010,38 @@ def map_catalog_document_to_milestones_payload(
         )
 
     skill_gaps = _target_role_skill_gaps(doc, profile)
+    core_gaps: List[str] = []
+    readiness_prof: Mapping[str, int] = dict(profile.skill_proficiency or {})
+
+    try:
+        from ..skill_readiness import assess_readiness, core_gap_skill_keys
+
+        roles = resolve_roles_for_profile(profile)
+        profile_keys = sorted(_profile_resolved_skill_keys(profile) | set(readiness_prof))
+        readiness = assess_readiness(
+            start_level_id=roles.start.level_id if roles.start else None,
+            target_level_id=roles.target.level_id if roles.target else None,
+            profile_skill_keys=profile_keys,
+            skill_proficiency=readiness_prof or None,
+        )
+        core_gaps = core_gap_skill_keys(readiness)
+        existing = {
+            (g.get("name") if isinstance(g, dict) else str(g)).lower()
+            for g in skill_gaps
+        }
+        for key in core_gaps:
+            skill_rec = get_skill_by_key(key)
+            label = skill_rec.label if skill_rec else key.replace("_", " ").title()
+            if label.lower() not in existing:
+                skill_gaps = [
+                    {
+                        "name": label,
+                        "criticality": "critical",
+                    },
+                    *skill_gaps,
+                ]
+    except Exception:
+        log.debug("readiness.personalization skipped", exc_info=True)
 
     year_rows: List[Dict[str, Any]] = []
     for i, st in enumerate(stages_in[:4]):
@@ -988,13 +1064,20 @@ def map_catalog_document_to_milestones_payload(
 
     sp: List[Dict[str, Any]] = []
     for idx, nm in enumerate(all_skill_names[:6]):
-        seed = sum(ord(c) for c in nm) if nm else idx
-        acquired = 35 + seed % 40
+        key = lookup_skill_key(nm)
+        if key is not None and key in readiness_prof:
+            acquired = int(round((int(readiness_prof[key]) / 3) * 100))
+            eta_months = max(1, 3 * (3 - int(readiness_prof[key])))
+        else:
+            # Display placeholder only — not a readiness signal.
+            seed = sum(ord(c) for c in nm) if nm else idx
+            acquired = 35 + seed % 40
+            eta_months = 3 + seed % 5
         sp.append(
             {
                 "skill": nm,
                 "acquiredPct": acquired,
-                "etaLabel": f"~{3 + seed % 5} months",
+                "etaLabel": f"~{eta_months} months",
             }
         )
 
@@ -1002,6 +1085,7 @@ def map_catalog_document_to_milestones_payload(
         "skillGaps": skill_gaps[:6],
         "yearByYear": year_rows,
         "skillProgress": sp,
+        "coreGapSkillKeys": core_gaps[:12],
     }
     details_cache = apply_focus_to_details_cache(
         stages_out,
@@ -1061,10 +1145,13 @@ async def milestones_payload_for_catalog_id(
             duration_ms=round((time.perf_counter() - t0) * 1000, 2),
         )
         raise
+    gap_keys = (payload.get("detailsCache") or {}).get("coreGapSkillKeys") or []
     payload = await enrich_milestones_payload(
         payload,
         catalog_trajectory_id=tid,
         catalog_doc=doc,
+        skill_proficiency=dict(profile.skill_proficiency or {}),
+        gap_skill_keys=[str(k) for k in gap_keys if k],
     )
     stages = payload.get("stages") or []
     emit_json(
@@ -1156,8 +1243,10 @@ async def refine_trajectory_milestones(
     """In-place roadmap adjustment for ``POST /internal/trajectory/refine``.
 
     Applies deterministic edits, then LLM (or fallback) enrichment for new stages
-    and free-text updates. Returns the same shape as ``generate-milestones``.
+    and free-text updates. Returns milestones shape plus grounded ``changeSummary``.
     """
+    from .trajectory_change_summary import summarize_trajectory_changes
+    from .trajectory_focus_llm import apply_focus_to_details_cache_async
     from .trajectory_refinement import enrich_refinement_payload
 
     payload = apply_deterministic_refinement(refinement, current)
@@ -1165,16 +1254,27 @@ async def refine_trajectory_milestones(
     details = payload.get("detailsCache") or {}
     if not isinstance(details, dict):
         details = {}
-    payload["detailsCache"] = apply_focus_to_details_cache(
+    payload["detailsCache"] = await apply_focus_to_details_cache_async(
         payload.get("stages") or [],
         details,
         profile=profile,
     )
+    summary = await summarize_trajectory_changes(
+        current,
+        payload,
+        trigger="refine",
+        refinement_request=refinement,
+        profile=profile,
+    )
+    payload["changeSummary"] = summary.get("changeSummary") or []
+    payload["significant"] = bool(summary.get("significant"))
     stages = payload.get("stages") or []
     emit_json(
         log,
         logging.INFO,
         "bff.refine.done",
         stage_count=len(stages) if isinstance(stages, list) else 0,
+        change_summary_count=len(payload["changeSummary"]),
+        significant=payload["significant"],
     )
     return payload
