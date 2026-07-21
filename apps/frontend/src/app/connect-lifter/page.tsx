@@ -39,7 +39,7 @@ function toLifterData(l: ApiLifterCard): LifterData {
     id: l.lifter_id,
     name: l.name,
     role: l.title,
-    // match omitted — match_score is null until the matching engine ships; badge hides itself
+    match: l.match_score ?? undefined,
     bio: l.bio ?? '',
     skills: l.expertise_tags.slice(0, 3),
     rating: l.rating,
