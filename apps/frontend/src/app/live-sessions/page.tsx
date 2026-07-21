@@ -18,6 +18,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { useHMSActions, useHMSNotifications, useHMSStore, useVideoRef } from '@/lib/hms';
 import { initialsFromName } from '@/lib/connect';
 import { fetchSession, getSessionRoom, type SessionDetail, type SessionRoomResponse } from '@/lib/sessions';
+import { postSessionMessage } from '@/lib/session-messages';
 
 // Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
 // /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
@@ -422,8 +423,15 @@ function LiveSessionContent() {
     const text = draft.trim();
     if (!text) return;
     void hmsActions.sendBroadcastMessage(text);
+    // Persisted separately from the real-time broadcast above — 100ms has no
+    // way to retrieve chat after the call ends, so this is the only copy that
+    // survives (GET /api/sessions/:id/messages). A persistence failure
+    // shouldn't block the live chat UX, just log it.
+    postSessionMessage(sessionId, text).catch((err) => {
+      console.error('[live-sessions] failed to persist chat message', err);
+    });
     setDraft('');
-  }, [draft, hmsActions]);
+  }, [draft, hmsActions, sessionId]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {

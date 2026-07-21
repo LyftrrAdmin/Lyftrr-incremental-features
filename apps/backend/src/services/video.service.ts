@@ -182,6 +182,25 @@ async function disableHmsRoom(roomId: string, now: Date): Promise<void> {
   }
 }
 
+/**
+ * Called after a session is marked COMPLETED via the manual, Lifter-initiated
+ * transitionSession('complete') action (sessions.service.ts) — unlike the
+ * reactive session_ended webhook path above, that action never otherwise
+ * touches 100ms, so the room could be left live. No-ops if there's no room to
+ * terminate. Throws on a real 100ms failure — the caller decides whether that
+ * should block anything (it shouldn't; see sessions.service.ts's call site).
+ */
+export async function terminateSessionRoomIfActive(sessionId: string, now = new Date()): Promise<void> {
+  const db = getDb();
+  const [row] = await db
+    .select({ video_room_id: sessions.video_room_id })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!row?.video_room_id) return;
+  await disableHmsRoom(row.video_room_id, now);
+}
+
 async function loadSessionForParticipant(
   sessionId: string,
   ctx: TrajectoryAuthContext,
@@ -389,6 +408,18 @@ function extractRoomId(payload: Record<string, unknown>): string | null {
   return typeof raw === 'string' ? raw : null;
 }
 
+// The custom user_id embedded in the join JWT (createAuthToken's `user_id` claim,
+// which is our own users.id) — 100ms echoes it back on peer events, usually as
+// `customer_user_id`. Comparing this against the session's own riser_id/lifter_id
+// is more robust than trusting an arbitrary `role` string field name/casing.
+function extractPeerUserId(payload: Record<string, unknown>): string | null {
+  const data = asRecord(payload['data']) ?? asRecord(payload['payload']) ?? payload;
+  const peer = asRecord(data['peer']);
+  const raw =
+    data['customer_user_id'] ?? data['user_id'] ?? peer?.['customer_user_id'] ?? peer?.['user_id'];
+  return typeof raw === 'string' ? raw : null;
+}
+
 function isPeerJoinedEvent(type: string): boolean {
   return type.includes('peer_joined') || type.includes('peer_join');
 }
@@ -412,16 +443,37 @@ export async function handleHmsWebhookEvent(
   const db = getDb();
 
   if (isPeerJoinedEvent(eventType)) {
-    await db
-      .update(sessions)
-      .set({ status: 'IN_PROGRESS', started_at: now })
-      .where(
-        and(
-          eq(sessions.video_room_id, roomId),
-          eq(sessions.status, 'SCHEDULED'),
-          isNull(sessions.started_at),
-        ),
-      );
+    const [row] = await db.select().from(sessions).where(eq(sessions.video_room_id, roomId)).limit(1);
+    if (!row || row.status !== 'SCHEDULED') return { handled: true, eventType, roomId };
+
+    const peerUserId = extractPeerUserId(payload);
+    const isRiser = peerUserId !== null && peerUserId === row.riser_id;
+    const isLifter = peerUserId !== null && peerUserId === row.lifter_id;
+
+    if (isRiser && row.riser_joined_at === null) {
+      await db
+        .update(sessions)
+        .set({ riser_joined_at: now })
+        .where(and(eq(sessions.id, row.id), isNull(sessions.riser_joined_at)));
+    }
+    if (isLifter && row.lifter_joined_at === null) {
+      await db
+        .update(sessions)
+        .set({ lifter_joined_at: now })
+        .where(and(eq(sessions.id, row.id), isNull(sessions.lifter_joined_at)));
+    }
+
+    // Both sides present (either already recorded, or just set above) — flip to
+    // IN_PROGRESS. Still guarded on status='SCHEDULED' for idempotency against
+    // a concurrent/duplicate delivery racing this same check.
+    const riserPresent = row.riser_joined_at !== null || isRiser;
+    const lifterPresent = row.lifter_joined_at !== null || isLifter;
+    if (riserPresent && lifterPresent) {
+      await db
+        .update(sessions)
+        .set({ status: 'IN_PROGRESS', started_at: now })
+        .where(and(eq(sessions.id, row.id), eq(sessions.status, 'SCHEDULED')));
+    }
     return { handled: true, eventType, roomId };
   }
 
