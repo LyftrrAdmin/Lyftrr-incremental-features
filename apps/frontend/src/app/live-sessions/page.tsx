@@ -26,6 +26,14 @@ function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
   return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
 }
 
+// Where a real call ending should land — the per-session "Session Completed!"
+// rate/review screen, not the plain list (which stays the fallback for a failed
+// join, see the error-state "Back to Sessions" link below).
+function sessionCompletedPathFor(otherPartyRole: 'riser' | 'lifter', sessionId: string): string {
+  const base = otherPartyRole === 'lifter' ? '/session-completed' : '/dashboardlifter/session-completed';
+  return `${base}/${sessionId}`;
+}
+
 const AGENDA_ITEMS = [
   { id: 'trajectory', label: 'Trajectory review (10 mins)', active: true },
   { id: 'skill-gap', label: 'Skill gap analysis (15 mins)', active: false },
@@ -403,7 +411,11 @@ function LiveSessionContent() {
       hasJoinedRef.current = false;
       await hmsActions.leave();
     }
-    router.push(state.status === 'ready' ? sessionsPathFor(state.session.other_party.role) : '/sessions-upcoming');
+    router.push(
+      state.status === 'ready'
+        ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
+        : '/sessions-upcoming',
+    );
   }, [hmsActions, router, state]);
 
   const sendMessage = useCallback(() => {

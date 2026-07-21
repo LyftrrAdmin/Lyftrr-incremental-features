@@ -1,4 +1,4 @@
-import { pgTable, uuid, smallint, text, json, timestamp, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, smallint, text, json, boolean, timestamp, uniqueIndex, index } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { sessions } from './sessions';
 import { feedbackAuthorRoleEnum } from './enums';
@@ -18,6 +18,11 @@ export const sessionFeedback = pgTable('session_feedback', {
   rating:       smallint('rating').notNull(),          // 1..5, validated at the contract layer
   comment:      text('comment'),
   outcome_tags: json('outcome_tags').$type<string[]>().notNull().default([]),
+  // Career-outcome tags (riser-authored only) — distinct from outcome_tags above, which is
+  // actually about the Lifter's coaching manner ('helpful', 'well_prepared', etc.), not results.
+  result_tags:  json('result_tags').$type<string[]>().notNull().default([]),
+  // Lifter-authored only: was the mentee (Riser) prepared for the session? Null on riser rows.
+  mentee_prepared: boolean('mentee_prepared'),
   created_at:   timestamp('created_at').notNull().defaultNow(),
 }, (table) => ({
   // One feedback per side per session (guards accidental double-submit; race-proof backstop).

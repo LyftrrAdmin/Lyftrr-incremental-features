@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp, date } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, numeric, timestamp, date } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { experienceBandEnum } from './enums';
 
@@ -47,4 +47,8 @@ export const profiles = pgTable('profiles', {
   // been doing it (distinct from `years_experience`, which is career length).
   who_do_you_help: json('who_do_you_help').$type<string[]>().default([]),
   mentoring_years_experience: varchar('mentoring_years_experience', { length: 20 }),
+  // Lifter-only: recomputed from session_feedback (riser-authored rows only) every time a new
+  // review lands — see feedback.service.ts's submitFeedback(). Null until the first review.
+  rating_avg:   numeric('rating_avg', { precision: 2, scale: 1 }),
+  rating_count: integer('rating_count').notNull().default(0),
 });

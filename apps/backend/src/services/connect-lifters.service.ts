@@ -112,6 +112,8 @@ export async function getLifters(
       bio:            profiles.bio,
       yearsExperience: profiles.years_experience,
       expertiseAreas: profiles.expertise_areas,
+      ratingAvg:      profiles.rating_avg,
+      ratingCount:    profiles.rating_count,
       minInr:         priceAgg.minInr,
       maxInr:         priceAgg.maxInr,
     })
@@ -138,8 +140,8 @@ export async function getLifters(
     bio:            row.bio ?? null,
     years_experience: row.yearsExperience ?? null,
     expertise_tags: mapExpertiseTags(row.expertiseAreas),
-    rating:         null,
-    review_count:   0,
+    rating:         row.ratingAvg !== null ? Number(row.ratingAvg) : null,
+    review_count:   row.ratingCount,
     price:          row.minInr !== null && row.maxInr !== null
       ? { min_inr: row.minInr, max_inr: row.maxInr }
       : null,
@@ -192,6 +194,8 @@ export async function getLifterProfile(
       expertiseAreas:  profiles.expertise_areas,
       keyAchievements: profiles.key_achievements,
       certifications:  profiles.certifications,
+      ratingAvg:       profiles.rating_avg,
+      ratingCount:     profiles.rating_count,
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
@@ -250,8 +254,8 @@ export async function getLifterProfile(
     })),
     verified:      verif?.status === 'approved',
     session_count: sessionCount,
-    rating:        null,
-    review_count:  0,
+    rating:        row.ratingAvg !== null ? Number(row.ratingAvg) : null,
+    review_count:  row.ratingCount,
     bookable,
     offerings: offeringRows.map(o => ({
       id:               o.id,

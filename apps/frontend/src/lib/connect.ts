@@ -129,8 +129,11 @@ export interface LifterReview {
   rating: number;
   comment: string | null;
   outcome_tags: string[];
+  result_tags: string[];
+  mentee_prepared: boolean | null;
   author_name: string;
   author_title: string;
+  session_date: string;
   created_at: string;
 }
 

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, avg, count, desc, eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db';
 import { sessions, sessionFeedback, users, profiles, auditLogs } from '../db/schema';
 import { buildLifterTitle } from './connect-lifters.service';
@@ -10,7 +10,8 @@ import {
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { feedbackViewSchema } from '../contracts/feedback';
 import type {
-  SubmitFeedbackRequest,
+  SubmitRiserFeedbackRequest,
+  SubmitLifterFeedbackRequest,
   FeedbackView,
   SessionFeedbackPair,
   LifterReviewsQuery,
@@ -65,7 +66,19 @@ async function loadAuthorDisplay(
   return map;
 }
 
+// First name only — used on the PUBLIC lifter-reviews list. The private
+// participant view (GET /sessions/:id/feedback) keeps the full name; the two
+// participants already know each other from the session, so there's nothing to
+// anonymize there.
+function firstNameOnly(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? name;
+}
+
 // ─── Submit feedback (riser→lifter or lifter→riser) ───────────────────────────
+
+function sessionDate(session: typeof sessions.$inferSelect): string {
+  return (session.ended_at ?? session.scheduled_at ?? session.created_at).toISOString();
+}
 
 /**
  * Record one participant's feedback about a completed session. `authorRole` picks
@@ -76,8 +89,20 @@ async function loadAuthorDisplay(
 export async function submitFeedback(
   ctx: TrajectoryAuthContext,
   sessionId: string,
+  authorRole: 'riser',
+  input: SubmitRiserFeedbackRequest,
+): Promise<FeedbackView>;
+export async function submitFeedback(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  authorRole: 'lifter',
+  input: SubmitLifterFeedbackRequest,
+): Promise<FeedbackView>;
+export async function submitFeedback(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
   authorRole: AuthorRole,
-  input: SubmitFeedbackRequest,
+  input: SubmitRiserFeedbackRequest | SubmitLifterFeedbackRequest,
 ): Promise<FeedbackView> {
   const db = getDb();
   const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
@@ -100,21 +125,47 @@ export async function submitFeedback(
   }
 
   const subjectId = authorRole === 'riser' ? session.lifter_id : session.riser_id;
+  const riserInput = authorRole === 'riser' ? (input as SubmitRiserFeedbackRequest) : null;
+  const lifterInput = authorRole === 'lifter' ? (input as SubmitLifterFeedbackRequest) : null;
 
   let row: typeof sessionFeedback.$inferSelect;
   try {
-    [row] = await db
-      .insert(sessionFeedback)
-      .values({
-        session_id:   sessionId,
-        author_id:    ctx.userId,
-        subject_id:   subjectId,
-        author_role:  authorRole,
-        rating:       input.rating,
-        comment:      input.comment ?? null,
-        outcome_tags: input.outcome_tags ?? [],
-      })
-      .returning();
+    row = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(sessionFeedback)
+        .values({
+          session_id:      sessionId,
+          author_id:       ctx.userId,
+          subject_id:      subjectId,
+          author_role:     authorRole,
+          rating:          input.rating,
+          comment:         input.comment ?? null,
+          outcome_tags:    riserInput?.outcome_tags ?? [],
+          result_tags:     riserInput?.result_tags ?? [],
+          mentee_prepared: lifterInput?.mentee_prepared ?? null,
+        })
+        .returning();
+
+      // Only a riser→lifter review moves the needle on a Lifter's public rating.
+      if (authorRole === 'riser') {
+        const [agg] = await tx
+          .select({ avgRating: avg(sessionFeedback.rating), ratingCount: count() })
+          .from(sessionFeedback)
+          .where(and(eq(sessionFeedback.subject_id, subjectId), eq(sessionFeedback.author_role, 'riser')));
+
+        await tx
+          .update(profiles)
+          .set({ rating_avg: agg?.avgRating ?? null, rating_count: agg?.ratingCount ?? 0 })
+          .where(eq(profiles.user_id, subjectId));
+
+        // AI matching-weight refresh: intentionally deferred. The real matching
+        // engine (lifter-match.service.ts) is dead/unwired code — see DRIFT-014 —
+        // and needs a separate cross-team conversation before anything can call
+        // it. No stub, no fake async job here.
+      }
+
+      return inserted!;
+    });
   } catch (err) {
     if (mapsUniqueViolation(err)) throw new AlreadyGaveFeedbackError();
     throw err;
@@ -129,22 +180,27 @@ export async function submitFeedback(
   });
 
   const display = await loadAuthorDisplay([ctx.userId]);
-  return toFeedbackView(row, display.get(ctx.userId) ?? EMPTY_DISPLAY);
+  return toFeedbackView(row, display.get(ctx.userId) ?? EMPTY_DISPLAY, sessionDate(session), false);
 }
 
 function toFeedbackView(
   row: typeof sessionFeedback.$inferSelect,
   author: { name: string; title: string },
+  sessionDateIso: string,
+  anonymize: boolean,
 ): FeedbackView {
   return feedbackViewSchema.parse({
-    id:           row.id,
-    session_id:   row.session_id,
-    rating:       row.rating,
-    comment:      row.comment ?? null,
-    outcome_tags: row.outcome_tags ?? [],
-    author_name:  author.name,
-    author_title: author.title,
-    created_at:   row.created_at.toISOString(),
+    id:              row.id,
+    session_id:      row.session_id,
+    rating:          row.rating,
+    comment:         row.comment ?? null,
+    outcome_tags:    row.outcome_tags ?? [],
+    result_tags:     row.result_tags ?? [],
+    mentee_prepared: row.mentee_prepared ?? null,
+    author_name:     anonymize ? firstNameOnly(author.name) : author.name,
+    author_title:    author.title,
+    session_date:    sessionDateIso,
+    created_at:      row.created_at.toISOString(),
   });
 }
 
@@ -178,8 +234,9 @@ export async function getSessionFeedback(
   const display = await loadAuthorDisplay([givenRow, receivedRow]
     .filter((r): r is typeof rows[number] => r !== null)
     .map((r) => r.author_id));
+  const sessionDateIso = sessionDate(session);
   const view = (r: typeof rows[number] | null): FeedbackView | null =>
-    r ? toFeedbackView(r, display.get(r.author_id) ?? EMPTY_DISPLAY) : null;
+    r ? toFeedbackView(r, display.get(r.author_id) ?? EMPTY_DISPLAY, sessionDateIso, false) : null;
 
   return {
     session_id: sessionId,
@@ -211,16 +268,19 @@ export async function getLifterPublicFeedback(
     .where(where);
 
   const rows = await db
-    .select()
+    .select({ feedback: sessionFeedback, session: sessions })
     .from(sessionFeedback)
+    .innerJoin(sessions, eq(sessions.id, sessionFeedback.session_id))
     .where(where)
     .orderBy(desc(sessionFeedback.created_at))
     .limit(query.limit)
     .offset((query.page - 1) * query.limit);
 
-  const display = await loadAuthorDisplay([...new Set(rows.map((r) => r.author_id))]);
+  const display = await loadAuthorDisplay([...new Set(rows.map((r) => r.feedback.author_id))]);
   return {
-    reviews: rows.map((r) => toFeedbackView(r, display.get(r.author_id) ?? EMPTY_DISPLAY)),
+    reviews: rows.map((r) =>
+      toFeedbackView(r.feedback, display.get(r.feedback.author_id) ?? EMPTY_DISPLAY, sessionDate(r.session), true),
+    ),
     total,
     page: query.page,
     limit: query.limit,
