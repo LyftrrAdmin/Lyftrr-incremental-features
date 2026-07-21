@@ -11,6 +11,7 @@ const isPublicRoute = createRouteMatcher([
   '/auth(.*)',        // OAuth provider selection, error, link-account screens
   '/onboarding(.*)',
   '/sso-callback(.*)',
+  '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
   '/status',          // system health / db-status page — no auth required
   '/api(.*)',
   '/_next(.*)',

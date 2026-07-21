@@ -118,6 +118,12 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SUPPORT_TICKET_RAISED',
   'SUPPORT_TICKET_STATUS_CHANGED',
   'SUPPORT_TICKET_RESOLVED',
+  'REFERRAL_SIGNUP_ATTRIBUTED',
+  'REFERRAL_SELF_BLOCKED',
+  'REFERRAL_CAP_EXCEEDED',
+  'REFERRAL_CONVERTED',
+  'REFERRAL_REWARD_GRANTED',
+  'REFERRAL_REWARD_APPLIED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
@@ -151,4 +157,29 @@ export const supportTicketStatusEnum = pgEnum('support_ticket_status', [
   'open',
   'in_progress',
   'resolved',
+]);
+
+export const referralStatusEnum = pgEnum('referral_status', [
+  'pending',
+  'converted',
+]);
+
+export const referralRewardTypeEnum = pgEnum('referral_reward_type', [
+  'free_month',
+  'discount_pct',
+  'discount_flat_inr',
+]);
+
+// What happens when a reward triggers but the referrer has no active paid
+// subscription to extend/discount — configured per reward tier, not hardcoded.
+export const referralNoSubscriptionBehaviorEnum = pgEnum('referral_no_subscription_behavior', [
+  'grant_free_month_of_plan',
+  'bank_credit',
+  'exclude',
+]);
+
+export const referralRewardStatusEnum = pgEnum('referral_reward_status', [
+  'pending_credit',
+  'applied',
+  'expired',
 ]);

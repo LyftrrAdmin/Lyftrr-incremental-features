@@ -15,6 +15,8 @@ const limiters = {
   /** Support ticket creation — request-frequency guard; the per-user open-ticket
    * quota is a separate business-rule check in the service layer, not this. */
   'support-tickets': new RateLimiterMemory({ points: 5, duration: 60 }),
+  /** Referral link clicks — public, no auth, generous (legitimate viral sharing bursts). */
+  'referral-click': new RateLimiterMemory({ points: 30, duration: 60 }),
 } as const;
 
 export type RateLimitCategory = keyof typeof limiters;

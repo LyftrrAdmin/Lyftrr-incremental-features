@@ -1,50 +1,20 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import { fetchMyReferralStats, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
 
-const STATS = [
-  { label: 'Invited Friend', value: '12', icon: '/images/refer-invite-friend-icon.png' },
-  { label: 'SignUps', value: '04', icon: '/images/refer-signup-icon.png' },
-  { label: 'Subscribed', value: '04', icon: '/images/refer-subscribed-icon.png' },
-  { label: 'Earned', value: '₹2000', icon: '/images/refer-earned-icon.png' },
-] as const;
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
 
-const MILESTONES = [
-  { amount: '₹500', unlocked: true },
-  { amount: '₹1000', unlocked: true },
-  { amount: '₹1500', unlocked: true },
-  { amount: '₹2000', unlocked: true },
-  { amount: '₹2500', unlocked: false },
-] as const;
-
-const REFERRED_USERS = [
-  {
-    name: 'Arun Kumar',
-    email: 'arunkumar@gmail.com',
-    status: 'Subscribed' as const,
-    amount: '₹500',
-  },
-  {
-    name: 'Arun Kumar',
-    email: 'arunkumar@gmail.com',
-    status: 'Signed Up' as const,
-    amount: '₹500',
-  },
-  {
-    name: 'Arun Kumar',
-    email: 'arunkumar@gmail.com',
-    status: 'Invited' as const,
-    amount: '-',
-  },
-] as const;
-
-function StatCard({ label, value, icon }: (typeof STATS)[number]) {
+function StatCard({ label, value, icon }: { label: string; value: string; icon: string }) {
   return (
     <article className="dash-mission-gradient-bg flex h-[135px] flex-col justify-between rounded-[24px] border-[0.5px] border-dash-calendar-muted px-4 py-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]">
       <div className="flex items-center gap-2.5">
@@ -59,7 +29,7 @@ function StatCard({ label, value, icon }: (typeof STATS)[number]) {
   );
 }
 
-function StatusBadge({ status }: { status: (typeof REFERRED_USERS)[number]['status'] }) {
+function StatusBadge({ status }: { status: 'Signed Up' | 'Subscribed' }) {
   return (
     <span className="inline-flex h-[25px] shrink-0 items-center justify-center rounded-md bg-dash-insight-tag-bg px-3">
       <span className="brand-gradient-text font-outfit text-xs">{status}</span>
@@ -68,6 +38,41 @@ function StatusBadge({ status }: { status: (typeof REFERRED_USERS)[number]['stat
 }
 
 export default function ReferAndEarnPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const [stats, setStats] = useState<ReferralStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await fetchMyReferralStats(ac.signal);
+        if (!ac.signal.aborted) setStats(res);
+      } catch {
+        if (!ac.signal.aborted) setError(true);
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  const rewardsEarned = stats?.rewards.filter((r) => r.status === 'applied').length ?? 0;
+  const nextTier = stats?.tiers.find((t) => t.conversionsRequired > (stats.stats.converted ?? 0)) ?? null;
+
+  const cards = stats
+    ? [
+        { label: 'Link Clicks', value: String(stats.stats.clicked), icon: '/images/refer-invite-friend-icon.png' },
+        { label: 'SignUps', value: String(stats.stats.signedUp), icon: '/images/refer-signup-icon.png' },
+        { label: 'Converted', value: String(stats.stats.converted), icon: '/images/refer-subscribed-icon.png' },
+        { label: 'Rewards Earned', value: String(rewardsEarned), icon: '/images/refer-earned-icon.png' },
+      ]
+    : [];
+
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
       <DashboardTopBar />
@@ -92,124 +97,148 @@ export default function ReferAndEarnPage() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
 
-          <div className="flex min-w-0 flex-1 flex-col gap-8">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {STATS.map((stat) => (
-                <StatCard key={stat.label} {...stat} />
-              ))}
-            </div>
-
-            <section aria-label="Reward progress" className="rounded-[24px] bg-dash-insight-tag-bg p-5 sm:p-8">
-              <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-                <h3 className="font-outfit text-lg font-medium text-dash-label-text">Reward Progress</h3>
-                <span className="inline-flex h-[37px] items-center justify-center rounded-[10px] border border-dash-refer-badge-border bg-dash-refer-icon-bg px-5">
-                  <span className="brand-gradient-text font-outfit text-[16px]">4/5 Subscribed</span>
-                </span>
-              </div>
-
-              <div className="overflow-x-auto pb-2 [mask-image:linear-gradient(to_right,transparent,black_16px,black_calc(100%-16px),transparent)]">
-                <div className="flex min-w-max items-center">
-                  {MILESTONES.map((milestone, index) => (
-                    <Fragment key={milestone.amount}>
-                      <div className="flex w-16 flex-col items-center gap-3">
-                        {milestone.unlocked ? (
-                          <div
-                            className="brand-gradient-bg flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full"
-                            style={{ boxShadow: '0 0 18px rgba(22,243,162,0.35)' }}
-                            aria-hidden
-                          >
-                            <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none">
-                              <path
-                                d="M4.5 10.5 8.2 14.2 15.5 5.8"
-                                stroke="white"
-                                strokeWidth="2.2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          </div>
-                        ) : (
-                          <div
-                            className="flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full border border-dash-refer-locked-border bg-dash-refer-icon-bg"
-                            aria-hidden
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src="/images/profile-metric-padlock-icon.png"
-                              alt=""
-                              className="h-5 w-5 object-contain brightness-0 invert"
-                            />
-                          </div>
-                        )}
-                        <span className="font-outfit text-[16px] font-medium text-white">{milestone.amount}</span>
-                      </div>
-                      {index < MILESTONES.length - 1 && (
-                        <div className="brand-gradient-bg mb-6 h-0.5 w-16 shrink-0 sm:w-24" aria-hidden />
-                      )}
-                    </Fragment>
-                  ))}
-                </div>
-              </div>
-
-              <p className="mt-8 flex flex-col gap-1.5 rounded-[10px] bg-dash-refer-status-bg p-5">
-                <span className="font-outfit text-[16px] font-semibold text-dash-payment-tab-text">
-                  You have earned ₹2,000
-                </span>
-                <span className="font-outfit text-sm font-light text-dash-payment-subtitle">
-                  1 more successfull Subscription to unlock ₹2,500 bonus
-                </span>
-              </p>
-            </section>
-
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Refer &amp; Earn</h2>
-                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Invite friends &amp; earn reward together.
-                </p>
-              </div>
-              <Link
-                href="/invite-friends"
-                className="flex h-[37px] shrink-0 items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
-              >
-                + Invite Friends
-              </Link>
-            </div>
-
-            <section
-              aria-label="Referred users"
-              className="rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-5 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8"
-            >
-              <h3 className="mb-6 font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Referred Users</h3>
-
-              <div className="flex flex-col divide-y divide-white/5">
-                {REFERRED_USERS.map((user, index) => (
-                  <div
-                    key={`${user.status}-${index}`}
-                    className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/images/arun-kumar-avatar.png"
-                        alt=""
-                        className="h-11 w-11 shrink-0 rounded-full object-cover"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-outfit text-[16px] font-medium text-white">{user.name}</p>
-                        <p className="font-outfit text-[13px] text-dash-text-quiet">{user.email}</p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-3">
-                      <StatusBadge status={user.status} />
-                      <div className="h-5 w-px bg-dash-card-divider" aria-hidden />
-                      <span className="font-outfit text-[16px] font-medium text-white">{user.amount}</span>
-                    </div>
-                  </div>
+          {!isLoaded || loading ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+          ) : !isSignedIn ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Sign in to view your referrals.</p>
+          ) : error || !stats ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Could not load your referral stats.</p>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-8">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {cards.map((stat) => (
+                  <StatCard key={stat.label} {...stat} />
                 ))}
               </div>
-            </section>
-          </div>
+
+              {stats.tiers.length > 0 && (
+                <section aria-label="Reward progress" className="rounded-[24px] bg-dash-insight-tag-bg p-5 sm:p-8">
+                  <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                    <h3 className="font-outfit text-lg font-medium text-dash-label-text">Reward Progress</h3>
+                    <span className="inline-flex h-[37px] items-center justify-center rounded-[10px] border border-dash-refer-badge-border bg-dash-refer-icon-bg px-5">
+                      <span className="brand-gradient-text font-outfit text-[16px]">
+                        {stats.stats.converted}/{stats.tiers[stats.tiers.length - 1]?.conversionsRequired} converted
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto pb-2 [mask-image:linear-gradient(to_right,transparent,black_16px,black_calc(100%-16px),transparent)]">
+                    <div className="flex min-w-max items-center">
+                      {stats.tiers.map((tier, index) => {
+                        const unlocked = stats.stats.converted >= tier.conversionsRequired;
+                        return (
+                          <Fragment key={tier.conversionsRequired}>
+                            <div className="flex w-24 flex-col items-center gap-3">
+                              {unlocked ? (
+                                <div
+                                  className="brand-gradient-bg flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full"
+                                  style={{ boxShadow: '0 0 18px rgba(22,243,162,0.35)' }}
+                                  aria-hidden
+                                >
+                                  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none">
+                                    <path
+                                      d="M4.5 10.5 8.2 14.2 15.5 5.8"
+                                      stroke="white"
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
+                                </div>
+                              ) : (
+                                <div
+                                  className="flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full border border-dash-refer-locked-border bg-dash-refer-icon-bg"
+                                  aria-hidden
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src="/images/profile-metric-padlock-icon.png"
+                                    alt=""
+                                    className="h-5 w-5 object-contain brightness-0 invert"
+                                  />
+                                </div>
+                              )}
+                              <span className="text-center font-outfit text-xs font-medium text-white">
+                                {tier.conversionsRequired} referrals
+                              </span>
+                              <span className="text-center font-outfit text-[11px] text-dash-text-quiet">
+                                {formatRewardLabel(tier.rewardType, tier.rewardValue)}
+                              </span>
+                            </div>
+                            {index < stats.tiers.length - 1 && (
+                              <div className="brand-gradient-bg mb-9 h-0.5 w-16 shrink-0 sm:w-24" aria-hidden />
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="mt-8 flex flex-col gap-1.5 rounded-[10px] bg-dash-refer-status-bg p-5">
+                    <span className="font-outfit text-[16px] font-semibold text-dash-payment-tab-text">
+                      You&apos;ve converted {stats.stats.converted} {stats.stats.converted === 1 ? 'referral' : 'referrals'}
+                    </span>
+                    {nextTier && (
+                      <span className="font-outfit text-sm font-light text-dash-payment-subtitle">
+                        {nextTier.conversionsRequired - stats.stats.converted} more to unlock{' '}
+                        {formatRewardLabel(nextTier.rewardType, nextTier.rewardValue)}
+                      </span>
+                    )}
+                  </p>
+                </section>
+              )}
+
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Refer &amp; Earn</h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Invite friends &amp; earn reward together.
+                  </p>
+                </div>
+                <Link
+                  href="/invite-friends"
+                  className="flex h-[37px] shrink-0 items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+                >
+                  + Invite Friends
+                </Link>
+              </div>
+
+              <section
+                aria-label="Referred users"
+                className="rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-5 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8"
+              >
+                <h3 className="mb-6 font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Referred Users</h3>
+
+                {stats.referredUsers.length === 0 ? (
+                  <p className="font-outfit text-sm text-dash-text-quiet">
+                    No referrals yet — share your link to get started.
+                  </p>
+                ) : (
+                  <div className="flex flex-col divide-y divide-white/5">
+                    {stats.referredUsers.map((user, index) => (
+                      <div
+                        key={`${user.name}-${index}`}
+                        className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 font-outfit text-sm font-bold uppercase text-text-primary">
+                            {user.name.slice(0, 1)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-outfit text-[16px] font-medium text-white">{user.name}</p>
+                            <p className="font-outfit text-[13px] text-dash-text-quiet">{formatDate(user.signedUpAt)}</p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <StatusBadge status={user.status === 'converted' ? 'Subscribed' : 'Signed Up'} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
         </div>
       </main>
     </div>

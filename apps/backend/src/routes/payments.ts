@@ -14,6 +14,7 @@ import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
 import { requireAdmin } from '../lib/require-admin';
+import { findPendingReferralCredit, markReferralCreditApplied } from '../services/referral.service';
 
 function toBaseTier(slug: string): string {
   return slug.replace(/-monthly$|-yearly$/, '');
@@ -270,6 +271,18 @@ paymentsRouter.post('/create-subscription', asyncRoute(async (req, res) => {
       // Invalid promo: silently ignore (don't block checkout, just don't apply discount)
     }
 
+    // No promo code applied — check for a pending referral reward credit instead.
+    let referralRewardId: string | undefined;
+    if (!validatedPromoCode) {
+      const credit = await findPendingReferralCredit(user.id);
+      if (credit) {
+        discountAppliedInr = credit.rewardType === 'discount_flat_inr'
+          ? credit.rewardValue
+          : Math.round(plan.price_inr * credit.rewardValue / 100);
+        referralRewardId = credit.rewardId;
+      }
+    }
+
     // Razorpay accepts 1–1000 for total_count (0 is rejected).
     // Use a large value so the subscription is effectively perpetual —
     // monthly: 120 cycles = 10 years, yearly: 10 cycles = 10 years.
@@ -299,6 +312,10 @@ paymentsRouter.post('/create-subscription', asyncRoute(async (req, res) => {
         discount_applied_inr:     discountAppliedInr,
       })
       .returning({ id: subscriptionRecords.id });
+
+    if (referralRewardId) {
+      await markReferralCreditApplied(referralRewardId, record.id);
+    }
 
     businessLogger(req)?.info({
       event: 'payments.subscription_intent_created',
@@ -464,6 +481,19 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       }
     }
 
+    // No promo code applied — check for a pending referral reward credit instead.
+    let referralRewardId: string | undefined;
+    if (!validatedPromoCode) {
+      const credit = await findPendingReferralCredit(user.id);
+      if (credit) {
+        discountAppliedInr = credit.rewardType === 'discount_flat_inr'
+          ? credit.rewardValue
+          : Math.round(plan.price_inr * credit.rewardValue / 100);
+        finalAmountInr = Math.max(0, plan.price_inr - discountAppliedInr);
+        referralRewardId = credit.rewardId;
+      }
+    }
+
     const order = await rzp.orders.create({
       amount:   finalAmountInr * 100,
       currency: 'INR',
@@ -482,6 +512,10 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       current_period_start:     periodStart,
       current_period_end:       periodEnd,
     }).returning({ id: subscriptionRecords.id });
+
+    if (referralRewardId) {
+      await markReferralCreditApplied(referralRewardId, record.id);
+    }
 
     businessLogger(req)?.info({
       event: 'payments.order_intent_created',

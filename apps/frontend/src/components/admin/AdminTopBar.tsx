@@ -14,6 +14,7 @@ const NAV_LINKS = [
   // { label: 'Promo Codes', href: '/admin/promo-codes' },
   { label: 'Skills', href: '/admin/skills' },
   { label: 'Support Tickets', href: '/admin/support-tickets' },
+  { label: 'Referrals', href: '/admin/referral-reward-tiers' },
 ] as const;
 
 function navIsActive(pathname: string, href: string) {

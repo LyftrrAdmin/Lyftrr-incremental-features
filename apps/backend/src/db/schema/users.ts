@@ -12,6 +12,9 @@ export const users = pgTable('users', {
   is_admin:        boolean('is_admin').notNull().default(false),
   org_id:          uuid('org_id'),
   enterprise_tier: text('enterprise_tier'),
+  // Generated at signup (webhooks/clerk.ts) and backfilled for pre-existing users
+  // via db/scripts/backfill-referral-codes.ts — every user always has one.
+  referral_code:   text('referral_code').unique(),
   created_at:      timestamp('created_at').notNull().defaultNow(),
   updated_at:      timestamp('updated_at').notNull().defaultNow(),
 });

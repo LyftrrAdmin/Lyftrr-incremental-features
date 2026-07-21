@@ -1,37 +1,41 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import { fetchMyReferralStats, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
 
-const REFERRAL_CODE = 'AlanSmith500';
-const REFERRAL_LINK = 'http://lyftrr.appinvite/Alan Smith';
+const SHARE_CHANNELS = ['whatsapp', 'instagram', 'linkedin', 'twitter'] as const;
+type ShareChannel = (typeof SHARE_CHANNELS)[number];
 
-const SHARE_CHANNELS = [
-  { label: 'WhatsApp', icon: 'whatsapp' },
-  { label: 'Instagram', icon: 'instagram' },
-  { label: 'LinkedIn', icon: 'linkedin' },
-  { label: 'Twitter/X', icon: 'twitter' },
-] as const;
+const SHARE_LABEL: Record<ShareChannel, string> = {
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  linkedin: 'LinkedIn',
+  twitter: 'Twitter/X',
+};
 
-const EARN_STEPS = [
-  {
-    icon: '/images/invite-friends-join-icon.png',
-    title: 'Friends Join',
-    body: 'They signup using your referral link or code.',
-    reward: '₹100',
-  },
-  {
-    icon: null,
-    title: 'Friends Subscribes',
-    body: 'They subscribe to any paid plan.',
-    reward: '₹500',
-  },
-] as const;
+function shareUrl(channel: ShareChannel, link: string): string | null {
+  const text = encodeURIComponent(`Join me on LYFTRR — ${link}`);
+  const url = encodeURIComponent(link);
+  switch (channel) {
+    case 'whatsapp':
+      return `https://wa.me/?text=${text}`;
+    case 'twitter':
+      return `https://twitter.com/intent/tweet?text=${text}`;
+    case 'linkedin':
+      return `https://www.linkedin.com/sharing/share-offsite/?url=${url}`;
+    // Instagram has no web share-intent URL for regular posts/DMs — falls
+    // back to copying the link instead (handled by the caller).
+    case 'instagram':
+      return null;
+  }
+}
 
 function CopyIcon() {
   return (
@@ -46,7 +50,7 @@ function CopyIcon() {
   );
 }
 
-function ShareIcon({ type }: { type: (typeof SHARE_CHANNELS)[number]['icon'] }) {
+function ShareIcon({ type }: { type: ShareChannel }) {
   if (type === 'whatsapp') {
     return (
       <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
@@ -90,20 +94,6 @@ function ShareIcon({ type }: { type: (typeof SHARE_CHANNELS)[number]['icon'] }) 
   );
 }
 
-function FriendsSubscribeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" aria-hidden>
-      <path
-        d="M5 16.5 7.2 8.8 10.2 12l1.8-5.5L14 12l3-3.2 2 7.7H5Z"
-        stroke="#16F3A2"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path d="M5 18.5h14" stroke="#16F3A2" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 async function copyText(value: string) {
   try {
     await navigator.clipboard.writeText(value);
@@ -113,13 +103,45 @@ async function copyText(value: string) {
 }
 
 export default function InviteFriendsPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const [stats, setStats] = useState<ReferralStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await fetchMyReferralStats(ac.signal);
+        if (!ac.signal.aborted) setStats(res);
+      } catch {
+        if (!ac.signal.aborted) setError(true);
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
 
   const handleCopy = async (type: 'code' | 'link', value: string) => {
     await copyText(value);
     setCopied(type);
     window.setTimeout(() => setCopied(null), 1500);
   };
+
+  function handleShare(channel: ShareChannel) {
+    if (!stats) return;
+    const url = shareUrl(channel, stats.link);
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      void handleCopy('link', stats.link);
+    }
+  }
 
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
@@ -149,139 +171,147 @@ export default function InviteFriendsPage() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
 
-          <div className="flex min-w-0 flex-1 flex-col gap-8">
-            {/* Invite panel */}
-            <section
-              aria-label="Invite friends"
-              className="dash-hero-gradient-bg flex flex-col gap-7 rounded-[24px] p-5 sm:p-8 lg:rounded-[40px]"
-            >
-              <div>
-                <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
-                  Invite Friends to LYFTRR
-                </h2>
-                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Invite friends &amp; earn reward together
-                </p>
-              </div>
+          {!isLoaded || loading ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+          ) : !isSignedIn ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Sign in to invite friends.</p>
+          ) : error || !stats ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Could not load your referral link.</p>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-8">
+              {/* Invite panel */}
+              <section
+                aria-label="Invite friends"
+                className="dash-hero-gradient-bg flex flex-col gap-7 rounded-[24px] p-5 sm:p-8 lg:rounded-[40px]"
+              >
+                <div>
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                    Invite Friends to LYFTRR
+                  </h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Invite friends &amp; earn reward together
+                  </p>
+                </div>
 
-              <div>
-                <p className="mb-2 font-outfit text-[16px] font-medium text-dash-label-text">Your Referral Code</p>
-                <div className="flex h-[58px] items-center justify-between gap-3 rounded-[11px] bg-auth-input px-4 shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]">
-                  <span className="brand-gradient-text truncate font-outfit text-[15px] font-extrabold uppercase tracking-[0.1em]">
-                    {REFERRAL_CODE}
+                <div>
+                  <p className="mb-2 font-outfit text-[16px] font-medium text-dash-label-text">Your Referral Code</p>
+                  <div className="flex h-[58px] items-center justify-between gap-3 rounded-[11px] bg-auth-input px-4 shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]">
+                    <span className="brand-gradient-text truncate font-outfit text-[15px] font-extrabold uppercase tracking-[0.1em]">
+                      {stats.code}
+                    </span>
+                    <button
+                      type="button"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-80"
+                      aria-label={copied === 'code' ? 'Copied referral code' : 'Copy referral code'}
+                      onClick={() => void handleCopy('code', stats.code)}
+                    >
+                      <CopyIcon />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <span className="h-px flex-1 bg-white/20" aria-hidden />
+                  <span className="shrink-0 font-outfit text-sm font-medium text-dash-label-text/40">
+                    or share your link
                   </span>
+                  <span className="h-px flex-1 bg-white/20" aria-hidden />
+                </div>
+
+                <div className="flex h-[58px] items-center justify-between gap-3 rounded-[11px] bg-auth-input px-4 shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]">
+                  <span className="truncate font-outfit text-[16px] text-auth-text">{stats.link}</span>
                   <button
                     type="button"
                     className="flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-80"
-                    aria-label={copied === 'code' ? 'Copied referral code' : 'Copy referral code'}
-                    onClick={() => handleCopy('code', REFERRAL_CODE.toUpperCase())}
+                    aria-label={copied === 'link' ? 'Copied referral link' : 'Copy referral link'}
+                    onClick={() => void handleCopy('link', stats.link)}
                   >
                     <CopyIcon />
                   </button>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-4">
-                <span className="h-px flex-1 bg-white/20" aria-hidden />
-                <span className="shrink-0 font-outfit text-sm font-medium text-dash-label-text/40">
-                  or share your link
-                </span>
-                <span className="h-px flex-1 bg-white/20" aria-hidden />
-              </div>
-
-              <div className="flex h-[58px] items-center justify-between gap-3 rounded-[11px] bg-auth-input px-4 shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]">
-                <span className="truncate font-outfit text-[16px] text-auth-text">{REFERRAL_LINK}</span>
-                <button
-                  type="button"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-80"
-                  aria-label={copied === 'link' ? 'Copied referral link' : 'Copy referral link'}
-                  onClick={() => handleCopy('link', REFERRAL_LINK)}
-                >
-                  <CopyIcon />
-                </button>
-              </div>
-
-              <div>
-                <p className="mb-3 font-outfit text-[16px] font-medium text-dash-label-text">Share Via</p>
-                <div className="flex flex-wrap gap-4">
-                  {SHARE_CHANNELS.map((channel) => (
-                    <button
-                      key={channel.label}
-                      type="button"
-                      className="flex h-11 items-center justify-center gap-2.5 rounded-md bg-dash-insight-tag-bg px-5 transition-opacity hover:opacity-90"
-                    >
-                      <ShareIcon type={channel.icon} />
-                      <span className="whitespace-nowrap font-outfit text-xs text-dash-share-btn-text">
-                        {channel.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* QR code */}
-            <section
-              aria-label="QR code"
-              className="flex flex-col items-center gap-6 rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:flex-row sm:p-8 lg:rounded-[30px]"
-            >
-              <div className="h-[142px] w-[142px] shrink-0 overflow-hidden rounded-[10px]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/invite-referral-qr.png"
-                  alt="Referral QR code"
-                  className="h-full w-full rounded-[10px] object-cover"
-                />
-              </div>
-              <div className="min-w-0 flex-1 text-center sm:text-left">
-                <p className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
-                  Scan to join with your code
-                </p>
-                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Great for Sharing in Person &amp; meetups
-                </p>
-              </div>
-              <a
-                href="/images/invite-referral-qr.png"
-                download="lyftrr-referral-qr.png"
-                className="dash-cancel-btn-gradient-border flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-[10px] px-6 font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/download-qr-icon.png" alt="" className="h-[18px] w-[18px] object-contain" aria-hidden />
-                Download QR
-              </a>
-            </section>
-
-            {/* How you earn */}
-            <section
-              aria-label="How you earn"
-              className="flex flex-col items-center gap-8 rounded-[24px] bg-dash-card-bg p-6 sm:p-8 lg:rounded-[40px]"
-            >
-              <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">How you Earn</h3>
-
-              <div className="flex flex-col items-center gap-8 sm:flex-row sm:items-start sm:justify-center">
-                {EARN_STEPS.map((step) => (
-                  <div key={step.title} className="flex w-[280px] flex-col items-center text-center">
-                    <div className="mb-2 flex items-center gap-2.5">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-dash-refer-icon-bg">
-                        {step.icon ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={step.icon} alt="" className="h-[21px] w-[21px] object-contain" aria-hidden />
-                        ) : (
-                          <FriendsSubscribeIcon />
-                        )}
-                      </div>
-                      <p className="whitespace-nowrap font-outfit text-lg font-medium text-auth-text">{step.title}</p>
-                    </div>
-                    <p className="font-outfit text-[16px] font-light text-dash-text-description">{step.body}</p>
-                    <span className="mt-3 inline-flex h-[29px] items-center justify-center rounded-md bg-dash-insight-tag-bg px-4">
-                      <span className="brand-gradient-text font-outfit text-lg font-semibold">{step.reward}</span>
-                    </span>
+                <div>
+                  <p className="mb-3 font-outfit text-[16px] font-medium text-dash-label-text">Share Via</p>
+                  <div className="flex flex-wrap gap-4">
+                    {SHARE_CHANNELS.map((channel) => (
+                      <button
+                        key={channel}
+                        type="button"
+                        onClick={() => handleShare(channel)}
+                        className="flex h-11 items-center justify-center gap-2.5 rounded-md bg-dash-insight-tag-bg px-5 transition-opacity hover:opacity-90"
+                      >
+                        <ShareIcon type={channel} />
+                        <span className="whitespace-nowrap font-outfit text-xs text-dash-share-btn-text">
+                          {SHARE_LABEL[channel]}
+                        </span>
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </section>
-          </div>
+                </div>
+              </section>
+
+              {/* QR code — static placeholder image; no QR-generation library is
+                  installed to render one from the real referral link. */}
+              <section
+                aria-label="QR code"
+                className="flex flex-col items-center gap-6 rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:flex-row sm:p-8 lg:rounded-[30px]"
+              >
+                <div className="h-[142px] w-[142px] shrink-0 overflow-hidden rounded-[10px]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/invite-referral-qr.png"
+                    alt="Referral QR code"
+                    className="h-full w-full rounded-[10px] object-cover"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 text-center sm:text-left">
+                  <p className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                    Scan to join with your code
+                  </p>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Great for Sharing in Person &amp; meetups
+                  </p>
+                </div>
+                <a
+                  href="/images/invite-referral-qr.png"
+                  download="lyftrr-referral-qr.png"
+                  className="dash-cancel-btn-gradient-border flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-[10px] px-6 font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/images/download-qr-icon.png" alt="" className="h-[18px] w-[18px] object-contain" aria-hidden />
+                  Download QR
+                </a>
+              </section>
+
+              {/* How you earn */}
+              {stats.tiers.length > 0 && (
+                <section
+                  aria-label="How you earn"
+                  className="flex flex-col items-center gap-8 rounded-[24px] bg-dash-card-bg p-6 sm:p-8 lg:rounded-[40px]"
+                >
+                  <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">How you Earn</h3>
+
+                  <div className="flex flex-col items-center gap-8 sm:flex-row sm:flex-wrap sm:items-start sm:justify-center">
+                    {stats.tiers.map((tier) => (
+                      <div key={tier.conversionsRequired} className="flex w-[280px] flex-col items-center text-center">
+                        <p className="font-outfit text-lg font-medium text-auth-text">
+                          {tier.conversionsRequired} successful {tier.conversionsRequired === 1 ? 'referral' : 'referrals'}
+                        </p>
+                        <p className="mt-1 font-outfit text-[16px] font-light text-dash-text-description">
+                          A referral counts once your friend completes their first session.
+                        </p>
+                        <span className="mt-3 inline-flex h-[29px] items-center justify-center rounded-md bg-dash-insight-tag-bg px-4">
+                          <span className="brand-gradient-text font-outfit text-lg font-semibold">
+                            {formatRewardLabel(tier.rewardType, tier.rewardValue)}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>
