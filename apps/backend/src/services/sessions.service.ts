@@ -27,6 +27,7 @@ import type {
   ListSessionsResponse,
 } from '../contracts/sessions';
 import { createSessionOrder } from './session-payment';
+import { checkReferralConversion } from './referral.service';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -457,6 +458,15 @@ export async function transitionSession(
   }
 
   if (rule.audit) await writeAudit(ctx.userId, rule.audit, sessionId, { action, from: row.status, to: rule.to });
+
+  // Referral "first_session" conversion — never let this affect the session
+  // transition itself if it fails (a referral bug must not break a real session).
+  if (action === 'complete') {
+    checkReferralConversion(updated.riser_id).catch((err) => {
+      console.error('[sessions.service] referral conversion check failed', err);
+    });
+  }
+
   return toSessionView(updated);
 }
 

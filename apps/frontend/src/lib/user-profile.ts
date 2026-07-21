@@ -91,6 +91,16 @@ export function userTypeLabel(userType: UserType): string {
   return USER_TYPE_LABELS[userType];
 }
 
+// Skills are stored as canonical catalog keys ("product_management"), not
+// display labels — this is a read-only presentation helper, not a data change.
+export function prettifySkillKey(key: string): string {
+  return key
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => (word.toUpperCase() === 'SQL' ? 'SQL' : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ');
+}
+
 export interface ProfileForm {
   fullName: string;
   headline: string;
@@ -174,7 +184,27 @@ export async function patchUserProfile(body: PatchUserProfile): Promise<UserProf
   });
   if (res.status === 401) throw new Error('unauthorized');
   if (res.status === 404) throw new Error('user_not_found');
-  if (res.status === 422) throw new Error('validation_error');
+  if (res.status === 422) {
+    // Distinguishes invalid_skill_keys / too_few_skills / too_many_skills so
+    // callers can show an accurate message instead of a generic one.
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error ?? 'validation_error');
+  }
   if (!res.ok) throw new Error(`profile_${res.status}`);
   return res.json() as Promise<UserProfile>;
+}
+
+/** Uploads a new avatar (multipart, field "avatar") and returns the resulting public URL. */
+export async function uploadAvatar(file: File): Promise<{ avatarUrl: string }> {
+  const formData = new FormData();
+  formData.append('avatar', file);
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/avatar`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 400) throw new Error('unsupported_type');
+  if (res.status === 503) throw new Error('storage_not_configured');
+  if (!res.ok) throw new Error(`avatar_${res.status}`);
+  return res.json() as Promise<{ avatarUrl: string }>;
 }

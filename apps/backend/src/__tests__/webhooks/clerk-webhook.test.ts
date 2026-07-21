@@ -14,9 +14,24 @@ vi.mock('svix', () => ({
   },
 }));
 
+// Thenable chain so `await db.select(...).from(...).where(...).limit(1)`
+// resolves to an empty array — used by generateUniqueReferralCode's
+// uniqueness check (webhooks/clerk.ts now generates a referral_code on every
+// user.created/session.created insert).
+function emptySelectChain() {
+  const chain: Record<string, unknown> = {
+    from: vi.fn(() => chain),
+    where: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    then: (resolve: (v: unknown[]) => void) => resolve([]),
+  };
+  return chain;
+}
+
 vi.mock('../../db', () => ({
   db: {
     insert: vi.fn().mockReturnValue({ values: mockInsertValues }),
+    select: vi.fn(() => emptySelectChain()),
   },
 }));
 

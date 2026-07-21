@@ -1,393 +1,79 @@
 'use client';
 
+import type { ComponentProps, KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
-import { AccountSettingsSidebar } from '@/components/settings/AccountSettingsSidebar';
-
-const PAGE_CLASS = 'relative min-h-[max(100vh,1600px)] w-full overflow-x-clip bg-dash-header-bg';
-
-const PAGE_HEADER_BAND_CLASS =
-  'sticky top-[73px] z-30 relative box-border h-[93px] w-full bg-dash-header-bg';
-
-const PAGE_HEADER_CLASS =
-  'absolute left-[40px] top-[53px] z-10 box-border flex h-[60px] w-[1362px] items-center justify-end opacity-100';
-
-const PAGE_HEADER_TITLE_CLASS =
-  'absolute left-[40px] top-[53px] z-10 box-border flex h-[28px] w-[291px] items-center text-[30px] font-semibold leading-[60px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const PAGE_HEADER_SUBTITLE_CLASS =
-  'absolute left-[43px] top-[93px] z-10 box-border flex h-[20px] w-[538px] items-center text-[18px] font-normal leading-[20px] tracking-[0] text-[#7F7F7F] opacity-100 [font-family:var(--font-outfit)]';
-
-const PAGE_HEADER_BREADCRUMB_CLASS =
-  'box-border flex h-[20px] shrink-0 items-center justify-end whitespace-nowrap text-right text-[18px] font-normal leading-[20px] tracking-[0] text-[#7F7F7F] opacity-100 [font-family:var(--font-outfit)]';
-
-const PERSONAL_CARD_CLASS =
-  'absolute left-[374px] top-[245px] z-10 box-border h-[671px] w-[1026px] overflow-hidden rounded-[40px] px-10 py-8 opacity-100 [background:linear-gradient(90deg,#011E28_0%,#00333D_100%)]';
-
-const PROFILE_AVATAR_WRAPPER_CLASS =
-  'absolute left-[410px] top-[268px] z-[11] box-border h-[167px] w-[167px] opacity-100';
-
-const PROFILE_AVATAR_CLASS =
-  'box-border h-[167px] w-[167px] overflow-hidden rounded-[100px] opacity-100 object-cover';
-
-const PROFILE_CAMERA_BG_CLASS =
-  'absolute left-[525px] top-[401px] z-[12] box-border h-[36px] w-[36px] rounded-full bg-[#12171E] opacity-100';
-
-const PROFILE_CAMERA_BUTTON_CLASS =
-  'absolute left-[535px] top-[411px] z-[13] box-border h-[15px] w-[15px] opacity-100';
-
-const PROFILE_CAMERA_ICON_CLASS =
-  'box-border h-[15px] w-[15px] opacity-100 object-contain';
-
-const PROFESSIONAL_CARD_CLASS =
-  'absolute left-[374px] top-[954px] z-10 box-border h-[620px] w-[1026px] overflow-hidden rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#12171E] px-10 py-8 opacity-100';
-
-const FIELD_WRAPPER_CLASS = 'relative box-border h-[71px] w-[355px] opacity-100';
-
-const FIRST_NAME_FIELD_CLASS =
-  'absolute left-[617px] top-[277px] z-[11] box-border h-[71px] w-[355px] opacity-100';
-
-const LAST_NAME_FIELD_CLASS =
-  'absolute left-[999px] top-[277px] z-[11] box-border h-[71px] w-[355px] opacity-100';
-
-const DESIGNATION_FIELD_CLASS =
-  'absolute left-[617px] top-[371px] z-[11] box-border h-[71px] w-[355px] opacity-100';
-
-const COMPANY_FIELD_CLASS =
-  'absolute left-[999px] top-[371px] z-[11] box-border h-[71px] w-[355px] opacity-100';
-
-const FIELD_WRAPPER_WITH_TAGS_CLASS = 'relative box-border w-[355px] opacity-100';
-
-const FIELD_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] items-center whitespace-nowrap text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const INDUSTRY_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[49px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const INDUSTRY_FIELD_CLASS =
-  'relative box-border h-[71px] w-[297px] opacity-100';
-
-const INDUSTRY_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[297px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
-
-const EXPERIENCE_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[66px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const EXPERIENCE_FIELD_CLASS =
-  'relative box-border h-[71px] w-[297px] opacity-100';
-
-const EXPERIENCE_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[297px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
-
-const TARGET_ROLE_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[68px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const TARGET_ROLE_FIELD_CLASS =
-  'relative box-border h-[71px] w-[297px] opacity-100';
-
-const TARGET_ROLE_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[297px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
-
-const CAREER_GOAL_FIELD_CLASS =
-  'relative box-border h-[158px] w-[939px] opacity-100';
-
-const CAREER_GOAL_TEXTAREA_CLASS =
-  'absolute left-0 top-[21px] box-border h-[137px] w-[939px] resize-none rounded-[12px] bg-[#354749] opacity-100 outline-none focus:outline-none [font-family:var(--font-outfit)]';
-
-const CAREER_GOAL_TEXT_CLASS =
-  'box-border min-h-[40px] text-[16px] font-normal leading-[100%] tracking-[0px] text-[#93A9A2] opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILLS_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[30px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILLS_FIELD_CLASS =
-  'relative box-border h-[71px] w-[939px] opacity-100';
-
-const SKILLS_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[939px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] placeholder:text-[#93A9A2] focus:outline-none';
-
-const SKILLS_FIELD_WITH_TAGS_CLASS = 'relative box-border w-[939px] opacity-100';
-
-const SKILL_TAG_PRODUCT_STRATEGY_BG_CLASS =
-  'absolute left-[415px] top-[1362px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const SKILL_TAG_PRODUCT_STRATEGY_LABEL_CLASS =
-  'absolute left-[420px] top-[1364px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILL_TAG_USER_RESEARCH_BG_CLASS =
-  'absolute left-[541px] top-[1362px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const SKILL_TAG_USER_RESEARCH_LABEL_CLASS =
-  'absolute left-[546px] top-[1364px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILL_TAG_AGILE_SCRUM_BG_CLASS =
-  'absolute left-[667px] top-[1362px] z-[12] box-border h-[25px] w-[86px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const SKILL_TAG_AGILE_SCRUM_LABEL_CLASS =
-  'absolute left-[672px] top-[1364px] z-[13] box-border flex h-[21px] w-[75px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILL_TAG_SQL_LEARNING_BG_CLASS =
-  'absolute left-[772px] top-[1362px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const SKILL_TAG_SQL_LEARNING_LABEL_CLASS =
-  'absolute left-[777px] top-[1364px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILL_TAG_DATA_ANALYSIS_BG_CLASS =
-  'absolute left-[898px] top-[1362px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const SKILL_TAG_DATA_ANALYSIS_LABEL_CLASS =
-  'absolute left-[903px] top-[1364px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const SKILL_TAG_PRODUCT_STRATEGY_REMOVE_BUTTON_CLASS =
-  'absolute left-[512px] top-[1354px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const SKILL_TAG_USER_RESEARCH_REMOVE_BUTTON_CLASS =
-  'absolute left-[638px] top-[1354px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const SKILL_TAG_AGILE_SCRUM_REMOVE_BUTTON_CLASS =
-  'absolute left-[743px] top-[1354px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const SKILL_TAG_SQL_LEARNING_REMOVE_BUTTON_CLASS =
-  'absolute left-[869px] top-[1354px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const SKILL_TAG_DATA_ANALYSIS_REMOVE_BUTTON_CLASS =
-  'absolute left-[995px] top-[1354px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const FIRST_NAME_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[65px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const LAST_NAME_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[64px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const ABOUT_ME_LABEL_CLASS =
-  'absolute left-[4px] top-[-0.5px] z-10 box-border flex h-[13px] w-[57px] items-center text-[13px] font-semibold leading-[13px] tracking-[0] text-[#D6D6D6] opacity-100 [font-family:var(--font-outfit)]';
-
-const ABOUT_ME_FIELD_CLASS =
-  'absolute left-[617px] top-[465px] z-[11] box-border h-[158px] w-[737px] opacity-100';
-
-const ABOUT_ME_TEXT_CLASS =
-  'text-[16px] font-normal leading-[100%] tracking-[0px] text-[#93A9A2] opacity-100 [font-family:var(--font-outfit)]';
-
-const ABOUT_ME_TEXTAREA_CLASS =
-  'absolute left-0 top-[21px] box-border h-[137px] w-[737px] resize-none rounded-[12px] bg-[#354749] opacity-100 outline-none focus:outline-none [font-family:var(--font-outfit)]';
-
-const DOB_GENDER_ROW_CLASS =
-  'absolute left-[617px] top-[646px] z-[11] box-border flex h-[71px] w-[737px] gap-[27px] opacity-100';
-
-const DOB_CALENDAR_ICON_CLASS =
-  'pointer-events-none absolute left-[320px] top-[37px] z-10 box-border h-[19px] w-[19px] opacity-100 object-contain';
-
-const LANGUAGES_FIELD_CLASS =
-  'absolute left-[617px] top-[740px] z-[11] box-border h-[119px] w-[737px] opacity-100';
-
-const LANGUAGES_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[737px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] placeholder:text-[#93A9A2] focus:outline-none';
-
-const INITIAL_LANGUAGES = ['English', 'Hindi', 'Telugu'] as const;
-
-const LANGUAGE_TAG_ENGLISH_BG_CLASS =
-  'absolute left-[617px] top-[834px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const LANGUAGE_TAG_HINDI_BG_CLASS =
-  'absolute left-[743px] top-[834px] z-[12] box-border h-[25px] w-[107px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const LANGUAGE_TAG_TELUGU_BG_CLASS =
-  'absolute left-[869px] top-[834px] z-[12] box-border h-[25px] w-[86px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const LANGUAGE_TAG_ENGLISH_LABEL_CLASS =
-  'absolute left-[622px] top-[836px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const LANGUAGE_TAG_ENGLISH_REMOVE_BUTTON_CLASS =
-  'absolute left-[714px] top-[826px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const LANGUAGE_TAG_HINDI_REMOVE_BUTTON_CLASS =
-  'absolute left-[839px] top-[826px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const LANGUAGE_TAG_TELUGU_REMOVE_BUTTON_CLASS =
-  'absolute left-[944px] top-[826px] z-[14] box-border h-[17px] w-[17px] opacity-100 transition-opacity hover:opacity-90';
-
-const LANGUAGE_TAG_REMOVE_ICON_CLASS =
-  'box-border h-[17px] w-[17px] object-contain opacity-100';
-
-const LANGUAGE_TAG_HINDI_LABEL_CLASS =
-  'absolute left-[748px] top-[836px] z-[13] box-border flex h-[21px] w-[96px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const LANGUAGE_TAG_TELUGU_LABEL_CLASS =
-  'absolute left-[874px] top-[836px] z-[13] box-border flex h-[21px] w-[76px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const LANGUAGE_TAG_CONFIG: ReadonlyArray<{
-  label: (typeof INITIAL_LANGUAGES)[number];
-  bgClass: string;
-  labelClass: string;
-  removeButtonClass?: string;
-  removeUsesIcon?: boolean;
-}> = [
-  {
-    label: 'English',
-    bgClass: LANGUAGE_TAG_ENGLISH_BG_CLASS,
-    labelClass: LANGUAGE_TAG_ENGLISH_LABEL_CLASS,
-    removeButtonClass: LANGUAGE_TAG_ENGLISH_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'Hindi',
-    bgClass: LANGUAGE_TAG_HINDI_BG_CLASS,
-    labelClass: LANGUAGE_TAG_HINDI_LABEL_CLASS,
-    removeButtonClass: LANGUAGE_TAG_HINDI_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'Telugu',
-    bgClass: LANGUAGE_TAG_TELUGU_BG_CLASS,
-    labelClass: LANGUAGE_TAG_TELUGU_LABEL_CLASS,
-    removeButtonClass: LANGUAGE_TAG_TELUGU_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-];
+import {
+  AccountSettingsSidebar,
+  ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
+} from '@/components/settings/AccountSettingsSidebar';
+import {
+  fetchUserProfile,
+  patchUserProfile,
+  prettifySkillKey,
+  uploadAvatar,
+  type ExperienceBand,
+  type UserProfile,
+} from '@/lib/user-profile';
+import { initialsFromName } from '@/lib/connect';
+
+type SkillSuggestion = { key: string; label: string; category: string };
 
 const FIELD_INPUT_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[355px] rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
+  'h-[50px] w-full rounded-[12px] bg-auth-input px-4 py-[15px] font-outfit text-[16px] text-auth-placeholder outline-none focus:outline-none';
 
-const GENDER_SELECT_WRAPPER_CLASS =
-  'absolute left-0 top-[21px] box-border h-[50px] w-[355px] opacity-100';
+const FIELD_LABEL_CLASS = 'mb-[6px] block font-outfit text-[13px] font-semibold text-dash-label-text';
 
-const GENDER_SELECT_CLASS =
-  'box-border h-[50px] w-[355px] cursor-pointer appearance-none rounded-[12px] bg-[#354749] px-4 py-[15px] pr-10 text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
+const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15px]`;
 
-const GENDER_SELECT_ARROW_CLASS =
-  'pointer-events-none absolute right-4 top-1/2 box-border h-4 w-4 -translate-y-1/2 text-[#93A9A2] opacity-100';
+// Mirrors apps/backend/src/services/skills-validation.service.ts's PROFILE_SKILLS_MIN.
+const PROFILE_SKILLS_MIN = 3;
 
-const FIELD_TEXTAREA_CLASS =
-  'absolute left-0 top-[21px] box-border w-[355px] resize-none rounded-[12px] bg-[#354749] px-4 py-[15px] text-[16px] font-normal leading-[100%] tracking-[0] text-[#93A9A2] opacity-100 outline-none [font-family:var(--font-outfit)] focus:outline-none';
-
-const TAG_CLASS =
-  'inline-flex items-center gap-2 rounded-[6px] border border-solid border-[#0B9BC1] bg-[#1D232B] px-3 py-1 text-[12px] font-normal text-[#16F3A2] [font-family:var(--font-outfit)]';
-
-const SAVE_BUTTON_CLASS =
-  'absolute left-[1106px] top-[1482px] z-[14] box-border flex h-[44px] w-[248px] items-center justify-center gap-[8px] rounded-[10px] bg-[#064655] pt-[12px] pr-[19.68px] pb-[12px] pl-[19.69px] opacity-100 transition-opacity hover:opacity-90';
-
-const SAVE_BUTTON_TEXT_CLASS =
-  'box-border flex h-[24px] w-[101px] items-center justify-center text-center text-[16px] font-normal leading-[24px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const INITIAL_SKILLS = [
-  'Product Strategy',
-  'User Research',
-  'Agile/Scrum',
-  'SQL (Learning)',
-  'Data Analysis',
-] as const;
-
-const SKILL_TAG_CONFIG: ReadonlyArray<{
-  label: (typeof INITIAL_SKILLS)[number];
-  bgClass: string;
-  labelClass: string;
-  removeButtonClass: string;
-  removeUsesIcon: boolean;
-}> = [
-  {
-    label: 'Product Strategy',
-    bgClass: SKILL_TAG_PRODUCT_STRATEGY_BG_CLASS,
-    labelClass: SKILL_TAG_PRODUCT_STRATEGY_LABEL_CLASS,
-    removeButtonClass: SKILL_TAG_PRODUCT_STRATEGY_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'User Research',
-    bgClass: SKILL_TAG_USER_RESEARCH_BG_CLASS,
-    labelClass: SKILL_TAG_USER_RESEARCH_LABEL_CLASS,
-    removeButtonClass: SKILL_TAG_USER_RESEARCH_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'Agile/Scrum',
-    bgClass: SKILL_TAG_AGILE_SCRUM_BG_CLASS,
-    labelClass: SKILL_TAG_AGILE_SCRUM_LABEL_CLASS,
-    removeButtonClass: SKILL_TAG_AGILE_SCRUM_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'SQL (Learning)',
-    bgClass: SKILL_TAG_SQL_LEARNING_BG_CLASS,
-    labelClass: SKILL_TAG_SQL_LEARNING_LABEL_CLASS,
-    removeButtonClass: SKILL_TAG_SQL_LEARNING_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
-  {
-    label: 'Data Analysis',
-    bgClass: SKILL_TAG_DATA_ANALYSIS_BG_CLASS,
-    labelClass: SKILL_TAG_DATA_ANALYSIS_LABEL_CLASS,
-    removeButtonClass: SKILL_TAG_DATA_ANALYSIS_REMOVE_BUTTON_CLASS,
-    removeUsesIcon: true,
-  },
+const EXPERIENCE_BANDS: { value: ExperienceBand; label: string }[] = [
+  { value: '0-2', label: 'Early career (0-2 years)' },
+  { value: '3-5', label: 'Mid-Level (3-5 years)' },
+  { value: '6-10', label: 'Senior (6-10 years)' },
+  { value: '10-15', label: 'Expert (10-15 years)' },
+  { value: '15+', label: 'Executive (15+ years)' },
 ];
 
-const CONFIGURED_SKILL_LABELS = new Set(SKILL_TAG_CONFIG.map(({ label }) => label));
-
-function LanguageRemovableTag({
-  bgClass,
-  labelClass,
+function Field({
+  id,
   label,
-  onRemove,
-  removeButtonClass,
-  removeUsesIcon = false,
-}: {
-  bgClass: string;
-  labelClass: string;
-  label: string;
-  onRemove: () => void;
-  removeButtonClass?: string;
-  removeUsesIcon?: boolean;
-}) {
+  ...inputProps
+}: { id: string; label: string } & ComponentProps<'input'>) {
   return (
-    <>
-      <div className={bgClass} aria-hidden />
-      {removeButtonClass ? (
-        <>
-          <span className={labelClass}>{label}</span>
-          <button type="button" onClick={onRemove} className={removeButtonClass} aria-label={`Remove ${label}`}>
-            {removeUsesIcon ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src="/images/profile-language-remove-icon.png"
-                alt=""
-                className={LANGUAGE_TAG_REMOVE_ICON_CLASS}
-                aria-hidden
-              />
-            ) : (
-              '×'
-            )}
-          </button>
-        </>
-      ) : (
-        <span className={labelClass}>
-          {label}
-          <button
-            type="button"
-            onClick={onRemove}
-            className="bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent opacity-80 transition-opacity hover:opacity-100"
-            aria-label={`Remove ${label}`}
-          >
-            ×
-          </button>
-        </span>
-      )}
-    </>
+    <div>
+      <label htmlFor={id} className={FIELD_LABEL_CLASS}>
+        {label}
+      </label>
+      <input id={id} className={FIELD_INPUT_CLASS} {...inputProps} />
+    </div>
   );
 }
 
-function RemovableTag({ label, onRemove }: { label: string; onRemove: () => void }) {
+function EditableTag({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
-    <span className={TAG_CLASS}>
-      {label}
+    <span className="inline-flex items-center gap-1.5 rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs">
+      <span className="brand-gradient-text">{label}</span>
       <button
         type="button"
         onClick={onRemove}
-        className="text-[#16F3A2]/80 transition-colors hover:text-[#16F3A2]"
         aria-label={`Remove ${label}`}
+        className="transition-opacity hover:opacity-70"
       >
-        ×
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/profile-language-remove-icon.png"
+          alt=""
+          className="h-[13px] w-[13px] object-contain"
+          aria-hidden
+        />
       </button>
     </span>
   );
@@ -395,18 +81,197 @@ function RemovableTag({ label, onRemove }: { label: string; onRemove: () => void
 
 export default function SettingsProfileEditPage() {
   const router = useRouter();
-  const [skills, setSkills] = useState<string[]>([...INITIAL_SKILLS]);
-  const [languages, setLanguages] = useState<string[]>([...INITIAL_LANGUAGES]);
+  const { isLoaded, isSignedIn } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [company, setCompany] = useState('');
+  const [aboutMe, setAboutMe] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [experience, setExperience] = useState<ExperienceBand | ''>('');
+  const [targetRole, setTargetRole] = useState('');
+  const [careerGoal, setCareerGoal] = useState('');
+  const [skills, setSkills] = useState<string[]>([]);
+  const [skillDraft, setSkillDraft] = useState('');
+  const [skillSuggestions, setSkillSuggestions] = useState<SkillSuggestion[]>([]);
+  const [skillSuggestionsOpen, setSkillSuggestionsOpen] = useState(false);
+  const [skillHighlightIndex, setSkillHighlightIndex] = useState(0);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // DOB / Gender / Languages have no counterpart on the profile API yet
+  // (DRIFT-018) — kept as local-only UI, same pre-existing gap as before this
+  // page was wired, not sent anywhere on save.
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState('');
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [languageDraft, setLanguageDraft] = useState('');
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(false);
+      try {
+        const p = await fetchUserProfile(ac.signal);
+        if (ac.signal.aborted) return;
+        setProfile(p);
+        const [first, ...rest] = p.name.trim().split(/\s+/);
+        setFirstName(first ?? '');
+        setLastName(rest.join(' '));
+        setDesignation(p.currentRole ?? '');
+        setCompany(p.currentCompany ?? '');
+        setAboutMe(p.bio ?? '');
+        setIndustry(p.industry ?? '');
+        setExperience(p.yearsExperience ?? '');
+        setTargetRole(p.targetRole ?? '');
+        setCareerGoal(p.careerAmbition ?? '');
+        setSkills(p.skills);
+        setAvatarUrl(p.photoUrl);
+      } catch {
+        if (!ac.signal.aborted) setError(true);
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  // Typeahead against the real skills catalog (/api/skills/search) — the profile
+  // PATCH endpoint only accepts catalog skill keys/labels (422 invalid_skill_keys
+  // otherwise), so free text needs to resolve to a real suggestion to save cleanly.
+  useEffect(() => {
+    const q = skillDraft.trim();
+    if (q.length < 2) {
+      setSkillSuggestions([]);
+      setSkillSuggestionsOpen(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authedFetch(
+          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(q)}&limit=8`,
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { results?: SkillSuggestion[] };
+        if (!cancelled && data.results) {
+          setSkillSuggestions(data.results);
+          setSkillSuggestionsOpen(data.results.length > 0);
+          setSkillHighlightIndex(0);
+        }
+      } catch {
+        // suggestions are best-effort
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [skillDraft]);
+
+  function addSkill(value: string) {
+    const trimmed = value.trim();
+    if (trimmed && !skills.includes(trimmed)) setSkills((prev) => [...prev, trimmed]);
+    setSkillDraft('');
+    setSkillSuggestions([]);
+    setSkillSuggestionsOpen(false);
+  }
+
+  function handleSkillKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const visible = skillSuggestionsOpen ? skillSuggestions.filter((s) => !skills.includes(s.label)) : [];
+
+    if (event.key === 'ArrowDown' && visible.length > 0) {
+      event.preventDefault();
+      setSkillHighlightIndex((i) => (i + 1) % visible.length);
+      return;
+    }
+    if (event.key === 'ArrowUp' && visible.length > 0) {
+      event.preventDefault();
+      setSkillHighlightIndex((i) => (i - 1 + visible.length) % visible.length);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const picked = visible[Math.min(skillHighlightIndex, visible.length - 1)];
+      addSkill(picked ? picked.label : skillDraft);
+      return;
+    }
+    if (event.key === 'Escape') setSkillSuggestionsOpen(false);
+  }
+
+  function addLanguage() {
+    const value = languageDraft.trim();
+    if (value && !languages.includes(value)) setLanguages((prev) => [...prev, value]);
+    setLanguageDraft('');
+  }
+
+  async function handleAvatarChange(file: File) {
+    setAvatarUploading(true);
+    try {
+      const { avatarUrl: newUrl } = await uploadAvatar(file);
+      setAvatarUrl(newUrl);
+    } catch {
+      setSaveError('Could not upload photo. Please try a different image.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await patchUserProfile({
+        name: `${firstName.trim()} ${lastName.trim()}`.trim(),
+        currentRole: designation.trim() || null,
+        currentCompany: company.trim() || null,
+        bio: aboutMe.trim() || null,
+        industry: industry.trim() || null,
+        yearsExperience: experience || null,
+        targetRole: targetRole.trim() || null,
+        careerAmbition: careerGoal.trim() || null,
+        skills,
+      });
+      router.push('/settings-profile');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setSaveError(
+        code === 'invalid_skill_keys'
+          ? "One or more skills aren't recognized — pick a suggestion from the list instead of free text."
+          : code === 'too_few_skills'
+            ? `Please add at least ${PROFILE_SKILLS_MIN} skills.`
+            : code === 'too_many_skills'
+              ? 'You have too many skills — please remove a few.'
+              : 'Could not save your changes. Please try again.',
+      );
+      setSaving(false);
+    }
+  }
 
   return (
-    <div className={PAGE_CLASS}>
+    <div className="min-h-screen w-full bg-dash-header-bg">
       <DashboardTopBar />
 
-      <div className={PAGE_HEADER_BAND_CLASS}>
-        <h1 className={PAGE_HEADER_TITLE_CLASS}>My Account</h1>
-
-        <header className={PAGE_HEADER_CLASS}>
-          <p className={PAGE_HEADER_BREADCRUMB_CLASS}>
+      <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
+        <header className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">My Account</h1>
+            <p className="mt-2 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
+              Find the right people to learn, grow and accelerate your career.
+            </p>
+          </div>
+          <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
             <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
               Home
             </Link>
@@ -415,195 +280,307 @@ export default function SettingsProfileEditPage() {
           </p>
         </header>
 
-        <p className={PAGE_HEADER_SUBTITLE_CLASS}>
-          Find the right people to learn, grow and accelerate your career.
-        </p>
-      </div>
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
 
-      <AccountSettingsSidebar />
+          {!isLoaded || loading ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+          ) : !isSignedIn ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Sign in to edit your profile.</p>
+          ) : error || !profile ? (
+            <p className="font-outfit text-sm text-dash-text-quiet">Could not load your profile.</p>
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-6">
+              {/* Personal information */}
+              <section
+                aria-label="Personal information"
+                className="dash-hero-gradient-bg rounded-[24px] p-5 sm:p-6 lg:rounded-[40px] lg:p-8"
+              >
+                <div className="flex flex-col gap-6 sm:flex-row">
+                  <div className="relative shrink-0 self-center sm:self-start">
+                    {avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={avatarUrl}
+                        alt={profile.name}
+                        className="h-[140px] w-[140px] rounded-full object-cover sm:h-[167px] sm:w-[167px]"
+                      />
+                    ) : (
+                      <div className="flex h-[140px] w-[140px] items-center justify-center rounded-full bg-gradient-to-br from-accent-cyan/30 to-accent-purple/30 font-outfit text-3xl font-bold uppercase text-text-primary sm:h-[167px] sm:w-[167px]">
+                        {initialsFromName(profile.name)}
+                      </div>
+                    )}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void handleAvatarChange(file);
+                        event.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Change profile photo"
+                      disabled={avatarUploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="absolute bottom-1 right-1 flex h-9 w-9 items-center justify-center rounded-full bg-dash-panel-bg disabled:opacity-60"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/profile-camera-icon.png"
+                        alt=""
+                        className="h-[15px] w-[15px] object-contain"
+                        aria-hidden
+                      />
+                    </button>
+                  </div>
 
-      <div className={PROFILE_AVATAR_WRAPPER_CLASS}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/myra-smith-avatar.png"
-          alt="Priya Kapoor"
-          className={PROFILE_AVATAR_CLASS}
-        />
-      </div>
+                  <div className="flex flex-1 flex-col gap-5">
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                      <Field
+                        id="first-name"
+                        label="First Name"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                      />
+                      <Field
+                        id="last-name"
+                        label="Last Name"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                      />
+                    </div>
 
-      <div className={PROFILE_CAMERA_BG_CLASS} aria-hidden />
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                      <Field
+                        id="designation"
+                        label="Designation"
+                        value={designation}
+                        onChange={(e) => setDesignation(e.target.value)}
+                      />
+                      <Field id="company" label="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+                    </div>
 
-      <button type="button" className={PROFILE_CAMERA_BUTTON_CLASS} aria-label="Change profile photo">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/profile-camera-icon.png" alt="" className={PROFILE_CAMERA_ICON_CLASS} aria-hidden />
-      </button>
+                    <div>
+                      <label htmlFor="about-me" className={FIELD_LABEL_CLASS}>
+                        About Me
+                      </label>
+                      <textarea
+                        id="about-me"
+                        className={FIELD_TEXTAREA_CLASS}
+                        value={aboutMe}
+                        onChange={(e) => setAboutMe(e.target.value)}
+                      />
+                    </div>
 
-      <section className={PERSONAL_CARD_CLASS} aria-label="Personal information" />
+                    {/* DOB / Gender have no counterpart on the profile API yet (DRIFT-018) —
+                        kept as local-only fields, not sent on save. */}
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                      <div className="relative">
+                        <label htmlFor="dob" className={FIELD_LABEL_CLASS}>
+                          DOB
+                        </label>
+                        <input
+                          id="dob"
+                          className={`${FIELD_INPUT_CLASS} pr-10`}
+                          value={dob}
+                          onChange={(e) => setDob(e.target.value)}
+                          placeholder="DD/MM/YYYY"
+                        />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/images/profile-dob-calendar-icon.png"
+                          alt=""
+                          className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
+                          aria-hidden
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="gender" className={FIELD_LABEL_CLASS}>
+                          Gender
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="gender"
+                            value={gender}
+                            onChange={(e) => setGender(e.target.value)}
+                            className={`${FIELD_INPUT_CLASS} cursor-pointer appearance-none pr-10`}
+                          >
+                            <option value="">Not set</option>
+                            <option value="Female">Female</option>
+                            <option value="Male">Male</option>
+                            <option value="Other">Other</option>
+                          </select>
+                          <svg
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            aria-hidden
+                            className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-auth-placeholder"
+                          >
+                            <path
+                              d="M4 6l4 4 4-4"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
 
-      <div className={FIRST_NAME_FIELD_CLASS}>
-        <label className={FIRST_NAME_LABEL_CLASS} htmlFor="first-name">
-          First Name
-        </label>
-        <input id="first-name" className={FIELD_INPUT_CLASS} defaultValue="Priya" />
-      </div>
+                    <div>
+                      <label htmlFor="languages" className={FIELD_LABEL_CLASS}>
+                        Languages I speak
+                      </label>
+                      <input
+                        id="languages"
+                        className={FIELD_INPUT_CLASS}
+                        placeholder="Add New"
+                        value={languageDraft}
+                        onChange={(e) => setLanguageDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addLanguage();
+                          }
+                        }}
+                      />
+                      {languages.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {languages.map((language) => (
+                            <EditableTag
+                              key={language}
+                              label={language}
+                              onRemove={() => setLanguages((items) => items.filter((item) => item !== language))}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
 
-      <div className={LAST_NAME_FIELD_CLASS}>
-        <label className={LAST_NAME_LABEL_CLASS} htmlFor="last-name">
-          Last Name
-        </label>
-        <input id="last-name" className={FIELD_INPUT_CLASS} defaultValue="Kapoor" />
-      </div>
+              {/* Professional information */}
+              <section
+                aria-label="Professional information"
+                className="rounded-[24px] border border-dash-panel-border bg-dash-panel-bg p-5 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]"
+              >
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                  <Field id="industry" label="Industry" value={industry} onChange={(e) => setIndustry(e.target.value)} />
+                  <div>
+                    <label htmlFor="experience" className={FIELD_LABEL_CLASS}>
+                      Experience
+                    </label>
+                    <select
+                      id="experience"
+                      value={experience}
+                      onChange={(e) => setExperience(e.target.value as ExperienceBand)}
+                      className={`${FIELD_INPUT_CLASS} cursor-pointer appearance-none`}
+                    >
+                      <option value="">Not set</option>
+                      {EXPERIENCE_BANDS.map((band) => (
+                        <option key={band.value} value={band.value}>
+                          {band.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Field
+                    id="target-role"
+                    label="Target Role"
+                    value={targetRole}
+                    onChange={(e) => setTargetRole(e.target.value)}
+                  />
+                </div>
 
-      <div className={DESIGNATION_FIELD_CLASS}>
-        <label className={FIELD_LABEL_CLASS} htmlFor="designation">
-          Designation
-        </label>
-        <input id="designation" className={FIELD_INPUT_CLASS} defaultValue="Lead Designer" />
-      </div>
+                <div className="mt-6">
+                  <label htmlFor="career-goal" className={FIELD_LABEL_CLASS}>
+                    Career Goal
+                  </label>
+                  <textarea
+                    id="career-goal"
+                    rows={4}
+                    className={FIELD_TEXTAREA_CLASS}
+                    value={careerGoal}
+                    onChange={(e) => setCareerGoal(e.target.value)}
+                  />
+                </div>
 
-      <div className={COMPANY_FIELD_CLASS}>
-        <label className={FIELD_LABEL_CLASS} htmlFor="company">
-          Company
-        </label>
-        <input id="company" className={FIELD_INPUT_CLASS} defaultValue="Swiggy" />
-      </div>
+                <div className="mt-6">
+                  <label htmlFor="skills" className={FIELD_LABEL_CLASS}>
+                    Skills <span className="font-normal text-dash-text-faint">(minimum {PROFILE_SKILLS_MIN})</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="skills"
+                      className={FIELD_INPUT_CLASS}
+                      placeholder="Add New"
+                      value={skillDraft}
+                      onChange={(e) => setSkillDraft(e.target.value)}
+                      onKeyDown={handleSkillKeyDown}
+                      onBlur={() => setSkillSuggestionsOpen(false)}
+                      autoComplete="off"
+                    />
+                    {skillSuggestionsOpen && (
+                      <ul className="absolute left-0 right-0 top-[54px] z-10 max-h-56 overflow-y-auto rounded-[12px] border border-dash-panel-border bg-dash-panel-bg py-1 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.2)]">
+                        {skillSuggestions
+                          .filter((s) => !skills.includes(s.label))
+                          .map((suggestion, index) => (
+                            <li key={suggestion.key}>
+                              <button
+                                type="button"
+                                // onMouseDown (not onClick) fires before the input's onBlur closes the dropdown.
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  addSkill(suggestion.label);
+                                }}
+                                className={`flex w-full items-center justify-between px-4 py-2 text-left font-outfit text-sm ${
+                                  index === skillHighlightIndex ? 'bg-dash-insight-tag-bg text-white' : 'text-auth-placeholder'
+                                }`}
+                              >
+                                {suggestion.label}
+                                <span className="text-xs text-dash-text-faint">{suggestion.category}</span>
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                  </div>
+                  {skills.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {skills.map((skill) => (
+                        <EditableTag
+                          key={skill}
+                          label={prettifySkillKey(skill)}
+                          onRemove={() => setSkills((items) => items.filter((item) => item !== skill))}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
 
-      <div className={ABOUT_ME_FIELD_CLASS}>
-        <label className={ABOUT_ME_LABEL_CLASS} htmlFor="about-me">
-          About Me
-        </label>
-        <textarea
-          id="about-me"
-          className={`${ABOUT_ME_TEXTAREA_CLASS} ${ABOUT_ME_TEXT_CLASS} px-[16px] py-[15px]`}
-          defaultValue="3 year lead designer building food delivery experiences. Transitioning from feature execution to strategic product leadership. Passionate about data driven decisions and user obsession."
-        />
-      </div>
+                {saveError && <p className="mt-6 font-outfit text-sm text-accent-red">{saveError}</p>}
 
-      <div className={DOB_GENDER_ROW_CLASS}>
-        <div className={FIELD_WRAPPER_CLASS}>
-          <label className={FIELD_LABEL_CLASS} htmlFor="dob">
-            DOB
-          </label>
-          <input id="dob" className={FIELD_INPUT_CLASS} defaultValue="10/12/2000" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/profile-dob-calendar-icon.png" alt="" className={DOB_CALENDAR_ICON_CLASS} aria-hidden />
+                <div className="mt-8 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSave()}
+                    className="flex h-[44px] items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-6 font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                  >
+                    {saving ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
         </div>
-        <div className={FIELD_WRAPPER_CLASS}>
-          <label className={FIELD_LABEL_CLASS} htmlFor="gender">
-            Gender
-          </label>
-          <div className={GENDER_SELECT_WRAPPER_CLASS}>
-            <select id="gender" className={GENDER_SELECT_CLASS} defaultValue="Female">
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-              <option value="Other">Other</option>
-            </select>
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden className={GENDER_SELECT_ARROW_CLASS}>
-              <path
-                d="M4 6l4 4 4-4"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      <div className={LANGUAGES_FIELD_CLASS}>
-        <label className={FIELD_LABEL_CLASS} htmlFor="languages">
-          Languages I speak
-        </label>
-        <input id="languages" className={LANGUAGES_INPUT_CLASS} placeholder="Add New" />
-      </div>
-
-      {LANGUAGE_TAG_CONFIG.filter(({ label }) => languages.includes(label)).map(
-        ({ label, bgClass, labelClass, removeButtonClass, removeUsesIcon }) => (
-          <LanguageRemovableTag
-            key={label}
-            bgClass={bgClass}
-            labelClass={labelClass}
-            label={label}
-            removeButtonClass={removeButtonClass}
-            removeUsesIcon={removeUsesIcon}
-            onRemove={() => setLanguages((items) => items.filter((item) => item !== label))}
-          />
-        ),
-      )}
-
-      {SKILL_TAG_CONFIG.filter(({ label }) => skills.includes(label)).map(
-        ({ label, bgClass, labelClass, removeButtonClass, removeUsesIcon }) => (
-          <LanguageRemovableTag
-            key={label}
-            bgClass={bgClass}
-            labelClass={labelClass}
-            label={label}
-            removeButtonClass={removeButtonClass}
-            removeUsesIcon={removeUsesIcon}
-            onRemove={() => setSkills((items) => items.filter((item) => item !== label))}
-          />
-        ),
-      )}
-
-      <section className={PROFESSIONAL_CARD_CLASS} aria-label="Professional information">
-        <div className="grid grid-cols-3 gap-5">
-          <div className={INDUSTRY_FIELD_CLASS}>
-            <label className={INDUSTRY_LABEL_CLASS} htmlFor="industry">
-              Industry
-            </label>
-            <input id="industry" className={INDUSTRY_INPUT_CLASS} defaultValue="Design" />
-          </div>
-          <div className={EXPERIENCE_FIELD_CLASS}>
-            <label className={EXPERIENCE_LABEL_CLASS} htmlFor="experience">
-              Experience
-            </label>
-            <input id="experience" className={EXPERIENCE_INPUT_CLASS} defaultValue="3 Years" />
-          </div>
-          <div className={TARGET_ROLE_FIELD_CLASS}>
-            <label className={TARGET_ROLE_LABEL_CLASS} htmlFor="target-role">
-              Target Role
-            </label>
-            <input id="target-role" className={TARGET_ROLE_INPUT_CLASS} defaultValue="Product Manager" />
-          </div>
-        </div>
-
-        <div className={`${CAREER_GOAL_FIELD_CLASS} mt-6`}>
-          <label className={FIELD_LABEL_CLASS} htmlFor="career-goal">
-            Career Goal
-          </label>
-          <textarea
-            id="career-goal"
-            rows={4}
-            className={`${CAREER_GOAL_TEXTAREA_CLASS} ${CAREER_GOAL_TEXT_CLASS} px-[16px] py-[15px]`}
-            defaultValue="3 year lead designer building food delivery experiences. Transitioning from feature execution to strategic product leadership. Passionate about data driven decisions and user obsession."
-          />
-        </div>
-
-        <div className={`${SKILLS_FIELD_WITH_TAGS_CLASS} mt-6`}>
-          <div className={SKILLS_FIELD_CLASS}>
-            <label className={SKILLS_LABEL_CLASS} htmlFor="skills">
-              Skills
-            </label>
-            <input id="skills" className={SKILLS_INPUT_CLASS} placeholder="Add New" />
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {skills
-              .filter((skill) => !CONFIGURED_SKILL_LABELS.has(skill as (typeof INITIAL_SKILLS)[number]))
-              .map((skill) => (
-              <RemovableTag
-                key={skill}
-                label={skill}
-                onRemove={() => setSkills((items) => items.filter((item) => item !== skill))}
-              />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <button type="button" className={SAVE_BUTTON_CLASS} onClick={() => router.push('/settings-profile')}>
-        <span className={SAVE_BUTTON_TEXT_CLASS}>Save Changes</span>
-      </button>
+      </main>
     </div>
   );
 }

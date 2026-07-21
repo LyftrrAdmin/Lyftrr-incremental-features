@@ -1,364 +1,53 @@
 'use client';
 
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Fragment } from 'react';
+import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
+import {
+  createOrder,
+  openOrderCheckout,
+  verifyPayment,
+  fetchMyPlanStatus,
+  type PlanStatus,
+} from '@/lib/razorpay-checkout';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
-import { AccountSettingsSidebar } from '@/components/settings/AccountSettingsSidebar';
-
-const PAGE_CLASS = 'relative min-h-[max(100vh,1920px)] w-full overflow-x-clip bg-dash-header-bg';
-
-const PAGE_HEADER_CLASS =
-  'absolute left-[40px] top-[126px] z-10 box-border flex h-[60px] w-[1362px] items-center justify-end opacity-100';
-
-const PAGE_HEADER_TITLE_CLASS =
-  'absolute left-[40px] top-[126px] z-10 box-border flex h-[28px] w-[291px] items-center text-[30px] font-semibold leading-[60px] tracking-[0] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const PAGE_HEADER_SUBTITLE_CLASS =
-  'absolute left-[43px] top-[166px] z-10 box-border flex h-[20px] w-[538px] items-center text-[18px] font-normal leading-[20px] tracking-[0] text-[#7F7F7F] opacity-100 [font-family:var(--font-outfit)]';
-
-const PAGE_HEADER_BREADCRUMB_CLASS =
-  'box-border flex h-[20px] shrink-0 items-center justify-end whitespace-nowrap text-right text-[18px] font-normal leading-[20px] tracking-[0] text-[#7F7F7F] opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_BANNER_CLASS =
-  'absolute left-[389px] top-[245px] z-10 box-border h-[297px] w-[1011px] overflow-hidden rounded-[40px] opacity-100';
-
-const CURRENT_PLAN_BANNER_IMAGE_CLASS =
-  'box-border h-[297px] w-[1011px] object-cover opacity-100';
-
-const CURRENT_PLAN_LABEL_CLASS =
-  'absolute left-[430px] top-[282px] z-[11] box-border flex h-[20px] w-[192px] items-center text-[16px] font-semibold leading-[20px] tracking-[0px] bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_RISE_CLASS =
-  'absolute left-[430px] top-[314px] z-[11] box-border flex h-[28px] w-[574px] items-center text-[30px] font-medium leading-[60px] tracking-[0px] text-[#16F3A2] opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_PRICE_CLASS =
-  'absolute left-[490px] top-[314px] z-[11] box-border flex h-[28px] items-center text-[30px] font-medium leading-[60px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_PRICE_MONTH_CLASS = 'relative top-[5px] text-[14px] text-[#777474]';
-
-const CURRENT_PLAN_RENEWAL_CLASS =
-  'absolute left-[430px] top-[354px] z-[11] box-border flex h-[28px] w-[574px] items-center text-[16px] font-normal leading-[60px] tracking-[0px] text-[#777474] opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_FEATURES_LABEL_CLASS =
-  'absolute left-[430px] top-[406px] z-[11] box-border flex h-[20px] w-[192px] items-center text-[16px] font-medium leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_AI_TRAJECTORY_BG_CLASS =
-  'absolute left-[430px] top-[441px] z-[12] box-border h-[25px] w-[86px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_AI_TRAJECTORY_LABEL_CLASS =
-  'absolute left-[435px] top-[443px] z-[13] box-border flex h-[21px] w-[76px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_MILESTONE_TRACKING_BG_CLASS =
-  'absolute left-[526px] top-[441px] z-[12] box-border h-[25px] w-[119px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_MILESTONE_TRACKING_LABEL_CLASS =
-  'absolute left-[531px] top-[443px] z-[13] box-border flex h-[21px] w-[109px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_CAREER_VALUE_ROI_BG_CLASS =
-  'absolute left-[655px] top-[441px] z-[12] box-border h-[25px] w-[119px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_CAREER_VALUE_ROI_LABEL_CLASS =
-  'absolute left-[660px] top-[443px] z-[13] box-border flex h-[21px] w-[109px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_WEEKLY_ACTIONS_AI_BG_CLASS =
-  'absolute left-[784px] top-[441px] z-[12] box-border h-[25px] w-[119px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_WEEKLY_ACTIONS_AI_LABEL_CLASS =
-  'absolute left-[789px] top-[443px] z-[13] box-border flex h-[21px] w-[109px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_PULSE_INSIGHTS_BG_CLASS =
-  'absolute left-[430px] top-[481px] z-[12] box-border h-[25px] w-[132px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_PULSE_INSIGHTS_LABEL_CLASS =
-  'absolute left-[435px] top-[483px] z-[13] box-border flex h-[21px] w-[121px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const FEATURE_TAG_LIFTER_BROWSING_BG_CLASS =
-  'absolute left-[572px] top-[481px] z-[12] box-border h-[25px] w-[97px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const FEATURE_TAG_LIFTER_BROWSING_LABEL_CLASS =
-  'absolute left-[578px] top-[483px] z-[13] box-border flex h-[21px] w-[85px] items-center justify-center text-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-[12px] font-normal leading-[20px] tracking-[0px] text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const WHAT_YOU_ARE_MISSING_SECTION_CLASS =
-  'absolute left-[389px] top-[588px] z-[11] box-border h-[340px] w-[1013px] opacity-100';
-
-const WHAT_YOU_ARE_MISSING_TITLE_CLASS =
-  'absolute left-0 top-0 box-border flex h-[34px] w-[439px] items-center text-[24px] font-semibold leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const WHAT_YOU_ARE_MISSING_SUBTITLE_CLASS =
-  'absolute left-0 top-[34px] box-border flex h-[34px] w-[453px] items-center text-[16px] font-normal leading-[20px] tracking-[0px] text-[#8E8E8E] opacity-100 [font-family:var(--font-outfit)]';
-
-const WHAT_YOU_ARE_MISSING_CARDS_ROW_CLASS =
-  'absolute left-0 top-[96px] box-border flex h-[244px] w-full gap-[31px] opacity-100';
-
-const MISSING_CARD_CLASS =
-  'group relative box-border flex h-[244px] w-[230px] shrink-0 flex-col overflow-hidden rounded-[21.47px] border-[0.36px] border-solid border-[#1E2227] bg-[#11161D] opacity-100 shadow-[0px_0px_10.74px_0px_#00000014] outline-none transition-[background,box-shadow,border-color] hover:border-0 hover:bg-[linear-gradient(90deg,#0B9BC1_1.1%,#052E1F_101.2%)] hover:shadow-[0px_0px_10.74px_0px_#5A5A5A4D]';
-
-const MISSING_CARD_LOCK_BG_CLASS =
-  'absolute left-[16px] top-[26px] box-border flex h-[50.6513671875px] w-[50.6513671875px] items-center justify-center rounded-full bg-[#261D48] opacity-100 transition-colors group-hover:bg-[#1B3843]';
-
-const MISSING_CARD_LOCK_ICON_CLASS =
-  'relative z-[1] box-border h-6 w-6 object-contain opacity-100 transition-opacity group-hover:opacity-0';
-
-const MISSING_CARD_LOCK_ICON_GRADIENT_CLASS =
-  'pointer-events-none absolute left-1/2 top-1/2 z-[2] box-border h-6 w-6 -translate-x-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] [mask-image:url(/images/profile-metric-padlock-icon.png)] [mask-size:contain] [mask-repeat:no-repeat] [mask-position:center] [-webkit-mask-image:url(/images/profile-metric-padlock-icon.png)] [-webkit-mask-size:contain] [-webkit-mask-repeat:no-repeat] [-webkit-mask-position:center]';
-
-const MISSING_CARD_TITLE_CLASS =
-  'absolute left-[16px] top-[96px] box-border flex h-[16px] w-[190px] items-center text-[16px] font-medium leading-[14.31px] tracking-[0px] text-[#DDDDDD] opacity-100 transition-colors group-hover:text-white [font-family:var(--font-outfit)]';
-
-const MISSING_CARD_DESCRIPTION_CLASS =
-  'absolute left-[16px] top-[118px] box-border h-[38px] w-[205px] text-[14px] font-normal leading-[19px] tracking-[0px] text-[#717171] opacity-100 transition-colors group-hover:text-white [font-family:var(--font-outfit)]';
-
-const MISSING_CARD_UPGRADE_BUTTON_CLASS =
-  'absolute left-[16px] top-[182px] box-border flex h-[31.49127197265625px] w-[200.8590087890625px] items-center justify-center gap-[5.73px] rounded-[7.16px] bg-[#064655] px-[14.09px] py-[8.59px] opacity-100 outline-none transition-[background-color,opacity] hover:opacity-90 group-hover:bg-white';
-
-const MISSING_CARD_UPGRADE_TEXT_CLASS =
-  'box-border flex h-[18px] w-[46px] items-center justify-center text-center text-[11.45px] font-normal leading-[17.18px] tracking-[0px] text-white opacity-100 transition-colors group-hover:text-[#1D1D1D] [font-family:var(--font-outfit)]';
-
-const COMPARE_PLANS_SECTION_CLASS =
-  'absolute left-[389px] top-[974px] z-[11] box-border h-[514px] w-[1011px] opacity-100';
-
-const COMPARE_PLANS_TITLE_CLASS =
-  'absolute left-0 top-0 box-border flex h-[34px] w-[439px] items-center text-[24px] font-semibold leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_PLANS_SUBTITLE_CLASS =
-  'absolute left-0 top-[34px] box-border flex h-[34px] w-[453px] items-center text-[16px] font-normal leading-[20px] tracking-[0px] text-[#8E8E8E] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_PLANS_CARDS_ROW_CLASS =
-  'absolute left-0 top-[96px] box-border flex h-[418px] w-full gap-[36px] opacity-100';
-
-const COMPARE_CARD_CLASS =
-  'relative box-border flex h-[418px] w-[313px] shrink-0 flex-col rounded-[32.65px] border-[0.54px] border-solid border-[#1E2227] bg-[#11161D] opacity-100 shadow-[0px_0px_16.32px_0px_#00000014]';
-
-const COMPARE_CARD_CURRENT_CLASS =
-  'relative box-border flex h-[418px] w-[313px] shrink-0 flex-col rounded-[32.65px] border-[0.54px] border-solid border-transparent opacity-100 shadow-[0px_0px_16.32px_0px_#00000014] [background:linear-gradient(#11161D,#11161D)_padding-box,linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)_border-box]';
-
-const COMPARE_CARD_DISCOVER_TITLE_CLASS =
-  'absolute left-[24.33px] top-[34px] box-border flex h-[20px] w-[192px] items-center text-[16px] font-semibold leading-[20px] tracking-[0px] bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_PRICE_CLASS =
-  'absolute left-[24px] top-[63.47px] box-border flex h-[28px] w-[220px] items-center text-[30px] font-medium leading-[60px] tracking-[0px] text-white opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_TITLE_CLASS =
-  'absolute left-[24.33px] top-[34px] box-border flex h-[20px] w-[192px] items-center text-[16px] font-semibold leading-[20px] tracking-[0px] bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_TITLE_CLASS =
-  'absolute left-[24.33px] top-[34px] box-border flex h-[20px] w-[192px] items-center text-[16px] font-semibold leading-[20px] tracking-[0px] bg-[linear-gradient(90deg,#6B38D4_0.71%,#BAA2FF_81.74%)] bg-clip-text text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_PRICE_CLASS =
-  'absolute left-[24px] top-[63.47px] box-border flex h-[28px] min-w-[209px] w-max items-center whitespace-nowrap opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_PRICE_AMOUNT_CLASS =
-  'text-[30px] font-medium leading-[28px] tracking-[0px] text-[#E5BEFB]';
-
-const COMPARE_CARD_ACCELERATE_PRICE_MONTH_CLASS =
-  'relative top-[5px] text-[14px] font-medium leading-[28px] tracking-[0px] text-[#777474]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_1_LABEL_CLASS =
-  'absolute left-[43px] top-[110.16px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_2_LABEL_CLASS =
-  'absolute left-[43px] top-[143px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_3_LABEL_CLASS =
-  'absolute left-[43px] top-[176px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_4_LABEL_CLASS =
-  'absolute left-[43px] top-[209px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_5_LABEL_CLASS =
-  'absolute left-[43px] top-[242px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_ACCELERATE_FEATURE_6_LABEL_CLASS =
-  'absolute left-[43px] top-[275px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_CURRENT_BADGE_BG_CLASS =
-  'absolute left-[198px] top-[31px] box-border h-[25px] w-[90px] rounded-[6px] bg-[#1D232B] opacity-100';
-
-const COMPARE_CARD_RISE_CURRENT_BADGE_LABEL_CLASS =
-  'absolute left-[205px] top-[33px] box-border flex h-[21px] w-[76px] items-center justify-center text-center text-[12px] font-normal leading-[20px] tracking-[0px] bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-transparent opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_PRICE_CLASS =
-  'absolute left-[24px] top-[63px] box-border flex h-[28px] w-[209px] items-center text-[30px] font-medium leading-[60px] tracking-[0px] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_PRICE_AMOUNT_CLASS = 'text-[#16F3A2]';
-
-const COMPARE_CARD_RISE_PRICE_MONTH_CLASS = 'relative top-[5px] text-[14px] text-[#777474]';
-
-const COMPARE_CARD_RISE_FEATURE_1_LABEL_CLASS =
-  'absolute left-[43px] top-[110.16px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_FEATURE_2_LABEL_CLASS =
-  'absolute left-[43px] top-[143px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_FEATURE_3_LABEL_CLASS =
-  'absolute left-[43px] top-[176px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_FEATURE_4_LABEL_CLASS =
-  'absolute left-[43px] top-[209px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_FEATURE_5_LABEL_CLASS =
-  'absolute left-[43px] top-[242px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_RISE_FEATURE_6_LABEL_CLASS =
-  'absolute left-[43px] top-[275px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#484646] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISABLED_BUTTON_CLASS =
-  'absolute left-[23px] top-[330px] box-border flex h-[47.88222122192383px] w-[273.11920166015625px] items-center justify-center gap-[8.71px] rounded-[10.88px] bg-[#252F3D] pt-[13.06px] pr-[21.42px] pb-[13.06px] pl-[21.43px] opacity-100 disabled:cursor-not-allowed';
-
-const COMPARE_CARD_UPGRADE_BUTTON_CLASS =
-  'group absolute left-[23px] top-[330px] box-border flex h-[47.88222122192383px] w-[273.11920166015625px] items-center justify-center gap-[8.71px] rounded-[10.88px] bg-[#064655] pt-[13.06px] pr-[21.42px] pb-[13.06px] pl-[21.43px] opacity-100 transition-[background-color] hover:bg-white';
-
-const COMPARE_CARD_UPGRADE_BUTTON_TEXT_CLASS =
-  'box-border flex h-[27px] w-[175px] items-center justify-center text-center text-[17.41px] font-normal leading-[26.12px] tracking-[0px] text-white opacity-100 transition-colors group-hover:text-[#1D1D1D] [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_CURRENT_USERS_ONLY_TEXT_CLASS =
-  'box-border flex h-[27px] w-[147px] items-center justify-center text-center text-[17.41px] font-normal leading-[26.12px] tracking-[0px] text-[#979393] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_YOUR_CURRENT_PLAN_TEXT_CLASS =
-  'box-border flex h-[27px] w-[137px] items-center justify-center text-center text-[17.41px] font-normal leading-[26.12px] tracking-[0px] text-[#979393] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_1_LABEL_CLASS =
-  'absolute left-[43px] top-[110.16px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_2_LABEL_CLASS =
-  'absolute left-[43px] top-[143px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_3_LABEL_CLASS =
-  'absolute left-[43px] top-[176px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_4_LABEL_CLASS =
-  'absolute left-[43px] top-[209px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#484646] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_5_LABEL_CLASS =
-  'absolute left-[43px] top-[242px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#484646] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_DISCOVER_FEATURE_6_LABEL_CLASS =
-  'absolute left-[43px] top-[275px] box-border flex h-[24px] w-[211px] items-center text-[14px] font-normal leading-[21.76px] tracking-[0px] text-[#484646] opacity-100 [font-family:var(--font-outfit)]';
-
-const COMPARE_CARD_FEATURE_CHECK_ICON_CLASSES = [
-  'absolute left-[23px] top-[116px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[149px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[182px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[215px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[248px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[281px] box-border h-3 w-3 object-contain opacity-100',
-] as const;
-
-const COMPARE_CARD_FEATURE_EXCLUDED_ICON_CLASSES = [
-  'absolute left-[23px] top-[214.84px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[247.84px] box-border h-3 w-3 object-contain opacity-100',
-  'absolute left-[23px] top-[280.84px] box-border h-3 w-3 object-contain opacity-100',
-] as const;
-
-const PRIMARY_BUTTON_CLASS =
-  'mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-[#064655] text-[16px] font-normal text-white transition-opacity hover:opacity-90 [font-family:var(--font-outfit)]';
-
-const DISABLED_BUTTON_CLASS =
-  'mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] border border-solid border-[#5B5B5B] bg-transparent text-[16px] font-normal text-[#7F7F7F] [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_CLASS =
-  'absolute left-[389px] top-[1554px] z-[11] box-border h-[330px] w-[1011px] overflow-hidden rounded-[40px] bg-[#11161D] opacity-100';
-
-const TRUST_PANEL_TITLE_CLASS =
-  'absolute left-[341.21px] top-[38px] z-[1] box-border flex h-[34px] w-[329.2264709472656px] items-center justify-center text-center text-[24px] font-semibold leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_1_ICON_SHELL_CLASS =
-  'absolute left-[72px] top-[122px] z-[1] relative box-border h-[43.994140625px] w-[43.994140625px] opacity-100';
-
-const TRUST_PANEL_ITEM_1_ICON_BG_CLASS =
-  'absolute inset-0 box-border h-[43.994140625px] w-[43.994140625px] object-cover opacity-100';
-
-const TRUST_PANEL_ITEM_1_CLOCK_ICON_CLASS =
-  'absolute left-[82px] top-[132px] z-[2] box-border h-6 w-6 object-contain opacity-100';
-
-const TRUST_PANEL_ITEM_1_TITLE_CLASS =
-  'absolute left-[131.71px] top-[120px] z-[1] box-border flex h-[22px] w-[282.29296875px] items-center text-[20px] font-medium leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_1_DESCRIPTION_CLASS =
-  'absolute left-[129px] top-[145px] z-[1] box-border flex h-[23px] w-[332px] items-center text-[16px] font-light leading-[20px] tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_2_ICON_SHELL_CLASS =
-  'absolute left-[535px] top-[80px] z-[1] relative box-border h-[43.994140625px] w-[43.994140625px] opacity-100';
-
-const TRUST_PANEL_ITEM_2_CANCEL_ICON_CLASS =
-  'absolute left-[545px] top-[132px] z-[2] box-border h-6 w-6 object-contain opacity-100';
-
-const TRUST_PANEL_ITEM_2_TITLE_CLASS =
-  'absolute left-[594.71px] top-[120px] z-[1] box-border flex h-[22px] w-[282.29296875px] items-center text-[20px] font-medium leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_2_DESCRIPTION_CLASS =
-  'absolute left-[592px] top-[145px] z-[1] box-border flex h-[23px] w-[360px] items-center text-[16px] font-light leading-[20px] tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_3_ICON_SHELL_CLASS =
-  'absolute left-[72px] top-[130px] z-[1] relative box-border h-[43.994140625px] w-[43.994140625px] opacity-100';
-
-const TRUST_PANEL_ITEM_3_LOCK_ICON_CLASS =
-  'absolute left-[82px] top-[225px] z-[2] box-border h-6 w-6 object-contain opacity-100';
-
-const TRUST_PANEL_ITEM_3_TITLE_CLASS =
-  'absolute left-[131.71px] top-[216px] z-[1] box-border flex h-[22px] w-[282.29296875px] items-center text-[20px] font-medium leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_3_DESCRIPTION_CLASS =
-  'absolute left-[129px] top-[241px] z-[1] box-border flex h-[23px] w-[351px] items-center text-[16px] font-light leading-[20px] tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_4_ICON_SHELL_CLASS =
-  'absolute left-[535px] top-[82px] z-[1] relative box-border h-[43.994140625px] w-[43.994140625px] opacity-100';
-
-const TRUST_PANEL_ITEM_4_VERIFIED_ICON_CLASS =
-  'absolute left-[545px] top-[223px] z-[2] box-border h-6 w-6 object-contain opacity-100';
-
-const TRUST_PANEL_ITEM_4_TITLE_CLASS =
-  'absolute left-[594.71px] top-[216px] z-[1] box-border flex h-[22px] w-[282.29296875px] items-center text-[20px] font-medium leading-[20px] tracking-[0px] text-[#DDDDDD] opacity-100 [font-family:var(--font-outfit)]';
-
-const TRUST_PANEL_ITEM_4_DESCRIPTION_CLASS =
-  'absolute left-[592px] top-[241px] z-[1] box-border flex h-[23px] w-[332px] items-center text-[16px] font-light leading-[20px] tracking-[0px] text-[#B8B5B5] opacity-100 [font-family:var(--font-outfit)]';
-
-const CURRENT_PLAN_FEATURES = [
-  'AI Trajectory',
-  'Milestone Tracking',
-  'Career-Value ROI',
-  'Weekly Actions AI',
-  'Pulse Insights (3/wk)',
-  'Lifter Browsing',
-] as const;
-
-const FEATURE_TAG_CONFIG: ReadonlyArray<{
-  label: (typeof CURRENT_PLAN_FEATURES)[number];
-  bgClass: string;
-  labelClass: string;
-}> = [
-  {
-    label: 'AI Trajectory',
-    bgClass: FEATURE_TAG_AI_TRAJECTORY_BG_CLASS,
-    labelClass: FEATURE_TAG_AI_TRAJECTORY_LABEL_CLASS,
-  },
-  {
-    label: 'Milestone Tracking',
-    bgClass: FEATURE_TAG_MILESTONE_TRACKING_BG_CLASS,
-    labelClass: FEATURE_TAG_MILESTONE_TRACKING_LABEL_CLASS,
-  },
-  {
-    label: 'Career-Value ROI',
-    bgClass: FEATURE_TAG_CAREER_VALUE_ROI_BG_CLASS,
-    labelClass: FEATURE_TAG_CAREER_VALUE_ROI_LABEL_CLASS,
-  },
-  {
-    label: 'Weekly Actions AI',
-    bgClass: FEATURE_TAG_WEEKLY_ACTIONS_AI_BG_CLASS,
-    labelClass: FEATURE_TAG_WEEKLY_ACTIONS_AI_LABEL_CLASS,
-  },
-  {
-    label: 'Pulse Insights (3/wk)',
-    bgClass: FEATURE_TAG_PULSE_INSIGHTS_BG_CLASS,
-    labelClass: FEATURE_TAG_PULSE_INSIGHTS_LABEL_CLASS,
-  },
-  {
-    label: 'Lifter Browsing',
-    bgClass: FEATURE_TAG_LIFTER_BROWSING_BG_CLASS,
-    labelClass: FEATURE_TAG_LIFTER_BROWSING_LABEL_CLASS,
-  },
-];
-
+import {
+  AccountSettingsSidebar,
+  ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
+} from '@/components/settings/AccountSettingsSidebar';
+
+type PlanFeature = { label: string; included: boolean };
+type PlanTier = 'discover' | 'rise' | 'accelerate';
+
+const FEATURES_BY_TIER: Record<PlanTier, readonly PlanFeature[]> = {
+  discover: [
+    { label: 'Preview Trajectory', included: true },
+    { label: '1 trajectory generation per month', included: true },
+    { label: 'Limited Skill Mapping', included: true },
+    { label: 'No Milestone Tracking', included: false },
+    { label: 'No Lifter Browsing', included: false },
+    { label: 'No Pulse Insights', included: false },
+  ],
+  rise: [
+    { label: 'Full AI Trajectory', included: true },
+    { label: 'Milestone Tracking + ROI', included: true },
+    { label: 'Weekly AI Actions', included: true },
+    { label: 'Pulse Insights (3/wk)', included: true },
+    { label: 'Lifter Browsing', included: true },
+    { label: 'No Session Booking', included: false },
+  ],
+  accelerate: [
+    { label: 'Everything in Rise', included: true },
+    { label: 'Unlimited Mentor Sessions', included: true },
+    { label: 'Community Access', included: true },
+    { label: 'Unlimited Pulse Insights', included: true },
+    { label: 'Priority AI regeneration', included: true },
+    { label: 'Advanced Career Analytics', included: true },
+  ],
+} as const;
+
+// Accelerate-exclusive callouts — shown to Discover/Rise users, hidden once already on Accelerate.
 const MISSING_FEATURES = [
   {
     title: 'Unlimited Lifter Sessions',
@@ -376,33 +65,6 @@ const MISSING_FEATURES = [
     title: 'Priority AI Regeneration',
     description: 'Refresh your roadmap instantly with priority processing.',
   },
-] as const;
-
-const DISCOVER_FEATURES = [
-  { label: 'Preview Trajectory', included: true },
-  { label: '1 trajectory generation per month', included: true },
-  { label: 'Limited Skill Mapping', included: true },
-  { label: 'No Milestone Tracking', included: false },
-  { label: 'No Lifter Browsing', included: false },
-  { label: 'No Pulse Insights', included: false },
-] as const;
-
-const RISE_FEATURES = [
-  { label: 'Full AI Trajectory', included: true },
-  { label: 'Milestone Tracking + ROI', included: true },
-  { label: 'Weekly AI Actions', included: true },
-  { label: 'Pulse Insights (3/wk)', included: true },
-  { label: 'Lifter Browsing', included: true },
-  { label: 'No Session Booking', included: false },
-] as const;
-
-const ACCELERATE_FEATURES = [
-  { label: 'Everything in Rise', included: true },
-  { label: 'Unlimited Mentor Sessions', included: true },
-  { label: 'Community Access', included: true },
-  { label: 'Unlimited Pulse Insights', included: true },
-  { label: 'Priority AI regeneration', included: true },
-  { label: 'Advanced Career Analytics', included: true },
 ] as const;
 
 const TRUST_ITEMS = [
@@ -428,262 +90,443 @@ const TRUST_ITEMS = [
   },
 ] as const;
 
-function CompareFeatureExcludedIcons({ rows }: { rows: readonly number[] }) {
+const DISABLED_PLAN_BUTTON_CLASS =
+  'mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-dash-disabled-btn-bg font-outfit text-[15px] text-dash-disabled-btn-text disabled:cursor-not-allowed';
+
+const PLAN_PRICES: Record<'rise' | 'accelerate', number> = {
+  rise: 999,
+  accelerate: 1999,
+};
+
+function fmtDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  return new Date(dateStr).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function baseTier(slug: string): string {
+  return slug.replace(/-monthly$|-yearly$/, '');
+}
+
+function tierLabel(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
+function MissingCard({ title, description }: { title: string; description: string }) {
   return (
-    <>
-      {rows.map((row) => (
+    <article className="dash-session-card group relative flex flex-col overflow-hidden rounded-[22px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_11px_0px_rgba(0,0,0,0.08)] transition-[border-color,box-shadow] hover:border-transparent hover:shadow-[0px_0px_11px_0px_rgba(90,90,90,0.3)]">
+      <div className="relative mb-6 flex h-[51px] w-[51px] items-center justify-center rounded-full bg-dash-tag-purple-bg transition-colors group-hover:bg-dash-tag-teal-bg">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          key={row}
-          src="/images/compare-feature-excluded-icon.png"
+          src="/images/profile-metric-padlock-icon.png"
           alt=""
-          className={COMPARE_CARD_FEATURE_EXCLUDED_ICON_CLASSES[row]}
+          className="relative z-[1] h-6 w-6 object-contain opacity-100 transition-opacity group-hover:opacity-0"
           aria-hidden
         />
-      ))}
-    </>
+        <div
+          className="brand-gradient-bg pointer-events-none absolute left-1/2 top-1/2 z-[2] h-6 w-6 -translate-x-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 [mask-image:url(/images/profile-metric-padlock-icon.png)] [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]"
+          aria-hidden
+        />
+      </div>
+      <h3 className="font-outfit text-[16px] font-medium text-auth-text transition-colors group-hover:text-white">
+        {title}
+      </h3>
+      <p className="mt-2 flex-1 font-outfit text-sm text-dash-text-body-muted transition-colors group-hover:text-white">
+        {description}
+      </p>
+      <Link
+        href="/pricing"
+        className="mt-4 flex h-[32px] items-center justify-center gap-1.5 self-start rounded-[7px] bg-auth-btn px-4 font-outfit text-xs text-white transition-colors group-hover:bg-white group-hover:text-dash-tab-active-text"
+      >
+        Upgrade
+      </Link>
+    </article>
   );
 }
 
-function CompareFeatureCheckIcons({ rows }: { rows: readonly number[] }) {
+function PlanCard({
+  title,
+  titleClassName,
+  price,
+  priceClassName = 'text-white',
+  badge,
+  features,
+  isCurrent = false,
+  cta,
+}: {
+  title: string;
+  titleClassName: string;
+  price: ReactNode;
+  priceClassName?: string;
+  badge?: string;
+  features: readonly PlanFeature[];
+  isCurrent?: boolean;
+  cta: ReactNode;
+}) {
   return (
-    <>
-      {rows.map((row) => (
-        <img
-          key={row}
-          src="/images/compare-feature-check-icon.png"
-          alt=""
-          className={COMPARE_CARD_FEATURE_CHECK_ICON_CLASSES[row]}
-          aria-hidden
-        />
-      ))}
-    </>
+    <article
+      className={`relative flex h-full flex-col rounded-[28px] p-6 shadow-[0px_0px_16px_0px_rgba(0,0,0,0.08)] ${
+        isCurrent ? 'dash-current-plan-card' : 'border border-dash-card-border bg-dash-card-bg'
+      }`}
+    >
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <p className={`font-outfit text-[16px] font-semibold ${titleClassName}`}>{title}</p>
+        {badge && (
+          <span className="rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs">
+            <span className="brand-gradient-text">{badge}</span>
+          </span>
+        )}
+      </div>
+
+      <p className={`mb-6 font-outfit text-[26px] font-medium ${priceClassName}`}>{price}</p>
+
+      <ul className="mb-8 flex flex-1 flex-col gap-3">
+        {features.map(({ label, included }) => (
+          <li key={label} className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={included ? '/images/compare-feature-check-icon.png' : '/images/compare-feature-excluded-icon.png'}
+              alt=""
+              className="h-3 w-3 shrink-0 object-contain"
+              aria-hidden
+            />
+            <span
+              className={`font-outfit text-sm ${included ? 'text-auth-placeholder' : 'text-dash-feature-excluded-text'}`}
+            >
+              {label}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {cta}
+    </article>
   );
 }
 
-function FeatureList({ features }: { features: ReadonlyArray<{ label: string; included: boolean }> }) {
+function TrustItem({ icon, title, description }: { icon: string; title: string; description: string }) {
   return (
-    <ul className="mb-6 flex flex-1 flex-col gap-3">
-      {features.map(({ label, included }) => (
-        <li key={label} className="flex items-center gap-2 text-[14px] [font-family:var(--font-outfit)]">
-          {included ? (
-            <span className="text-[#16F3A2]" aria-hidden>
-              ✓
-            </span>
-          ) : (
-            <span className="text-[#5B5B5B]" aria-hidden>
-              ×
-            </span>
-          )}
-          <span className={included ? 'text-[#93A9A2]' : 'text-[#5B5B5B]'}>{label}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="flex items-start gap-4">
+      <div className="relative h-11 w-11 shrink-0">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/images/trust-icon-bg.png" alt="" className="absolute inset-0 h-11 w-11 object-cover" aria-hidden />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={icon}
+          alt=""
+          className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 object-contain"
+          aria-hidden
+        />
+      </div>
+      <div>
+        <p className="font-outfit text-[20px] font-medium text-auth-text">{title}</p>
+        <p className="mt-1 font-outfit text-[16px] font-light text-dash-text-description">{description}</p>
+      </div>
+    </div>
   );
 }
 
 export default function SettingsSubscriptionPage() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { user } = useUser();
+  const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
+  const [paying, setPaying] = useState<PlanTier | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [paySuccess, setPaySuccess] = useState(false);
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+    getToken()
+      .then((token) => (token ? fetchMyPlanStatus(token) : null))
+      .then((status) => {
+        if (status) setPlanStatus(status);
+      })
+      .catch(() => {});
+
+    fetch(`${config.NEXT_PUBLIC_API_URL}/api/payments/plans`)
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data: { plans: { slug: string; price_inr: number }[] }) => {
+        const prices = { ...PLAN_PRICES };
+        for (const plan of data.plans) {
+          const tier = baseTier(plan.slug);
+          if (plan.slug.endsWith('-monthly') && (tier === 'rise' || tier === 'accelerate')) {
+            prices[tier] = plan.price_inr;
+          }
+        }
+        setLivePrices(prices);
+      })
+      .catch(() => {});
+  }, [isSignedIn, getToken]);
+
+  async function handleUpgrade(tier: 'rise' | 'accelerate') {
+    if (!isSignedIn || !user) return;
+    setPaying(tier);
+    setPayError(null);
+    setPaySuccess(false);
+    try {
+      const token = await getToken();
+      if (!token) {
+        setPayError('Session expired — please sign in again.');
+        setPaying(null);
+        return;
+      }
+      const { orderId, planDisplayName, priceInr } = await createOrder(`${tier}-monthly`, token);
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
+        planDisplayName,
+        userName: user.fullName ?? '',
+        userEmail: user.primaryEmailAddress?.emailAddress ?? '',
+        onSuccess: async (response) => {
+          try {
+            await verifyPayment(
+              response.razorpay_order_id!,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            const fresh = await fetchMyPlanStatus(token).catch(() => null);
+            if (fresh) setPlanStatus(fresh);
+            setPaySuccess(true);
+          } catch {
+            setPayError('Payment verified but plan update is pending. Refresh in a moment.');
+          } finally {
+            setPaying(null);
+          }
+        },
+        onDismiss: () => setPaying(null),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'checkout_failed';
+      setPayError(msg === 'order_creation_failed' ? 'Could not create order. Please try again.' : 'Checkout failed. Please try again.');
+      setPaying(null);
+    }
+  }
+
+  const currentTier = (planStatus?.active ? baseTier(planStatus.active.planSlug) : (planStatus?.plan ?? 'discover')) as PlanTier;
+  const currentPlanLabel = tierLabel(currentTier);
+  const nextBilling = planStatus?.active?.periodEnd ?? null;
+  const queued = planStatus?.queued ?? null;
+  const queuedTier = queued ? baseTier(queued.planSlug) : null;
+  const isDiscover = currentTier === 'discover';
+  const isRise = currentTier === 'rise';
+  const isAccelerate = currentTier === 'accelerate';
+  const currentPrice = isAccelerate ? livePrices.accelerate : isRise ? livePrices.rise : 0;
+  const currentFeatures = FEATURES_BY_TIER[currentTier] ?? FEATURES_BY_TIER.discover;
+
   return (
-    <div className={PAGE_CLASS}>
+    <div className="min-h-screen w-full bg-dash-header-bg">
       <DashboardTopBar />
 
-      <h1 className={PAGE_HEADER_TITLE_CLASS}>My Account</h1>
+      <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
+        <header className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">My Account</h1>
+            <p className="mt-2 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
+              Find the right people to learn, grow and accelerate your career.
+            </p>
+          </div>
+          <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
+            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+              Home
+            </Link>
+            <span className="mx-1">&gt;&gt;</span>
+            <span>Settings</span>
+          </p>
+        </header>
 
-      <header className={PAGE_HEADER_CLASS}>
-        <p className={PAGE_HEADER_BREADCRUMB_CLASS}>
-          <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
-            Home
-          </Link>
-          <span className="mx-1">&gt;&gt;</span>
-          <span>Settings</span>
-        </p>
-      </header>
+        {!isLoaded || !isSignedIn ? (
+          <p className="font-outfit text-sm text-dash-text-quiet">
+            {!isLoaded ? 'Loading…' : 'Sign in to manage your subscription.'}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+            <AccountSettingsSidebar className={ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS} />
 
-      <p className={PAGE_HEADER_SUBTITLE_CLASS}>
-        Find the right people to learn, grow and accelerate your career.
-      </p>
-
-      <AccountSettingsSidebar />
-
-      <section className={CURRENT_PLAN_BANNER_CLASS} aria-hidden>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/subscriptions.png"
-          alt=""
-          className={`${CURRENT_PLAN_BANNER_IMAGE_CLASS} absolute inset-0`}
-          aria-hidden
-        />
-      </section>
-
-      <p className={CURRENT_PLAN_LABEL_CLASS}>Current Plan</p>
-
-      <p className={CURRENT_PLAN_RISE_CLASS}>Rise</p>
-      <p className={CURRENT_PLAN_PRICE_CLASS}>
-        (Rs. 999 <span className={CURRENT_PLAN_PRICE_MONTH_CLASS}>/ month</span>)
-      </p>
-
-      <p className={CURRENT_PLAN_RENEWAL_CLASS}>renews on Dec 24, 2027</p>
-
-      <p className={CURRENT_PLAN_FEATURES_LABEL_CLASS}>Features Included</p>
-
-      {FEATURE_TAG_CONFIG.map(({ label, bgClass, labelClass }) => (
-        <Fragment key={label}>
-          <div className={bgClass} aria-hidden />
-          <span className={labelClass}>{label}</span>
-        </Fragment>
-      ))}
-
-      <section className={WHAT_YOU_ARE_MISSING_SECTION_CLASS} aria-label="What you are missing">
-        <h2 className={WHAT_YOU_ARE_MISSING_TITLE_CLASS}>What you are missing</h2>
-        <p className={WHAT_YOU_ARE_MISSING_SUBTITLE_CLASS}>
-          Upgrade to Accelerate and unlock your full potential
-        </p>
-        <div className={WHAT_YOU_ARE_MISSING_CARDS_ROW_CLASS}>
-          {MISSING_FEATURES.map(({ title, description }) => (
-            <article key={title} className={MISSING_CARD_CLASS}>
-              <div className={MISSING_CARD_LOCK_BG_CLASS} aria-hidden>
+            <div className="flex min-w-0 flex-1 flex-col gap-10">
+              {/* Current plan */}
+              <section className="relative overflow-hidden rounded-[24px] p-5 sm:p-8 lg:rounded-[40px]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/images/profile-metric-padlock-icon.png"
+                  src="/images/subscriptions.png"
                   alt=""
-                  className={MISSING_CARD_LOCK_ICON_CLASS}
+                  className="absolute inset-0 h-full w-full object-cover"
                   aria-hidden
                 />
-                <div className={MISSING_CARD_LOCK_ICON_GRADIENT_CLASS} aria-hidden />
-              </div>
-              <h3 className={MISSING_CARD_TITLE_CLASS}>{title}</h3>
-              <p className={MISSING_CARD_DESCRIPTION_CLASS}>{description}</p>
-              <Link href="/pricing" className={MISSING_CARD_UPGRADE_BUTTON_CLASS}>
-                <span className={MISSING_CARD_UPGRADE_TEXT_CLASS}>Upgrade</span>
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
+                <div className="relative flex flex-col gap-3">
+                  <p className="brand-gradient-text font-outfit text-[16px] font-semibold">Current Plan</p>
+                  <p className="font-outfit text-[26px] font-medium text-white sm:text-[30px]">
+                    <span className="text-brand-green">{currentPlanLabel}</span>{' '}
+                    {currentPrice > 0 && (
+                      <span>
+                        (Rs. {currentPrice.toLocaleString('en-IN')}{' '}
+                        <span className="relative top-[2px] text-sm text-dash-price-suffix">/ month</span>)
+                      </span>
+                    )}
+                  </p>
+                  <p className="font-outfit text-sm text-dash-price-suffix sm:text-[16px]">
+                    {nextBilling
+                      ? `renews on ${fmtDate(nextBilling)}`
+                      : isDiscover
+                        ? 'Free plan — no billing'
+                        : ''}
+                    {queuedTier && (
+                      <span className="ml-2 text-brand-green">
+                        · switching to {tierLabel(queuedTier)} on {fmtDate(queued?.periodStart)}
+                      </span>
+                    )}
+                  </p>
 
-      <section className={COMPARE_PLANS_SECTION_CLASS} aria-label="Compare plans">
-        <h2 className={COMPARE_PLANS_TITLE_CLASS}>Compare Plans</h2>
-        <p className={COMPARE_PLANS_SUBTITLE_CLASS}>Choose the plan that fits your goals</p>
-        <div className={COMPARE_PLANS_CARDS_ROW_CLASS}>
-          <article className={COMPARE_CARD_CLASS}>
-            <p className={COMPARE_CARD_DISCOVER_TITLE_CLASS}>Discover</p>
-            <p className={COMPARE_CARD_DISCOVER_PRICE_CLASS}>Free Plan</p>
-            <CompareFeatureCheckIcons rows={[0, 1, 2]} />
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_1_LABEL_CLASS}>Preview Trajectory</span>
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_2_LABEL_CLASS}>1 trajectory generation per month</span>
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_3_LABEL_CLASS}>Limited Skill Mapping</span>
-            <CompareFeatureExcludedIcons rows={[0, 1, 2]} />
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_4_LABEL_CLASS}>No Milestone Tracking</span>
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_5_LABEL_CLASS}>No Lifter Browsing</span>
-            <span className={COMPARE_CARD_DISCOVER_FEATURE_6_LABEL_CLASS}>No Pulse Insights</span>
-            <button type="button" disabled className={COMPARE_CARD_DISABLED_BUTTON_CLASS}>
-              <span className={COMPARE_CARD_CURRENT_USERS_ONLY_TEXT_CLASS}>Current Users Only</span>
-            </button>
-          </article>
+                  <p className="mt-3 font-outfit text-[16px] font-medium text-auth-text">Features Included</p>
+                  <div className="flex flex-wrap gap-2">
+                    {currentFeatures
+                      .filter((f) => f.included)
+                      .map((feature) => (
+                        <span
+                          key={feature.label}
+                          className="inline-flex items-center rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs"
+                        >
+                          <span className="brand-gradient-text">{feature.label}</span>
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              </section>
 
-          <article className={COMPARE_CARD_CURRENT_CLASS}>
-            <p className={COMPARE_CARD_RISE_TITLE_CLASS}>Rise</p>
-            <div className={COMPARE_CARD_RISE_CURRENT_BADGE_BG_CLASS} aria-hidden />
-            <span className={COMPARE_CARD_RISE_CURRENT_BADGE_LABEL_CLASS}>Current Plan</span>
-            <p className={COMPARE_CARD_RISE_PRICE_CLASS}>
-              <span className={COMPARE_CARD_RISE_PRICE_AMOUNT_CLASS}>Rs. 999</span>
-              <span className={COMPARE_CARD_RISE_PRICE_MONTH_CLASS}> / month</span>
-            </p>
-            <CompareFeatureCheckIcons rows={[0, 1, 2, 3, 4]} />
-            <span className={COMPARE_CARD_RISE_FEATURE_1_LABEL_CLASS}>Full AI Trajectory</span>
-            <span className={COMPARE_CARD_RISE_FEATURE_2_LABEL_CLASS}>Milestone Tracking + ROI</span>
-            <span className={COMPARE_CARD_RISE_FEATURE_3_LABEL_CLASS}>Weekly AI Actions</span>
-            <span className={COMPARE_CARD_RISE_FEATURE_4_LABEL_CLASS}>Pulse Insights (3/wk)</span>
-            <span className={COMPARE_CARD_RISE_FEATURE_5_LABEL_CLASS}>Lifter Browsing</span>
-            <CompareFeatureExcludedIcons rows={[2]} />
-            <span className={COMPARE_CARD_RISE_FEATURE_6_LABEL_CLASS}>No Session Booking</span>
-            <button type="button" disabled className={COMPARE_CARD_DISABLED_BUTTON_CLASS}>
-              <span className={COMPARE_CARD_YOUR_CURRENT_PLAN_TEXT_CLASS}>Your Current Plan</span>
-            </button>
-          </article>
+              {/* What you are missing */}
+              {!isAccelerate && (
+                <section aria-label="What you are missing">
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">What you are missing</h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Upgrade to Accelerate and unlock your full potential
+                  </p>
+                  <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                    {MISSING_FEATURES.map((feature) => (
+                      <MissingCard key={feature.title} {...feature} />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-          <article className={COMPARE_CARD_CLASS}>
-            <p className={COMPARE_CARD_ACCELERATE_TITLE_CLASS}>Accelerate</p>
-            <p className={COMPARE_CARD_ACCELERATE_PRICE_CLASS}>
-              <span className={COMPARE_CARD_ACCELERATE_PRICE_AMOUNT_CLASS}>Rs. 1,999</span>
-              <span className={COMPARE_CARD_ACCELERATE_PRICE_MONTH_CLASS}> / month</span>
-            </p>
-            <CompareFeatureCheckIcons rows={[0, 1, 2, 3, 4, 5]} />
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_1_LABEL_CLASS}>Everything in Rise</span>
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_2_LABEL_CLASS}>Unlimited Mentor Sessions</span>
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_3_LABEL_CLASS}>Community Access</span>
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_4_LABEL_CLASS}>Unlimited Pulse Insights</span>
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_5_LABEL_CLASS}>Priority AI regeneration</span>
-            <span className={COMPARE_CARD_ACCELERATE_FEATURE_6_LABEL_CLASS}>Advanced Career Analytics</span>
-            <Link href="/pricing" className={COMPARE_CARD_UPGRADE_BUTTON_CLASS}>
-              <span className={COMPARE_CARD_UPGRADE_BUTTON_TEXT_CLASS}>Upgrade to Accelerate</span>
-            </Link>
-          </article>
-        </div>
-      </section>
+              {/* Compare plans */}
+              <section aria-label="Compare plans">
+                <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Compare Plans</h2>
+                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                  Choose the plan that fits your goals
+                </p>
 
-      <section className={TRUST_PANEL_CLASS} aria-label="Safe secure hassle free">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/payment-trust-grid-bg.png"
-          alt=""
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
-          aria-hidden
-        />
-        <h2 className={TRUST_PANEL_TITLE_CLASS}>Safe. Secure. Hassle Free.</h2>
-        <div className={TRUST_PANEL_ITEM_1_ICON_SHELL_CLASS} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/trust-icon-bg.png" alt="" className={TRUST_PANEL_ITEM_1_ICON_BG_CLASS} aria-hidden />
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/images/timer-outline-icon.png" alt="" className={TRUST_PANEL_ITEM_1_CLOCK_ICON_CLASS} aria-hidden />
-        <p className={TRUST_PANEL_ITEM_1_TITLE_CLASS}>30 day money back guarantee</p>
-        <p className={TRUST_PANEL_ITEM_1_DESCRIPTION_CLASS}>
-          Not satisfied? Get a full refund within 30 days.
-        </p>
-        <div className={TRUST_PANEL_ITEM_2_ICON_SHELL_CLASS} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/trust-icon-bg.png" alt="" className={TRUST_PANEL_ITEM_1_ICON_BG_CLASS} aria-hidden />
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/trust-cancel-icon.png"
-          alt=""
-          className={TRUST_PANEL_ITEM_2_CANCEL_ICON_CLASS}
-          aria-hidden
-        />
-        <p className={TRUST_PANEL_ITEM_2_TITLE_CLASS}>Cancel Anytime</p>
-        <p className={TRUST_PANEL_ITEM_2_DESCRIPTION_CLASS}>
-          You can cancel or change your plan at any time.
-        </p>
-        <div className={TRUST_PANEL_ITEM_3_ICON_SHELL_CLASS} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/trust-icon-bg.png" alt="" className={TRUST_PANEL_ITEM_1_ICON_BG_CLASS} aria-hidden />
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/trust-lock-icon.png"
-          alt=""
-          className={TRUST_PANEL_ITEM_3_LOCK_ICON_CLASS}
-          aria-hidden
-        />
-        <p className={TRUST_PANEL_ITEM_3_TITLE_CLASS}>Secure Payments</p>
-        <p className={TRUST_PANEL_ITEM_3_DESCRIPTION_CLASS}>
-          Your payment information is encrypted and safe.
-        </p>
-        <div className={TRUST_PANEL_ITEM_4_ICON_SHELL_CLASS} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/trust-icon-bg.png" alt="" className={TRUST_PANEL_ITEM_1_ICON_BG_CLASS} aria-hidden />
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/trust-verified-icon.png"
-          alt=""
-          className={TRUST_PANEL_ITEM_4_VERIFIED_ICON_CLASS}
-          aria-hidden
-        />
-        <p className={TRUST_PANEL_ITEM_4_TITLE_CLASS}>No Hidden Changes</p>
-        <p className={TRUST_PANEL_ITEM_4_DESCRIPTION_CLASS}>Transparent pricing. No surprises.</p>
-      </section>
+                {payError && <p className="mt-4 font-outfit text-sm text-accent-red">{payError}</p>}
+                {paySuccess && <p className="mt-4 font-outfit text-sm text-accent-green">Plan upgraded successfully!</p>}
+
+                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+                  <PlanCard
+                    title="Discover"
+                    titleClassName="brand-gradient-text"
+                    price="Free Plan"
+                    badge={isDiscover ? 'Current Plan' : undefined}
+                    features={FEATURES_BY_TIER.discover}
+                    isCurrent={isDiscover}
+                    cta={
+                      <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                        {isDiscover ? 'Your Plan' : 'Current Users Only'}
+                      </button>
+                    }
+                  />
+
+                  <PlanCard
+                    title="Rise"
+                    titleClassName="brand-gradient-text"
+                    badge={isRise ? 'Current Plan' : undefined}
+                    price={
+                      <>
+                        <span className="text-brand-green">Rs. {livePrices.rise.toLocaleString('en-IN')}</span>{' '}
+                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                      </>
+                    }
+                    features={FEATURES_BY_TIER.rise}
+                    isCurrent={isRise}
+                    cta={
+                      isRise ? (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Your Current Plan
+                        </button>
+                      ) : isDiscover ? (
+                        <button
+                          type="button"
+                          disabled={paying !== null}
+                          onClick={() => void handleUpgrade('rise')}
+                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                        >
+                          {paying === 'rise' ? 'Opening checkout…' : 'Upgrade to Rise'}
+                        </button>
+                      ) : (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Included in Accelerate
+                        </button>
+                      )
+                    }
+                  />
+
+                  <PlanCard
+                    title="Accelerate"
+                    titleClassName="dash-insight-gradient-text"
+                    badge={isAccelerate ? 'Current Plan' : undefined}
+                    price={
+                      <>
+                        <span className="text-dash-tag-purple-text">Rs. {livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
+                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                      </>
+                    }
+                    features={FEATURES_BY_TIER.accelerate}
+                    isCurrent={isAccelerate}
+                    cta={
+                      isAccelerate ? (
+                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                          Your Plan
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={paying !== null}
+                          onClick={() => void handleUpgrade('accelerate')}
+                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                        >
+                          {paying === 'accelerate' ? 'Opening checkout…' : 'Upgrade to Accelerate'}
+                        </button>
+                      )
+                    }
+                  />
+                </div>
+              </section>
+
+              {/* Trust panel */}
+              <section
+                aria-label="Safe secure hassle free"
+                className="relative overflow-hidden rounded-[24px] bg-dash-card-bg p-6 sm:p-10 lg:rounded-[40px]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/payment-trust-grid-bg.png"
+                  alt=""
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+                  aria-hidden
+                />
+                <h2 className="relative mb-8 text-center font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                  Safe. Secure. Hassle Free.
+                </h2>
+                <div className="relative grid grid-cols-1 gap-8 sm:grid-cols-2">
+                  {TRUST_ITEMS.map((item) => (
+                    <TrustItem key={item.title} {...item} />
+                  ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

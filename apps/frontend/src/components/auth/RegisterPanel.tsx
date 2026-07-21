@@ -23,6 +23,19 @@ const C = {
 
 const GENDERS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
+// Referral attribution: prefers the `lyftrr_ref` cookie (set by /r/[code] for a
+// real referral link click), falls back to RefCapture's sessionStorage entry
+// (a bare `?ref=code` link that never went through /r/[code]).
+function readReferralCode(): string | null {
+  const cookieMatch = document.cookie.match(/(?:^|; )lyftrr_ref=([^;]+)/);
+  if (cookieMatch?.[1]) return decodeURIComponent(cookieMatch[1]);
+  try {
+    return sessionStorage.getItem("lyftrr_ref");
+  } catch {
+    return null;
+  }
+}
+
 const LANGUAGE_OPTIONS = [
   "English", "Hindi", "Telugu", "Tamil", "Kannada", "Malayalam",
   "Marathi", "Bengali", "Gujarati", "Punjabi",
@@ -85,6 +98,8 @@ export function RegisterPanel() {
       if (dob) unsafeMetadata['date_of_birth'] = dob;
       if (gender) unsafeMetadata['gender'] = gender;
       if (languages.length > 0) unsafeMetadata['languages'] = languages;
+      const refCode = readReferralCode();
+      if (refCode) unsafeMetadata['ref'] = refCode;
 
       const result = await signUp.create({
         emailAddress: email,

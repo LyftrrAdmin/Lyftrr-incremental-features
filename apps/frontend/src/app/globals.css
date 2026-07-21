@@ -161,6 +161,72 @@
 
   /* Dashboard — free (discover) community-unlock section */
   --color-dash-community-glass: rgb(46 46 46 / 0.4);
+
+  /* Settings family (profile/subscription/support) — body copy under section headings */
+  --color-dash-text-body-muted: #717171;
+
+  /* Settings — subscription (plan cards, pricing) */
+  --color-dash-price-suffix:        #777474;
+  --color-dash-feature-excluded-text: #484646;
+  --color-dash-disabled-btn-bg:     #252F3D;
+  --color-dash-disabled-btn-text:   #979393;
+
+  /* Settings — payment methods */
+  --color-dash-payment-icon-bg:     #172D3B;
+  --color-dash-payment-subtitle:    #989696;
+  --color-dash-payment-delete-text: #969393;
+  --color-dash-payment-delete-bg:   #062329;
+  --color-dash-payment-tab-border:  #2A3441;
+  --color-dash-payment-tab-bg:      #1F2630;
+  --color-dash-payment-tab-text:    #B7B7B7;
+
+  /* Settings — notifications (toggles, notification list, session-cancelled/refund modals) */
+  --color-dash-notif-body-text:    #7A748D;
+  --color-dash-notif-time-text:    #535354;
+  --color-dash-notif-divider:      #323232;
+  --color-dash-toggle-desc:        #948DA7;
+  --color-dash-toggle-on-bg:       #00C896;
+  --color-dash-modal-subtitle:     #888888;
+  --color-dash-modal-text-light:   #E5E5E5;
+  --color-dash-modal-subtitle-alt: #BBBABD;
+
+  /* Settings — support (ticket list, raise-concern modal) */
+  --color-dash-ticket-title:      #F5F7FA;
+  --color-dash-ticket-desc:       #89939E;
+  --color-dash-status-resolved:    #06CA58;
+  --color-dash-status-in-progress: #CAC000;
+  --color-dash-status-open:        #4ECDC4;
+
+  /* Settings — refer & earn (stat cards, milestone track) */
+  --color-dash-refer-icon-bg:      #1B2731;
+  --color-dash-refer-badge-border: #222B33;
+  --color-dash-refer-status-bg:    #141C2A;
+  --color-dash-refer-locked-border: #4A5565;
+
+  /* Settings — invite friends (share buttons) */
+  --color-dash-share-btn-text: #ABBED1;
+
+  /* Feeds (feeds-all/articles/post, feeds-details) */
+  --color-feeds-header-band-bg: #171B22;
+  --color-feeds-grid-dark:      #131A22;
+  --color-feeds-grid-light:     #0C1219;
+  --color-feeds-like-count:     #D5D5D5;
+  --color-feeds-meta-text:      #898585;
+  --color-feeds-divider:        #454545;
+  --color-feeds-comment-border: #2A2A2A;
+  --color-feeds-comment-placeholder: #535B59;
+
+  /* Feeds — composer (create-post / create-article) */
+  --color-feeds-tool-text: #A9A9A9;
+  --color-feeds-editor-border: #656363;
+
+  /* Feeds — create-article rich text editor */
+  --color-feeds-editor-shell-border: #474747;
+  --color-feeds-editor-select-bg:    #2B3440;
+  --color-feeds-editor-icon:         #C8C8C8;
+  --color-feeds-editor-divider:      #E1E1E2;
+  --color-feeds-editor-placeholder:  #8F8F8F;
+  --color-feeds-editor-swatch:       #16E0E8;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
@@ -195,6 +261,48 @@
 
 .dash-hero-gradient-bg {
   background: linear-gradient(90deg, #011E28 0%, #00333D 100%);
+}
+
+/* Gradient-bordered card (e.g. the current-plan highlight on settings-subscription's
+   compare cards) — double background layers a solid fill over a gradient border,
+   since CSS has no shorthand for a gradient border with a solid interior. */
+.dash-current-plan-card {
+  background:
+    linear-gradient(var(--color-dash-card-bg), var(--color-dash-card-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Same gradient-border trick, different solid fills — settings-payment-methods'
+   "Edit" button and the active payment-type tab. */
+.dash-edit-btn-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Settings-notifications' session-cancelled modal — highlighted "View Other Slots" card */
+.dash-highlight-card-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-insight-tag-bg), var(--color-dash-insight-tag-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Settings-support's raise-concern modal — "Cancel" button */
+.dash-cancel-btn-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-disabled-bg), var(--color-dash-disabled-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+.dash-payment-tab-active-border {
+  background:
+    linear-gradient(var(--color-dash-payment-tab-bg), var(--color-dash-payment-tab-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
 }
 
 .dash-session-card {

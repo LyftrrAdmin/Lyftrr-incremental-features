@@ -47,3 +47,54 @@ export async function deleteObject(key: string): Promise<void> {
   if (!bucketName) return;
   await getStorage().bucket(bucketName).file(key).delete({ ignoreNotFound: true });
 }
+
+/** True when a private-attachment target bucket is configured; upload is disabled otherwise. */
+export function isPrivateGcsConfigured(): boolean {
+  return Boolean(config.GCS_PRIVATE_BUCKET);
+}
+
+/**
+ * Uploads a buffer to the configured private bucket. Unlike ``uploadPublicObject``,
+ * this bucket has NO ``allUsers`` IAM binding — objects are not reachable by a bare
+ * URL, only via a short-lived signed URL from ``getSignedReadUrl``. There is no
+ * public URL to return.
+ */
+export async function uploadPrivateObject(opts: {
+  key: string;
+  buffer: Buffer;
+  contentType: string;
+}): Promise<void> {
+  const bucketName = config.GCS_PRIVATE_BUCKET;
+  if (!bucketName) throw new Error('gcs_private_not_configured');
+
+  await getStorage()
+    .bucket(bucketName)
+    .file(opts.key)
+    .save(opts.buffer, {
+      resumable: false,
+      contentType: opts.contentType,
+    });
+}
+
+/** Generates a v4 signed read URL for a private object, valid for `expiresInMs`. */
+export async function getSignedReadUrl(key: string, expiresInMs: number): Promise<string> {
+  const bucketName = config.GCS_PRIVATE_BUCKET;
+  if (!bucketName) throw new Error('gcs_private_not_configured');
+
+  const [url] = await getStorage()
+    .bucket(bucketName)
+    .file(key)
+    .getSignedUrl({
+      version: 'v4',
+      action: 'read',
+      expires: Date.now() + expiresInMs,
+    });
+  return url;
+}
+
+/** Deletes a private object by key. No-op if the bucket is unset or the object is gone. */
+export async function deletePrivateObject(key: string): Promise<void> {
+  const bucketName = config.GCS_PRIVATE_BUCKET;
+  if (!bucketName) return;
+  await getStorage().bucket(bucketName).file(key).delete({ ignoreNotFound: true });
+}

@@ -44,6 +44,9 @@ const BackendConfigSchema = z.object({
     .default(60_000),
   /** Public GCS bucket for user uploads (e.g. profile pictures). Omit to disable uploads. */
   GCS_BUCKET: z.string().optional(),
+  /** Private GCS bucket (no allUsers IAM binding) for user-submitted attachments served via
+   * short-lived signed URLs, e.g. support ticket attachments. Omit to disable attachment upload. */
+  GCS_PRIVATE_BUCKET: z.string().optional(),
   // LinkedIn OAuth (authorization-code flow, separate from Clerk's own OIDC connection) —
   // used to fetch and save a Lifter's real profile URL during onboarding. Requires the
   // `r_profile_basicinfo` scope on the LinkedIn app; LINKEDIN_REDIRECT_URI must exactly match
