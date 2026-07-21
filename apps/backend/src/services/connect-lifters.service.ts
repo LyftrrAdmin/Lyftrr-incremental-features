@@ -15,7 +15,7 @@ import type {
 } from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
-import { matchScoreForLifter } from './lifter-match.service';
+import { matchScoresForLifters } from './lifter-match.service';
 
 const LIFTER_TYPES = or(
   eq(users.user_type, 'lifter'),
@@ -126,6 +126,56 @@ export async function getLifters(
     .groupBy(serviceOfferings.lifter_id)
     .as('price_agg');
 
+  // Price filter pushed to SQL (needs the aggregated price columns, hence after the
+  // priceAgg join below) — a `>=`/`<=` comparison against a LEFT-JOINed NULL column
+  // already evaluates to NULL/false in SQL, so lifters with no active priced offering
+  // are naturally excluded the moment either bound is supplied, with no separate
+  // IS NOT NULL check needed. Only applied when a bound was actually requested, to
+  // match the previous in-memory filter's exact behavior (no price filter → no price
+  // presence requirement either).
+  const priceFilter =
+    params.price_min !== undefined || params.price_max !== undefined
+      ? and(
+          params.price_min !== undefined
+            ? sql`${priceAgg.maxInr} >= ${params.price_min}`
+            : undefined,
+          params.price_max !== undefined
+            ? sql`${priceAgg.minInr} <= ${params.price_max}`
+            : undefined,
+        )
+      : undefined;
+
+  const whereClause = and(
+    LIFTER_TYPES,
+    industryFilter,
+    experienceFilter,
+    searchFilter,
+    priceFilter,
+  );
+
+  // Both queries below share the exact same FROM/JOIN/WHERE shape (drizzle has no
+  // reusable "from a builder" entry point, so the join chain is duplicated) —
+  // a lightweight COUNT for pagination's `total`, and the actual page of rows.
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(users)
+    .innerJoin(profiles, eq(profiles.user_id, users.id))
+    .innerJoin(
+      verificationStatus,
+      and(
+        eq(verificationStatus.user_id, users.id),
+        eq(verificationStatus.status, 'approved'),
+      ),
+    )
+    .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+    .where(whereClause);
+
+  // Sort + pagination pushed to SQL too — mirrors compareLiftersByRating's semantics
+  // exactly (non-null ratings first, highest first; ties/nulls broken by name) — so
+  // only this page's rows (not the full eligible population) are ever built into JS
+  // objects. Rating_avg IS NULL sorts false(0) before true(1) in ascending order,
+  // which is exactly "non-null ratings first".
+  const offset = (params.page - 1) * params.limit;
   const rows = await db
     .select({
       lifterId: users.id,
@@ -143,9 +193,6 @@ export async function getLifters(
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
-    // Only admin-approved Lifters are discoverable in Connect. The INNER JOIN on
-    // an 'approved' verification row excludes pending/rejected Lifters and any
-    // without a verification row at all.
     .innerJoin(
       verificationStatus,
       and(
@@ -154,52 +201,46 @@ export async function getLifters(
       ),
     )
     .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
-    .where(and(LIFTER_TYPES, industryFilter, experienceFilter, searchFilter))
-    .orderBy(asc(users.name));
+    .where(whereClause)
+    .orderBy(
+      sql`${profiles.rating_avg} is null`,
+      sql`${profiles.rating_avg} desc`,
+      asc(users.name),
+    )
+    .limit(params.limit)
+    .offset(offset);
 
-  let cards: LifterCard[] = await Promise.all(
-    rows.map(async (row) => ({
-      lifter_id: row.lifterId,
-      name: row.name,
-      title: buildLifterTitle(row.currentRole, row.currentCompany),
-      bio: row.bio ?? null,
-      years_experience: row.yearsExperience ?? null,
-      expertise_tags: mapExpertiseTags(row.expertiseAreas),
-      rating: row.ratingAvg !== null ? Number(row.ratingAvg) : null,
-      review_count: row.ratingCount,
-      price:
-        row.minInr !== null && row.maxInr !== null
-          ? { min_inr: row.minInr, max_inr: row.maxInr }
-          : null,
-      photo_url: row.photoUrl,
-      bookable,
-      match_score: await matchScoreForLifter(ctx.userId, row.lifterId, []),
-    })),
+  // rows is already exactly this page — filtered, sorted, and paginated in SQL above —
+  // so building cards here only ever does work for the lifters actually being returned,
+  // never the whole eligible population (DRIFT-022: at 20,000 seeded Lifters, the old
+  // fetch-everything-then-slice-in-JS approach took a measured 127+ seconds per request).
+  const lifters: LifterCard[] = rows.map((row) => ({
+    lifter_id: row.lifterId,
+    name: row.name,
+    title: buildLifterTitle(row.currentRole, row.currentCompany),
+    bio: row.bio ?? null,
+    years_experience: row.yearsExperience ?? null,
+    expertise_tags: mapExpertiseTags(row.expertiseAreas),
+    rating: row.ratingAvg !== null ? Number(row.ratingAvg) : null,
+    review_count: row.ratingCount,
+    price:
+      row.minInr !== null && row.maxInr !== null
+        ? { min_inr: row.minInr, max_inr: row.maxInr }
+        : null,
+    photo_url: row.photoUrl,
+    bookable,
+    match_score: null,
+  }));
+
+  // Scored once, in a single batch call, for exactly the lifters on this page — never
+  // for the whole eligible population, and never once per card (DRIFT-022).
+  const scores = await matchScoresForLifters(
+    ctx.userId,
+    lifters.map((l) => l.lifter_id),
   );
-
-  // In-memory price filter (needs aggregated price data)
-  if (params.price_min !== undefined || params.price_max !== undefined) {
-    cards = cards.filter((card) => {
-      if (!card.price) return false;
-      if (
-        params.price_min !== undefined &&
-        card.price.max_inr < params.price_min
-      )
-        return false;
-      if (
-        params.price_max !== undefined &&
-        card.price.min_inr > params.price_max
-      )
-        return false;
-      return true;
-    });
+  for (const lifter of lifters) {
+    lifter.match_score = scores.get(lifter.lifter_id) ?? null;
   }
-
-  cards.sort(compareLiftersByRating);
-
-  const total = cards.length;
-  const offset = (params.page - 1) * params.limit;
-  const lifters = cards.slice(offset, offset + params.limit);
 
   return { lifters, total, page: params.page, limit: params.limit };
 }

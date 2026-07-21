@@ -112,6 +112,111 @@ export async function recommendLiftersForSkills(
   return scored.slice(0, topN);
 }
 
+/**
+ * Scores an exact, already-known list of Lifter IDs against a Riser — for a page of
+ * already-fetched/filtered/sorted/paginated cards, not for discovering candidates.
+ * Unlike `matchScoreForLifter`, this never routes through `recommendLiftersForSkills`'s
+ * rank-everyone-then-truncate-to-MATCH_TOP_N path, so it can't silently drop a real
+ * score just because a Lifter didn't make an arbitrary top-N cut (DRIFT-022), and it
+ * only ever queries for the given `lifterIds`, not the entire eligible population.
+ */
+export async function matchScoresForLifters(
+  riserId: string,
+  lifterIds: string[],
+): Promise<Map<string, number | null>> {
+  const result = new Map<string, number | null>();
+  if (lifterIds.length === 0) return result;
+
+  const db = getDb();
+  const [riserProfile] = await db
+    .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
+    .from(profiles)
+    .where(eq(profiles.user_id, riserId))
+    .limit(1);
+  if (!riserProfile) {
+    for (const id of lifterIds) result.set(id, null);
+    return result;
+  }
+
+  const meta = riserProfile.meta as RoleResolutionMeta | null;
+  // Slice-then-dedupe, matching matchScoreForLifter/recommendLiftersForSkills exactly —
+  // NOT dedupe-then-slice, which would silently consider more/different skills whenever
+  // the riser's raw skills array has a duplicate within its first 5 entries.
+  const needed = [
+    ...new Set(
+      ((riserProfile.skills as string[] | null) ?? [])
+        .slice(0, 5)
+        .filter(Boolean),
+    ),
+  ];
+  if (needed.length === 0) {
+    for (const id of lifterIds) result.set(id, null);
+    return result;
+  }
+
+  const ctx: LifterMatchContext = {
+    riserCurrent: getResolvedLevelFromMeta(meta, 'current'),
+    riserTarget: getResolvedLevelFromMeta(meta, 'target'),
+    neededSkillKeys: needed,
+  };
+
+  // Scoped to exactly the given lifterIds — bounded by page size, not total Lifter
+  // count. Eligibility (verified, has a bookable offering) was already decided by the
+  // caller's own query before these IDs were ever selected; this only scores them.
+  const candidateRows = await db
+    .select({
+      lifterId: lifterSkills.lifter_id,
+      skillKey: lifterSkills.skill_key,
+      meta: profiles.role_resolution_meta,
+    })
+    .from(lifterSkills)
+    .innerJoin(profiles, eq(profiles.user_id, lifterSkills.lifter_id))
+    .where(
+      and(
+        inArray(lifterSkills.skill_key, needed),
+        inArray(lifterSkills.lifter_id, lifterIds),
+      ),
+    );
+
+  const neededSet = new Set(needed);
+  const byLifter = new Map<
+    string,
+    { skills: Set<string>; meta: RoleResolutionMeta | null }
+  >();
+  for (const row of candidateRows) {
+    let entry = byLifter.get(row.lifterId);
+    if (!entry) {
+      entry = {
+        skills: new Set<string>(),
+        meta: row.meta as RoleResolutionMeta | null,
+      };
+      byLifter.set(row.lifterId, entry);
+    }
+    if (neededSet.has(row.skillKey)) entry.skills.add(row.skillKey);
+  }
+
+  for (const lifterId of lifterIds) {
+    const entry = byLifter.get(lifterId);
+    if (!entry || entry.skills.size <= 0) {
+      result.set(lifterId, null);
+      continue;
+    }
+    const journeyFit = computeJourneyFit(
+      getResolvedLevelFromMeta(entry.meta, 'current'),
+      ctx,
+    );
+    const score = scoreLifterWithinTier(
+      entry.skills.size,
+      needed.length,
+      journeyFit,
+      false,
+    );
+    result.set(lifterId, score);
+  }
+
+  return result;
+}
+
 export async function matchScoreForLifter(
   riserId: string,
   lifterId: string,
