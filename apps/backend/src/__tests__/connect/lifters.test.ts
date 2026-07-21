@@ -154,7 +154,7 @@ describe('GET /api/connect/lifters', () => {
     expect(res.body.lifters[0].price).toEqual({ min_inr: 1200, max_inr: 2500 });
     expect(mockGetLifters).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user-riser', userType: 'riser' }),
-      { page: 1, limit: 3 },
+      { page: 1, limit: 3, sort: 'relevance' },
     );
   });
 

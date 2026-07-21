@@ -1,12 +1,72 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+
+// Generic chainable query-builder mock: every method returns the same chain object,
+// so `.from().innerJoin().innerJoin().leftJoin().leftJoin().where()...` all work
+// regardless of order/count, and `await`-ing the chain resolves to `rows`.
+function selectChain(rows: unknown[]) {
+  const chain: Record<string, unknown> = {
+    from: vi.fn(() => chain),
+    innerJoin: vi.fn(() => chain),
+    leftJoin: vi.fn(() => chain),
+    where: vi.fn(() => chain),
+    orderBy: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    offset: vi.fn(() => chain),
+    groupBy: vi.fn(() => chain),
+    as: vi.fn(() => chain),
+    then: (resolve: (v: unknown[]) => void) => resolve(rows),
+  };
+  return chain;
+}
+
+/** Each successive `select()` call consumes the next entry of `selects`, in call order. */
+function makeDb(selects: unknown[][]) {
+  let i = 0;
+  const select = vi.fn(() => selectChain(selects[i++] ?? []));
+  return { select };
+}
+
+const { mockGetDb } = vi.hoisted(() => ({ mockGetDb: vi.fn() }));
+vi.mock('../../db', () => ({ getDb: mockGetDb }));
+
+const { mockMatchScoresForLifters } = vi.hoisted(() => ({
+  mockMatchScoresForLifters: vi.fn(),
+}));
+vi.mock('../../services/lifter-match.service', () => ({
+  matchScoresForLifters: mockMatchScoresForLifters,
+}));
+
 import {
   buildLifterTitle,
   compareLiftersByRating,
   computeBookable,
   escapeLikePattern,
+  getLifters,
   mapExpertiseTags,
   splitSearchKeywords,
 } from '../../services/connect-lifters.service';
+import type { RoleResolutionLegMeta } from '../../db/schema/profiles';
+
+const RISER_CTX = {
+  userId: 'riser-1',
+  clerkId: 'clerk-1',
+  plan: 'accelerate',
+  userType: 'riser' as const,
+};
+
+function leg(trackId: string, ordinal: number): RoleResolutionLegMeta {
+  return {
+    levelId: `${trackId}.l${ordinal}`,
+    trackId,
+    ordinal,
+    canonicalTitle: `L${ordinal}`,
+    confidence: 'high',
+    method: 'alias_exact',
+    score: 100,
+    resolvedAt: new Date(0).toISOString(),
+    inputHash: 'test',
+  };
+}
 
 describe('buildLifterTitle', () => {
   it('joins role and company', () => {
@@ -108,5 +168,85 @@ describe('compareLiftersByRating', () => {
     ].sort(compareLiftersByRating);
 
     expect(sorted.map((c) => c.name)).toEqual(['Amy', 'Zara']);
+  });
+});
+
+describe('getLifters — relevance sort', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const baseCandidateRow = {
+    photoUrl: null,
+    currentRole: 'Role',
+    currentCompany: 'Co',
+    bio: null,
+    yearsExperience: null,
+    expertiseAreas: [],
+    minInr: null,
+    maxInr: null,
+  };
+
+  it('ranks a skill-matched Lifter above a much higher-rated but zero-overlap Lifter, with match_score: null for the non-match', async () => {
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction (never awaited directly, still consumes a select() call)
+        [{ total: 2 }], // total count
+        [{ meta: { current: leg('eng', 2), target: leg('eng', 4) }, skills: ['sql'] }], // riser profile
+        [
+          // candidateRows — Bob has zero skill overlap despite a much higher rating
+          { ...baseCandidateRow, lifterId: 'lifter-a', name: 'Alice', ratingAvg: '3.0', ratingCount: 5, meta: { current: leg('eng', 4) }, skillKey: 'sql' },
+          { ...baseCandidateRow, lifterId: 'lifter-b', name: 'Bob', ratingAvg: '4.9', ratingCount: 50, meta: null, skillKey: null },
+        ],
+      ]),
+    );
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'relevance' });
+
+    expect(result.lifters.map((l) => l.lifter_id)).toEqual(['lifter-a', 'lifter-b']);
+    expect(result.lifters[0].match_score).not.toBeNull();
+    expect(result.lifters[1].match_score).toBeNull();
+    // Relevance-sort never touches the per-page batch-scoring path.
+    expect(mockMatchScoresForLifters).not.toHaveBeenCalled();
+  });
+
+  it('falls back to rating-sort when the Riser has no stated skills', async () => {
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction
+        [{ total: 1 }], // total count
+        [{ meta: null, skills: [] }], // riser profile — no skills at all
+        [
+          { ...baseCandidateRow, lifterId: 'lifter-a', name: 'Alice', ratingAvg: '3.0', ratingCount: 5 },
+        ],
+      ]),
+    );
+    mockMatchScoresForLifters.mockResolvedValue(new Map());
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'relevance' });
+
+    expect(result.lifters.map((l) => l.lifter_id)).toEqual(['lifter-a']);
+    // Fell through to the rating-sort path, which always batch-scores via
+    // matchScoresForLifters for the badge — confirms the fallback actually happened.
+    expect(mockMatchScoresForLifters).toHaveBeenCalledWith(RISER_CTX.userId, ['lifter-a']);
+  });
+
+  it('sort=rating uses the existing SQL-sorted path unchanged, never fetching the Riser profile for relevance', async () => {
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction
+        [{ total: 1 }], // total count
+        [
+          { ...baseCandidateRow, lifterId: 'lifter-a', name: 'Alice', ratingAvg: '4.5', ratingCount: 12 },
+        ], // SQL-sorted rows — no riser-profile select call at all for this sort mode
+      ]),
+    );
+    mockMatchScoresForLifters.mockResolvedValue(new Map([['lifter-a', 82]]));
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'rating' });
+
+    expect(result.lifters).toHaveLength(1);
+    expect(result.lifters[0].match_score).toBe(82);
+    expect(mockMatchScoresForLifters).toHaveBeenCalledWith(RISER_CTX.userId, ['lifter-a']);
   });
 });

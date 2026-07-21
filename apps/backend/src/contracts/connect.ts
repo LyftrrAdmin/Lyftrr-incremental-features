@@ -24,6 +24,10 @@ export const liftersQuerySchema = z.object({
     blankToUndefined,
     z.string().trim().min(1).max(100).optional(),
   ),
+  // 'relevance' (default): ranked by match score against the Riser's needed skills,
+  // rating as tiebreaker. 'rating': today's plain rating sort, kept as an explicit
+  // opt-in for the Figma "Sort By Rating" filter — never silently removed.
+  sort: z.enum(['relevance', 'rating']).default('relevance'),
 });
 
 export const lifterPriceSchema = z.object({

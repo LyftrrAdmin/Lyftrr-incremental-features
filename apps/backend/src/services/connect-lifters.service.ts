@@ -1,21 +1,26 @@
-import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
+  lifterSkills,
   profiles,
   serviceOfferings,
   sessions,
   users,
   verificationStatus,
+  type RoleResolutionMeta,
 } from '../db/schema';
-import type {
-  LifterCard,
-  LifterProfile,
-  LiftersQuery,
-  LiftersResponse,
+import {
+  EXPERIENCE_BANDS,
+  type LifterCard,
+  type LifterProfile,
+  type LiftersQuery,
+  type LiftersResponse,
 } from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { matchScoresForLifters } from './lifter-match.service';
+import { getResolvedLevelFromMeta } from './role-resolution.utils';
+import { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
 
 const LIFTER_TYPES = or(
   eq(users.user_type, 'lifter'),
@@ -65,6 +70,42 @@ export function compareLiftersByRating(
     return 1;
   }
   return a.name.localeCompare(b.name);
+}
+
+type CardRow = {
+  lifterId: string;
+  name: string;
+  photoUrl: string | null;
+  currentRole: string | null;
+  currentCompany: string | null;
+  bio: string | null;
+  yearsExperience: (typeof EXPERIENCE_BANDS)[number] | null;
+  expertiseAreas: string[] | null;
+  ratingAvg: string | null;
+  ratingCount: number;
+  minInr: number | null;
+  maxInr: number | null;
+};
+
+/** Shared row → card mapping (minus match_score, attached separately by each sort path). */
+function toCardBase(row: CardRow, bookable: boolean): LifterCard {
+  return {
+    lifter_id: row.lifterId,
+    name: row.name,
+    title: buildLifterTitle(row.currentRole, row.currentCompany),
+    bio: row.bio ?? null,
+    years_experience: row.yearsExperience ?? null,
+    expertise_tags: mapExpertiseTags(row.expertiseAreas),
+    rating: row.ratingAvg !== null ? Number(row.ratingAvg) : null,
+    review_count: row.ratingCount,
+    price:
+      row.minInr !== null && row.maxInr !== null
+        ? { min_inr: row.minInr, max_inr: row.maxInr }
+        : null,
+    photo_url: row.photoUrl,
+    bookable,
+    match_score: null,
+  };
 }
 
 export async function getLifters(
@@ -153,9 +194,11 @@ export async function getLifters(
     priceFilter,
   );
 
-  // Both queries below share the exact same FROM/JOIN/WHERE shape (drizzle has no
+  // Both branches below share the exact same FROM/JOIN/WHERE shape (drizzle has no
   // reusable "from a builder" entry point, so the join chain is duplicated) —
-  // a lightweight COUNT for pagination's `total`, and the actual page of rows.
+  // a lightweight COUNT for pagination's `total` (same regardless of sort — Browse
+  // is a directory, every eligible Lifter counts toward `total` whether or not they
+  // share a skill with the Riser), and the actual page of rows.
   const [{ total }] = await db
     .select({ total: count() })
     .from(users)
@@ -170,76 +213,197 @@ export async function getLifters(
     .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
     .where(whereClause);
 
-  // Sort + pagination pushed to SQL too — mirrors compareLiftersByRating's semantics
-  // exactly (non-null ratings first, highest first; ties/nulls broken by name) — so
-  // only this page's rows (not the full eligible population) are ever built into JS
-  // objects. Rating_avg IS NULL sorts false(0) before true(1) in ascending order,
-  // which is exactly "non-null ratings first".
   const offset = (params.page - 1) * params.limit;
-  const rows = await db
-    .select({
-      lifterId: users.id,
-      name: users.name,
-      photoUrl: users.avatar_url,
-      currentRole: profiles.current_role,
-      currentCompany: profiles.current_company,
-      bio: profiles.bio,
-      yearsExperience: profiles.years_experience,
-      expertiseAreas: profiles.expertise_areas,
-      ratingAvg: profiles.rating_avg,
-      ratingCount: profiles.rating_count,
-      minInr: priceAgg.minInr,
-      maxInr: priceAgg.maxInr,
-    })
-    .from(users)
-    .innerJoin(profiles, eq(profiles.user_id, users.id))
-    .innerJoin(
-      verificationStatus,
-      and(
-        eq(verificationStatus.user_id, users.id),
-        eq(verificationStatus.status, 'approved'),
+
+  // Relevance-sort needs the Riser's own needed skills to rank against — a Riser
+  // with no stated skills has nothing to rank relevance by, so falls back to
+  // rating-sort entirely (same "no needed skills -> nothing to score" convention
+  // matchScoresForLifters already uses).
+  let neededSkills: string[] = [];
+  let riserMeta: RoleResolutionMeta | null = null;
+  if (params.sort === 'relevance') {
+    const [riserProfile] = await db
+      .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
+      .from(profiles)
+      .where(eq(profiles.user_id, ctx.userId))
+      .limit(1);
+    riserMeta = (riserProfile?.meta as RoleResolutionMeta | null) ?? null;
+    // Slice-then-dedupe, matching matchScoresForLifters/matchScoreForLifter exactly.
+    neededSkills = [
+      ...new Set(
+        ((riserProfile?.skills as string[] | null) ?? [])
+          .slice(0, 5)
+          .filter(Boolean),
       ),
-    )
-    .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
-    .where(whereClause)
-    .orderBy(
-      sql`${profiles.rating_avg} is null`,
-      sql`${profiles.rating_avg} desc`,
-      asc(users.name),
-    )
-    .limit(params.limit)
-    .offset(offset);
+    ];
+  }
 
-  // rows is already exactly this page — filtered, sorted, and paginated in SQL above —
-  // so building cards here only ever does work for the lifters actually being returned,
-  // never the whole eligible population (DRIFT-022: at 20,000 seeded Lifters, the old
-  // fetch-everything-then-slice-in-JS approach took a measured 127+ seconds per request).
-  const lifters: LifterCard[] = rows.map((row) => ({
-    lifter_id: row.lifterId,
-    name: row.name,
-    title: buildLifterTitle(row.currentRole, row.currentCompany),
-    bio: row.bio ?? null,
-    years_experience: row.yearsExperience ?? null,
-    expertise_tags: mapExpertiseTags(row.expertiseAreas),
-    rating: row.ratingAvg !== null ? Number(row.ratingAvg) : null,
-    review_count: row.ratingCount,
-    price:
-      row.minInr !== null && row.maxInr !== null
-        ? { min_inr: row.minInr, max_inr: row.maxInr }
-        : null,
-    photo_url: row.photoUrl,
-    bookable,
-    match_score: null,
-  }));
+  let lifters: LifterCard[];
 
-  // Scored once, in a single batch call, for exactly the lifters on this page — never
-  // for the whole eligible population, and never once per card (DRIFT-022).
-  const scores = await matchScoresForLifters(
-    ctx.userId,
-    lifters.map((l) => l.lifter_id),
-  );
-  for (const lifter of lifters) {
-    lifter.match_score = scores.get(lifter.lifter_id) ?? null;
+  if (params.sort === 'relevance' && neededSkills.length > 0) {
+    // Relevance sort: one combined query (eligibility + skill-matching, LEFT JOIN so
+    // zero-overlap Lifters still appear, just ranked last), score every eligible
+    // candidate in memory, sort by relevance with rating as tiebreaker, then
+    // paginate. LIMIT/OFFSET can't be pushed to SQL here since the sort key is
+    // computed in JS, not a plain column — validated against lyftrr_perftest at
+    // 20,000 seeded Lifters before building this (~82ms combined query; see
+    // DRIFT-024 in the command-center drift log).
+    const candidateRows = await db
+      .select({
+        lifterId: users.id,
+        name: users.name,
+        photoUrl: users.avatar_url,
+        currentRole: profiles.current_role,
+        currentCompany: profiles.current_company,
+        bio: profiles.bio,
+        yearsExperience: profiles.years_experience,
+        expertiseAreas: profiles.expertise_areas,
+        ratingAvg: profiles.rating_avg,
+        ratingCount: profiles.rating_count,
+        minInr: priceAgg.minInr,
+        maxInr: priceAgg.maxInr,
+        meta: profiles.role_resolution_meta,
+        skillKey: lifterSkills.skill_key,
+      })
+      .from(users)
+      .innerJoin(profiles, eq(profiles.user_id, users.id))
+      .innerJoin(
+        verificationStatus,
+        and(
+          eq(verificationStatus.user_id, users.id),
+          eq(verificationStatus.status, 'approved'),
+        ),
+      )
+      .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+      .leftJoin(
+        lifterSkills,
+        and(
+          eq(lifterSkills.lifter_id, users.id),
+          inArray(lifterSkills.skill_key, neededSkills),
+        ),
+      )
+      .where(whereClause);
+
+    const riserCtx = {
+      riserCurrent: getResolvedLevelFromMeta(riserMeta, 'current'),
+      riserTarget: getResolvedLevelFromMeta(riserMeta, 'target'),
+      neededSkillKeys: neededSkills,
+    };
+
+    const byLifter = new Map<
+      string,
+      { row: (typeof candidateRows)[number]; coveredSkills: Set<string> }
+    >();
+    for (const row of candidateRows) {
+      let entry = byLifter.get(row.lifterId);
+      if (!entry) {
+        entry = { row, coveredSkills: new Set<string>() };
+        byLifter.set(row.lifterId, entry);
+      }
+      if (row.skillKey) entry.coveredSkills.add(row.skillKey);
+    }
+
+    const scored = [...byLifter.values()].map(({ row, coveredSkills }) => {
+      let matchScore: number | null = null;
+      if (coveredSkills.size > 0) {
+        const journeyFit = computeJourneyFit(
+          getResolvedLevelFromMeta(
+            row.meta as RoleResolutionMeta | null,
+            'current',
+          ),
+          riserCtx,
+        );
+        matchScore = scoreLifterWithinTier(
+          coveredSkills.size,
+          neededSkills.length,
+          journeyFit,
+          false,
+        );
+      }
+      return { row, matchScore };
+    });
+
+    // Non-null relevance first (highest first); ties/nulls broken by rating, then
+    // name — same null-handling pattern as compareLiftersByRating, with relevance
+    // promoted to the primary key and rating demoted to tiebreaker.
+    scored.sort((a, b) => {
+      if (a.matchScore !== null && b.matchScore !== null) {
+        if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      } else if (a.matchScore !== null) {
+        return -1;
+      } else if (b.matchScore !== null) {
+        return 1;
+      }
+      return compareLiftersByRating(
+        {
+          rating: a.row.ratingAvg !== null ? Number(a.row.ratingAvg) : null,
+          name: a.row.name,
+        },
+        {
+          rating: b.row.ratingAvg !== null ? Number(b.row.ratingAvg) : null,
+          name: b.row.name,
+        },
+      );
+    });
+
+    lifters = scored.slice(offset, offset + params.limit).map(({ row, matchScore }) => ({
+      ...toCardBase(row, bookable),
+      match_score: matchScore,
+    }));
+  } else {
+    // Rating sort (explicit sort=rating, or a Riser with nothing to rank relevance
+    // against) — SQL-level sort/pagination, unchanged from the DRIFT-022 fix.
+    // Rating_avg IS NULL sorts false(0) before true(1) ascending, i.e. non-null first.
+    const rows = await db
+      .select({
+        lifterId: users.id,
+        name: users.name,
+        photoUrl: users.avatar_url,
+        currentRole: profiles.current_role,
+        currentCompany: profiles.current_company,
+        bio: profiles.bio,
+        yearsExperience: profiles.years_experience,
+        expertiseAreas: profiles.expertise_areas,
+        ratingAvg: profiles.rating_avg,
+        ratingCount: profiles.rating_count,
+        minInr: priceAgg.minInr,
+        maxInr: priceAgg.maxInr,
+      })
+      .from(users)
+      .innerJoin(profiles, eq(profiles.user_id, users.id))
+      .innerJoin(
+        verificationStatus,
+        and(
+          eq(verificationStatus.user_id, users.id),
+          eq(verificationStatus.status, 'approved'),
+        ),
+      )
+      .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+      .where(whereClause)
+      .orderBy(
+        sql`${profiles.rating_avg} is null`,
+        sql`${profiles.rating_avg} desc`,
+        asc(users.name),
+      )
+      .limit(params.limit)
+      .offset(offset);
+
+    // rows is already exactly this page — filtered, sorted, and paginated in SQL
+    // above — so building cards here only ever does work for the lifters actually
+    // being returned, never the whole eligible population (DRIFT-022: at 20,000
+    // seeded Lifters, fetch-everything-then-slice-in-JS took a measured 127+
+    // seconds per request).
+    lifters = rows.map((row) => toCardBase(row, bookable));
+
+    // Scored once, in a single batch call, for exactly the lifters on this page —
+    // never for the whole eligible population, and never once per card (DRIFT-022).
+    const scores = await matchScoresForLifters(
+      ctx.userId,
+      lifters.map((l) => l.lifter_id),
+    );
+    for (const lifter of lifters) {
+      lifter.match_score = scores.get(lifter.lifter_id) ?? null;
+    }
   }
 
   return { lifters, total, page: params.page, limit: params.limit };
