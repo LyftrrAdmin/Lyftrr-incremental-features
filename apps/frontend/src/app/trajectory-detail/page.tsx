@@ -136,7 +136,7 @@ function PerspectiveGrid({ className }: { className?: string }) {
             y1={vanishingY}
             x2={x2}
             y2={bottomY}
-            stroke="rgba(255,255,255,0.22)"
+            stroke="rgba(255,255,255,0.10)"
             strokeWidth="1"
           />
         );
@@ -152,7 +152,7 @@ function PerspectiveGrid({ className }: { className?: string }) {
             y1={y}
             x2={vanishingX + spread}
             y2={y}
-            stroke="rgba(255,255,255,0.22)"
+            stroke="rgba(255,255,255,0.10)"
             strokeWidth="1"
           />
         );
@@ -294,31 +294,55 @@ function NextStepIcon({ icon }: { icon: (typeof NEXT_STEPS)[number]['icon'] }) {
       );
     case 'clock':
       return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={`${className} text-brand-green`} aria-hidden>
-          <circle cx="12" cy="12" r="9" />
-          <path strokeLinecap="round" d="M12 7v5l3 2" />
+        <svg viewBox="0 0 24 24" fill="none" strokeWidth={1.75} className={className} aria-hidden>
+          <defs>
+            <linearGradient id="next-clock-gradient" x1="2" y1="12" x2="22" y2="12" gradientUnits="userSpaceOnUse">
+              <stop offset="1.1%" stopColor="#0B9BC1" />
+              <stop offset="101.2%" stopColor="#16F3A2" />
+            </linearGradient>
+          </defs>
+          <circle cx="12" cy="12" r="9" stroke="url(#next-clock-gradient)" />
+          <path strokeLinecap="round" d="M12 7v5l3 2" stroke="url(#next-clock-gradient)" />
         </svg>
       );
     case 'map':
       return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={`${className} text-brand-green`} aria-hidden>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 4l6 2 5-2v14l-5 2-6-2-5 2V6l5-2z" />
-          <path strokeLinecap="round" d="M9 4v14M15 6v14" />
+        <svg viewBox="0 0 24 24" fill="none" strokeWidth={1.75} className={className} aria-hidden>
+          <defs>
+            <linearGradient id="next-map-gradient" x1="2" y1="12" x2="22" y2="12" gradientUnits="userSpaceOnUse">
+              <stop offset="1.1%" stopColor="#0B9BC1" />
+              <stop offset="101.2%" stopColor="#16F3A2" />
+            </linearGradient>
+          </defs>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 4l6 2 5-2v14l-5 2-6-2-5 2V6l5-2z" stroke="url(#next-map-gradient)" />
+          <path strokeLinecap="round" d="M9 4v14M15 6v14" stroke="url(#next-map-gradient)" />
         </svg>
       );
     case 'target':
       return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={`${className} text-brand-green`} aria-hidden>
-          <circle cx="12" cy="12" r="8" />
-          <circle cx="12" cy="12" r="4" />
-          <circle cx="12" cy="12" r="1" fill="currentColor" />
+        <svg viewBox="0 0 24 24" fill="none" strokeWidth={1.75} className={className} aria-hidden>
+          <defs>
+            <linearGradient id="next-target-gradient" x1="2" y1="12" x2="22" y2="12" gradientUnits="userSpaceOnUse">
+              <stop offset="1.1%" stopColor="#0B9BC1" />
+              <stop offset="101.2%" stopColor="#16F3A2" />
+            </linearGradient>
+          </defs>
+          <circle cx="12" cy="12" r="8" stroke="url(#next-target-gradient)" />
+          <circle cx="12" cy="12" r="4" stroke="url(#next-target-gradient)" />
+          <circle cx="12" cy="12" r="1" fill="url(#next-target-gradient)" />
         </svg>
       );
     case 'chat':
       return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className={`${className} text-brand-green`} aria-hidden>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M5 16l-1 4 4-1h9a4 4 0 004-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4v9z" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 11l2 2 4-4" />
+        <svg viewBox="0 0 24 24" fill="none" strokeWidth={1.75} className={className} aria-hidden>
+          <defs>
+            <linearGradient id="next-chat-gradient" x1="2" y1="12" x2="22" y2="12" gradientUnits="userSpaceOnUse">
+              <stop offset="1.1%" stopColor="#0B9BC1" />
+              <stop offset="101.2%" stopColor="#16F3A2" />
+            </linearGradient>
+          </defs>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 16l-1 4 4-1h9a4 4 0 004-4V7a4 4 0 00-4-4H7a4 4 0 00-4 4v9z" stroke="url(#next-chat-gradient)" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 11l2 2 4-4" stroke="url(#next-chat-gradient)" />
         </svg>
       );
   }
@@ -330,6 +354,15 @@ export default function TrajectoryDetailPage() {
   return (
     <div className="relative min-h-screen bg-dash-header-bg">
       <DashboardTopBar />
+
+      {/* Ambient shades — Figma */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+        <div className="absolute left-[933px] top-[910px] h-[765px] w-[765px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
+        {/* 553×553 @ -65×571, #33434A */}
+        <div className="absolute left-[-65px] top-[571px] h-[553px] w-[553px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
+        {/* 363×363 @ 1104×63, #063142 */}
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
+      </div>
 
       <TrajectoryCompareOverlay open={compareOpen} onClose={() => setCompareOpen(false)} />
 
@@ -655,12 +688,13 @@ export default function TrajectoryDetailPage() {
           {/* Background + border fitted inside the 399-tall box */}
           <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[40px]" aria-hidden>
             <PerspectiveGrid className="absolute inset-0 h-full w-full scale-110" />
-            <div className="absolute inset-0 rounded-[40px] border border-[#FFFFFF80] mix-blend-overlay" />
+            {/* Figma glow — 215×215 @ 612×1396, #0D3D49 */}
+            <div className="absolute left-1/2 top-[92px] h-[215px] w-[215px] -translate-x-1/2 rounded-full bg-[#0D3D49] opacity-100 blur-[100px]" />
           </div>
           <h2 className="relative z-10 text-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
             What Happens Next
           </h2>
-          <div className="relative z-10 mx-auto mt-10 w-full max-w-[1222px]">
+          <div className="relative z-10 mx-auto mt-14 w-full max-w-[1222px]">
             <ol className="relative z-10 flex h-[179px] w-full justify-between">
               {NEXT_STEPS.map((step, index) => (
                 <li
@@ -669,7 +703,7 @@ export default function TrajectoryDetailPage() {
                 >
                   {index < NEXT_STEPS.length - 1 && (
                     <span
-                      className="pointer-events-none absolute left-[calc(50%+43.5px)] top-[42.5px] z-0 hidden h-[2px] w-[171px] lg:block"
+                      className="pointer-events-none absolute left-[calc(50%+38px)] top-[37px] z-0 hidden h-[2px] w-[171px] lg:block"
                       aria-hidden
                     >
                       <svg width="171" height="2" viewBox="0 0 171 2" fill="none" className="block">
@@ -685,11 +719,11 @@ export default function TrajectoryDetailPage() {
                       </svg>
                     </span>
                   )}
-                  <span className="relative z-10 flex h-[87px] w-[87px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]">
+                  <span className="relative z-10 flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]">
                     <NextStepIcon icon={step.icon} />
                   </span>
                   <p className="mt-3 font-outfit text-[14px] font-medium text-white">{step.title}</p>
-                  <p className="mt-1 max-w-[190px] font-outfit text-[12px] leading-relaxed text-dash-text-role">
+                  <p className="mt-1 w-[190px] max-w-full text-center font-outfit text-[16px] font-light leading-5 tracking-normal text-[#B8B5B5]">
                     {step.subtitle}
                   </p>
                 </li>

@@ -221,7 +221,7 @@ function TrajectoryCard({ match, index }: { match: TrajectoryMatch; index: numbe
       </div>
 
       <div
-        className="mt-[40px] flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+        className={`${match.option === 'Option B' ? 'mt-[72px]' : 'mt-[40px]'} flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5`}
         style={{
           backgroundImage:
             'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
@@ -266,6 +266,13 @@ export default function YourTrajectoryMatchesPage() {
   return (
     <div className="relative min-h-[993px] bg-dash-header-bg">
       <DashboardTopBar />
+
+      {/* Ambient shades — Figma */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
+        {/* 553×553 @ -65×726, #33434A */}
+        <div className="absolute left-[-65px] top-[726px] h-[553px] w-[553px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
+      </div>
 
       {/* Same horizontal layout as DashboardTopBar: max-w-[1600px] + px-4/6/8 */}
       <div className="relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
