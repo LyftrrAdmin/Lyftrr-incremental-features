@@ -204,6 +204,13 @@
       "when": 1781800000000,
       "tag": "0027_session_messages_and_peer_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1781900000000,
+      "tag": "0028_session_reliability_and_reputation",
+      "breakpoints": true
     }
   ]
 }

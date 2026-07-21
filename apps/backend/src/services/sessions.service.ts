@@ -29,6 +29,7 @@ import type {
 import { createSessionOrder } from './session-payment';
 import { checkReferralConversion } from './referral.service';
 import { terminateSessionRoomIfActive } from './video.service';
+import { refreshReputationScore } from './reputation.service';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -473,6 +474,16 @@ export async function transitionSession(
     // a 100ms API failure must not block the Lifter's completion action.
     terminateSessionRoomIfActive(sessionId).catch((err) => {
       console.error('[sessions.service] failed to terminate 100ms room on completion', err);
+    });
+
+    // Crossing min_sessions_for_score doesn't require a feedback/reliability
+    // event of its own — refresh both sides so a cached score reflects a
+    // newly-eligible session count even on an uneventful, on-time session.
+    refreshReputationScore(updated.riser_id, 'riser').catch((err) => {
+      console.error('[sessions.service] failed to refresh riser reputation on completion', err);
+    });
+    refreshReputationScore(updated.lifter_id, 'lifter').catch((err) => {
+      console.error('[sessions.service] failed to refresh lifter reputation on completion', err);
     });
   }
 

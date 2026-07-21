@@ -1,6 +1,6 @@
 import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, numeric, timestamp, date } from 'drizzle-orm/pg-core';
 import { users } from './users';
-import { experienceBandEnum } from './enums';
+import { experienceBandEnum, reputationStatusEnum } from './enums';
 
 export type CertificationEntry = {
   name: string;
@@ -51,4 +51,11 @@ export const profiles = pgTable('profiles', {
   // review lands — see feedback.service.ts's submitFeedback(). Null until the first review.
   rating_avg:   numeric('rating_avg', { precision: 2, scale: 1 }),
   rating_count: integer('rating_count').notNull().default(0),
+  // TI-REPUTATION: cached, always-recomputed-fresh (never incremented) per-role
+  // reputation score — see reputation.service.ts's refreshReputationScore().
+  // Null score + status='insufficient_data' until min_sessions_for_score is met.
+  lifter_reputation_score:  integer('lifter_reputation_score'),
+  lifter_reputation_status: reputationStatusEnum('lifter_reputation_status').notNull().default('insufficient_data'),
+  riser_reputation_score:   integer('riser_reputation_score'),
+  riser_reputation_status:  reputationStatusEnum('riser_reputation_status').notNull().default('insufficient_data'),
 });

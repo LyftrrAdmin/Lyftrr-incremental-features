@@ -25,11 +25,14 @@ import { adminDisputesRouter } from './routes/admin/disputes';
 import { adminSupportTicketsRouter } from './routes/admin/support-tickets';
 import { adminReferralRewardTiersRouter } from './routes/admin/referral-reward-tiers';
 import { adminReferralsRouter } from './routes/admin/referrals';
+import { adminReputationConfigRouter } from './routes/admin/reputation-config';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
 import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
 import { startSubscriptionActivationWorker } from './workers/subscription-activation.worker';
 import { getSubscriptionActivationQueue } from './workers/subscription-activation.queue';
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
+import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
+import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -143,6 +146,7 @@ app.use('/api/support-tickets', supportTicketsRouter);
 app.use('/api/admin/referral-reward-tiers', adminReferralRewardTiersRouter);
 app.use('/api/admin/referrals', adminReferralsRouter);
 app.use('/api/referrals', referralsRouter);
+app.use('/api/admin/reputation-config', adminReputationConfigRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -209,6 +213,17 @@ async function bootstrap() {
   }
 
   try {
+    startSessionReliabilityWorker();
+    void scheduleSessionReliabilitySweep();
+    console.log('[lyftrr-api] session reliability worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] session reliability worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
@@ -217,6 +232,7 @@ async function bootstrap() {
         new BullMQAdapter(getEscrowReleaseQueue()),
         new BullMQAdapter(getSkillPromotionsQueue()),
         new BullMQAdapter(getSubscriptionActivationQueue()),
+        new BullMQAdapter(getSessionReliabilityQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

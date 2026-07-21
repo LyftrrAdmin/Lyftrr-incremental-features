@@ -82,6 +82,8 @@ const sampleProfile = {
   session_count:    47,
   rating:           null,
   review_count:     0,
+  reputation_score:  null,
+  reputation_status: 'insufficient_data',
   bookable:         false,
   offerings: [
     {

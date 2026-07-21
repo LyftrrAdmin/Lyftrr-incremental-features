@@ -6,6 +6,7 @@ export * from './verification-status';
 export * from './sessions';
 export * from './session-feedback';
 export * from './session-messages';
+export * from './session-reliability';
 export * from './consent-records';
 export * from './audit-logs';
 export * from './onboarding';

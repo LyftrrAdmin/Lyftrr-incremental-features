@@ -87,6 +87,11 @@ export const lifterProfileSchema = z.object({
   review_count:     z.number().int().nonnegative(),
   bookable:         z.boolean(),
   offerings:        z.array(serviceOfferingSchema),
+  // TI-REPUTATION: composite reliability + feedback score, distinct from
+  // `rating` above (which is feedback-only). Null + 'insufficient_data' below
+  // the admin-configured minimum session count, never a fabricated number.
+  reputation_score:  z.number().int().min(0).max(100).nullable(),
+  reputation_status: z.enum(['insufficient_data', 'scored']),
 });
 
 export type LifterProfile = z.infer<typeof lifterProfileSchema>;

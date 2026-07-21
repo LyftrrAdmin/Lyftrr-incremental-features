@@ -38,6 +38,8 @@ import {
   requireAdminUserReset,
   requireSelfUserReset,
 } from '../lib/require-user-reset';
+import { computeReputationScore } from '../services/reputation.service';
+import { reliabilityRoleSchema, reputationScoreResponseSchema } from '../contracts/reputation';
 import {
   resetUserData,
   resolveUserByIdentifier,
@@ -422,6 +424,26 @@ usersRouter.get('/me/roi', asyncRoute(async (req, res) => {
     plan: ctx.plan,
   });
   res.json(validated.data);
+}));
+
+// GET /api/users/:id/reputation?role=riser|lifter — any signed-in user may view
+// (matches the existing openness of profile/review browsing). The Lifter-role
+// score is also folded into GET /api/lifters/:id (connect-lifters.service.ts) —
+// this general endpoint exists for the Riser-role direction and any other
+// future consumer (e.g. a Lifter deciding whether to accept a booking request).
+usersRouter.get('/:id/reputation', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const roleParse = reliabilityRoleSchema.safeParse(req.query['role']);
+  if (!roleParse.success) {
+    sendValidationError(res, 'invalid_role', roleParse.error.flatten());
+    return;
+  }
+
+  const userId = req.params['id'] as string;
+  const result = await computeReputationScore(userId, roleParse.data);
+  res.status(200).json(reputationScoreResponseSchema.parse(result));
 }));
 
 // POST /api/users/:id/role

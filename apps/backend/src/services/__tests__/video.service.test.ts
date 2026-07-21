@@ -13,8 +13,12 @@ const updateWhere = vi.fn(() => ({ returning }));
 const set = vi.fn(() => ({ where: updateWhere }));
 const update = vi.fn(() => ({ set }));
 
+// ── insert() chain — used by the late-join reliability-event path ────────────
+const insertValues = vi.fn();
+const insert = vi.fn(() => ({ values: insertValues }));
+
 vi.mock('../../db', () => ({
-  getDb: () => ({ select, update }),
+  getDb: () => ({ select, update, insert }),
 }));
 
 const handleSessionCompleted = vi.fn();
@@ -22,7 +26,12 @@ vi.mock('../session-payment', () => ({
   handleSessionCompleted: (...args: unknown[]) => handleSessionCompleted(...args),
 }));
 
-import { computeJoinWindow, handleHmsWebhookEvent } from '../video.service';
+const refreshReputationScore = vi.fn().mockResolvedValue(undefined);
+vi.mock('../reputation.service', () => ({
+  refreshReputationScore: (...args: unknown[]) => refreshReputationScore(...args),
+}));
+
+import { computeJoinWindow, handleHmsWebhookEvent, cancelSessionAndDisableRoom } from '../video.service';
 
 function sessionRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -32,6 +41,34 @@ function sessionRow(overrides: Record<string, unknown> = {}) {
     lifter_id: 'lifter-1',
     riser_joined_at: null,
     lifter_joined_at: null,
+    // On time by default (equals the timestamp most tests join at) — tests
+    // that want a late join override this explicitly.
+    scheduled_at: new Date('2026-07-06T09:01:00Z'),
+    ...overrides,
+  };
+}
+
+const CANCEL_SESSION_ID = '660e8400-e29b-41d4-a716-446655440099';
+const CANCEL_RISER_ID = '550e8400-e29b-41d4-a716-446655440091';
+const CANCEL_LIFTER_ID = '550e8400-e29b-41d4-a716-446655440092';
+
+// Full row shape toSessionView's zod parse requires — video_room_id: null so
+// cancelSessionAndDisableRoom skips the real 100ms disableHmsRoom HTTP call,
+// isolating the reliability-event logic under test.
+function cancellableSessionRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: CANCEL_SESSION_ID,
+    status: 'SCHEDULED',
+    riser_id: CANCEL_RISER_ID,
+    lifter_id: CANCEL_LIFTER_ID,
+    offering_id: null,
+    topic: 'Mock Interview',
+    topic_notes: null,
+    scheduled_at: new Date('2026-07-06T09:00:00Z'),
+    video_room_id: null,
+    started_at: null,
+    ended_at: null,
+    created_at: new Date('2026-07-06T08:00:00Z'),
     ...overrides,
   };
 }
@@ -111,6 +148,32 @@ describe('video.service', () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it('records a late_join reliability event when joining well past the scheduled start', async () => {
+      // scheduled_at defaults to 09:01; LATE_JOIN_GRACE_MS is 5 minutes.
+      selectRows = [sessionRow({ scheduled_at: new Date('2026-07-06T09:00:00Z') })];
+
+      await handleHmsWebhookEvent(
+        { type: 'peer_joined', data: { room_id: 'room-123', customer_user_id: 'riser-1' } },
+        new Date('2026-07-06T09:07:00Z'), // 7 minutes late
+      );
+
+      expect(insertValues).toHaveBeenCalledWith(
+        expect.objectContaining({ session_id: 'session-1', user_id: 'riser-1', role: 'riser', event_type: 'late_join' }),
+      );
+      expect(refreshReputationScore).toHaveBeenCalledWith('riser-1', 'riser');
+    });
+
+    it('does not record a late_join event for an on-time join', async () => {
+      selectRows = [sessionRow({ scheduled_at: new Date('2026-07-06T09:00:00Z') })];
+
+      await handleHmsWebhookEvent(
+        { type: 'peer_joined', data: { room_id: 'room-123', customer_user_id: 'riser-1' } },
+        new Date('2026-07-06T09:02:00Z'), // 2 minutes — within the 5-minute grace period
+      );
+
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
     it('does nothing once the session has already left SCHEDULED', async () => {
       selectRows = [sessionRow({ status: 'IN_PROGRESS' })];
 
@@ -176,5 +239,49 @@ describe('video.service', () => {
     expect(result).toEqual({ handled: false, eventType: 'room_created', roomId: null });
     expect(update).not.toHaveBeenCalled();
     expect(select).not.toHaveBeenCalled();
+  });
+
+  describe('cancelSessionAndDisableRoom', () => {
+    function ctx(userId: string) {
+      return { userId, clerkId: `clerk-${userId}`, plan: 'accelerate', userType: 'riser' as const };
+    }
+
+    it('records a cancellation reliability event when cancelling a SCHEDULED session', async () => {
+      selectRows = [cancellableSessionRow()];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_RISER_ID), CANCEL_SESSION_ID, new Date('2026-07-06T09:05:00Z'));
+
+      expect(insertValues).toHaveBeenCalledWith(
+        expect.objectContaining({
+          session_id: CANCEL_SESSION_ID,
+          user_id: CANCEL_RISER_ID,
+          role: 'riser',
+          event_type: 'cancellation',
+        }),
+      );
+      expect(refreshReputationScore).toHaveBeenCalledWith(CANCEL_RISER_ID, 'riser');
+    });
+
+    it('attributes the event to whichever side actually cancelled', async () => {
+      selectRows = [cancellableSessionRow()];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_LIFTER_ID), CANCEL_SESSION_ID, new Date('2026-07-06T09:05:00Z'));
+
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ role: 'lifter' }));
+      expect(refreshReputationScore).toHaveBeenCalledWith(CANCEL_LIFTER_ID, 'lifter');
+    });
+
+    it('does not record a reliability event for a not-yet-scheduled cancellation', async () => {
+      selectRows = [cancellableSessionRow({ status: 'PENDING' })];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_RISER_ID), CANCEL_SESSION_ID, new Date('2026-07-06T09:05:00Z'));
+
+      // The audit log insert still fires — only the reliability event is skipped.
+      expect(insertValues).not.toHaveBeenCalledWith(expect.objectContaining({ event_type: 'cancellation' }));
+      expect(refreshReputationScore).not.toHaveBeenCalled();
+    });
   });
 });

@@ -9,6 +9,7 @@ import {
 } from './sessions.service';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { feedbackViewSchema } from '../contracts/feedback';
+import { refreshReputationScore } from './reputation.service';
 import type {
   SubmitRiserFeedbackRequest,
   SubmitLifterFeedbackRequest,
@@ -177,6 +178,13 @@ export async function submitFeedback(
     entity_type:   'session',
     entity_id:     sessionId,
     metadata:      { author_role: authorRole, rating: input.rating },
+  });
+
+  // Feedback is one of the two reputation-score inputs (alongside reliability
+  // events) — the *subject's* score in whichever role they were just rated.
+  const subjectRole = authorRole === 'riser' ? 'lifter' : 'riser';
+  refreshReputationScore(subjectId, subjectRole).catch((err) => {
+    console.error('[feedback.service] failed to refresh reputation score after feedback', err);
   });
 
   const display = await loadAuthorDisplay([ctx.userId]);

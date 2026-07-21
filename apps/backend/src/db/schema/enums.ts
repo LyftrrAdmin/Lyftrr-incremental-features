@@ -183,3 +183,17 @@ export const referralRewardStatusEnum = pgEnum('referral_reward_status', [
   'applied',
   'expired',
 ]);
+
+// Which side of a session the reliability event/reputation score is about —
+// a user_type='both' account has independent reliability as a mentee vs mentor.
+export const reliabilityRoleEnum = pgEnum('reliability_role', ['riser', 'lifter']);
+
+// System-observed reliability events only — never from self-reported disputes,
+// which are unverified claims a bad-faith actor could file to tank a score.
+export const reliabilityEventTypeEnum = pgEnum('reliability_event_type', [
+  'no_show',
+  'late_join',
+  'cancellation',
+]);
+
+export const reputationStatusEnum = pgEnum('reputation_status', ['insufficient_data', 'scored']);

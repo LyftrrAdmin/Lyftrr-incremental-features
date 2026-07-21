@@ -196,6 +196,8 @@ export async function getLifterProfile(
       certifications:  profiles.certifications,
       ratingAvg:       profiles.rating_avg,
       ratingCount:     profiles.rating_count,
+      reputationScore:  profiles.lifter_reputation_score,
+      reputationStatus: profiles.lifter_reputation_status,
     })
     .from(users)
     .innerJoin(profiles, eq(profiles.user_id, users.id))
@@ -256,6 +258,8 @@ export async function getLifterProfile(
     session_count: sessionCount,
     rating:        row.ratingAvg !== null ? Number(row.ratingAvg) : null,
     review_count:  row.ratingCount,
+    reputation_score:  row.reputationScore,
+    reputation_status: row.reputationStatus,
     bookable,
     offerings: offeringRows.map(o => ({
       id:               o.id,
