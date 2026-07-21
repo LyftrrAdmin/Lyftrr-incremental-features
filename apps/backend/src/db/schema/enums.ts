@@ -59,9 +59,18 @@ export const milestoneStatusEnum = pgEnum('milestone_status', [
 
 export const skillStatusEnum = pgEnum('skill_status', ['pending', 'acquired']);
 
+export const activityStatusEnum = pgEnum('activity_status', [
+  'not_started',
+  'in_progress',
+  'done',
+]);
+
 // Who authored a session_feedback row. Only 'riser' | 'lifter' — a person acts as
 // exactly one side of a given session, so 'both' (a user_type value) is invalid here.
-export const feedbackAuthorRoleEnum = pgEnum('feedback_author_role', ['riser', 'lifter']);
+export const feedbackAuthorRoleEnum = pgEnum('feedback_author_role', [
+  'riser',
+  'lifter',
+]);
 
 export const trajectoryJobKindEnum = pgEnum('trajectory_job_kind', [
   'generate_paths',

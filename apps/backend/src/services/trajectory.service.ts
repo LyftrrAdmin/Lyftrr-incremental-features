@@ -11,6 +11,7 @@ import {
   trajectoryRefinementLog,
   trajectorySkills,
   trajectoryStages,
+  users,
 } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
@@ -41,6 +42,13 @@ import {
   type TrajectorySnapshotV1,
 } from './trajectory-snapshot';
 import {
+  buildRoleResolutionInput,
+  computeRoleResolutionInputHash,
+} from './role-resolution.service';
+import { loadUserSkillProficiency } from './user-skills.service';
+import { completeMilestoneActivitiesAndRollup } from './trajectory-activity-rollup';
+import type { RoleResolutionMeta } from '../db/schema/profiles';
+import {
   milestoneStatusSchema,
   skillStatusSchema,
   trajectoryPathOptionSchema,
@@ -54,6 +62,7 @@ type SkillStatus = z.infer<typeof skillStatusSchema>;
 
 export async function loadProfileSnapshot(userId: string) {
   const db = getDb();
+  const skillProficiency = await loadUserSkillProficiency(userId);
   const [p] = await db
     .select()
     .from(profiles)
@@ -68,12 +77,24 @@ export async function loadProfileSnapshot(userId: string) {
       industry: '',
       career_ambition: undefined as string | undefined,
       target_timeline: undefined as string | undefined,
+      resolved_current_level_id: null as string | null,
+      resolved_target_level_id: null as string | null,
+      role_resolution_input_hash: null as string | null,
+      skill_proficiency: skillProficiency,
     };
   }
   const sk = (p.skills as string[] | null) ?? [];
-  // AI contract is numeric: convert the canonical band → representative int here,
-  // at the BFF boundary, so the worker/Python payload stays unchanged.
   const band = p.years_experience as ExperienceBand | null;
+  const meta = p.role_resolution_meta as RoleResolutionMeta | null;
+  const [userRow] = await db
+    .select({ userType: users.user_type })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  const input = buildRoleResolutionInput(
+    p,
+    (userRow?.userType as 'riser' | 'lifter' | 'both') ?? 'riser',
+  );
   return {
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
@@ -82,6 +103,11 @@ export async function loadProfileSnapshot(userId: string) {
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
     target_timeline: p.target_timeline ?? undefined,
+    resolved_current_level_id: p.resolved_current_level_id ?? null,
+    resolved_target_level_id: p.resolved_target_level_id ?? null,
+    role_resolution_input_hash:
+      meta?.current?.inputHash ?? computeRoleResolutionInputHash(input),
+    skill_proficiency: skillProficiency,
   };
 }
 
@@ -518,15 +544,14 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       | undefined) ?? [];
   // Prefer the dedicated column (kept in sync by refreshThisWeekActions).
   // Fall back to details_cache for trajectories that pre-date the column.
-  const thisWeekActions = (
+  const thisWeekActions =
     (rt.this_week_actions as
       | { action: string; stageName: string; stageNumber: number }[]
       | null) ??
     (details.thisWeekActions as
       | { action: string; stageName: string; stageNumber: number }[]
       | undefined) ??
-    []
-  );
+    [];
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -938,11 +963,26 @@ export async function patchMilestone(
   const stageRow = row.trajectory_stages;
 
   const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
-  const newPct = COMPLETED_STATUSES.has(status) ? 100 : milestoneRow.completion_percent;
+  const newPct = COMPLETED_STATUSES.has(status)
+    ? 100
+    : milestoneRow.completion_percent;
   await db
     .update(trajectoryMilestones)
     .set({ status, updated_at: new Date(), completion_percent: newPct })
     .where(eq(trajectoryMilestones.id, msId));
+
+  // Close readiness loop: activity done → skill proficiency → next readiness.
+  if (status === 'done' || status === 'already_known') {
+    await completeMilestoneActivitiesAndRollup(ctx.userId, msId).catch(
+      (err: unknown) => {
+        console.warn(
+          '[trajectory-activities] rollup failed for',
+          msId,
+          (err as Error).message,
+        );
+      },
+    );
+  }
 
   const stageMs = await db
     .select()

@@ -9,6 +9,20 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FOCUS_ACTION_COUNT = 3
 MAX_ACTION_TEXT_LEN = 200
+MAX_CHANGE_SUMMARY_LINES = 5
+MAX_CHANGE_SUMMARY_LINE_LEN = 160
+MAX_CHANGE_SUMMARY_RATIONALE_LEN = 200
+
+ChangeSummaryCategory = Literal[
+    "skill_gap",
+    "milestone",
+    "stage",
+    "salary",
+    "timeline",
+    "skills",
+    "other",
+]
+FocusSource = Literal["llm", "deterministic_fallback"]
 
 
 class ProfileSnapshot(BaseModel):
@@ -19,6 +33,12 @@ class ProfileSnapshot(BaseModel):
     industry: str = ""
     career_ambition: Optional[str] = None
     target_timeline: Optional[str] = None
+    resolved_current_level_id: Optional[str] = None
+    resolved_target_level_id: Optional[str] = None
+    role_resolution_input_hash: Optional[str] = None
+    professional_function: str = ""
+    # Canonical skill_key → BARS 0–3 from user_skills
+    skill_proficiency: Dict[str, int] = Field(default_factory=dict)
 
 
 class GeneratePathsRequest(BaseModel):
@@ -57,7 +77,11 @@ class PaceContext(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    current_stage_number: int = Field(default=1, alias="currentStageNumber", ge=1)
+    current_stage_number: Optional[int] = Field(
+        default=None,
+        alias="currentStageNumber",
+        ge=1,
+    )
     trajectory_progress_pct: float = Field(
         default=0.0,
         alias="trajectoryProgressPct",
@@ -90,6 +114,31 @@ class CurateFocusResponse(BaseModel):
         min_length=FOCUS_ACTION_COUNT,
         max_length=FOCUS_ACTION_COUNT,
     )
+    this_month_actions: List[ThisWeekAction] = Field(
+        ...,
+        alias="thisMonthActions",
+        min_length=FOCUS_ACTION_COUNT,
+        max_length=FOCUS_ACTION_COUNT,
+    )
+    focus_source: FocusSource = Field(..., alias="focusSource")
+
+
+class ChangeSummaryLine(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    line: str = Field(..., max_length=MAX_CHANGE_SUMMARY_LINE_LEN)
+    rationale: str = Field(default="", max_length=MAX_CHANGE_SUMMARY_RATIONALE_LEN)
+    category: ChangeSummaryCategory = "other"
+    fact_ids: List[str] = Field(default_factory=list, alias="factIds")
+
+
+class RefineTrajectoryResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    stages: List[Dict[str, Any]]
+    details_cache: Dict[str, Any] = Field(default_factory=dict, alias="detailsCache")
+    change_summary: List[ChangeSummaryLine] = Field(..., alias="changeSummary")
+    significant: bool = True
 
 
 class ScopedRecalcScope(BaseModel):
@@ -174,6 +223,11 @@ class DriftContext(BaseModel):
         ge=0.0,
         le=100.0,
     )
+    current_stage_number: Optional[int] = Field(
+        default=None,
+        alias="currentStageNumber",
+        ge=1,
+    )
 
 
 class DriftRegenRequest(BaseModel):
@@ -186,10 +240,12 @@ class DriftRegenRequest(BaseModel):
 
 
 class DriftRegenResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     stages: List[Dict[str, Any]]
     details_cache: Dict[str, Any] = Field(alias="detailsCache")
-
-    model_config = ConfigDict(populate_by_name=True)
+    change_summary: List[ChangeSummaryLine] = Field(..., alias="changeSummary")
+    significant: bool = True
 
 
 class EnrichDerivationsRequest(BaseModel):

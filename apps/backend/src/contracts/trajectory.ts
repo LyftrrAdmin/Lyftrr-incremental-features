@@ -15,6 +15,12 @@ export const milestoneStatusSchema = z.enum([
 
 export const skillStatusSchema = z.enum(['pending', 'acquired']);
 
+export const activityStatusSchema = z.enum([
+  'not_started',
+  'in_progress',
+  'done',
+]);
+
 export const trajectoryPathOptionSchema = z.object({
   id: z.string(),
   generationId: z.string(),
@@ -65,7 +71,7 @@ export const refineTrajectoryRequestSchema = z
         z.object({
           skill: z.string(),
           priority: z.enum(['priority', 'normal']),
-        })
+        }),
       )
       .optional(),
     resetToOriginal: z.boolean().optional(),
@@ -150,7 +156,9 @@ export const trajectoryGenerationSseSchema = z.discriminatedUnion('type', [
   sseGenEscalated,
 ]);
 
-export type TrajectoryGenerationSse = z.infer<typeof trajectoryGenerationSseSchema>;
+export type TrajectoryGenerationSse = z.infer<
+  typeof trajectoryGenerationSseSchema
+>;
 
 const sseMilestoneUpdated = z.object({
   type: z.literal('milestone_updated'),

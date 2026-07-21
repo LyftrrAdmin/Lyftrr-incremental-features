@@ -10,7 +10,7 @@ from .db import close_pool, get_pool
 from .services.rag_job_store import close_store_redis
 from .middleware.correlation import CorrelationContextMiddleware
 from .middleware.request_logging import RequestLoggingMiddleware
-from .routers import health, internal_baseline, internal_trajectory, trajectories
+from .routers import health, internal_baseline, internal_taxonomy, internal_trajectory, trajectories
 
 
 def _configure_app_logging() -> None:
@@ -36,10 +36,12 @@ _configure_app_logging()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     pool = await get_pool()
-    from .services.taxonomy.loader import load_taxonomy
-
+    from .llm.tracing import bootstrap_llm_tracing
     from .services.skills.loader import load_skills
+    from .services.taxonomy.loader import load_taxonomy
     from .services.taxonomy.role_level_skills_loader import load_role_level_skills
+
+    bootstrap_llm_tracing(chat_provider_name=get_settings().llm_chat_provider)
 
     async with pool.acquire() as conn:
         await load_taxonomy(conn)
@@ -66,5 +68,6 @@ app.add_middleware(CorrelationContextMiddleware)
 
 app.include_router(health.router)
 app.include_router(internal_baseline.router)
+app.include_router(internal_taxonomy.router)
 app.include_router(internal_trajectory.router)
 app.include_router(trajectories.router)

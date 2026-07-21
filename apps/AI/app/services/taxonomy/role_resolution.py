@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Iterable, List, Literal, Sequence, Tuple
+from typing import Iterable, List, Literal, Mapping, Sequence, Tuple
 
 from ...config import get_settings
 from ..skills.loader import resolve_profile_skill_keys
@@ -61,22 +61,58 @@ def _yoe_bonus(level: LevelRecord, years_experience: int | None) -> float:
     return 0.0
 
 
+def _infer_track_id(
+    title: str,
+    *,
+    industry: str | None = None,
+    professional_function: str | None = None,
+) -> str | None:
+    """Heuristic track hint from title and profile context."""
+    alias_level = lookup_level(title)
+    if alias_level is not None:
+        return alias_level.track_id
+    norm = " ".join((title or "").lower().split())
+    fn = (professional_function or "").lower()
+    ind = (industry or "").lower()
+    if "product" in fn or "pm" in norm.split():
+        if "program" in norm:
+            return "program_management"
+        return "product_management"
+    if "manager" in norm or norm in ("em", "engineering manager"):
+        return "engineering_management"
+    if "data" in fn or "analyst" in norm:
+        return "analytics_ic"
+    if "engineer" in norm or "developer" in norm or "sde" in norm:
+        return "product_ic_eng"
+    if "product" in ind:
+        return "product_management"
+    return None
+
+
 def _score_level_skills(
     profile_keys: frozenset[str],
     expectations: Tuple[LevelSkillExpectation, ...],
     *,
     level: LevelRecord,
     years_experience: int | None,
+    skill_proficiency: Mapping[str, int] | None = None,
 ) -> float:
     if not expectations:
         return 0.0
     total_weight = 0.0
     matched_weight = 0.0
+    prof_map = skill_proficiency or {}
     for exp in expectations:
         w = _CORE_WEIGHT if exp.importance == "core" else _NICE_WEIGHT
         total_weight += w
-        if exp.skill_key in profile_keys:
+        if exp.skill_key not in profile_keys:
+            continue
+        actual = prof_map.get(exp.skill_key, 2)
+        required = max(0, min(3, exp.min_proficiency))
+        if actual >= required:
             matched_weight += w
+        elif actual > 0:
+            matched_weight += w * 0.5
     if total_weight <= 0:
         return 0.0
     base = (matched_weight / total_weight) * 100.0
@@ -88,6 +124,7 @@ def _rank_levels_by_skills(
     *,
     years_experience: int | None,
     track_id: str | None = None,
+    skill_proficiency: Mapping[str, int] | None = None,
 ) -> List[Tuple[LevelRecord, float]]:
     from .loader import get_taxonomy
 
@@ -118,6 +155,7 @@ def _rank_levels_by_skills(
                 expectations,
                 level=level,
                 years_experience=years_experience,
+                skill_proficiency=skill_proficiency,
             )
             if score > 0:
                 ranked.append((level, score))
@@ -144,10 +182,18 @@ def resolve_role_with_skills(
     skill_keys: Sequence[str] | Iterable[str],
     *,
     years_experience: int | None = None,
+    skill_proficiency: Mapping[str, int] | None = None,
+    industry: str | None = None,
+    professional_function: str | None = None,
 ) -> ResolvedLevel | None:
     """Resolve a free-text role title to a taxonomy level using skills and optional YoE."""
     settings = get_settings()
     skill_min_score = float(settings.role_resolution_skill_min_score or _SKILL_MIN_SCORE_DEFAULT)
+    track_hint = _infer_track_id(
+        title,
+        industry=industry,
+        professional_function=professional_function,
+    )
     if not settings.role_resolution_use_skills:
         level = lookup_level(title)
         if level is None:
@@ -170,9 +216,16 @@ def resolve_role_with_skills(
             expectations,
             level=alias_level,
             years_experience=years_experience,
+            skill_proficiency=skill_proficiency,
         )
 
-    ranked = _rank_levels_by_skills(profile_keys, years_experience=years_experience)
+    rank_track = alias_level.track_id if alias_level else track_hint
+    ranked = _rank_levels_by_skills(
+        profile_keys,
+        years_experience=years_experience,
+        track_id=rank_track,
+        skill_proficiency=skill_proficiency,
+    )
     best_skill_level: LevelRecord | None = None
     best_skill_score = 0.0
     if ranked:
@@ -262,17 +315,26 @@ def resolve_profile_roles(
     *,
     skill_keys: Sequence[str] | Iterable[str] = (),
     years_experience: int | None = None,
+    skill_proficiency: Mapping[str, int] | None = None,
+    industry: str | None = None,
+    professional_function: str | None = None,
 ) -> ResolvedRoles:
     """Resolve start/target levels; skills disambiguate when titles are ambiguous."""
     start_res = resolve_role_with_skills(
         current,
         skill_keys,
         years_experience=years_experience,
+        skill_proficiency=skill_proficiency,
+        industry=industry,
+        professional_function=professional_function,
     )
     target_res = resolve_role_with_skills(
         target,
         skill_keys,
         years_experience=None,
+        skill_proficiency=skill_proficiency,
+        industry=industry,
+        professional_function=professional_function,
     )
     return ResolvedRoles(
         start=start_res.level if start_res else None,

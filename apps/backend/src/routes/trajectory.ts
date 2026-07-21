@@ -24,8 +24,13 @@ import {
   refineTrajectory,
   selectPath,
 } from '../services/trajectory.service';
-import { refreshThisWeekActions, runScopedRecalc, maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
 import {
+  refreshThisWeekActions,
+  runScopedRecalc,
+  maybeStaleFocusRefresh,
+} from '../services/trajectory-job-processor';
+import {
+  activityStatusSchema,
   milestoneStatusSchema,
   refineTrajectoryRequestSchema,
   skillStatusSchema,
@@ -36,6 +41,7 @@ import {
   PlanCannotRefineError,
   TrajectoryNotReadyForRefineError,
 } from '../services/trajectory-refinement';
+import { patchActivityStatus } from '../services/trajectory-activity-rollup';
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
@@ -331,12 +337,48 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
     });
     res.json(out);
     void refreshThisWeekActions(ctx.userId).catch(() => {});
-    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(() => {});
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(
+      () => {},
+    );
   } catch (e) {
     if (
       (e as Error).message === 'invalid_milestone' ||
       (e as Error).message === 'not_found'
     ) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.patch('/activities/:id', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const st = activityStatusSchema.safeParse(
+    (req.body as { status?: unknown })?.status,
+  );
+  if (!st.success) {
+    res.status(400).json({ error: 'invalid_status' });
+    return;
+  }
+  try {
+    const out = await patchActivityStatus(
+      ctx.userId,
+      req.params['id'] ?? '',
+      st.data,
+    );
+    businessLogger(req)?.info({
+      event: 'trajectory.activity_patched',
+      userId: ctx.userId,
+    });
+    res.json(out);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
+  } catch (e) {
+    if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });
       return;
     }

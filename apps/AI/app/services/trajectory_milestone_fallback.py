@@ -15,9 +15,9 @@ from .bff_trajectory_catalog import (
     ProfileFields,
     milestones_payload_for_catalog_id,
 )
-from .trajectory_focus_curation import apply_focus_to_details_cache
+from .llm_availability import llm_available as _llm_available
+from .trajectory_focus_llm import apply_focus_to_details_cache_async
 from .trajectory_generation import _extract_json_object
-from .trajectory_refinement import _llm_available
 from .trajectory_retrieval import fetch_trajectories_by_ids
 
 log = logging.getLogger("app.trajectory_milestone_fallback")
@@ -110,7 +110,8 @@ def _build_milestone_prompt(
     return "\n".join(lines)
 
 
-def _normalize_llm_payload(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def normalize_llm_milestones_payload(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Normalize sparse LLM milestone JSON into stages + detailsCache defaults."""
     stages = raw.get("stages")
     if not isinstance(stages, list) or not stages:
         return None
@@ -121,6 +122,10 @@ def _normalize_llm_payload(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     details.setdefault("yearByYear", [])
     details.setdefault("skillProgress", [])
     return {"stages": stages, "detailsCache": details}
+
+
+def _normalize_llm_payload(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    return normalize_llm_milestones_payload(raw)
 
 
 async def _load_catalog_document(catalog_id: str) -> Optional[Dict[str, Any]]:
@@ -164,7 +169,7 @@ async def generate_milestones_payload_llm(
     payload = _normalize_llm_payload(raw)
     if payload is None:
         return None
-    details = apply_focus_to_details_cache(
+    details = await apply_focus_to_details_cache_async(
         payload.get("stages") or [],
         payload.get("detailsCache") or {},
         profile=profile,

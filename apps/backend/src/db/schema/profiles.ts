@@ -1,6 +1,34 @@
-import { pgTable, uuid, text, integer, boolean, json, jsonb, varchar, timestamp, date } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  text,
+  integer,
+  boolean,
+  json,
+  jsonb,
+  varchar,
+  timestamp,
+  date,
+} from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { experienceBandEnum } from './enums';
+
+export type RoleResolutionLegMeta = {
+  levelId: string;
+  trackId: string;
+  ordinal: number;
+  canonicalTitle: string;
+  confidence: 'high' | 'medium' | 'low';
+  method: string;
+  score: number;
+  resolvedAt: string;
+  inputHash: string;
+};
+
+export type RoleResolutionMeta = {
+  current?: RoleResolutionLegMeta;
+  target?: RoleResolutionLegMeta;
+};
 
 export type CertificationEntry = {
   name: string;
@@ -11,7 +39,9 @@ export type CertificationEntry = {
 export type OnboardingDraftValues = Record<string, unknown>;
 
 export const profiles = pgTable('profiles', {
-  user_id: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  user_id: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
   bio: text('bio'),
   linkedin_url: text('linkedin_url'),
   current_role: text('current_role'),
@@ -28,12 +58,19 @@ export const profiles = pgTable('profiles', {
   resume_parsed: boolean('resume_parsed').default(false),
   expertise_areas: json('expertise_areas').$type<string[]>().default([]),
   key_achievements: text('key_achievements'),
-  certifications: json('certifications').$type<CertificationEntry[]>().default([]),
+  certifications: json('certifications')
+    .$type<CertificationEntry[]>()
+    .default([]),
   riser_draft: jsonb('riser_draft').$type<OnboardingDraftValues | null>(),
   riser_draft_step: integer('riser_draft_step'),
   lifter_draft: jsonb('lifter_draft').$type<OnboardingDraftValues | null>(),
   lifter_draft_step: integer('lifter_draft_step'),
   draft_last_updated: timestamp('draft_last_updated'),
+  resolved_current_level_id: text('resolved_current_level_id'),
+  resolved_target_level_id: text('resolved_target_level_id'),
+  role_resolution_meta: jsonb(
+    'role_resolution_meta',
+  ).$type<RoleResolutionMeta | null>(),
   // skills_to_develop: NOT here — AI-populated by Sprint 6 trajectory engine only
   // RazorPayX: opaque contact ID — bank/UPI details live in RazorPayX, never in our DB
   razorpayx_contact_id: text('razorpayx_contact_id'),
@@ -46,5 +83,7 @@ export const profiles = pgTable('profiles', {
   // Lifter-only "Define expertise" fields — who they mentor + how long they've
   // been doing it (distinct from `years_experience`, which is career length).
   who_do_you_help: json('who_do_you_help').$type<string[]>().default([]),
-  mentoring_years_experience: varchar('mentoring_years_experience', { length: 20 }),
+  mentoring_years_experience: varchar('mentoring_years_experience', {
+    length: 20,
+  }),
 });

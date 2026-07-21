@@ -35,6 +35,9 @@ export interface TrajectoryJobPayload {
     industry: string;
     career_ambition?: string;
     target_timeline?: string;
+    resolved_current_level_id?: string | null;
+    resolved_target_level_id?: string | null;
+    role_resolution_input_hash?: string | null;
   };
 }
 
@@ -98,6 +101,9 @@ export async function cancelPendingTrajectoryJobsForUser(
         .map((job) => job.remove()),
     );
   } catch (err) {
-    console.warn('[trajectory-queue] failed to cancel jobs for user reset', err);
+    console.warn(
+      '[trajectory-queue] failed to cancel jobs for user reset',
+      err,
+    );
   }
 }
