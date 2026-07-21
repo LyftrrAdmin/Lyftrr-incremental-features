@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { verifiedClerkUserId } from '../../lib/clerk-auth';
 import {
   listPendingTaxonomyProposals,
   reviewTaxonomyProposal,
-} from '../services/taxonomy-editorial.service';
+} from '../../services/taxonomy-editorial.service';
 
 const reviewSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
@@ -16,7 +16,7 @@ export const adminTaxonomyRouter = Router();
 adminTaxonomyRouter.get(
   '/editorial-queue',
   async (req: Request, res: Response) => {
-    const clerkId = verifiedClerkUserId(req);
+    const clerkId = await verifiedClerkUserId(req);
     if (!clerkId) {
       res.status(401).json({ error: 'unauthorized' });
       return;
@@ -29,7 +29,7 @@ adminTaxonomyRouter.get(
 adminTaxonomyRouter.post(
   '/editorial-queue/:id/review',
   async (req: Request, res: Response) => {
-    const clerkId = verifiedClerkUserId(req);
+    const clerkId = await verifiedClerkUserId(req);
     if (!clerkId) {
       res.status(401).json({ error: 'unauthorized' });
       return;

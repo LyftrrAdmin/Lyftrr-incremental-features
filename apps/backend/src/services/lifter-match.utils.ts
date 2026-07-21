@@ -64,10 +64,10 @@ export function scoreLifterWithinTier(
   reliabilityScore = 0,
 ): number {
   const skillPart = skillCoverageScore(covered, needed);
-  let wSkill = MATCH_WEIGHTS.wSkill;
-  let wJourney = MATCH_WEIGHTS.wJourney;
-  let wRep = MATCH_WEIGHTS.wRep;
-  let wRel = MATCH_WEIGHTS.wRel;
+  let wSkill: number = MATCH_WEIGHTS.wSkill;
+  let wJourney: number = MATCH_WEIGHTS.wJourney;
+  let wRep: number = MATCH_WEIGHTS.wRep;
+  let wRel: number = MATCH_WEIGHTS.wRel;
 
   if (!hasReputation) {
     wSkill += wRep + wRel;
