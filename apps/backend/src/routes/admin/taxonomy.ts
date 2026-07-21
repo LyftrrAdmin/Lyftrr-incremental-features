@@ -1,39 +1,41 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { requireAdminUser } from '../../lib/require-admin';
 import {
   listPendingTaxonomyProposals,
   reviewTaxonomyProposal,
-} from '../services/taxonomy-editorial.service';
+} from '../../services/taxonomy-editorial.service';
 
 const reviewSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
   notes: z.string().optional(),
 });
 
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
+}
+
 export const adminTaxonomyRouter = Router();
 
 adminTaxonomyRouter.get(
   '/editorial-queue',
-  async (req: Request, res: Response) => {
-    const clerkId = verifiedClerkUserId(req);
-    if (!clerkId) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
+  asyncRoute(async (req, res) => {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
     const rows = await listPendingTaxonomyProposals();
     res.json({ proposals: rows });
-  },
+  }),
 );
 
 adminTaxonomyRouter.post(
   '/editorial-queue/:id/review',
-  async (req: Request, res: Response) => {
-    const clerkId = verifiedClerkUserId(req);
-    if (!clerkId) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
+  asyncRoute(async (req, res) => {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) {
       res.status(400).json({ error: 'invalid_id' });
@@ -44,9 +46,13 @@ adminTaxonomyRouter.post(
       res.status(400).json({ error: 'invalid_body' });
       return;
     }
+    if (!admin.userId) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
     const row = await reviewTaxonomyProposal(
       id,
-      clerkId,
+      admin.userId,
       parsed.data.decision,
       parsed.data.notes,
     );
@@ -55,5 +61,5 @@ adminTaxonomyRouter.post(
       return;
     }
     res.json({ proposal: row });
-  },
+  }),
 );
