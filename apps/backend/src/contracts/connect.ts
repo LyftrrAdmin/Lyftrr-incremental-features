@@ -7,17 +7,33 @@ const blankToUndefined = (v: unknown) =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
 
 export const liftersQuerySchema = z.object({
-  page:       z.coerce.number().int().min(1).default(1),
-  limit:      z.coerce.number().int().min(1).max(50).default(20),
-  industry:   z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  industry: z.preprocess(
+    blankToUndefined,
+    z.string().trim().min(1).max(100).optional(),
+  ),
   experience: z.enum(EXPERIENCE_BANDS).optional(),
-  price_min:  z.coerce.number().int().min(0).optional(),
-  price_max:  z.coerce.number().int().min(0).optional(),
+  price_min: z.coerce.number().int().min(0).optional(),
+  price_max: z.coerce.number().int().min(0).optional(),
   // Free-text keyword search (FR-003). Tokenized on whitespace; each token must
   // match name, role, company, or an expertise tag (token-AND). This is the
   // deterministic literal-text filter — AI relevance ranking is a separate layer.
   // A blank/whitespace-only value is ignored (cleared search box), not rejected.
-  q:          z.preprocess(blankToUndefined, z.string().trim().min(1).max(100).optional()),
+  q: z.preprocess(
+    blankToUndefined,
+    z.string().trim().min(1).max(100).optional(),
+  ),
+  // 'relevance' (default): ranked by match score against the Riser's needed skills,
+  // rating as tiebreaker. 'rating_desc'/'rating_asc': the Figma "Sort By Rating"
+  // filter's two directions — an explicit opt-in, never silently removed.
+  // 'rating' accepted as a legacy alias for 'rating_desc' (DRIFT-022's original
+  // shipped value, before ascending support existed) — normalized on the way out
+  // so downstream code only ever sees the 3 real values.
+  sort: z
+    .enum(['relevance', 'rating', 'rating_desc', 'rating_asc'])
+    .default('relevance')
+    .transform((v) => (v === 'rating' ? 'rating_desc' : v)),
 });
 
 export const lifterPriceSchema = z.object({
@@ -37,7 +53,7 @@ export const lifterCardSchema = z.object({
   price: lifterPriceSchema.nullable(),
   photo_url: z.string().nullable(),
   bookable: z.boolean(),
-  match_score: z.null(),
+  match_score: z.number().int().min(0).max(100).nullable(),
 });
 
 export const liftersResponseSchema = z.object({
@@ -54,39 +70,44 @@ export type LiftersResponse = z.infer<typeof liftersResponseSchema>;
 // ─── Lifter full profile ──────────────────────────────────────────────────────
 
 export const certificationSchema = z.object({
-  name:   z.string(),
+  name: z.string(),
   issuer: z.string().optional(),
-  year:   z.number().int().optional(),
+  year: z.number().int().optional(),
 });
 
 export const serviceOfferingSchema = z.object({
-  id:               z.string().uuid(),
-  title:            z.string(),
-  category:         z.string(),
+  id: z.string().uuid(),
+  title: z.string(),
+  category: z.string(),
   duration_minutes: z.number().int(),
-  price_inr:        z.number().int(),
-  description:      z.string(),
-  delivery_format:  z.string(),
+  price_inr: z.number().int(),
+  description: z.string(),
+  delivery_format: z.string(),
 });
 
 export const lifterProfileSchema = z.object({
-  lifter_id:        z.string().uuid(),
-  name:             z.string(),
-  photo_url:        z.string().nullable(),
-  title:            z.string(),
-  bio:              z.string().nullable(),
-  linkedin_url:     z.string().nullable(),
-  industry:         z.string().nullable(),
+  lifter_id: z.string().uuid(),
+  name: z.string(),
+  photo_url: z.string().nullable(),
+  title: z.string(),
+  bio: z.string().nullable(),
+  linkedin_url: z.string().nullable(),
+  industry: z.string().nullable(),
   years_experience: z.enum(EXPERIENCE_BANDS).nullable(),
-  expertise_tags:   z.array(z.string()),
+  expertise_tags: z.array(z.string()),
   key_achievements: z.string().nullable(),
-  certifications:   z.array(certificationSchema),
-  verified:         z.boolean(),
-  session_count:    z.number().int().nonnegative(),
-  rating:           z.number().min(1).max(5).nullable(),
-  review_count:     z.number().int().nonnegative(),
-  bookable:         z.boolean(),
-  offerings:        z.array(serviceOfferingSchema),
+  certifications: z.array(certificationSchema),
+  verified: z.boolean(),
+  session_count: z.number().int().nonnegative(),
+  rating: z.number().min(1).max(5).nullable(),
+  review_count: z.number().int().nonnegative(),
+  bookable: z.boolean(),
+  offerings: z.array(serviceOfferingSchema),
+  // TI-REPUTATION: composite reliability + feedback score, distinct from
+  // `rating` above (which is feedback-only). Null + 'insufficient_data' below
+  // the admin-configured minimum session count, never a fabricated number.
+  reputation_score: z.number().int().min(0).max(100).nullable(),
+  reputation_status: z.enum(['insufficient_data', 'scored']),
 });
 
 export type LifterProfile = z.infer<typeof lifterProfileSchema>;

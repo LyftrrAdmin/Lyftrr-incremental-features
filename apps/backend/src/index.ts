@@ -14,6 +14,7 @@ import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
 import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
+import { adminTaxonomyRouter } from './routes/admin/taxonomy';
 import { adminOfferingsRouter } from './routes/admin/offerings';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
@@ -25,11 +26,18 @@ import { adminDisputesRouter } from './routes/admin/disputes';
 import { adminSupportTicketsRouter } from './routes/admin/support-tickets';
 import { adminReferralRewardTiersRouter } from './routes/admin/referral-reward-tiers';
 import { adminReferralsRouter } from './routes/admin/referrals';
+import { adminReputationConfigRouter } from './routes/admin/reputation-config';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
 import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
 import { startSubscriptionActivationWorker } from './workers/subscription-activation.worker';
 import { getSubscriptionActivationQueue } from './workers/subscription-activation.queue';
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
+import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
+import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
+import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
+import { startRoleResolutionWorker } from './workers/role-resolution.worker';
+import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -50,7 +58,8 @@ import { skillsRouter } from './routes/skills';
 import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
-import { getDb, closeDb, ensureAuditTrigger } from './db';
+import { baselineRouter } from './routes/baseline-router';
+import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
@@ -122,6 +131,7 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
+app.use('/api/admin/taxonomy', adminTaxonomyRouter);
 app.use('/api/admin/offerings', adminOfferingsRouter);
 app.use('/api/auth/callback', callbackRouter);
 app.use('/api/auth/linkedin-connect', linkedinConnectRouter);
@@ -136,6 +146,7 @@ app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
 app.use('/api/lifters', liftersRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/baseline', baselineRouter);
 app.use('/api/lifter', lifterRouter);
 app.use('/api/admin/disputes', adminDisputesRouter);
 app.use('/api/admin/support-tickets', adminSupportTicketsRouter);
@@ -143,16 +154,24 @@ app.use('/api/support-tickets', supportTicketsRouter);
 app.use('/api/admin/referral-reward-tiers', adminReferralRewardTiersRouter);
 app.use('/api/admin/referrals', adminReferralsRouter);
 app.use('/api/referrals', referralsRouter);
+app.use('/api/admin/reputation-config', adminReputationConfigRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error('[lyftrr-api] unhandled route error:', err);
-  if (!res.headersSent) {
-    res.status(500).json({ error: 'internal_server_error' });
-  }
-});
+app.use(
+  (
+    err: Error,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    console.error('[lyftrr-api] unhandled route error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'internal_server_error' });
+    }
+  },
+);
 
 let server: ReturnType<typeof app.listen>;
 
@@ -161,13 +180,19 @@ async function bootstrap() {
     migrationsFolder: path.join(__dirname, 'db/migrations'),
   });
   await ensureAuditTrigger(config.DATABASE_URL);
+  await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
     try {
-      const { version, count, catalog } = await warmRedisCatalog(getDb(), getRedisClient());
+      const { version, count, catalog } = await warmRedisCatalog(
+        getDb(),
+        getRedisClient(),
+      );
       initResumeSkillLookup(catalog);
-      console.log(`[lyftrr-api] skills catalog warmed v${version} (${count} skills)`);
+      console.log(
+        `[lyftrr-api] skills catalog warmed v${version} (${count} skills)`,
+      );
     } catch (err) {
       console.warn(
         '[lyftrr-api] skills catalog warm failed — run seed-skills.ts after migrate',
@@ -209,6 +234,37 @@ async function bootstrap() {
   }
 
   try {
+    startSessionReliabilityWorker();
+    void scheduleSessionReliabilitySweep();
+    console.log('[lyftrr-api] session reliability worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] session reliability worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startLifterMatchCacheWorker();
+    console.log('[lyftrr-api] lifter match cache worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] lifter match cache worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startRoleResolutionWorker();
+    console.log('[lyftrr-api] role resolution worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] role resolution worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
@@ -217,6 +273,9 @@ async function bootstrap() {
         new BullMQAdapter(getEscrowReleaseQueue()),
         new BullMQAdapter(getSkillPromotionsQueue()),
         new BullMQAdapter(getSubscriptionActivationQueue()),
+        new BullMQAdapter(getSessionReliabilityQueue()),
+        new BullMQAdapter(getLifterMatchCacheQueue()),
+        new BullMQAdapter(getRoleResolutionQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });
@@ -278,5 +337,8 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 // Prevent unhandled async rejections from crashing the process.
 // Routes should call next(err) — this is the last-resort safety net.
 process.on('unhandledRejection', (reason) => {
-  console.error('[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):', reason);
+  console.error(
+    '[lyftrr-api] unhandledRejection (request will hang — fix with next(err)):',
+    reason,
+  );
 });

@@ -59,9 +59,18 @@ export const milestoneStatusEnum = pgEnum('milestone_status', [
 
 export const skillStatusEnum = pgEnum('skill_status', ['pending', 'acquired']);
 
+export const activityStatusEnum = pgEnum('activity_status', [
+  'not_started',
+  'in_progress',
+  'done',
+]);
+
 // Who authored a session_feedback row. Only 'riser' | 'lifter' — a person acts as
 // exactly one side of a given session, so 'both' (a user_type value) is invalid here.
-export const feedbackAuthorRoleEnum = pgEnum('feedback_author_role', ['riser', 'lifter']);
+export const feedbackAuthorRoleEnum = pgEnum('feedback_author_role', [
+  'riser',
+  'lifter',
+]);
 
 export const trajectoryJobKindEnum = pgEnum('trajectory_job_kind', [
   'generate_paths',
@@ -183,3 +192,17 @@ export const referralRewardStatusEnum = pgEnum('referral_reward_status', [
   'applied',
   'expired',
 ]);
+
+// Which side of a session the reliability event/reputation score is about —
+// a user_type='both' account has independent reliability as a mentee vs mentor.
+export const reliabilityRoleEnum = pgEnum('reliability_role', ['riser', 'lifter']);
+
+// System-observed reliability events only — never from self-reported disputes,
+// which are unverified claims a bad-faith actor could file to tank a score.
+export const reliabilityEventTypeEnum = pgEnum('reliability_event_type', [
+  'no_show',
+  'late_join',
+  'cancellation',
+]);
+
+export const reputationStatusEnum = pgEnum('reputation_status', ['insufficient_data', 'scored']);

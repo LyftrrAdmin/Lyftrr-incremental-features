@@ -18,12 +18,21 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { useHMSActions, useHMSNotifications, useHMSStore, useVideoRef } from '@/lib/hms';
 import { initialsFromName } from '@/lib/connect';
 import { fetchSession, getSessionRoom, type SessionDetail, type SessionRoomResponse } from '@/lib/sessions';
+import { postSessionMessage } from '@/lib/session-messages';
 
 // Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
 // /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
 // role, so my own role is the opposite of theirs.
 function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
   return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
+}
+
+// Where a real call ending should land — the per-session "Session Completed!"
+// rate/review screen, not the plain list (which stays the fallback for a failed
+// join, see the error-state "Back to Sessions" link below).
+function sessionCompletedPathFor(otherPartyRole: 'riser' | 'lifter', sessionId: string): string {
+  const base = otherPartyRole === 'lifter' ? '/session-completed' : '/dashboardlifter/session-completed';
+  return `${base}/${sessionId}`;
 }
 
 const AGENDA_ITEMS = [
@@ -403,15 +412,26 @@ function LiveSessionContent() {
       hasJoinedRef.current = false;
       await hmsActions.leave();
     }
-    router.push(state.status === 'ready' ? sessionsPathFor(state.session.other_party.role) : '/sessions-upcoming');
+    router.push(
+      state.status === 'ready'
+        ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
+        : '/sessions-upcoming',
+    );
   }, [hmsActions, router, state]);
 
   const sendMessage = useCallback(() => {
     const text = draft.trim();
     if (!text) return;
     void hmsActions.sendBroadcastMessage(text);
+    // Persisted separately from the real-time broadcast above — 100ms has no
+    // way to retrieve chat after the call ends, so this is the only copy that
+    // survives (GET /api/sessions/:id/messages). A persistence failure
+    // shouldn't block the live chat UX, just log it.
+    postSessionMessage(sessionId, text).catch((err) => {
+      console.error('[live-sessions] failed to persist chat message', err);
+    });
     setDraft('');
-  }, [draft, hmsActions]);
+  }, [draft, hmsActions, sessionId]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {

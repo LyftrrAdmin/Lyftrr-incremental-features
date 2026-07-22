@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
-import { auditLogs, serviceOfferings, sessions } from '../db/schema';
+import { auditLogs, serviceOfferings, sessions, sessionReliabilityEvents } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import type { SessionRoomResponse, SessionView } from '../contracts/sessions';
 import {
@@ -14,11 +14,16 @@ import {
   toSessionView,
 } from './sessions.service';
 import { handleSessionCompleted } from './session-payment';
+import { refreshReputationScore } from './reputation.service';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
-const DEFAULT_DURATION_MINUTES = 60;
+export const DEFAULT_DURATION_MINUTES = 60;
 const JOIN_EARLY_MS = 5 * 60 * 1000;
 const JOIN_LATE_MS = 10 * 60 * 1000;
+// Reliability scoring's own "arrived late" threshold — distinct from JOIN_LATE_MS
+// above, which governs whether joining is allowed *at all* (relative to the
+// session's end). This is relative to the scheduled start, for scoring only.
+const LATE_JOIN_GRACE_MS = 5 * 60 * 1000;
 const HMS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const UNIQUE_VIOLATION = '23505';
 
@@ -180,6 +185,25 @@ async function disableHmsRoom(roomId: string, now: Date): Promise<void> {
   if (!res.ok) {
     throw new VideoProviderError(`room_disable_failed_${res.status}`);
   }
+}
+
+/**
+ * Called after a session is marked COMPLETED via the manual, Lifter-initiated
+ * transitionSession('complete') action (sessions.service.ts) — unlike the
+ * reactive session_ended webhook path above, that action never otherwise
+ * touches 100ms, so the room could be left live. No-ops if there's no room to
+ * terminate. Throws on a real 100ms failure — the caller decides whether that
+ * should block anything (it shouldn't; see sessions.service.ts's call site).
+ */
+export async function terminateSessionRoomIfActive(sessionId: string, now = new Date()): Promise<void> {
+  const db = getDb();
+  const [row] = await db
+    .select({ video_room_id: sessions.video_room_id })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!row?.video_room_id) return;
+  await disableHmsRoom(row.video_room_id, now);
 }
 
 async function loadSessionForParticipant(
@@ -370,6 +394,21 @@ export async function cancelSessionAndDisableRoom(
     },
   });
 
+  // Reliability event only for a real confirmed booking (SCHEDULED) — cancelling
+  // a not-yet-accepted/scheduled request was never a firm commitment to break.
+  if (row.status === 'SCHEDULED') {
+    const role = row.riser_id === ctx.userId ? 'riser' : 'lifter';
+    await db.insert(sessionReliabilityEvents).values({
+      session_id: sessionId,
+      user_id: ctx.userId,
+      role,
+      event_type: 'cancellation',
+    });
+    refreshReputationScore(ctx.userId, role).catch((err) => {
+      console.error('[video.service] failed to refresh reputation score after cancellation', err);
+    });
+  }
+
   return toSessionView(cancelled);
 }
 
@@ -387,6 +426,31 @@ function extractRoomId(payload: Record<string, unknown>): string | null {
   const room = asRecord(data['room']);
   const raw = data['room_id'] ?? data['roomId'] ?? room?.['id'] ?? room?.['room_id'];
   return typeof raw === 'string' ? raw : null;
+}
+
+// The custom user_id embedded in the join JWT (createAuthToken's `user_id` claim,
+// which is our own users.id) — 100ms echoes it back on peer events, usually as
+// `customer_user_id`. Comparing this against the session's own riser_id/lifter_id
+// is more robust than trusting an arbitrary `role` string field name/casing.
+function extractPeerUserId(payload: Record<string, unknown>): string | null {
+  const data = asRecord(payload['data']) ?? asRecord(payload['payload']) ?? payload;
+  const peer = asRecord(data['peer']);
+  const raw =
+    data['customer_user_id'] ?? data['user_id'] ?? peer?.['customer_user_id'] ?? peer?.['user_id'];
+  return typeof raw === 'string' ? raw : null;
+}
+
+async function recordLateJoin(sessionId: string, userId: string, role: 'riser' | 'lifter'): Promise<void> {
+  const db = getDb();
+  await db.insert(sessionReliabilityEvents).values({
+    session_id: sessionId,
+    user_id: userId,
+    role,
+    event_type: 'late_join',
+  });
+  refreshReputationScore(userId, role).catch((err) => {
+    console.error('[video.service] failed to refresh reputation score after late join', err);
+  });
 }
 
 function isPeerJoinedEvent(type: string): boolean {
@@ -412,16 +476,41 @@ export async function handleHmsWebhookEvent(
   const db = getDb();
 
   if (isPeerJoinedEvent(eventType)) {
-    await db
-      .update(sessions)
-      .set({ status: 'IN_PROGRESS', started_at: now })
-      .where(
-        and(
-          eq(sessions.video_room_id, roomId),
-          eq(sessions.status, 'SCHEDULED'),
-          isNull(sessions.started_at),
-        ),
-      );
+    const [row] = await db.select().from(sessions).where(eq(sessions.video_room_id, roomId)).limit(1);
+    if (!row || row.status !== 'SCHEDULED') return { handled: true, eventType, roomId };
+
+    const peerUserId = extractPeerUserId(payload);
+    const isRiser = peerUserId !== null && peerUserId === row.riser_id;
+    const isLifter = peerUserId !== null && peerUserId === row.lifter_id;
+
+    const isLate = Boolean(row.scheduled_at) && now.getTime() - row.scheduled_at!.getTime() > LATE_JOIN_GRACE_MS;
+
+    if (isRiser && row.riser_joined_at === null) {
+      await db
+        .update(sessions)
+        .set({ riser_joined_at: now })
+        .where(and(eq(sessions.id, row.id), isNull(sessions.riser_joined_at)));
+      if (isLate) await recordLateJoin(row.id, row.riser_id, 'riser');
+    }
+    if (isLifter && row.lifter_joined_at === null) {
+      await db
+        .update(sessions)
+        .set({ lifter_joined_at: now })
+        .where(and(eq(sessions.id, row.id), isNull(sessions.lifter_joined_at)));
+      if (isLate) await recordLateJoin(row.id, row.lifter_id, 'lifter');
+    }
+
+    // Both sides present (either already recorded, or just set above) — flip to
+    // IN_PROGRESS. Still guarded on status='SCHEDULED' for idempotency against
+    // a concurrent/duplicate delivery racing this same check.
+    const riserPresent = row.riser_joined_at !== null || isRiser;
+    const lifterPresent = row.lifter_joined_at !== null || isLifter;
+    if (riserPresent && lifterPresent) {
+      await db
+        .update(sessions)
+        .set({ status: 'IN_PROGRESS', started_at: now })
+        .where(and(eq(sessions.id, row.id), eq(sessions.status, 'SCHEDULED')));
+    }
     return { handled: true, eventType, roomId };
   }
 
@@ -435,7 +524,7 @@ export async function handleHmsWebhookEvent(
           eq(sessions.status, 'IN_PROGRESS'),
         ),
       )
-      .returning({ id: sessions.id });
+      .returning({ id: sessions.id, riser_id: sessions.riser_id, lifter_id: sessions.lifter_id });
 
     // Only start the 48h escrow when this webhook actually completed the
     // session (guarded on IN_PROGRESS above, so it fires exactly once). If the
@@ -443,6 +532,16 @@ export async function handleHmsWebhookEvent(
     // payment.captured webhook starts escrow instead.
     if (completed) {
       await handleSessionCompleted(completed.id);
+
+      // Crossing min_sessions_for_score doesn't require a feedback/reliability
+      // event of its own — refresh both sides so a cached score reflects a
+      // newly-eligible session count even on an uneventful, on-time session.
+      refreshReputationScore(completed.riser_id, 'riser').catch((err) => {
+        console.error('[video.service] failed to refresh riser reputation on completion', err);
+      });
+      refreshReputationScore(completed.lifter_id, 'lifter').catch((err) => {
+        console.error('[video.service] failed to refresh lifter reputation on completion', err);
+      });
     }
     return { handled: true, eventType, roomId };
   }

@@ -18,8 +18,16 @@ import {
   validateProfileSkillKeys,
 } from './skills-validation.service';
 import { VERIFICATION_REAPPLY_COOLDOWN_DAYS } from '@lyftrr/constants';
-import type { RiserStepData, LifterStepData, ServiceOfferingInput, ExperienceBand, AvailabilityBlock } from '@lyftrr/types';
+import type {
+  RiserStepData,
+  LifterStepData,
+  ServiceOfferingInput,
+  ExperienceBand,
+  AvailabilityBlock,
+} from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
+import { resolveAndPersistProfileRoles } from './role-resolution.service';
+import { seedUserSkillsFromProfileKeys } from './user-skills.service';
 
 export { ConsentRequiredError };
 export { requireConsent };
@@ -32,7 +40,13 @@ type RiserPersistenceInput = RiserStepData & {
 };
 
 const DAY_OF_WEEK_VALUES = [
-  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
 ] as const;
 type DayOfWeek = (typeof DAY_OF_WEEK_VALUES)[number];
 const VALID_DAYS = new Set<string>(DAY_OF_WEEK_VALUES);
@@ -56,13 +70,20 @@ async function seedGeneralAvailability(
     .where(eq(availabilityWindows.lifter_id, userId));
 
   const rows = (blocks ?? []).flatMap((block) => {
-    if (!block.start_time || !block.end_time || block.start_time >= block.end_time) return [];
-    const days = block.days_of_week.filter((d): d is DayOfWeek => VALID_DAYS.has(d));
+    if (
+      !block.start_time ||
+      !block.end_time ||
+      block.start_time >= block.end_time
+    )
+      return [];
+    const days = block.days_of_week.filter((d): d is DayOfWeek =>
+      VALID_DAYS.has(d),
+    );
     return days.map((day) => ({
-      lifter_id:   userId,
+      lifter_id: userId,
       day_of_week: day,
-      start_time:  block.start_time,
-      end_time:    block.end_time,
+      start_time: block.start_time,
+      end_time: block.end_time,
     }));
   });
   if (rows.length === 0) return;
@@ -176,6 +197,8 @@ export async function completeRiserOnboarding(
   });
 
   await adapter.setOnboardingComplete(userId);
+  await resolveAndPersistProfileRoles(userId, 'riser');
+  await seedUserSkillsFromProfileKeys(userId, riserSkills, 'onboarding');
 }
 
 // ─── Both-Riser phase ────────────────────────────────────────────────────────
@@ -247,6 +270,9 @@ export async function completeBothRiserPhase(
       .where(eq(users.id, userId));
     // Note: onboarding_phase is stored in Clerk publicMetadata, not users table
   });
+
+  await resolveAndPersistProfileRoles(userId, 'both');
+  await seedUserSkillsFromProfileKeys(userId, riserSkills, 'onboarding');
 }
 
 // ─── Get Both pre-filled data ─────────────────────────────────────────────────
@@ -284,25 +310,33 @@ export async function completeLifterOnboarding(
     throw new Error('At least one service offering is required');
   }
 
-  const expertiseAreas = await getValidatedExpertiseAreas(db, data.expertise_areas);
+  const expertiseAreas = await getValidatedExpertiseAreas(
+    db,
+    data.expertise_areas,
+  );
 
   // Cooldown guard: rejected Lifters must wait VERIFICATION_REAPPLY_COOLDOWN_DAYS
   // before re-applying. We read the current status outside the transaction so we
   // can throw a typed error before doing any writes.
   const [existingVerification] = await db
-    .select({ status: verificationStatus.status, reviewed_at: verificationStatus.reviewed_at })
+    .select({
+      status: verificationStatus.status,
+      reviewed_at: verificationStatus.reviewed_at,
+    })
     .from(verificationStatus)
     .where(eq(verificationStatus.user_id, userId))
     .limit(1);
 
   if (existingVerification?.status === 'rejected') {
     const cooldownMs = VERIFICATION_REAPPLY_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
-    const elapsed   = existingVerification.reviewed_at
+    const elapsed = existingVerification.reviewed_at
       ? Date.now() - existingVerification.reviewed_at.getTime()
       : cooldownMs; // no reviewed_at → treat as past cooldown (defensive)
 
     if (elapsed < cooldownMs) {
-      const daysRemaining = Math.ceil((cooldownMs - elapsed) / (24 * 60 * 60 * 1000));
+      const daysRemaining = Math.ceil(
+        (cooldownMs - elapsed) / (24 * 60 * 60 * 1000),
+      );
       throw new VerificationCooldownError(daysRemaining);
     }
   }
@@ -350,8 +384,16 @@ export async function completeLifterOnboarding(
       });
 
     if (data.timezone && data.max_sessions_per_week) {
-      // timezone + weekly cap live on user_settings.
-      await upsertLifterCapacity(tx, userId, data.timezone, data.max_sessions_per_week);
+      // timezone + weekly cap live on user_settings. Recurring availability_windows
+      // are NOT seeded here — the Lifter sets their real bookable hours via the
+      // availability API (PUT /lifters/:id/availability) + its time-picker UI.
+      // Until they do, they have no open slots and are not yet bookable.
+      await upsertLifterCapacity(
+        tx,
+        userId,
+        data.timezone,
+        data.max_sessions_per_week,
+      );
     }
 
     // Replace service offerings atomically: delete the old set then re-insert
@@ -363,13 +405,13 @@ export async function completeLifterOnboarding(
 
     await tx.insert(serviceOfferings).values(
       data.service_offerings.map((offering) => ({
-        lifter_id:         userId,
-        title:             offering.title,
-        category:          offering.category,
-        duration_minutes:  offering.duration_minutes,
-        price_inr:         offering.price_inr,
-        description:       offering.description,
-        delivery_format:   offering.delivery_format,
+        lifter_id: userId,
+        title: offering.title,
+        category: offering.category,
+        duration_minutes: offering.duration_minutes,
+        price_inr: offering.price_inr,
+        description: offering.description,
+        delivery_format: offering.delivery_format,
         helping_with_tags: offering.helping_with_tags ?? [],
       })),
     );
@@ -394,8 +436,8 @@ export async function completeLifterOnboarding(
       .onConflictDoUpdate({
         target: verificationStatus.user_id,
         set: {
-          status:      'pending',
-          feedback:    null,
+          status: 'pending',
+          feedback: null,
           reviewed_by: null,
           reviewed_at: null,
         },
@@ -408,7 +450,10 @@ export async function completeLifterOnboarding(
           eq(verificationStatus.status, 'rejected'),
         )!,
       })
-      .returning({ user_id: verificationStatus.user_id, status: verificationStatus.status });
+      .returning({
+        user_id: verificationStatus.user_id,
+        status: verificationStatus.status,
+      });
 
     // Stash the flag in a closure variable so we can use it after the tx.
     // The row is returned for a fresh insert OR a changes_requested → pending reset.
@@ -421,12 +466,13 @@ export async function completeLifterOnboarding(
   if (isFirstSubmission) {
     await db.insert(auditLogs).values({
       actor_user_id: userId,
-      action:        'VERIFICATION_SUBMITTED',
-      entity_type:   'verification_status',
-      entity_id:     userId,
-      metadata:      { status: 'pending' },
+      action: 'VERIFICATION_SUBMITTED',
+      entity_type: 'verification_status',
+      entity_id: userId,
+      metadata: { status: 'pending' },
     });
   }
 
   await adapter.setOnboardingComplete(userId);
+  await resolveAndPersistProfileRoles(userId, 'lifter');
 }

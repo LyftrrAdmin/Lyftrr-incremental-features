@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
 import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
+import { SessionFeedbackModal } from './SessionFeedbackModal';
 import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
@@ -291,19 +292,25 @@ function UpcomingSessionCard({
 function CompletedSessionCard({
   session,
   lifterProfile,
+  reviewed,
+  onAddReview,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  reviewed: boolean;
+  onAddReview: (session: SessionDetail) => void;
 }) {
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       {session.status === 'COMPLETED' && (
         <button
           type="button"
-          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90"
+          onClick={() => onAddReview(session)}
+          disabled={reviewed}
+          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
         >
           <span className="flex h-full w-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text">
-            Add Review
+            {reviewed ? 'Review Submitted' : 'Add Review'}
           </span>
         </button>
       )}
@@ -362,6 +369,9 @@ export function MySessionsPage({
   const [cancelBookingOpen, setCancelBookingOpen] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
+  const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
 
   // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
@@ -484,7 +494,15 @@ export function MySessionsPage({
       );
     }
     if (activeTab === 'Completed') {
-      return <CompletedSessionCard key={session.id} session={session} lifterProfile={profile} />;
+      return (
+        <CompletedSessionCard
+          key={session.id}
+          session={session}
+          lifterProfile={profile}
+          reviewed={reviewedSessionIds.has(session.id)}
+          onAddReview={setFeedbackFlowSession}
+        />
+      );
     }
     return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
   };
@@ -608,6 +626,18 @@ export function MySessionsPage({
         submitting={cancelSubmitting}
       />
       <RescheduleDateTimeModal open={rescheduleOpen} onClose={() => setRescheduleOpen(false)} />
+      {feedbackFlowSession && (
+        <SessionFeedbackModal
+          open={feedbackFlowSession !== null}
+          onClose={() => setFeedbackFlowSession(null)}
+          sessionId={feedbackFlowSession.id}
+          role={role}
+          otherPartyName={feedbackFlowSession.other_party.name}
+          onSubmitted={() => {
+            setReviewedSessionIds((prev) => new Set(prev).add(feedbackFlowSession.id));
+          }}
+        />
+      )}
     </div>
   );
 }

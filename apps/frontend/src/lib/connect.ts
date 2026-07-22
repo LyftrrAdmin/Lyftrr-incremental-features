@@ -16,7 +16,7 @@ export interface LifterCard {
   price: { min_inr: number; max_inr: number } | null;
   photo_url: string | null;
   bookable: boolean;
-  match_score: null;
+  match_score: number | null;
 }
 
 export interface LiftersResponse {
@@ -70,6 +70,9 @@ export interface LiftersQuery {
   price_min?: number;
   price_max?: number;
   q?: string;
+  /** Backend defaults to 'relevance' when omitted. 'rating' still accepted as a
+   * legacy alias for 'rating_desc', but prefer the explicit direction. */
+  sort?: 'relevance' | 'rating' | 'rating_desc' | 'rating_asc';
 }
 
 export function initialsFromName(name: string): string {
@@ -112,6 +115,9 @@ export async function fetchLifters(
   if (query.q) {
     params.set('q', query.q);
   }
+  if (query.sort) {
+    params.set('sort', query.sort);
+  }
 
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/connect/lifters?${params.toString()}`,
@@ -129,8 +135,11 @@ export interface LifterReview {
   rating: number;
   comment: string | null;
   outcome_tags: string[];
+  result_tags: string[];
+  mentee_prepared: boolean | null;
   author_name: string;
   author_title: string;
+  session_date: string;
   created_at: string;
 }
 

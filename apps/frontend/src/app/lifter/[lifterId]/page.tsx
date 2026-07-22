@@ -244,7 +244,12 @@ function StarRating({ count }: { count: number }) {
   );
 }
 
+function formatReviewDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 function ReviewEntry({ review, divider }: { review: LifterReview; divider: boolean }) {
+  const tags = [...review.outcome_tags, ...review.result_tags];
   return (
     <article className="flex flex-col gap-2">
       <div className="flex items-start gap-4">
@@ -255,11 +260,21 @@ function ReviewEntry({ review, divider }: { review: LifterReview; divider: boole
           <div>
             <p className="font-outfit text-lg capitalize text-auth-text">{review.author_name}</p>
             <p className="mt-1 font-urbanist text-sm capitalize text-dash-insight-body">{review.author_title}</p>
+            <p className="mt-1 font-urbanist text-xs text-dash-text-quiet">{formatReviewDate(review.session_date)}</p>
           </div>
           <StarRating count={review.rating} />
         </div>
       </div>
       {review.comment && <p className="font-urbanist text-sm text-dash-insight-body">&ldquo;{review.comment}&rdquo;</p>}
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {tags.map((tag) => (
+            <span key={tag} className="rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs text-dash-text-quiet">
+              {humanize(tag)}
+            </span>
+          ))}
+        </div>
+      )}
       {divider && <div className="h-px w-full bg-dash-card-divider" aria-hidden />}
     </article>
   );

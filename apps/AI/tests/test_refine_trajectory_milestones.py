@@ -202,3 +202,28 @@ async def test_refine_uses_llm_enrichment_when_available() -> None:
     new_stage = next(s for s in out["stages"] if s["name"] == "Leadership Ramp")
     assert new_stage["milestones"][0]["name"] == "Run weekly team sync"
     assert new_stage["skills"][0]["name"] == "Team Leadership"
+    assert "changeSummary" in out
+    assert "significant" in out
+
+
+@pytest.mark.asyncio
+async def test_refine_returns_change_summary_when_skill_gaps_differ() -> None:
+    current = {
+        "stages": [
+            {
+                "number": 1,
+                "name": "Foundation",
+                "timelineLabel": "6m",
+                "milestones": [{"sortOrder": 1, "name": "Existing"}],
+                "skills": [{"name": "Python"}],
+            },
+        ],
+        "detailsCache": {"skillGaps": []},
+    }
+    out = await refine_trajectory_milestones(
+        make_profile(),
+        {"freeTextRequest": "Add cloud skills and AWS gap"},
+        current,
+    )
+    assert isinstance(out.get("changeSummary"), list)
+    assert isinstance(out.get("significant"), bool)

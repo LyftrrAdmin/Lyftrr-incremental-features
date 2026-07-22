@@ -10,6 +10,8 @@ import {
   ProfileSkillValidationError,
   validateProfileSkillKeys,
 } from './skills-validation.service';
+import { scheduleRoleResolution } from '../workers/role-resolution.queue';
+import type { RoleResolutionMeta } from '../db/schema/profiles';
 
 type ProfileRow = typeof profiles.$inferSelect;
 type UserRow = typeof users.$inferSelect;
@@ -41,7 +43,9 @@ const LIFTER_PATCH_KEYS = [
   'expertiseAreas',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
-export function getAllowedPatchKeys(userType: UserType): Set<keyof PatchUserProfileRequest> {
+export function getAllowedPatchKeys(
+  userType: UserType,
+): Set<keyof PatchUserProfileRequest> {
   const allowed = new Set<keyof PatchUserProfileRequest>(SHARED_PATCH_KEYS);
   if (userType === 'riser' || userType === 'both') {
     for (const key of RISER_PATCH_KEYS) allowed.add(key);
@@ -62,7 +66,29 @@ export function findForbiddenPatchKeys(
   );
 }
 
-function mapToResponse(user: UserRow, profile: ProfileRow | null): UserProfileResponse {
+function mapRoleResolution(meta: RoleResolutionMeta | null | undefined) {
+  if (!meta) return undefined;
+  const mapLeg = (leg: NonNullable<RoleResolutionMeta['current']>) => ({
+    levelId: leg.levelId,
+    confidence: leg.confidence,
+    method: leg.method,
+    score: leg.score,
+    resolvedAt: leg.resolvedAt,
+  });
+  return {
+    current: meta.current ? mapLeg(meta.current) : undefined,
+    target: meta.target ? mapLeg(meta.target) : undefined,
+  };
+}
+
+function mapToResponse(
+  user: UserRow,
+  profile: ProfileRow | null,
+): UserProfileResponse {
+  const meta = profile?.role_resolution_meta as
+    | RoleResolutionMeta
+    | null
+    | undefined;
   return {
     userId: user.id,
     userType: user.user_type,
@@ -80,6 +106,9 @@ function mapToResponse(user: UserRow, profile: ProfileRow | null): UserProfileRe
     targetRole: profile?.target_role ?? null,
     careerAmbition: profile?.career_ambition ?? null,
     certifications: profile?.certifications ?? [],
+    resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
+    resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
+    roleResolution: mapRoleResolution(meta),
   };
 }
 
@@ -135,9 +164,13 @@ export async function patchUserProfile(
 
   let validatedExpertiseAreas: string[] | undefined;
   if (patch.expertiseAreas !== undefined) {
-    validatedExpertiseAreas = await validateProfileSkillKeys(db, patch.expertiseAreas, {
-      minCount: 0,
-    });
+    validatedExpertiseAreas = await validateProfileSkillKeys(
+      db,
+      patch.expertiseAreas,
+      {
+        minCount: 0,
+      },
+    );
   }
 
   const userUpdates: Partial<typeof users.$inferInsert> = {};
@@ -149,7 +182,8 @@ export async function patchUserProfile(
 
   const profileUpdates: Partial<typeof profiles.$inferInsert> = {};
   if (patch.bio !== undefined) profileUpdates.bio = patch.bio;
-  if (patch.currentRole !== undefined) profileUpdates.current_role = patch.currentRole;
+  if (patch.currentRole !== undefined)
+    profileUpdates.current_role = patch.currentRole;
   if (patch.currentCompany !== undefined) {
     profileUpdates.current_company = patch.currentCompany;
   }
@@ -164,14 +198,25 @@ export async function patchUserProfile(
     profileUpdates.key_achievements = patch.keyAchievements;
   }
   if (patch.industry !== undefined) profileUpdates.industry = patch.industry;
-  if (patch.function !== undefined) profileUpdates.professional_function = patch.function;
-  if (patch.targetRole !== undefined) profileUpdates.target_role = patch.targetRole;
+  if (patch.function !== undefined)
+    profileUpdates.professional_function = patch.function;
+  if (patch.targetRole !== undefined)
+    profileUpdates.target_role = patch.targetRole;
   if (patch.careerAmbition !== undefined) {
     profileUpdates.career_ambition = patch.careerAmbition;
   }
   if (patch.certifications !== undefined) {
     profileUpdates.certifications = patch.certifications;
   }
+
+  const resolutionFieldsChanged =
+    patch.currentRole !== undefined ||
+    patch.targetRole !== undefined ||
+    patch.yearsExperience !== undefined ||
+    patch.skills !== undefined ||
+    patch.expertiseAreas !== undefined ||
+    patch.industry !== undefined ||
+    patch.function !== undefined;
 
   await db.transaction(async (tx) => {
     if (Object.keys(userUpdates).length > 0) {
@@ -187,7 +232,10 @@ export async function patchUserProfile(
       .limit(1);
 
     if (existing) {
-      await tx.update(profiles).set(profileUpdates).where(eq(profiles.user_id, userId));
+      await tx
+        .update(profiles)
+        .set(profileUpdates)
+        .where(eq(profiles.user_id, userId));
     } else {
       await tx.insert(profiles).values({
         user_id: userId,
@@ -195,6 +243,16 @@ export async function patchUserProfile(
       });
     }
   });
+
+  if (resolutionFieldsChanged) {
+    // Retryable BullMQ job, not a fire-and-forget call — a transient AI-service
+    // failure used to be silently swallowed forever (no retry, ever); now it
+    // retries with backoff instead of leaving the user stuck with null resolved
+    // roles for a recoverable reason.
+    void scheduleRoleResolution(userId).catch((err) => {
+      console.error('[user-profile] failed to enqueue role resolution', err);
+    });
+  }
 
   const updated = await getUserProfile(userId);
   if (!updated) {

@@ -12,6 +12,11 @@ redis>=5.0.0
 pytest>=8.0.0
 pytest-asyncio>=0.24.0
 ddgs>=9.0.0
+# LLM observability (env-gated via LLM_TRACING_ENABLED + LANGFUSE_* keys)
+langfuse>=3.0.0
+openinference-instrumentation-google-genai>=0.1.0
+# Optional (Python <3.14 / older Vertex SDK path); bootstrap skips if missing:
+# openinference-instrumentation-vertexai>=0.1.0
 # Optional SPLADE (set SPLADE_ENABLED=1 and install below):
 # torch
 # transformers

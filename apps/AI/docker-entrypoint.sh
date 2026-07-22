@@ -41,7 +41,8 @@ for f in \
   005_career_trajectories_embedding_hnsw.sql \
   006_role_taxonomy.sql \
   007_career_trajectories_sparse_embedding.sql \
-  008_role_level_skills.sql
+  008_role_level_skills.sql \
+  009_profile_role_resolution.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then

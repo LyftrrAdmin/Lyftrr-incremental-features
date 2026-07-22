@@ -16,6 +16,10 @@ export const sessions = pgTable('sessions', {
   video_room_id: text('video_room_id'),
   started_at:    timestamp('started_at'),
   ended_at:      timestamp('ended_at'),
+  // Set independently per side from the 100ms peer_joined webhook (video.service.ts).
+  // Status only flips SCHEDULED -> IN_PROGRESS once BOTH are non-null.
+  riser_joined_at:  timestamp('riser_joined_at'),
+  lifter_joined_at: timestamp('lifter_joined_at'),
   created_at:    timestamp('created_at').notNull().defaultNow(),
 }, (table) => ({
   // A Lifter can't hold two live sessions at the same instant. Partial: only

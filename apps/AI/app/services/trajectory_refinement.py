@@ -6,11 +6,11 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..config import get_settings
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from .bff_trajectory_catalog import ProfileFields
-from .trajectory_focus_curation import apply_focus_to_details_cache
+from .llm_availability import llm_available as _llm_available
+from .trajectory_focus_llm import apply_focus_to_details_cache_async
 from .trajectory_generation import _extract_json_object
 
 log = logging.getLogger("app.trajectory_refinement")
@@ -415,10 +415,6 @@ def _build_enrichment_prompt(
     return "\n".join(lines)
 
 
-def _llm_available() -> bool:
-    return (get_settings().llm_chat_provider or "mock").lower() != "mock"
-
-
 async def _enrich_with_llm(
     profile: ProfileFields,
     refinement: Dict[str, Any],
@@ -543,7 +539,9 @@ async def enrich_refinement_payload(
     if has_free_text:
         _apply_free_text_fallback(str(ft).strip(), stages, details, profile)
 
-    details = apply_focus_to_details_cache(stages, details, profile=profile)
+    details = await apply_focus_to_details_cache_async(
+        stages, details, profile=profile
+    )
     payload["stages"] = stages
     payload["detailsCache"] = details
     return payload
