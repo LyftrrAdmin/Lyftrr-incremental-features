@@ -2,11 +2,13 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { MATCH_TOP_N } from '@lyftrr/constants';
 import { getDb } from '../db';
 import {
+  lifterMatchIndex,
   lifterSkills,
   profiles,
   serviceOfferings,
   users,
   verificationStatus,
+  type RoleResolutionLegMeta,
   type RoleResolutionMeta,
 } from '../db/schema';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
@@ -16,6 +18,11 @@ import {
   type LifterMatchContext,
   type ScoredLifter,
 } from './lifter-match.utils';
+import { getRedisClient } from '../lib/redis';
+
+export function riserMatchCacheKey(riserId: string): string {
+  return `riser:${riserId}:lifter_scores`;
+}
 
 export type { LifterMatchContext, ScoredLifter } from './lifter-match.utils';
 export { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
@@ -247,4 +254,107 @@ export async function matchScoreForLifter(
   );
   const hit = ranked.find((r) => r.lifterId === lifterId);
   return hit?.score ?? null;
+}
+
+/**
+ * Builds/refreshes a Riser's full match-score cache in Redis (a ZSET, member =
+ * lifter_id, score = match score) — the "cold build" step for the relevance-sort
+ * cache (see DRIFT-024's addendum in the command-center drift log). Reads
+ * `lifter_match_index` (a GIN-indexed array-overlap query, not the old multi-table
+ * join), so this is cheap even at the full eligible population's scale. Meant to run
+ * as a background job (see workers/lifter-match-cache.queue.ts), not inline in a
+ * request — `getLifters()` falls back to its own live query while this runs.
+ *
+ * Returns the number of Lifters scored (0 if the Riser has no stated skills — nothing
+ * to cache; `getLifters()` already falls back to rating-sort in that case).
+ */
+export async function buildRiserMatchCache(riserId: string): Promise<number> {
+  const db = getDb();
+  const redis = getRedisClient();
+  const cacheKey = riserMatchCacheKey(riserId);
+
+  const [riserProfile] = await db
+    .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
+    .from(profiles)
+    .where(eq(profiles.user_id, riserId))
+    .limit(1);
+
+  // Slice-then-dedupe, matching matchScoresForLifters/matchScoreForLifter exactly.
+  const needed = riserProfile
+    ? [
+        ...new Set(
+          ((riserProfile.skills as string[] | null) ?? [])
+            .slice(0, 5)
+            .filter(Boolean),
+        ),
+      ]
+    : [];
+
+  if (needed.length === 0) {
+    await redis.del(cacheKey);
+    return 0;
+  }
+
+  const riserCtx: LifterMatchContext = {
+    riserCurrent: getResolvedLevelFromMeta(
+      riserProfile!.meta as RoleResolutionMeta | null,
+      'current',
+    ),
+    riserTarget: getResolvedLevelFromMeta(
+      riserProfile!.meta as RoleResolutionMeta | null,
+      'target',
+    ),
+    neededSkillKeys: needed,
+  };
+
+  const candidates = await db
+    .select({
+      lifterId: lifterMatchIndex.lifter_id,
+      skillKeys: lifterMatchIndex.skill_keys,
+      trackId: lifterMatchIndex.track_id,
+      ordinal: lifterMatchIndex.ordinal,
+    })
+    .from(lifterMatchIndex)
+    .where(
+      and(
+        eq(lifterMatchIndex.is_bookable, true),
+        sql`${lifterMatchIndex.skill_keys} && ARRAY[${sql.join(
+          needed.map((skillKey) => sql`${skillKey}`),
+          sql`, `,
+        )}]::text[]`,
+      ),
+    );
+
+  const neededSet = new Set(needed);
+  const zaddArgs: (string | number)[] = [];
+  for (const c of candidates) {
+    const covered = c.skillKeys.filter((k) => neededSet.has(k)).length;
+    if (covered <= 0) continue;
+    const lifterLeg: RoleResolutionLegMeta | undefined =
+      c.trackId && c.ordinal !== null
+        ? {
+            levelId: `${c.trackId}.l${c.ordinal}`,
+            trackId: c.trackId,
+            ordinal: c.ordinal,
+            canonicalTitle: '',
+            confidence: 'high',
+            method: 'lifter_match_index',
+            score: 100,
+            resolvedAt: new Date(0).toISOString(),
+            inputHash: '',
+          }
+        : undefined;
+    const journeyFit = computeJourneyFit(lifterLeg, riserCtx);
+    const score = scoreLifterWithinTier(covered, needed.length, journeyFit, false);
+    zaddArgs.push(score, c.lifterId);
+  }
+
+  // Not wrapped in a Redis transaction — a concurrent read landing in the brief
+  // window between DEL and ZADD just sees a cache miss and falls back to the live
+  // query, same as any other miss. A safe degradation, not a correctness bug.
+  await redis.del(cacheKey);
+  if (zaddArgs.length > 0) {
+    await redis.zadd(cacheKey, ...zaddArgs);
+  }
+  return zaddArgs.length / 2;
 }

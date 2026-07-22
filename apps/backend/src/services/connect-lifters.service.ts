@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, not, or, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   lifterSkills,
@@ -18,9 +18,11 @@ import {
 } from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
-import { matchScoresForLifters } from './lifter-match.service';
+import { matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
 import { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
+import { getRedisClient } from '../lib/redis';
+import { scheduleLifterMatchCacheBuild } from '../workers/lifter-match-cache.queue';
 
 const LIFTER_TYPES = or(
   eq(users.user_type, 'lifter'),
@@ -240,14 +242,178 @@ export async function getLifters(
 
   let lifters: LifterCard[];
 
-  if (params.sort === 'relevance' && neededSkills.length > 0) {
-    // Relevance sort: one combined query (eligibility + skill-matching, LEFT JOIN so
-    // zero-overlap Lifters still appear, just ranked last), score every eligible
-    // candidate in memory, sort by relevance with rating as tiebreaker, then
-    // paginate. LIMIT/OFFSET can't be pushed to SQL here since the sort key is
-    // computed in JS, not a plain column — validated against lyftrr_perftest at
-    // 20,000 seeded Lifters before building this (~82ms combined query; see
-    // DRIFT-024 in the command-center drift log).
+  const cacheKey = riserMatchCacheKey(ctx.userId);
+  const cacheExists =
+    params.sort === 'relevance' && neededSkills.length > 0
+      ? (await getRedisClient().exists(cacheKey)) === 1
+      : false;
+
+  if (params.sort === 'relevance' && neededSkills.length > 0 && cacheExists) {
+    // Warm cache hit. IMPORTANT: read the Riser's already-ranked candidate list
+    // from Redis FIRST (ZREVRANGE, bounded batches), and only query SQL for those
+    // specific IDs (`WHERE id IN (...)`) — never the full eligible+filtered
+    // population. An earlier version of this branch still fetched *every* eligible
+    // Lifter on every request (just skipping the skill-matching join), which
+    // improved single-request latency but did NOT fix the connection-pool
+    // starvation DRIFT-024's load test found — a real concurrent-load re-test after
+    // that first version confirmed the pool still saturated under load, because
+    // every request still held a connection for a ~100ms+, thousands-of-rows scan.
+    // This version bounds each request's SQL work to a small batch regardless of
+    // total platform size.
+    const redisClient = getRedisClient();
+    const needed = offset + params.limit;
+    const RELEVANCE_BATCH_SIZE = 300;
+    const MAX_BATCH_ROUNDS = 15; // safety cap: ~4,500 candidates before giving up
+
+    const scoredMatches: { row: CardRow; matchScore: number }[] = [];
+    const allScoredIds: string[] = [];
+    let redisOffset = 0;
+    let exhaustedZset = false;
+
+    for (let round = 0; round < MAX_BATCH_ROUNDS && scoredMatches.length < needed; round++) {
+      const batch = await redisClient.zrevrange(
+        cacheKey,
+        redisOffset,
+        redisOffset + RELEVANCE_BATCH_SIZE - 1,
+        'WITHSCORES',
+      );
+      if (batch.length === 0) {
+        exhaustedZset = true;
+        break;
+      }
+
+      const batchIds: string[] = [];
+      const scoreById = new Map<string, number>();
+      for (let i = 0; i < batch.length; i += 2) {
+        batchIds.push(batch[i]);
+        scoreById.set(batch[i], Number(batch[i + 1]));
+        allScoredIds.push(batch[i]);
+      }
+
+      const batchRows = await db
+        .select({
+          lifterId: users.id,
+          name: users.name,
+          photoUrl: users.avatar_url,
+          currentRole: profiles.current_role,
+          currentCompany: profiles.current_company,
+          bio: profiles.bio,
+          yearsExperience: profiles.years_experience,
+          expertiseAreas: profiles.expertise_areas,
+          ratingAvg: profiles.rating_avg,
+          ratingCount: profiles.rating_count,
+          minInr: priceAgg.minInr,
+          maxInr: priceAgg.maxInr,
+        })
+        .from(users)
+        .innerJoin(profiles, eq(profiles.user_id, users.id))
+        .innerJoin(
+          verificationStatus,
+          and(
+            eq(verificationStatus.user_id, users.id),
+            eq(verificationStatus.status, 'approved'),
+          ),
+        )
+        .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+        .where(and(whereClause, inArray(users.id, batchIds)));
+
+      for (const row of batchRows) {
+        const score = scoreById.get(row.lifterId);
+        if (score !== undefined) scoredMatches.push({ row, matchScore: score });
+      }
+
+      redisOffset += RELEVANCE_BATCH_SIZE;
+      if (batchIds.length < RELEVANCE_BATCH_SIZE) {
+        exhaustedZset = true;
+        break;
+      }
+    }
+
+    // Already fetched in descending-score batches, but SQL's IN(...) doesn't
+    // preserve input order and a lifter can appear in the wrong relative position
+    // if two batches' rows come back interleaved — cheap to just re-sort the
+    // (bounded) accumulated set once, same comparator as before.
+    scoredMatches.sort((a, b) => b.matchScore - a.matchScore);
+
+    const scoredCount = scoredMatches.length;
+    const pageFromScored =
+      offset < scoredCount ? scoredMatches.slice(offset, offset + params.limit) : [];
+
+    // Zero-overlap tail fallback: a Lifter with no shared skill is never in the
+    // cache at all (buildRiserMatchCache only ZADDs candidates with real coverage —
+    // see lifter-match.service.ts), so a Riser paging past every real match needs
+    // one bounded extra query to keep Browse's "show everyone eventually" behavior,
+    // ordered by rating since there's no relevance signal for these. Reachable only
+    // once the ZSET itself is exhausted (not just this page's batch loop stopping
+    // early because it already had enough). The tail's own offset/limit is computed
+    // against this exact page's remaining slots, not the whole scored prefix —
+    // appending tail rows at the wrong absolute position previously produced a
+    // truncated page for any Riser paging past their scored population.
+    let pageFromTail: CardRow[] = [];
+    const stillNeeded = params.limit - pageFromScored.length;
+    if (stillNeeded > 0 && exhaustedZset) {
+      const tailOffset = Math.max(0, offset - scoredCount);
+      const tailRows = await db
+        .select({
+          lifterId: users.id,
+          name: users.name,
+          photoUrl: users.avatar_url,
+          currentRole: profiles.current_role,
+          currentCompany: profiles.current_company,
+          bio: profiles.bio,
+          yearsExperience: profiles.years_experience,
+          expertiseAreas: profiles.expertise_areas,
+          ratingAvg: profiles.rating_avg,
+          ratingCount: profiles.rating_count,
+          minInr: priceAgg.minInr,
+          maxInr: priceAgg.maxInr,
+        })
+        .from(users)
+        .innerJoin(profiles, eq(profiles.user_id, users.id))
+        .innerJoin(
+          verificationStatus,
+          and(
+            eq(verificationStatus.user_id, users.id),
+            eq(verificationStatus.status, 'approved'),
+          ),
+        )
+        .leftJoin(priceAgg, eq(priceAgg.lifterId, users.id))
+        .where(
+          allScoredIds.length > 0
+            ? and(whereClause, not(inArray(users.id, allScoredIds)))
+            : whereClause,
+        )
+        .orderBy(
+          sql`${profiles.rating_avg} is null`,
+          sql`${profiles.rating_avg} desc`,
+          asc(users.name),
+        )
+        .limit(stillNeeded)
+        .offset(tailOffset);
+
+      pageFromTail = tailRows;
+    }
+
+    lifters = [
+      ...pageFromScored.map(({ row, matchScore }) => ({
+        ...toCardBase(row, bookable),
+        match_score: matchScore,
+      })),
+      ...pageFromTail.map((row) => ({
+        ...toCardBase(row, bookable),
+        match_score: null,
+      })),
+    ];
+  } else if (params.sort === 'relevance' && neededSkills.length > 0) {
+    // Cache miss: no cache built yet for this Riser (first visit, or the cache was
+    // invalidated). Answer *this* request with the same live combined query as
+    // before — the Riser isn't kept waiting on a background job — and enqueue a
+    // build so the *next* request is warm. Fire-and-forget: a failed enqueue just
+    // means the next request is also a cache miss, not a request failure.
+    void scheduleLifterMatchCacheBuild(ctx.userId).catch((err) => {
+      console.error('[connect-lifters] failed to enqueue match cache build', err);
+    });
+
     const candidateRows = await db
       .select({
         lifterId: users.id,
@@ -351,9 +517,17 @@ export async function getLifters(
       match_score: matchScore,
     }));
   } else {
-    // Rating sort (explicit sort=rating, or a Riser with nothing to rank relevance
-    // against) — SQL-level sort/pagination, unchanged from the DRIFT-022 fix.
-    // Rating_avg IS NULL sorts false(0) before true(1) ascending, i.e. non-null first.
+    // Rating sort (explicit sort=rating_desc/rating_asc, or a Riser with nothing to
+    // rank relevance against — falls back to rating_desc's SQL path since neither
+    // was requested but the branch needs a real order) — SQL-level sort/pagination,
+    // the DRIFT-022 fix, now supporting both directions for DRIFT-026. Rating_avg
+    // IS NULL always sorts last regardless of direction — an unrated Lifter isn't a
+    // meaningful "low rating", it's an absence of data, so ascending sort shouldn't
+    // surface them first either.
+    const ratingOrder =
+      params.sort === 'rating_asc'
+        ? sql`${profiles.rating_avg} asc`
+        : sql`${profiles.rating_avg} desc`;
     const rows = await db
       .select({
         lifterId: users.id,
@@ -382,7 +556,7 @@ export async function getLifters(
       .where(whereClause)
       .orderBy(
         sql`${profiles.rating_avg} is null`,
-        sql`${profiles.rating_avg} desc`,
+        ratingOrder,
         asc(users.name),
       )
       .limit(params.limit)

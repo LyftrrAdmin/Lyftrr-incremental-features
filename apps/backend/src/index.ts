@@ -34,6 +34,10 @@ import { getSubscriptionActivationQueue } from './workers/subscription-activatio
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
 import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
+import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
+import { startRoleResolutionWorker } from './workers/role-resolution.worker';
+import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -55,7 +59,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
 import { baselineRouter } from './routes/baseline-router';
-import { getDb, closeDb, ensureAuditTrigger } from './db';
+import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
@@ -176,6 +180,7 @@ async function bootstrap() {
     migrationsFolder: path.join(__dirname, 'db/migrations'),
   });
   await ensureAuditTrigger(config.DATABASE_URL);
+  await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
@@ -240,6 +245,26 @@ async function bootstrap() {
   }
 
   try {
+    startLifterMatchCacheWorker();
+    console.log('[lyftrr-api] lifter match cache worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] lifter match cache worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startRoleResolutionWorker();
+    console.log('[lyftrr-api] role resolution worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] role resolution worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
@@ -249,6 +274,8 @@ async function bootstrap() {
         new BullMQAdapter(getSkillPromotionsQueue()),
         new BullMQAdapter(getSubscriptionActivationQueue()),
         new BullMQAdapter(getSessionReliabilityQueue()),
+        new BullMQAdapter(getLifterMatchCacheQueue()),
+        new BullMQAdapter(getRoleResolutionQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

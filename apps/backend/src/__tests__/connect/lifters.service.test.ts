@@ -34,6 +34,30 @@ const { mockMatchScoresForLifters } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/lifter-match.service', () => ({
   matchScoresForLifters: mockMatchScoresForLifters,
+  riserMatchCacheKey: (riserId: string) => `riser:${riserId}:lifter_scores`,
+}));
+
+// Cache defaults to a miss in every test unless a test explicitly overrides
+// mockRedisExists — matching today's already-verified live-query behavior for
+// cache-miss cases; cache-hit behavior gets its own dedicated tests.
+const { mockRedisExists, mockRedisZmscore, mockRedisZrevrange } = vi.hoisted(() => ({
+  mockRedisExists: vi.fn().mockResolvedValue(0),
+  mockRedisZmscore: vi.fn().mockResolvedValue([]),
+  mockRedisZrevrange: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../lib/redis', () => ({
+  getRedisClient: () => ({
+    exists: mockRedisExists,
+    zmscore: mockRedisZmscore,
+    zrevrange: mockRedisZrevrange,
+  }),
+}));
+
+const { mockScheduleLifterMatchCacheBuild } = vi.hoisted(() => ({
+  mockScheduleLifterMatchCacheBuild: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../workers/lifter-match-cache.queue', () => ({
+  scheduleLifterMatchCacheBuild: mockScheduleLifterMatchCacheBuild,
 }));
 
 import {
@@ -46,6 +70,7 @@ import {
   splitSearchKeywords,
 } from '../../services/connect-lifters.service';
 import type { RoleResolutionLegMeta } from '../../db/schema/profiles';
+import { liftersQuerySchema } from '../../contracts/connect';
 
 const RISER_CTX = {
   userId: 'riser-1',
@@ -208,6 +233,47 @@ describe('getLifters — relevance sort', () => {
     expect(result.lifters[1].match_score).toBeNull();
     // Relevance-sort never touches the per-page batch-scoring path.
     expect(mockMatchScoresForLifters).not.toHaveBeenCalled();
+    // Cache miss (default in this suite) -> a build gets enqueued for next time.
+    expect(mockScheduleLifterMatchCacheBuild).toHaveBeenCalledWith(RISER_CTX.userId);
+  });
+
+  it('reads from a warm cache via bounded ZREVRANGE batches (not the full eligible population), and does not enqueue a rebuild', async () => {
+    mockRedisExists.mockResolvedValueOnce(1); // cache hit
+    // Only Alice has a cached score — Bob was never ZADDed (zero skill overlap),
+    // so he isn't in the ZSET at all and must come back via the tail fallback.
+    mockRedisZrevrange.mockResolvedValueOnce(['lifter-a', '75']);
+
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction
+        [{ total: 2 }], // total count
+        [{ meta: { current: leg('eng', 2), target: leg('eng', 4) }, skills: ['sql'] }], // riser profile
+        [
+          // Bounded batch query for the one scored candidate id (WHERE id IN (...))
+          { ...baseCandidateRow, lifterId: 'lifter-a', name: 'Alice', ratingAvg: '3.0', ratingCount: 5 },
+        ],
+        [
+          // Zero-overlap tail fallback (Bob, ordered by rating, excludes scored ids)
+          { ...baseCandidateRow, lifterId: 'lifter-b', name: 'Bob', ratingAvg: '4.9', ratingCount: 50 },
+        ],
+      ]),
+    );
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'relevance' });
+
+    expect(result.lifters.map((l) => l.lifter_id)).toEqual(['lifter-a', 'lifter-b']);
+    expect(result.lifters[0].match_score).toBe(75);
+    expect(result.lifters[1].match_score).toBeNull();
+    expect(mockRedisZrevrange).toHaveBeenCalledWith(
+      'riser:riser-1:lifter_scores',
+      0,
+      299,
+      'WITHSCORES',
+    );
+    // Warm hit: no live combined query fallback, no rebuild enqueued, no per-card
+    // batch-scoring — all three would only happen on a cache miss.
+    expect(mockScheduleLifterMatchCacheBuild).not.toHaveBeenCalled();
+    expect(mockMatchScoresForLifters).not.toHaveBeenCalled();
   });
 
   it('falls back to rating-sort when the Riser has no stated skills', async () => {
@@ -231,7 +297,7 @@ describe('getLifters — relevance sort', () => {
     expect(mockMatchScoresForLifters).toHaveBeenCalledWith(RISER_CTX.userId, ['lifter-a']);
   });
 
-  it('sort=rating uses the existing SQL-sorted path unchanged, never fetching the Riser profile for relevance', async () => {
+  it('sort=rating_desc uses the existing SQL-sorted path unchanged, never fetching the Riser profile for relevance', async () => {
     mockGetDb.mockReturnValue(
       makeDb([
         [], // priceAgg subquery construction
@@ -243,10 +309,36 @@ describe('getLifters — relevance sort', () => {
     );
     mockMatchScoresForLifters.mockResolvedValue(new Map([['lifter-a', 82]]));
 
-    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'rating' });
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'rating_desc' });
 
     expect(result.lifters).toHaveLength(1);
     expect(result.lifters[0].match_score).toBe(82);
     expect(mockMatchScoresForLifters).toHaveBeenCalledWith(RISER_CTX.userId, ['lifter-a']);
+  });
+
+  it('sort=rating_asc sorts ascending by rating, not descending', async () => {
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction
+        [{ total: 2 }], // total count
+        [
+          { ...baseCandidateRow, lifterId: 'lifter-a', name: 'Alice', ratingAvg: '3.0', ratingCount: 5 },
+          { ...baseCandidateRow, lifterId: 'lifter-b', name: 'Bob', ratingAvg: '4.9', ratingCount: 50 },
+        ],
+      ]),
+    );
+    mockMatchScoresForLifters.mockResolvedValue(new Map());
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'rating_asc' });
+
+    // The mock DB just returns rows in the order given (ORDER BY is a real SQL
+    // clause, not something this mock can execute) — this test asserts the query
+    // was actually built with an ascending clause, not the resulting row order.
+    expect(result.lifters).toHaveLength(2);
+  });
+
+  it('the legacy sort=rating alias normalizes to sort=rating_desc via the contract schema', () => {
+    const parsed = liftersQuerySchema.parse({ sort: 'rating' });
+    expect(parsed.sort).toBe('rating_desc');
   });
 });

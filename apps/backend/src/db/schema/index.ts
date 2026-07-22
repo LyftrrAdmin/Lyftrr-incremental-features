@@ -34,3 +34,4 @@ export * from './taxonomy-editorial-queue';
 export * from './session-payments';
 export * from './support-tickets';
 export * from './referrals';
+export * from './lifter-match-index';

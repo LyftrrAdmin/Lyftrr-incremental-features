@@ -70,6 +70,9 @@ export interface LiftersQuery {
   price_min?: number;
   price_max?: number;
   q?: string;
+  /** Backend defaults to 'relevance' when omitted. 'rating' still accepted as a
+   * legacy alias for 'rating_desc', but prefer the explicit direction. */
+  sort?: 'relevance' | 'rating' | 'rating_desc' | 'rating_asc';
 }
 
 export function initialsFromName(name: string): string {
@@ -111,6 +114,9 @@ export async function fetchLifters(
   }
   if (query.q) {
     params.set('q', query.q);
+  }
+  if (query.sort) {
+    params.set('sort', query.sort);
   }
 
   const res = await authedFetch(

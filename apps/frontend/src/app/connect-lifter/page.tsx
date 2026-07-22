@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
@@ -180,8 +180,11 @@ export default function ConnectLifterPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  // Neither checked by default -> the backend's own default, sort=relevance (match
+  // score against the Riser's needed skills, not just rating). Checking "High to Low"
+  // sends sort=rating, a real server-side sort/paginate, not a client-side reorder.
   const [sortLowToHigh, setSortLowToHigh] = useState(false);
-  const [sortHighToLow, setSortHighToLow] = useState(true);
+  const [sortHighToLow, setSortHighToLow] = useState(false);
 
   // Draft filter state — committed to `applied` by the Apply Filters button.
   const [priceMin, setPriceMin] = useState(PRICE_SLIDER_MIN);
@@ -219,6 +222,7 @@ export default function ConnectLifterPage() {
             industry: applied.industry,
             price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
             price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
+            sort: sortHighToLow ? 'rating_desc' : sortLowToHigh ? 'rating_asc' : 'relevance',
           },
           ac.signal,
         );
@@ -237,7 +241,7 @@ export default function ConnectLifterPage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, currentPage]);
+  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, currentPage, sortHighToLow, sortLowToHigh]);
 
   const applyFilters = () => {
     setApplied({
@@ -249,25 +253,21 @@ export default function ConnectLifterPage() {
     setCurrentPage(1);
   };
 
-  // The API has no sort param (it returns rating-sorted, highest first); these checkboxes
-  // re-order the current page client-side.
-  const sortedLifters = useMemo(() => {
-    const sorted = [...lifters];
-    if (sortHighToLow) sorted.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-    else if (sortLowToHigh) sorted.sort((a, b) => (a.rating ?? 0) - (b.rating ?? 0));
-    return sorted;
-  }, [lifters, sortHighToLow, sortLowToHigh]);
-
+  // Both directions are real server-side sorts now (sort=rating_desc/rating_asc,
+  // DRIFT-026) — default/unchecked is sort=relevance. No client-side reorder needed
+  // for either checkbox anymore; `lifters` is already in the requested order.
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const handleSortLowToHigh = (checked: boolean) => {
     setSortLowToHigh(checked);
     if (checked) setSortHighToLow(false);
+    setCurrentPage(1);
   };
 
   const handleSortHighToLow = (checked: boolean) => {
     setSortHighToLow(checked);
     if (checked) setSortLowToHigh(false);
+    setCurrentPage(1);
   };
 
   return (
@@ -426,7 +426,7 @@ export default function ConnectLifterPage() {
                       {isLifter ? 'Connect is for Risers. Your Lifter home is coming soon.' : error}
                     </p>
                   </div>
-                ) : sortedLifters.length === 0 ? (
+                ) : lifters.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-24">
                     <p className="font-outfit text-lg font-medium text-auth-text">No lifters found</p>
                     <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
@@ -436,7 +436,7 @@ export default function ConnectLifterPage() {
                 ) : (
                   <>
                     <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                      {sortedLifters.map((lifter) => (
+                      {lifters.map((lifter) => (
                         <LifterCard
                           key={lifter.id}
                           lifter={lifter}

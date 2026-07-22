@@ -225,6 +225,13 @@
       "when": 1782100000000,
       "tag": "0016_profile_role_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1782200000000,
+      "tag": "0029_lifter_match_index",
+      "breakpoints": true
     }
   ]
 }
