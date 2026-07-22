@@ -1,5 +1,9 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { MATCH_TOP_N } from '@lyftrr/constants';
+import {
+  MATCH_TOP_N,
+  RISER_MATCH_CACHE_MAX_ENTRIES,
+  RISER_MATCH_CACHE_TTL_SECONDS,
+} from '@lyftrr/constants';
 import { getDb } from '../db';
 import {
   lifterMatchIndex,
@@ -326,7 +330,7 @@ export async function buildRiserMatchCache(riserId: string): Promise<number> {
     );
 
   const neededSet = new Set(needed);
-  const zaddArgs: (string | number)[] = [];
+  const scored: { lifterId: string; score: number }[] = [];
   for (const c of candidates) {
     const covered = c.skillKeys.filter((k) => neededSet.has(k)).length;
     if (covered <= 0) continue;
@@ -346,8 +350,20 @@ export async function buildRiserMatchCache(riserId: string): Promise<number> {
         : undefined;
     const journeyFit = computeJourneyFit(lifterLeg, riserCtx);
     const score = scoreLifterWithinTier(covered, needed.length, journeyFit, false);
-    zaddArgs.push(score, c.lifterId);
+    scored.push({ lifterId: c.lifterId, score });
   }
+
+  // Cache only the top N by score, not the entire matching population — bounds
+  // per-Riser cache size to a fixed constant regardless of total Lifter count (a
+  // Riser's cache would otherwise grow with the platform's Lifter population, not
+  // stay fixed — measured ~230KB/Riser at 20,000 Lifters, which would scale to
+  // ~11.5MB/Riser at 1,000,000). A Riser paging past the cap already falls through
+  // to getLifters()'s existing zero-overlap-tail fallback (rating-ordered,
+  // match_score: null) — that path is already generic over "why did the ZSET run
+  // out," so it needs no changes here.
+  scored.sort((a, b) => b.score - a.score);
+  const topScored = scored.slice(0, RISER_MATCH_CACHE_MAX_ENTRIES);
+  const zaddArgs: (string | number)[] = topScored.flatMap((s) => [s.score, s.lifterId]);
 
   // Not wrapped in a Redis transaction — a concurrent read landing in the brief
   // window between DEL and ZADD just sees a cache miss and falls back to the live
@@ -355,6 +371,11 @@ export async function buildRiserMatchCache(riserId: string): Promise<number> {
   await redis.del(cacheKey);
   if (zaddArgs.length > 0) {
     await redis.zadd(cacheKey, ...zaddArgs);
+    // TTL bounds staleness from Lifter-side changes (skills/verification/offerings)
+    // that don't trigger this Riser's own cache invalidation, and lets caches for
+    // Risers who've stopped browsing evict naturally instead of sitting in Redis
+    // forever. Matches this codebase's existing cache-TTL convention (roi-cache.ts).
+    await redis.expire(cacheKey, RISER_MATCH_CACHE_TTL_SECONDS);
   }
   return zaddArgs.length / 2;
 }

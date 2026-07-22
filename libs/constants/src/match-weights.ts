@@ -16,3 +16,9 @@ export const JOURNEY_FIT_BANDS = {
 } as const;
 
 export const MATCH_TOP_N = 20;
+
+/** Bounds for buildRiserMatchCache's per-Riser Redis ZSET (connect-lifters.service.ts's
+ * relevance-sort cache) — distinct from MATCH_TOP_N above, which is
+ * recommendLiftersForSkills()'s own small-widget cutoff for a different feature. */
+export const RISER_MATCH_CACHE_MAX_ENTRIES = 500;
+export const RISER_MATCH_CACHE_TTL_SECONDS = 24 * 60 * 60; // 1 day, matches roi-cache.ts's convention

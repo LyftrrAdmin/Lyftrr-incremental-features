@@ -332,8 +332,19 @@ export async function getLifters(
     // Already fetched in descending-score batches, but SQL's IN(...) doesn't
     // preserve input order and a lifter can appear in the wrong relative position
     // if two batches' rows come back interleaved — cheap to just re-sort the
-    // (bounded) accumulated set once, same comparator as before.
-    scoredMatches.sort((a, b) => b.matchScore - a.matchScore);
+    // (bounded) accumulated set once. Ties broken by rating then name, matching
+    // the cache-miss branch's comparator below — this tiebreak was missing here
+    // until a real-ratings scale test on lyftrr_perftest surfaced it: with every
+    // Lifter's rating null (the seed data's original state), a missing tiebreak
+    // was indistinguishable from a working one, since compareLiftersByRating's own
+    // null-vs-null case falls through to name anyway.
+    scoredMatches.sort((a, b) => {
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return compareLiftersByRating(
+        { rating: a.row.ratingAvg !== null ? Number(a.row.ratingAvg) : null, name: a.row.name },
+        { rating: b.row.ratingAvg !== null ? Number(b.row.ratingAvg) : null, name: b.row.name },
+      );
+    });
 
     const scoredCount = scoredMatches.length;
     const pageFromScored =

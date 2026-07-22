@@ -276,6 +276,36 @@ describe('getLifters — relevance sort', () => {
     expect(mockMatchScoresForLifters).not.toHaveBeenCalled();
   });
 
+  it('breaks ties in the warm-cache path by rating, not arbitrary SQL row order', async () => {
+    mockRedisExists.mockResolvedValueOnce(1); // cache hit
+    // Both cached at the exact same score — a real, common case (scores are
+    // computed from discrete skill-coverage/journey-fit tiers).
+    mockRedisZrevrange.mockResolvedValueOnce(['lifter-low-rating', '80', 'lifter-high-rating', '80']);
+
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [], // priceAgg subquery construction
+        [{ total: 2 }], // total count
+        [{ meta: { current: leg('eng', 2), target: leg('eng', 4) }, skills: ['sql'] }], // riser profile
+        [
+          // Deliberately returned in the "wrong" order (lower-rated first) to prove
+          // the sort — not the SQL row order — decides the final tiebreak.
+          { ...baseCandidateRow, lifterId: 'lifter-low-rating', name: 'Low', ratingAvg: '3.1', ratingCount: 5 },
+          { ...baseCandidateRow, lifterId: 'lifter-high-rating', name: 'High', ratingAvg: '4.9', ratingCount: 50 },
+        ],
+      ]),
+    );
+
+    const result = await getLifters(RISER_CTX, { page: 1, limit: 20, sort: 'relevance' });
+
+    expect(result.lifters.map((l) => l.lifter_id)).toEqual([
+      'lifter-high-rating',
+      'lifter-low-rating',
+    ]);
+    expect(result.lifters[0].match_score).toBe(80);
+    expect(result.lifters[1].match_score).toBe(80);
+  });
+
   it('falls back to rating-sort when the Riser has no stated skills', async () => {
     mockGetDb.mockReturnValue(
       makeDb([
