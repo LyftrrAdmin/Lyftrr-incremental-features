@@ -8,7 +8,7 @@ import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
-  { label: 'Rise', href: '/dashboardrise' },
+  { label: 'Rise', href: '/rise' },
   { label: 'Connect', href: '/connect-lifter' },
   { label: 'Feeds', href: '/feeds-all' },
   { label: 'Sessions', href: '/sessions-upcoming' },
@@ -40,7 +40,13 @@ function navIsActive(pathname: string, href: string) {
   if (href === '/dashboardsubscriptionuser') {
     return pathname === '/dashboardsubscriptionuser';
   }
-  if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
+  if (href === '/rise') {
+    return (
+      pathname.startsWith('/rise') ||
+      pathname.startsWith('/dashboardrise') ||
+      pathname.startsWith('/roi')
+    );
+  }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
   if (href === '/feeds-all') {
     return (
