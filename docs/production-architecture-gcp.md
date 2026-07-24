@@ -73,6 +73,36 @@ Workload Identity Federation (no SA keys) → Nx build/lint → docker build aff
 
 Upgrading later to HA Postgres + a second Redis instance adds roughly $250–450/mo — deferred until traffic justifies it.
 
+### How cost scales with traffic
+
+~$210–260/mo is a fixed baseline (DB, Redis, always-on workers, LB); the rest scales with usage:
+
+| | Launch | Growth | Scale |
+|---|---|---|---|
+| Monthly active users | ~500 | ~5,000 | ~25,000 |
+| Page views / API requests per month | ~100K | ~1.5M | ~10M |
+| Coaching sessions booked/mo | ~100 | ~1,000 | ~5,000 |
+| AI trajectory generations/mo | ~300 | ~3,000 | ~15,000 |
+| Extra Cloud Run compute | $5–15 | $40–80 | $150–300 |
+| DB / Redis upsizing | included | included | +$155–220 (HA DB, 2nd Redis) |
+| Egress + LB data | ~$5 | $15–30 | $60–120 |
+| Vertex AI (Gemini) usage* | $10–25 | $100–250 | $500–1,200 |
+| **Total GCP / month** | **≈ $230–300** | **≈ $400–600** | **≈ $1,100–1,900** |
+
+\* Main variable and least certain (order of $0.03–0.08 per trajectory generation) — measure real per-generation cost on dev before quoting firm numbers.
+
+### Third-party services (separate from GCP, usage-billed)
+
+| Vendor | Launch | Growth | Notes |
+|---|---|---|---|
+| Clerk | $0 (free ≤10K MAU) | ~$25 + per-MAU beyond 10K | Production instance on free tier initially |
+| 100ms | low $10s | ~$100–400 | Per participant-minute |
+| Razorpay | ~2% of payment volume | same | Cost of revenue, not infra |
+| RazorpayX | small per-payout fee | same | — |
+| Langfuse (optional) | $0 free tier | ~$59+ | Currently disabled; enable decision pending |
+
+**Budgeting one-liner:** GCP infra starts at ≈$250–300/mo at launch (~$220 fixed), growing to ≈$500/mo around 5K MAU — AI model usage is the main variable. Third-party adds usage-based costs on top, dominated by the ~2% payment-processing fee.
+
 ## Risks & mitigations
 
 | Risk | Mitigation |
