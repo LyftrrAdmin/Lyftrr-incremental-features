@@ -149,7 +149,7 @@ export default function RisePage() {
             </p>
           </div>
           <Link
-            href="/stage-details"
+            href="/edit-roadmap"
             className="inline-flex h-[50px] w-[180px] shrink-0 items-center justify-center gap-[10px] rounded-[10px] border border-transparent px-5 py-3 font-outfit text-[16px] font-normal text-[#BCBCBC] transition-opacity hover:opacity-90"
             style={{
               backgroundImage:
@@ -194,7 +194,7 @@ export default function RisePage() {
         </div>
 
         {/* Main grid */}
-        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[639fr_697fr]">
+        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[639fr_697fr] xl:gap-[54px]">
           {/* Left column */}
           <div className="flex flex-col gap-6">
             {/* Roadmap card — Figma 639×744, radius 40.46, #11161DB2 */}
@@ -333,7 +333,7 @@ export default function RisePage() {
                             {stage.insight}
                           </p>
                           <Link
-                            href="/dashboardrise"
+                            href="/stage-details"
                             className="absolute bottom-[22px] right-[25px] inline-flex h-[34px] w-[117px] items-center justify-center gap-2 rounded-[12px] bg-auth-btn py-3 pl-[19.69px] pr-[19.68px] font-outfit text-[16px] font-normal leading-6 text-[#FDFFFF] transition-colors hover:bg-white hover:text-dash-tab-active-text"
                           >
                             <span className="flex h-6 w-[85px] items-center justify-center whitespace-nowrap text-center">
