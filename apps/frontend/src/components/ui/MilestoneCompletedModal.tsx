@@ -5,9 +5,15 @@ import { useEffect } from 'react';
 export function MilestoneCompletedModal({
   open,
   onClose,
+  progressDeltaPct = null,
+  valueUnlockedLabel = null,
 }: {
   open: boolean;
   onClose: () => void;
+  /** When API provides a real delta, show it; otherwise Figma default +5%. */
+  progressDeltaPct?: number | null;
+  /** Optional career-value label; Figma default shows +150 XP when absent. */
+  valueUnlockedLabel?: string | null;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -20,6 +26,12 @@ export function MilestoneCompletedModal({
   }, [open]);
 
   if (!open) return null;
+
+  const leftLabel = valueUnlockedLabel?.trim() ? valueUnlockedLabel : '+ 150 XP';
+  const rightLabel =
+    progressDeltaPct != null && progressDeltaPct > 0
+      ? `+ ${progressDeltaPct}% Progress`
+      : '+ 5% Progress';
 
   return (
     <div
@@ -43,15 +55,15 @@ export function MilestoneCompletedModal({
           Great Job! You have earned
         </p>
         <div className="mt-8 flex h-[50px] w-full max-w-[394px] items-center justify-between gap-4 rounded-[15px] bg-[#0C3D48] px-6">
-          <p className="flex h-6 w-[77px] items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#16F3A2]">
-            + 150 XP
+          <p className="flex h-6 w-[77px] min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#16F3A2]">
+            {leftLabel}
           </p>
           <span
             className="h-[31px] w-0 shrink-0 border-l-[0.5px] border-solid border-[#16F3A2]"
             aria-hidden
           />
-          <p className="flex h-6 w-[132px] items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#16F3A2]">
-            + 5% Progress
+          <p className="flex h-6 w-[132px] min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#16F3A2]">
+            {rightLabel}
           </p>
         </div>
       </div>
