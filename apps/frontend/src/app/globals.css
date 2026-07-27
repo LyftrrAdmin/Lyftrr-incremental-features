@@ -506,3 +506,29 @@ input.edit-roadmap-range[type='range']::-moz-range-thumb {
   box-shadow: none;
   cursor: pointer;
 }
+
+/*
+ * ─── Mock-data ribbon ───────────────────────────────────────────────────────
+ * Apply `mock-ribbon` to any container that displays UI with no real data
+ * source yet (design kept intact, content flagged instead of dropped or
+ * faked). Host needs no other setup — this sets position: relative itself.
+ */
+.mock-ribbon {
+  position: relative;
+}
+.mock-ribbon::after {
+  content: 'MOCK';
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #1a1206;
+  background: #f2b705;
+  pointer-events: none;
+}

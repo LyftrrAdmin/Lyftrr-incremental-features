@@ -1,6 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
+import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 const DESCRIBE_OPTIONS = [
   "I haven't designed systems beyond single components",
@@ -17,7 +22,10 @@ const STATUS_MESSAGES = [
 ] as const;
 
 export default function RoadmapLoadingPage() {
+  const router = useRouter();
+  const { userId, getToken } = useAuth();
   const [statusIndex, setStatusIndex] = useState(0);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -25,6 +33,70 @@ export default function RoadmapLoadingPage() {
     }, 5000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Real-time completion via the same BullMQ-job -> Redis pub/sub -> SSE path
+  // trajectory/generating already uses (publishTrajectoryGen 'complete' on
+  // /api/trajectory/events). This is a fresh page load, so a new SSE
+  // connection is opened here rather than reusing one — the bounded poll is
+  // only a backstop for the race where the job finishes before the SSE
+  // connection is established (Redis pub/sub has no replay).
+  useEffect(() => {
+    if (!userId) return;
+
+    const ctrl = new AbortController();
+    const pollCtrl = new AbortController();
+    const doneRef = { current: false };
+
+    function finish(outcome: 'complete' | 'failed') {
+      if (doneRef.current) return;
+      doneRef.current = true;
+      ctrl.abort();
+      pollCtrl.abort();
+      if (outcome === 'complete') {
+        router.push('/trajectory/summary');
+      } else {
+        setFailed(true);
+      }
+    }
+
+    function handleData(raw: string) {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (msg['type'] === 'complete') finish('complete');
+      if (msg['type'] === 'failed' || msg['type'] === 'escalated') finish('failed');
+    }
+
+    void (async () => {
+      const token = await getToken();
+      if (!token) {
+        finish('failed');
+        return;
+      }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => handleData(ev.data),
+        onerror: () => {
+          // Retry with backoff — the poll backstop below covers a hard failure.
+        },
+      }).catch(() => {});
+
+      const outcome = await pollTrajectoryStatus(token, { signal: pollCtrl.signal });
+      if (pollCtrl.signal.aborted) return;
+      finish(outcome === 'complete' ? 'complete' : 'failed');
+    })();
+
+    return () => {
+      ctrl.abort();
+      pollCtrl.abort();
+    };
+  }, [userId, getToken, router]);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#060E16]">
@@ -171,9 +243,24 @@ export default function RoadmapLoadingPage() {
             <h1 className="h-6 w-[301px] max-w-full whitespace-nowrap text-center font-outfit text-[18px] font-semibold leading-6 tracking-normal text-[#DDDDDD]">
               Building Personalised Roadmap
             </h1>
-            <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-[#8A8A8A]">
-              {STATUS_MESSAGES[statusIndex]}
-            </p>
+            {failed ? (
+              <>
+                <p className="mt-3 text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-[#8A8A8A]">
+                  This is taking longer than expected.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="mt-3 rounded-[10px] bg-[#064655] px-5 py-2.5 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  Try again
+                </button>
+              </>
+            ) : (
+              <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-[#8A8A8A]">
+                {STATUS_MESSAGES[statusIndex]}
+              </p>
+            )}
           </div>
         </div>
       </div>

@@ -1,41 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
-
-const REASONS = ['People Leadership', 'Cross Functional Impact', 'Strategic Thinking'] as const;
-
-const STAGES = [
-  {
-    title: 'Current Role',
-    subtitle: 'Senior SWE',
-    salary: '28 LPA',
-  },
-  {
-    title: 'Stage 1 | Own a domain',
-    subtitle: 'Lead SWE | 12-18 months | 2 milestones',
-    salary: '34-38 LPA',
-  },
-  {
-    title: 'Stage 2 | Expand influence across teams',
-    subtitle: 'Principal SWE | 12-24 months | 3 Milestones',
-    salary: '45-52 LPA',
-  },
-  {
-    title: 'Stage 3 | Secure the Staff Role',
-    subtitle: 'Staff Engineer | 6-12 months | 3 Milestones',
-    salary: '55-65 LPA',
-  },
-] as const;
-
-const COMMITMENTS = [
-  { value: '5–10K', label: 'Learning Investment', detail: 'Courses, certifications, resources' },
-  { value: '36–48 months', label: 'Average Timeline', detail: 'to reach target role' },
-  { value: '6–8 hrs a week', label: 'Weekly Effort', detail: 'focused & consistent time' },
-  { value: '82% within timeline', label: 'Success Rate', detail: 'People who reach the target' },
-] as const;
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+import type { TrajectoryPathOption } from '@/lib/trajectory-paths';
 
 const SKILLS = [
   'Advance System Design',
@@ -51,43 +23,40 @@ const THINGS_TO_KNOW = [
   'Promotions depend on impact, visibility and building strong stakeholder relationships',
   'Requires strong communication & mentoring skills, not just technical ability',
   'Market demand may fluctuate with AI automation, but architecture & leadership roles remain high demand',
+] as const;
 
+const STAGES = [
+  { title: 'Current Role', subtitle: 'Where you are today', salary: '' },
+  { title: 'Stage 1 | Own a domain', subtitle: 'Lead role | 12-18 months | 2 milestones', salary: '' },
+  { title: 'Stage 2 | Expand influence across teams', subtitle: 'Principal role | 12-24 months | 3 milestones', salary: '' },
+  { title: 'Stage 3 | Secure the target role', subtitle: '6-12 months | 3 milestones', salary: '' },
+] as const;
+
+const COMMITMENTS = [
+  { value: '5–10K', label: 'Learning Investment', detail: 'Courses, certifications, resources' },
+  { value: '36–48 months', label: 'Average Timeline', detail: 'to reach target role' },
+  { value: '6–8 hrs a week', label: 'Weekly Effort', detail: 'focused & consistent time' },
+  { value: '82% within timeline', label: 'Success Rate', detail: 'People who reach the target' },
 ] as const;
 
 const NEXT_STEPS = [
-  {
-    title: '2 min skill check',
-    subtitle: 'Quick assessment of your strengths',
-    icon: 'notes' as const,
-  },
-  {
-    title: 'Pace & Budget',
-    subtitle: 'Setting your pace & budget for the trajectory',
-    icon: 'clock' as const,
-  },
-  {
-    title: 'Personalised Roadmap',
-    subtitle: 'AI builds your custom learning & growth plan',
-    icon: 'map' as const,
-  },
-  {
-    title: 'Weekly Missions',
-    subtitle: 'Actionable tasks to build skills & momentum',
-    icon: 'target' as const,
-  },
-  {
-    title: 'Pulse CheckIn',
-    subtitle: 'Track progress & get AI powered insights',
-    icon: 'chat' as const,
-  },
+  { title: '2 min skill check', subtitle: 'Quick assessment of your strengths', icon: 'notes' as const },
+  { title: 'Pace & Budget', subtitle: 'Setting your pace & budget for the trajectory', icon: 'clock' as const },
+  { title: 'Personalised Roadmap', subtitle: 'AI builds your custom learning & growth plan', icon: 'map' as const },
+  { title: 'Weekly Missions', subtitle: 'Actionable tasks to build skills & momentum', icon: 'target' as const },
+  { title: 'Pulse CheckIn', subtitle: 'Track progress & get AI powered insights', icon: 'chat' as const },
 ];
 
-function ReasonTag({ label, width }: { label: string; width?: number }) {
+const EFFORT_LABEL: Record<TrajectoryPathOption['effortLevel'], string> = {
+  low: 'Low',
+  medium: 'Moderate',
+  high: 'High',
+  very_high: 'Very High',
+};
+
+function ReasonTag({ label }: { label: string }) {
   return (
-    <span
-      className="inline-flex h-[25px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3"
-      style={width ? { width } : undefined}
-    >
+    <span className="inline-flex h-[25px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3">
       <span className="brand-gradient-text flex h-[21px] items-center justify-center whitespace-nowrap text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
         {label}
       </span>
@@ -130,31 +99,14 @@ function PerspectiveGrid({ className }: { className?: string }) {
       {rays.map((t) => {
         const x2 = vanishingX + t * rayScale;
         return (
-          <line
-            key={`ray-${t}`}
-            x1={vanishingX}
-            y1={vanishingY}
-            x2={x2}
-            y2={bottomY}
-            stroke="rgba(255,255,255,0.10)"
-            strokeWidth="1"
-          />
+          <line key={`ray-${t}`} x1={vanishingX} y1={vanishingY} x2={x2} y2={bottomY} stroke="rgba(255,255,255,0.10)" strokeWidth="1" />
         );
       })}
       {horizontals.map((t) => {
         const y = vanishingY + (bottomY - vanishingY) * t;
-        // Span to the outermost vertical rays at this depth
         const spread = ((y - vanishingY) / (bottomY - vanishingY)) * rayScale * outerRay;
         return (
-          <line
-            key={`h-${t}`}
-            x1={vanishingX - spread}
-            y1={y}
-            x2={vanishingX + spread}
-            y2={y}
-            stroke="rgba(255,255,255,0.10)"
-            strokeWidth="1"
-          />
+          <line key={`h-${t}`} x1={vanishingX - spread} y1={y} x2={vanishingX + spread} y2={y} stroke="rgba(255,255,255,0.10)" strokeWidth="1" />
         );
       })}
     </svg>
@@ -163,10 +115,7 @@ function PerspectiveGrid({ className }: { className?: string }) {
 
 function TimelineNode({ id }: { id: string }) {
   return (
-    <span
-      className="relative z-10 flex h-[54.43px] w-[54.43px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]"
-      aria-hidden
-    >
+    <span className="relative z-10 flex h-[54.43px] w-[54.43px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]" aria-hidden>
       <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
         <defs>
           <linearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -182,8 +131,6 @@ function TimelineNode({ id }: { id: string }) {
 }
 
 function ProfileFitRing({ pct }: { pct: number }) {
-  const width = 118.45;
-  const height = 127;
   const size = 112;
   const stroke = 10;
   const center = size / 2;
@@ -193,36 +140,17 @@ function ProfileFitRing({ pct }: { pct: number }) {
   const angleRad = ((-90 + (pct / 100) * 360) * Math.PI) / 180;
   const knobX = center + radius * Math.cos(angleRad);
   const knobY = center + radius * Math.sin(angleRad);
-  const svgLeft = (width - size) / 2;
-  const svgTop = (height - size) / 2;
 
   return (
-    <div
-      className="absolute left-[41px] top-[33px] z-10 flex h-[127px] w-[118.45px] shrink-0 items-center justify-center"
-      aria-label={`${pct}% Profile Fit`}
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        className="absolute"
-        style={{ left: svgLeft, top: svgTop }}
-        aria-hidden
-      >
+    <div className="absolute left-[41px] top-[33px] z-10 flex h-[127px] w-[118.45px] shrink-0 items-center justify-center" aria-label={`${pct}% Profile Fit`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute" aria-hidden>
         <defs>
           <linearGradient id="fit-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#0B9BC1" />
             <stop offset="100%" stopColor="#16F3A2" />
           </linearGradient>
         </defs>
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="#313639"
-          strokeWidth={stroke}
-        />
+        <circle cx={center} cy={center} r={radius} fill="none" stroke="#313639" strokeWidth={stroke} />
         <circle
           cx={center}
           cy={center}
@@ -260,36 +188,9 @@ function NextStepIcon({ icon }: { icon: (typeof NEXT_STEPS)[number]['icon'] }) {
               <stop offset="100%" stopColor="#16F3A2" />
             </linearGradient>
           </defs>
-          {/* Back page */}
-          <rect
-            x="4.2"
-            y="6.4"
-            width="11.6"
-            height="13.2"
-            rx="2.2"
-            stroke="url(#next-notes-gradient)"
-            strokeWidth={1.75}
-            transform="rotate(-12 10 13)"
-          />
-          {/* Front page */}
-          <rect
-            x="7.2"
-            y="3.8"
-            width="11.6"
-            height="13.2"
-            rx="2.2"
-            stroke="url(#next-notes-gradient)"
-            strokeWidth={1.75}
-            transform="rotate(8 13 10.4)"
-          />
-          {/* Text lines */}
-          <path
-            stroke="url(#next-notes-gradient)"
-            strokeWidth={1.75}
-            strokeLinecap="round"
-            d="M10.4 9.6h5.2M10.8 12.4h3.6"
-            transform="rotate(8 13 10.4)"
-          />
+          <rect x="4.2" y="6.4" width="11.6" height="13.2" rx="2.2" stroke="url(#next-notes-gradient)" strokeWidth={1.75} transform="rotate(-12 10 13)" />
+          <rect x="7.2" y="3.8" width="11.6" height="13.2" rx="2.2" stroke="url(#next-notes-gradient)" strokeWidth={1.75} transform="rotate(8 13 10.4)" />
+          <path stroke="url(#next-notes-gradient)" strokeWidth={1.75} strokeLinecap="round" d="M10.4 9.6h5.2M10.8 12.4h3.6" transform="rotate(8 13 10.4)" />
         </svg>
       );
     case 'clock':
@@ -348,40 +249,122 @@ function NextStepIcon({ icon }: { icon: (typeof NEXT_STEPS)[number]['icon'] }) {
   }
 }
 
-export default function TrajectoryDetailPage() {
+type LoadState = 'loading' | 'ready' | 'not_found' | 'error';
+
+function TrajectoryDetailContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const pathId = searchParams.get('id');
+
+  const [loadState, setLoadState] = useState<LoadState>('loading');
+  const [path, setPath] = useState<TrajectoryPathOption | null>(null);
+  const [allPaths, setAllPaths] = useState<TrajectoryPathOption[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [proceeding, setProceeding] = useState(false);
+
+  useEffect(() => {
+    if (!pathId) {
+      setLoadState('not_found');
+      return;
+    }
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, {
+          signal: ac.signal,
+        });
+        if (!res.ok) throw new Error(`paths_${res.status}`);
+        const data = (await res.json()) as { paths?: TrajectoryPathOption[] };
+        const paths = data.paths ?? [];
+        if (ac.signal.aborted) return;
+        setAllPaths(paths);
+        const found = paths.find((p) => p.id === pathId) ?? null;
+        if (!found) {
+          setLoadState('not_found');
+          return;
+        }
+        setPath(found);
+        setLoadState('ready');
+      } catch {
+        if (ac.signal.aborted) return;
+        setLoadState('error');
+      }
+    })();
+    return () => ac.abort();
+  }, [pathId]);
+
+  async function handleProceed() {
+    if (!path || proceeding) return;
+    setProceeding(true);
+    try {
+      const res = await authedFetch(
+        `${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths/${encodeURIComponent(path.id)}/select`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) },
+      );
+      if (!res.ok) {
+        setProceeding(false);
+        return;
+      }
+      router.push('/baseline-assessment');
+    } catch {
+      setProceeding(false);
+    }
+  }
+
+  if (loadState === 'loading') {
+    return (
+      <div className="flex h-screen items-center justify-center bg-dash-header-bg">
+        <p className="text-sm text-dash-text-faint">Loading trajectory…</p>
+      </div>
+    );
+  }
+
+  if (loadState === 'not_found' || loadState === 'error') {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-dash-header-bg">
+        <p className="text-sm text-dash-text-faint">
+          {loadState === 'not_found' ? "We couldn't find that trajectory." : 'Something went wrong loading this trajectory.'}
+        </p>
+        <Link href="/your-trajectory-matches" className="text-sm font-medium text-brand-green underline">
+          Back to your matches
+        </Link>
+      </div>
+    );
+  }
+
+  if (!path) return null;
+
+  const isCurated = Boolean(path.catalogTrajectoryId);
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg">
       <DashboardTopBar />
 
-      {/* Ambient shades — Figma */}
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[933px] top-[910px] h-[765px] w-[765px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
-        {/* 553×553 @ -65×571, #33434A */}
         <div className="absolute left-[-65px] top-[571px] h-[553px] w-[553px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
-        {/* 363×363 @ 1104×63, #063142 */}
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
       </div>
 
-      <TrajectoryCompareOverlay open={compareOpen} onClose={() => setCompareOpen(false)} />
+      <TrajectoryCompareOverlay open={compareOpen} onClose={() => setCompareOpen(false)} paths={allPaths} />
 
-      {/* Same horizontal layout as DashboardTopBar: max-w-[1600px] + px-4/6/8 */}
       <div className="relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="animate-fade-up flex flex-col gap-4 pt-[53px] lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-auth-text">
-                Senior SWE → Staff Engineer
+                {path.pathName}
               </h1>
-              <span className="inline-flex h-[26px] w-[75px] shrink-0 items-center justify-center rounded-[8.09px] bg-dash-tag-purple-bg">
-                <span className="flex h-[17px] w-[53px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-tag-purple-text">
-                  Curated
+              {isCurated && (
+                <span className="inline-flex h-[26px] w-[75px] shrink-0 items-center justify-center rounded-[8.09px] bg-dash-tag-purple-bg">
+                  <span className="flex h-[17px] w-[53px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-tag-purple-text">
+                    Curated
+                  </span>
                 </span>
-              </span>
+              )}
             </div>
-            <p className="mt-3 font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
-              Vertical Growth | Same Track | 3 Stages | Typically 36–48 months
+            <p className="mock-ribbon mt-3 inline-block font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
+              Vertical Growth | Same Track | 3 Stages | Typically {path.timelineLabel}
             </p>
           </div>
 
@@ -402,337 +385,274 @@ export default function TrajectoryDetailPage() {
               </span>
             </button>
 
-            <Link
-              href="/trajectory/summary"
-              className="group flex h-[50px] w-[306px] max-w-full items-center justify-center gap-2.5 rounded-[10px] bg-auth-btn px-5 py-3 transition-colors hover:bg-white"
+            <button
+              type="button"
+              disabled={proceeding}
+              onClick={() => void handleProceed()}
+              className="group flex h-[50px] w-[306px] max-w-full items-center justify-center gap-2.5 rounded-[10px] bg-auth-btn px-5 py-3 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
-                Proceed with this Trajectory
+                {proceeding ? 'Starting…' : 'Proceed with this Trajectory'}
               </span>
-            </Link>
+            </button>
           </div>
         </header>
 
         <main className="pb-16 pt-10">
-        {/* Main grid */}
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,639fr)_minmax(0,680fr)]">
-          {/* Left column */}
-          <div className="flex w-full min-w-0 flex-col gap-5">
-          <div className="relative flex h-[791px] w-full animate-fade-up flex-col overflow-visible rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-            {/* Profile fit */}
-            <section className="min-h-[310px]">
-              <ProfileFitRing pct={94} />
-              <div className="absolute left-[200px] top-[35px] z-10 grid h-[116px] w-[361px] max-w-[calc(100%-220px)] grid-cols-2 gap-x-6 gap-y-3">
-                <div>
-                  <p className="font-outfit text-[14px] text-dash-text-role">Salary</p>
-                  <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
-                    Typ 2.0–2.5x
-                  </p>
-                </div>
-                <div>
-                  <p className="font-outfit text-[14px] text-dash-text-role">Timeline</p>
-                  <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
-                    Typ 24–26 months
-                  </p>
-                </div>
-                <div>
-                  <p className="font-outfit text-[14px] text-dash-text-role">Difficulty</p>
-                  <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">Moderate</p>
-                </div>
-                <div>
-                  <p className="font-outfit text-[14px] text-dash-text-role">Stages</p>
-                  <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">3</p>
-                </div>
-              </div>
-              <div className="absolute left-[37px] top-[199px] z-10 flex h-[57px] w-[475px] max-w-[calc(100%-74px)] flex-col justify-between rounded-[6px]">
-                <p className="font-outfit text-[14px] text-dash-text-role">The reason this fits you</p>
-                <div className="flex flex-wrap gap-2">
-                  {REASONS.map((reason) => (
-                    <ReasonTag
-                      key={reason}
-                      label={reason}
-                      width={reason === 'People Leadership' ? 141 : undefined}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div
-                className="absolute left-[37px] top-[178px] z-10 h-0 w-[602px] max-w-[calc(100%-74px)] border-t-[0.67px] border-dash-card-divider"
-                aria-hidden
-              />
-              <div
-                className="absolute left-[37px] top-[288px] z-10 h-0 w-[602px] max-w-[calc(100%-74px)] border-t-[0.67px] border-dash-card-divider"
-                aria-hidden
-              />
-            </section>
-
-            {/* Career outlook timeline */}
-            <h2 className="absolute left-[35px] top-[330px] z-10 flex h-5 w-[395px] max-w-[calc(100%-90px)] items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-              Career Outlook &amp; Earning Value Unlocked
-            </h2>
-            <p className="absolute left-[35px] top-[350px] z-10 flex h-5 w-[382px] max-w-[calc(100%-90px)] items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-              Based on your current experience, location and market trends
-            </p>
-            <ol className="absolute left-[35px] top-[420px] z-10 flex h-[355px] w-[557px] max-w-[calc(100%-90px)] flex-col justify-between">
-              {STAGES.map((stage, index) => {
-                const isLast = index === STAGES.length - 1;
-                return (
-                  <li key={stage.title} className="relative flex min-h-0 flex-1 items-start gap-[14px]">
-                    <div className="relative flex h-full w-[54.43px] shrink-0 flex-col items-center">
-                      <TimelineNode id={`timeline-node-${index}`} />
-                      {!isLast && (
-                        <span
-                          className="absolute left-1/2 top-[54.43px] z-0 h-[34px] w-[2px] -translate-x-1/2"
-                          aria-hidden
-                        >
-                          <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
-                            <line
-                              x1="1"
-                              y1="0"
-                              x2="1"
-                              y2="34"
-                              stroke="#707374"
-                              strokeWidth="2"
-                              strokeDasharray="3 3"
-                            />
-                          </svg>
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex min-w-0 flex-1 items-start justify-between gap-4 pt-[14px]">
-                      <div className="min-w-0">
-                        <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-white">
-                          {stage.title}
-                        </p>
-                        <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-[#868686]">
-                          {stage.subtitle}
-                        </p>
-                      </div>
-                      <p className="brand-gradient-text shrink-0 pt-0.5 text-right font-outfit text-[16px] font-medium leading-5 tracking-normal">
-                        {stage.salary}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,639fr)_minmax(0,680fr)]">
+            <div className="flex w-full min-w-0 flex-col gap-5">
+              <div className="relative flex h-[791px] w-full animate-fade-up flex-col overflow-visible rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <section className="min-h-[310px]">
+                  <ProfileFitRing pct={path.matchScorePct} />
+                  <div className="absolute left-[200px] top-[35px] z-10 grid h-[116px] w-[361px] max-w-[calc(100%-220px)] grid-cols-2 gap-x-6 gap-y-3">
+                    <div>
+                      <p className="font-outfit text-[14px] text-dash-text-role">Salary</p>
+                      <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
+                        Typ {path.salaryLpa}
                       </p>
                     </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
+                    <div>
+                      <p className="font-outfit text-[14px] text-dash-text-role">Timeline</p>
+                      <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
+                        {path.timelineLabel}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-outfit text-[14px] text-dash-text-role">Difficulty</p>
+                      <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">
+                        {EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}
+                      </p>
+                    </div>
+                    <div className="mock-ribbon">
+                      <p className="font-outfit text-[14px] text-dash-text-role">Stages</p>
+                      <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">3</p>
+                    </div>
+                  </div>
+                  {path.whyThisPath && (
+                    <div className="absolute left-[37px] top-[199px] z-10 flex h-[57px] w-[475px] max-w-[calc(100%-74px)] flex-col justify-between rounded-[6px]">
+                      <p className="font-outfit text-[14px] text-dash-text-role">The reason this fits you</p>
+                      <div className="flex flex-wrap gap-2">
+                        <ReasonTag label={path.whyThisPath} />
+                      </div>
+                    </div>
+                  )}
 
-            {/* Decision point */}
-            <section className="relative flex h-[267px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[35px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="flex h-5 w-[369px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                  Decision Point  (Stage 2)
+                  <div className="absolute left-[37px] top-[178px] z-10 h-0 w-[602px] max-w-[calc(100%-74px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
+                  <div className="absolute left-[37px] top-[288px] z-10 h-0 w-[602px] max-w-[calc(100%-74px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
+                </section>
+
+                <div className="mock-ribbon absolute left-[35px] top-[330px] z-10 w-[602px] max-w-[calc(100%-74px)]">
+                  <h2 className="flex h-5 w-[395px] max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                    Career Outlook &amp; Earning Value Unlocked
+                  </h2>
+                  <p className="flex h-5 w-[382px] max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                    Illustrative — a typical progression for this direction
+                  </p>
+                  <ol className="mt-[50px] flex h-[355px] w-[557px] max-w-full flex-col justify-between">
+                    {STAGES.map((stage, index) => {
+                      const isLast = index === STAGES.length - 1;
+                      return (
+                        <li key={stage.title} className="relative flex min-h-0 flex-1 items-start gap-[14px]">
+                          <div className="relative flex h-full w-[54.43px] shrink-0 flex-col items-center">
+                            <TimelineNode id={`timeline-node-${index}`} />
+                            {!isLast && (
+                              <span className="absolute left-1/2 top-[54.43px] z-0 h-[34px] w-[2px] -translate-x-1/2" aria-hidden>
+                                <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
+                                  <line x1="1" y1="0" x2="1" y2="34" stroke="#707374" strokeWidth="2" strokeDasharray="3 3" />
+                                </svg>
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex min-w-0 flex-1 items-start justify-between gap-4 pt-[14px]">
+                            <div className="min-w-0">
+                              <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-white">
+                                {stage.title}
+                              </p>
+                              <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-[#868686]">
+                                {stage.subtitle}
+                              </p>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              </div>
+
+              <section className="mock-ribbon relative flex h-[267px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[35px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="flex h-5 w-[369px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                    Decision Point (Stage 2)
+                  </h2>
+                  <span
+                    className="inline-flex h-9 w-[125px] shrink-0 items-center justify-center rounded-full border border-transparent"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(var(--color-dash-insight-badge-bg), var(--color-dash-insight-badge-bg)), linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%)',
+                      backgroundOrigin: 'border-box',
+                      backgroundClip: 'padding-box, border-box',
+                    }}
+                  >
+                    <span className="flex h-[34px] w-[99px] items-center justify-center text-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-purple">
+                      Coming Later
+                    </span>
+                  </span>
+                </div>
+                <div className="relative mt-[18px] flex min-h-[64px] items-center gap-4 pl-[87px]">
+                  <span className="absolute left-0 top-0 flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-dash-tag-purple-bg" aria-hidden>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/alt-route.png" alt="" width={32} height={32} className="h-8 w-8 object-contain" />
+                  </span>
+                  <p className="flex h-[53px] w-[432px] max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                    In Stage 2, you will be choosing your direction based on your strengths &amp; interests
+                  </p>
+                </div>
+
+                <div className="mt-4 h-0 w-[602px] max-w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+
+                <p className="mt-3 flex h-[53px] w-[573px] max-w-full items-center font-outfit text-[14px] font-normal leading-[25px] tracking-normal text-dash-text-role">
+                  You can become a Technical Expert (Stay IC) or move into people leadership (Engineering Manager). We will help you decide when the time is right.
+                </p>
+              </section>
+            </div>
+
+            <div className="flex min-w-0 w-full flex-col gap-6">
+              <section className="mock-ribbon relative flex h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                  Commitment Required
                 </h2>
-                <span
-                  className="inline-flex h-9 w-[125px] shrink-0 items-center justify-center rounded-full border border-transparent"
+                <div className="mt-4 grid min-h-0 grid-cols-1 gap-[19.5px] sm:grid-cols-2">
+                  {COMMITMENTS.map((item) => (
+                    <div
+                      key={item.label}
+                      className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-[#202732] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
+                    >
+                      <p className="absolute left-[19px] top-[26px] flex h-4 w-[222.22px] max-w-[calc(100%-38px)] items-center font-outfit text-[24px] font-medium leading-[14.31px] tracking-normal text-brand-green">
+                        {item.value}
+                      </p>
+                      <p className="absolute left-[20.71px] top-[57px] flex h-4 w-[242.23px] max-w-[calc(100%-40px)] items-center font-outfit text-[16px] font-medium leading-[14.31px] tracking-normal text-auth-text">
+                        {item.label}
+                      </p>
+                      <p className="absolute left-[21.02px] top-[79px] flex h-[22px] w-[260.52px] max-w-[calc(100%-42px)] items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-[#717171]">
+                        {item.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-auto mb-6 flex h-[62px] w-[608.11px] max-w-full items-center gap-2 rounded-[15px] bg-[#212327] px-4">
+                  <svg viewBox="0 0 24 24" fill="none" className="h-[28.71px] w-[28.71px] shrink-0" aria-hidden>
+                    <defs>
+                      <linearGradient id="rise-icon-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#0B9BC1" />
+                        <stop offset="100%" stopColor="#16F3A2" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M3.5 17.5l5.5-5.5 3.5 3.5L20 8" stroke="url(#rise-icon-grad)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M14.5 8H20v5.5" stroke="url(#rise-icon-grad)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <div className="flex min-w-0 flex-col justify-center">
+                    <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-auth-text">
+                      Consistent small steps compound into big outcomes
+                    </p>
+                    <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-[#848484]">
+                      Stay consistent and this path is very achievable
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              <section className="mock-ribbon relative flex h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                  Skills you will build
+                </h2>
+                <div className="mt-[18px] flex flex-wrap gap-2">
+                  {SKILLS.map((skill) => (
+                    <SkillTag key={skill} label={skill} />
+                  ))}
+                </div>
+              </section>
+
+              <section className="mock-ribbon relative flex h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                  Things to know
+                </h2>
+                <ul className="mt-4 space-y-3">
+                  {THINGS_TO_KNOW.map((item) => (
+                    <li key={item} className="flex gap-2.5 font-outfit text-[14px] leading-relaxed text-dash-text-dim">
+                      <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-[#848484]" aria-hidden />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+
+                <div
+                  className="absolute left-[37px] top-[229px] flex h-[72px] w-[607px] max-w-[calc(100%-74px)] flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
                   style={{
                     backgroundImage:
-                      'linear-gradient(var(--color-dash-insight-badge-bg), var(--color-dash-insight-badge-bg)), linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%)',
+                      'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
                     backgroundOrigin: 'border-box',
                     backgroundClip: 'padding-box, border-box',
                   }}
                 >
-                  <span className="flex h-[34px] w-[99px] items-center justify-center text-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-purple">
-                    Coming Later
-                  </span>
-                </span>
-              </div>
-              <div className="relative mt-[18px] flex min-h-[64px] items-center gap-4 pl-[87px]">
-                <span
-                  className="absolute left-0 top-0 flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-dash-tag-purple-bg"
-                  aria-hidden
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/alt-route.png"
-                    alt=""
-                    width={32}
-                    height={32}
-                    className="h-8 w-8 object-contain"
-                  />
-                </span>
-                <p className="flex h-[53px] w-[432px] max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-                  In Stage 2, you will be choosing your direction based on your strengths &amp; interests
-                </p>
-              </div>
-
-              <div
-                className="mt-4 h-0 w-[602px] max-w-full border-t-[0.67px] border-dash-card-divider"
-                aria-hidden
-              />
-
-              <p className="mt-3 flex h-[53px] w-[573px] max-w-full items-center font-outfit text-[14px] font-normal leading-[25px] tracking-normal text-dash-text-role">
-                You can become a Technical Expert  (Stay IC) or move into people leadership (Engineering Manager). We will help you decide when the time is right.
-              </p>
-            </section>
-          </div>
-
-          {/* Right column */}
-          <div className="flex min-w-0 w-full flex-col gap-6">
-            {/* Commitment */}
-            <section className="relative flex h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                Commitment Required
-              </h2>
-              <div className="mt-4 grid min-h-0 grid-cols-1 gap-[19.5px] sm:grid-cols-2">
-                {COMMITMENTS.map((item) => (
-                  <div
-                    key={item.label}
-                    className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-[#202732] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
-                  >
-                    <p className="absolute left-[19px] top-[26px] flex h-4 w-[222.22px] max-w-[calc(100%-38px)] items-center font-outfit text-[24px] font-medium leading-[14.31px] tracking-normal text-brand-green">
-                      {item.value}
-                    </p>
-                    <p className="absolute left-[20.71px] top-[57px] flex h-4 w-[242.23px] max-w-[calc(100%-40px)] items-center font-outfit text-[16px] font-medium leading-[14.31px] tracking-normal text-auth-text">
-                      {item.label}
-                    </p>
-                    <p className="absolute left-[21.02px] top-[79px] flex h-[22px] w-[260.52px] max-w-[calc(100%-42px)] items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-[#717171]">
-                      {item.detail}
-                    </p>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-auto mb-6 flex h-[62px] w-[608.11px] max-w-full items-center gap-2 rounded-[15px] bg-[#212327] px-4">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="h-[28.71px] w-[28.71px] shrink-0"
-                  aria-hidden
-                >
-                  <defs>
-                    <linearGradient id="rise-icon-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#0B9BC1" />
-                      <stop offset="100%" stopColor="#16F3A2" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M3.5 17.5l5.5-5.5 3.5 3.5L20 8"
-                    stroke="url(#rise-icon-grad)"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M14.5 8H20v5.5"
-                    stroke="url(#rise-icon-grad)"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <div className="flex min-w-0 flex-col justify-center">
-                  <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-auth-text">
-                    Consistent small steps compound into big outcomes
+                  <p className="flex h-[33px] w-[106px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
+                    AI Impact: Low
                   </p>
-                  <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-[#848484]">
-                    Stay consistent and this path is very achievable
+                  <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                    This is role resilient. AI tools to adopt are listed inside.
                   </p>
                 </div>
-              </div>
-            </section>
+              </section>
+            </div>
+          </div>
 
-            {/* Skills */}
-            <section className="relative flex h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                Skills you will build
-              </h2>
-              <div className="mt-[18px] flex flex-wrap gap-2">
-                {SKILLS.map((skill) => (
-                  <SkillTag
-                    key={skill}
-                    label={skill}
-                    width={skill === 'Advance System Design' ? 148 : undefined}
-                  />
-                ))}
-              </div>
-            </section>
-
-            {/* Things to know */}
-            <section className="relative flex h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                Things to know
-              </h2>
-              <ul className="mt-4 space-y-3">
-                {THINGS_TO_KNOW.map((item) => (
-                  <li key={item} className="flex gap-2.5 font-outfit text-[14px] leading-relaxed text-dash-text-dim">
-                    <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-[#848484]" aria-hidden />
-                    {item}
+          <section className="relative isolate mt-6 flex h-[399px] w-full animate-fade-up flex-col overflow-hidden rounded-[40px] bg-dash-card-bg px-6 py-8 lg:px-8">
+            <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[40px]" aria-hidden>
+              <PerspectiveGrid className="absolute inset-0 h-full w-full scale-110" />
+              <div className="absolute left-1/2 top-[92px] h-[215px] w-[215px] -translate-x-1/2 rounded-full bg-[#0D3D49] opacity-100 blur-[100px]" />
+            </div>
+            <h2 className="relative z-10 text-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
+              What Happens Next
+            </h2>
+            <div className="relative z-10 mx-auto mt-14 w-full max-w-[1222px]">
+              <ol className="relative z-10 flex h-[179px] w-full justify-between">
+                {NEXT_STEPS.map((step, index) => (
+                  <li key={step.title} className="relative flex h-[179px] w-[190px] max-w-[18%] flex-col items-center text-center sm:max-w-none">
+                    {index < NEXT_STEPS.length - 1 && (
+                      <span className="pointer-events-none absolute left-[calc(50%+38px)] top-[37px] z-0 hidden h-[2px] w-[171px] lg:block" aria-hidden>
+                        <svg width="171" height="2" viewBox="0 0 171 2" fill="none" className="block">
+                          <line x1="0" y1="1" x2="171" y2="1" stroke="#707374" strokeWidth="2" strokeDasharray="3 3" />
+                        </svg>
+                      </span>
+                    )}
+                    <span className="relative z-10 flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]">
+                      <NextStepIcon icon={step.icon} />
+                    </span>
+                    <p className="mt-3 font-outfit text-[14px] font-medium text-white">{step.title}</p>
+                    <p className="mt-1 w-[190px] max-w-full text-center font-outfit text-[16px] font-light leading-5 tracking-normal text-[#B8B5B5]">
+                      {step.subtitle}
+                    </p>
                   </li>
                 ))}
-              </ul>
-
-              <div
-                className="absolute left-[37px] top-[229px] flex h-[72px] w-[607px] max-w-[calc(100%-74px)] flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
-                  backgroundOrigin: 'border-box',
-                  backgroundClip: 'padding-box, border-box',
-                }}
-              >
-                <p className="flex h-[33px] w-[106px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
-                  AI Impact: Low
-                </p>
-                <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-                  This is role resilient. AI tools to adopt are listed inside.
-                </p>
-              </div>
-            </section>
-          </div>
-        </div>
-
-        {/* What happens next */}
-        <section className="relative isolate mt-6 flex h-[399px] w-full animate-fade-up flex-col overflow-hidden rounded-[40px] bg-dash-card-bg px-6 py-8 lg:px-8">
-          {/* Background + border fitted inside the 399-tall box */}
-          <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[40px]" aria-hidden>
-            <PerspectiveGrid className="absolute inset-0 h-full w-full scale-110" />
-            {/* Figma glow — 215×215 @ 612×1396, #0D3D49 */}
-            <div className="absolute left-1/2 top-[92px] h-[215px] w-[215px] -translate-x-1/2 rounded-full bg-[#0D3D49] opacity-100 blur-[100px]" />
-          </div>
-          <h2 className="relative z-10 text-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
-            What Happens Next
-          </h2>
-          <div className="relative z-10 mx-auto mt-14 w-full max-w-[1222px]">
-            <ol className="relative z-10 flex h-[179px] w-full justify-between">
-              {NEXT_STEPS.map((step, index) => (
-                <li
-                  key={step.title}
-                  className="relative flex h-[179px] w-[190px] max-w-[18%] flex-col items-center text-center sm:max-w-none"
-                >
-                  {index < NEXT_STEPS.length - 1 && (
-                    <span
-                      className="pointer-events-none absolute left-[calc(50%+38px)] top-[37px] z-0 hidden h-[2px] w-[171px] lg:block"
-                      aria-hidden
-                    >
-                      <svg width="171" height="2" viewBox="0 0 171 2" fill="none" className="block">
-                        <line
-                          x1="0"
-                          y1="1"
-                          x2="171"
-                          y2="1"
-                          stroke="#707374"
-                          strokeWidth="2"
-                          strokeDasharray="3 3"
-                        />
-                      </svg>
-                    </span>
-                  )}
-                  <span className="relative z-10 flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]">
-                    <NextStepIcon icon={step.icon} />
-                  </span>
-                  <p className="mt-3 font-outfit text-[14px] font-medium text-white">{step.title}</p>
-                  <p className="mt-1 w-[190px] max-w-full text-center font-outfit text-[16px] font-light leading-5 tracking-normal text-[#B8B5B5]">
-                    {step.subtitle}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-      </main>
+              </ol>
+            </div>
+          </section>
+        </main>
       </div>
     </div>
+  );
+}
+
+export default function TrajectoryDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center bg-dash-header-bg">
+          <p className="text-sm text-dash-text-faint">Loading trajectory…</p>
+        </div>
+      }
+    >
+      <TrajectoryDetailContent />
+    </Suspense>
   );
 }

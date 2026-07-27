@@ -10,9 +10,6 @@ import {
   type NextBaselineQuestion,
 } from '@/lib/baseline-questionnaire';
 
-/** 0 = "haven't used it" per the design doc; 1-3 come from the AI-generated ladder. */
-const NOT_USED_LEVEL = 0;
-
 type LoadState = 'loading' | 'question' | 'complete' | 'unavailable' | 'error';
 
 export default function BaselineAssessmentPage() {
@@ -61,7 +58,7 @@ export default function BaselineAssessmentPage() {
 
   useEffect(() => {
     if (loadState === 'complete') {
-      router.push('/trajectory/generating');
+      router.push('/roadmap-loading');
     }
   }, [loadState, router]);
 
@@ -100,13 +97,9 @@ export default function BaselineAssessmentPage() {
   const totalSteps = question ? Math.max(question.totalExpected, answeredCount + 1) : 0;
   const currentStep = answeredCount + 1;
 
-  const options =
-    question
-      ? [
-          { level: NOT_USED_LEVEL, statement: "I haven't used this skill" },
-          ...[...question.ladder.anchors].sort((a, b) => a.level - b.level),
-        ]
-      : [];
+  const options = question
+    ? [...question.ladder.anchors].sort((a, b) => a.level - b.level)
+    : [];
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">

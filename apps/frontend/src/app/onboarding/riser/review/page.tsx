@@ -90,7 +90,7 @@ export default function RiserReviewPage() {
         store.transitionToBothLifterPhase();
         router.push('/onboarding/lifter/step-1');
       } else {
-        window.location.href = '/trajectory/generating';
+        window.location.href = '/your-trajectory-matches';
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');

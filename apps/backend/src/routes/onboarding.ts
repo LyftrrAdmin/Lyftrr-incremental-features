@@ -315,7 +315,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         event: 'onboarding.complete',
         path: 'riser',
       });
-      res.json({ success: true, redirectTo: '/trajectory/generating' });
+      res.json({ success: true, redirectTo: '/your-trajectory-matches' });
     } else if (path === 'lifter') {
       if (
         !lifterData?.service_offerings ||
