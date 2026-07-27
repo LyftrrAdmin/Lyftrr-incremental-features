@@ -9,6 +9,58 @@
 
 Dev currently runs on a single VPS via docker-compose (Caddy + Cloudflare, deployed over SSH from GitHub Actions on `develop`). GCP is already the provider for Cloud SQL (dev), Vertex AI, and GCS. Production moves fully to GCP: the three existing Docker images (Next.js frontend, Express backend, FastAPI AI service) deploy to Cloud Run, with managed Postgres/Redis and a hardened network/secrets posture. The `develop` → VPS pipeline is unchanged and remains the staging environment.
 
+## Architecture overview
+
+```mermaid
+flowchart TB
+    subgraph PUBLIC["Public entry"]
+        U[Users] --> CF[Cloudflare DNS → Global HTTPS LB<br/>Google-managed certs, stable IP]
+        WH[Webhooks: Clerk · Razorpay/X · 100ms] --> CF
+    end
+
+    subgraph CR["Cloud Run — asia-south1"]
+        FE[lyftrr-frontend<br/>Next.js · public]
+        API[lyftrr-api<br/>Express · public · SSE · webhooks]
+        WRK[lyftrr-worker<br/>BullMQ · internal · always-on]
+        AI[lyftrr-ai<br/>FastAPI · internal-only]
+        CEL[lyftrr-ai-celery<br/>Celery · internal · always-on]
+        JOBS[Cloud Run Jobs<br/>migrations · nightly cleanup ← Cloud Scheduler]
+    end
+
+    CF --> FE
+    CF --> API
+    API --> AI
+
+    subgraph VPC["Private VPC (no public IPs)"]
+        SQL[(Cloud SQL<br/>Postgres 16 + pgvector)]
+        RED[(Memorystore Redis 1GB)]
+    end
+
+    subgraph GCPM["Managed GCP"]
+        VER[Vertex AI Gemini]
+        GCS[Cloud Storage uploads]
+        SM[Secret Manager · Logging]
+    end
+
+    subgraph SAAS["Third-party SaaS (outside GCP)"]
+        CLK[Clerk<br/>auth & users]
+        RZP[Razorpay + X<br/>payments · escrow · payouts]
+        HMS[100ms<br/>video sessions]
+        LIN[LinkedIn<br/>OAuth connect]
+        LF[Langfuse<br/>LLM tracing, optional]
+    end
+
+    API --> SQL & RED
+    WRK --> SQL & RED
+    AI --> SQL & RED & VER
+    CEL --> RED
+    API --> GCS & VER
+    API -.REST + signed webhooks.-> CLK & RZP & HMS & LIN
+    AI -.optional.-> LF
+```
+
+CI/CD: GitHub Actions (push to `main`) → build images → Artifact Registry → run migration jobs → deploy to Cloud Run, authenticated via Workload Identity Federation (no stored keys).
+
 ## Production service map
 
 All images in Artifact Registry `asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr/{frontend,backend,ai}`.
