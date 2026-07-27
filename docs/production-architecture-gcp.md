@@ -43,11 +43,12 @@ flowchart TB
     end
 
     subgraph SAAS["Third-party SaaS (outside GCP)"]
-        CLK[Clerk<br/>auth & users]
+        CLK[Clerk Pro<br/>auth · email/SMS OTP]
         RZP[Razorpay + X<br/>payments · escrow · payouts]
         HMS[100ms<br/>video sessions]
-        LIN[LinkedIn<br/>OAuth connect]
-        LF[Langfuse<br/>LLM tracing, optional]
+        PM[Postmark<br/>transactional email]
+        OA[OAuth apps<br/>Google · Apple · LinkedIn]
+        LF[Langfuse Core<br/>LLM tracing, enabled]
     end
 
     API --> SQL & RED
@@ -55,8 +56,8 @@ flowchart TB
     AI --> SQL & RED & VER
     CEL --> RED
     API --> GCS & VER
-    API -.REST + signed webhooks.-> CLK & RZP & HMS & LIN
-    AI -.optional.-> LF
+    API -.REST + signed webhooks.-> CLK & RZP & HMS & PM & OA
+    AI -.tracing.-> LF
 ```
 
 CI/CD: GitHub Actions (push to `main`) → build images → Artifact Registry → run migration jobs → deploy to Cloud Run, authenticated via Workload Identity Federation (no stored keys).
@@ -114,7 +115,7 @@ Workload Identity Federation (no SA keys) → Nx build/lint → docker build aff
 2. Land code changes; build/push images; run migrate jobs; seed catalogs.
 3. Deploy all services + jobs; smoke-test on `*.run.app` URLs.
 4. Stand up LB + Google-managed certs for `app.`/`api.lyftrr.ai`.
-5. Maintenance window: `pg_dump` VPS Postgres → restore into `lyftrr-prod-pg`.
+5. Clean production data start (go-live tracker DAT-04 — nothing carries over from dev): run migration jobs, then load seeds (plans, skills catalog, role taxonomy, embedded trajectory knowledge base). No dump/restore, no maintenance window.
 6. DNS cutover in Cloudflare (low TTL); `dev-*` stays on VPS.
 7. Immediately update webhook URLs: Clerk, Razorpay, RazorpayX, 100ms dashboards → `https://api.lyftrr.ai/api/webhooks/…`; LinkedIn redirect URI; Clerk allowed origins.
 8. Watch webhooks/SSE 48h; keep VPS as DNS-revert rollback for a week, then decommission its production role.
@@ -147,11 +148,15 @@ Upgrading later to HA Postgres + a second Redis instance adds roughly $250–450
 
 | Vendor | Launch | Growth | Notes |
 |---|---|---|---|
-| Clerk | $0 (free ≤10K MAU) | ~$25 + per-MAU beyond 10K | Production instance on free tier initially |
-| 100ms | low $10s | ~$100–400 | Per participant-minute |
+| Clerk Pro | ~$20–25/mo | + per-MAU beyond 10K; SMS OTP ~$0.10/SMS | SMS OTP pending client confirmation |
+| 100ms | low $10s | ~$100–400 | Per participant-minute; transcription $0.004/min + AI summary $0.0035/min extra (not in original scope) |
 | Razorpay | ~2% of payment volume | same | Cost of revenue, not infra |
 | RazorpayX | small per-payout fee | same | — |
-| Langfuse (optional) | $0 free tier | ~$59+ | Currently disabled; enable decision pending |
+| Postmark | ~$15/mo | scales with volume | Transactional email, 10K/mo tier; SPF/DKIM configured |
+| Cloudflare Pro | $20/mo | same | Custom WAF rules for production |
+| Langfuse Core | ~$29/mo | usage-tiered | Enabled for prod AI tracing |
+
+Fixed third-party baseline ≈ $85–95/mo (Clerk Pro, Postmark, Cloudflare Pro, Langfuse Core) on top of GCP totals, plus usage-based video/payment/SMS fees.
 
 **Budgeting one-liner:** GCP infra starts at ≈$250–300/mo at launch (~$220 fixed), growing to ≈$500/mo around 5K MAU — AI model usage is the main variable. Third-party adds usage-based costs on top, dominated by the ~2% payment-processing fee.
 
