@@ -121,13 +121,13 @@ export default function BaselineAssessmentPage() {
           aria-hidden
         />
         <div
-          className="pointer-events-none absolute left-[-65px] top-[565px] z-0 h-[511px] w-[511px] rounded-full bg-[#33434A] opacity-100 blur-[160px]"
+          className="pointer-events-none absolute left-[-65px] top-[565px] z-0 h-[511px] w-[511px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]"
           aria-hidden
         />
 
-        <section className="absolute left-[340px] top-[178px] z-10 flex min-h-[500px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-[#12171E]">
+        <section className="absolute left-[340px] top-[178px] z-10 flex min-h-[500px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-dash-panel-bg">
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-full rounded-t-[30px] border border-b-0 border-[#5B5B5B]"
+            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-full rounded-t-[30px] border border-b-0 border-dash-panel-border"
             aria-hidden
           />
           <div className="relative z-10 flex w-[681px] max-w-[calc(100%-80px)] flex-col gap-10 px-[40px] py-[40px]">
@@ -152,18 +152,18 @@ export default function BaselineAssessmentPage() {
             )}
 
             {loadState === 'loading' && (
-              <p className="py-16 text-center text-sm text-[#93A9A2]">Loading your next question…</p>
+              <p className="py-16 text-center text-sm text-dash-select-placeholder">Loading your next question…</p>
             )}
 
             {loadState === 'unavailable' && (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
-                <p className="text-sm text-[#93A9A2]">
+                <p className="text-sm text-dash-select-placeholder">
                   We couldn&apos;t generate your next question right now.
                 </p>
                 <button
                   type="button"
                   onClick={() => void loadNext()}
-                  className="rounded-[10px] bg-[#064655] px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                  className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   Try again
                 </button>
@@ -172,11 +172,11 @@ export default function BaselineAssessmentPage() {
 
             {loadState === 'error' && (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
-                <p className="text-sm text-[#93A9A2]">Something went wrong loading your assessment.</p>
+                <p className="text-sm text-dash-select-placeholder">Something went wrong loading your assessment.</p>
                 <button
                   type="button"
                   onClick={() => void loadNext()}
-                  className="rounded-[10px] bg-[#064655] px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                  className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
                 >
                   Try again
                 </button>
@@ -185,7 +185,7 @@ export default function BaselineAssessmentPage() {
 
             {loadState === 'question' && question && (
               <div className="flex flex-col gap-5">
-                <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-[#DDDDDD]">
+                <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-dash-text-heading">
                   How would you rate yourself in {question.ladder.skillLabel}?
                 </h1>
 
@@ -201,7 +201,7 @@ export default function BaselineAssessmentPage() {
                         key={option.level}
                         className={`box-border w-[680px] max-w-full rounded-[20px] p-px ${
                           selected
-                            ? 'bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)]'
+                            ? 'brand-gradient-bg'
                             : 'bg-transparent'
                         }`}
                       >
@@ -210,14 +210,14 @@ export default function BaselineAssessmentPage() {
                           role="radio"
                           aria-checked={selected}
                           onClick={() => setSelectedLevel(option.level)}
-                          className="flex min-h-[65px] w-full items-center rounded-[19px] bg-[#1D232B] px-4 py-4 text-left transition-colors hover:bg-[#222830]"
+                          className="flex min-h-[65px] w-full items-center rounded-[19px] bg-dash-insight-tag-bg px-4 py-4 text-left transition-colors hover:bg-dash-card-hover-bg"
                         >
                           <span className="flex min-w-0 items-center gap-4">
                             <span
                               className={`relative flex h-5 w-5 shrink-0 rounded-[10px] ${
                                 selected
-                                  ? 'bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]'
-                                  : 'bg-[#FFFFFF1A]'
+                                  ? 'brand-gradient-bg shadow-[0px_4px_20px_0px_rgba(0,0,0,0.06)]'
+                                  : 'bg-white/10'
                               }`}
                               aria-hidden
                             >
@@ -225,7 +225,7 @@ export default function BaselineAssessmentPage() {
                                 <span className="absolute left-[3px] top-[3px] h-3.5 w-3.5 rounded-[10px] bg-white" />
                               ) : null}
                             </span>
-                            <span className="min-w-0 font-outfit text-[15px] font-medium leading-snug tracking-normal text-[#D7D7D7]">
+                            <span className="min-w-0 font-outfit text-[15px] font-medium leading-snug tracking-normal text-dash-radio-label">
                               {option.statement}
                             </span>
                           </span>
@@ -239,12 +239,12 @@ export default function BaselineAssessmentPage() {
           </div>
 
           {loadState === 'question' && (
-            <div className="relative z-10 mt-auto flex h-[91px] w-full items-center justify-center rounded-b-[30px] border-0 bg-[#181D25] shadow-none">
+            <div className="relative z-10 mt-auto flex h-[91px] w-full items-center justify-center rounded-b-[30px] border-0 bg-dash-footer-bg shadow-none">
               <button
                 type="button"
                 disabled={selectedLevel === null || submitting}
                 onClick={() => void handleNext()}
-                className="box-border inline-flex h-[50px] w-[246px] items-center justify-center gap-2.5 rounded-[10px] bg-[#064655] px-5 py-3 text-center font-outfit text-[16px] font-medium tracking-normal text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="box-border inline-flex h-[50px] w-[246px] items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-center font-outfit text-[16px] font-medium tracking-normal text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {submitting ? 'Saving…' : 'Next Skill'}
               </button>

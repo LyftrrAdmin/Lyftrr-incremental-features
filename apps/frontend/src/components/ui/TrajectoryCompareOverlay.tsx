@@ -74,7 +74,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
         >
           Compare all trajectory options
         </h2>
-        <p className="absolute left-[163px] top-[226px] z-[90] flex h-[17px] w-[556px] max-w-[calc(100%-190px)] items-center font-outfit text-[14px] font-normal leading-6 tracking-normal text-[#9A9898]">
+        <p className="absolute left-[163px] top-[226px] z-[90] flex h-[17px] w-[556px] max-w-[calc(100%-190px)] items-center font-outfit text-[14px] font-normal leading-6 tracking-normal text-dash-insight-body">
           Choose the path that aligns best with your goals, timeline and preferences
         </p>
         <p className="absolute left-[163px] top-[287px] z-[90] flex h-[34px] w-[175px] items-center font-outfit text-[16px] font-semibold leading-5 tracking-normal text-auth-text">
@@ -91,7 +91,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
           </p>
         ))}
 
-        <div className="absolute left-[163px] top-[391px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="absolute left-[163px] top-[391px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Estimated Salary at Target</span>
           {columns.map((path) => (
             <span key={path.id} className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">
@@ -99,13 +99,13 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
             </span>
           ))}
         </div>
-        <div className="mock-ribbon absolute left-[163px] top-[455px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="mock-ribbon absolute left-[163px] top-[455px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Typical Salary Growth</span>
           <span className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">107 %</span>
           <span className="flex h-[34px] w-[307px] shrink-0 items-center">118 %</span>
           <span className="flex h-[34px] min-w-0 flex-1 items-center">83 %</span>
         </div>
-        <div className="absolute left-[163px] top-[519px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="absolute left-[163px] top-[519px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Expected Timeline</span>
           {columns.map((path) => (
             <span key={path.id} className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">
@@ -113,31 +113,31 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
             </span>
           ))}
         </div>
-        <div className="mock-ribbon absolute left-[163px] top-[583px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="mock-ribbon absolute left-[163px] top-[583px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Weekly Effort</span>
           <span className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">6-8 hours a week</span>
           <span className="flex h-[34px] w-[307px] shrink-0 items-center">5-7 hours a week</span>
           <span className="flex h-[34px] min-w-0 flex-1 items-center">7-9 hours a week</span>
         </div>
-        <div className="mock-ribbon absolute left-[163px] top-[647px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="mock-ribbon absolute left-[163px] top-[647px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Success Rate</span>
           <span className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">82 %</span>
           <span className="flex h-[34px] w-[307px] shrink-0 items-center">78 %</span>
           <span className="flex h-[34px] min-w-0 flex-1 items-center">64 %</span>
         </div>
-        <div className="mock-ribbon absolute left-[163px] top-[711px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="mock-ribbon absolute left-[163px] top-[711px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Learning Investment</span>
           <span className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">Rs 5-10 K</span>
           <span className="flex h-[34px] w-[307px] shrink-0 items-center">Rs 8-15 K</span>
           <span className="flex h-[34px] min-w-0 flex-1 items-center">Rs 10-18 K</span>
         </div>
-        <div className="mock-ribbon absolute left-[163px] top-[775px] z-[90] flex h-[34px] w-[1063px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="mock-ribbon absolute left-[163px] top-[775px] z-[90] flex h-[34px] w-[1063px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Best if you</span>
           <span className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">Love deep technical work</span>
           <span className="flex h-[34px] w-[307px] shrink-0 items-center">Enjoy leading people &amp; driving team success</span>
           <span className="flex h-[34px] min-w-0 flex-1 items-center">Enjoy product thinking</span>
         </div>
-        <div className="absolute left-[163px] top-[839px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-[#DDDDDD]">
+        <div className="absolute left-[163px] top-[839px] z-[90] flex h-[34px] w-[997px] items-center font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
           <span className="flex h-[34px] w-[175px] shrink-0 items-center">Overall Fit/Match</span>
           {columns.map((path) => (
             <span key={path.id} className="ml-[30px] flex h-[34px] w-[310px] shrink-0 items-center">
@@ -161,11 +161,11 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
             </svg>
           </button>
 
-          <div className="pointer-events-none absolute bottom-0 left-[222px] top-[127px] z-0 w-[313px] bg-[#212730]" aria-hidden />
+          <div className="pointer-events-none absolute bottom-0 left-[222px] top-[127px] z-0 w-[313px] bg-dash-compare-highlight-bg" aria-hidden />
 
-          <div className="absolute left-[20px] top-[186px] z-10 h-0 w-[1136px] max-w-[calc(100%-40px)] border-t-[0.5px] border-[#555555]" aria-hidden />
-          <div className="absolute bottom-0 left-[845px] top-[140px] z-10 w-0 border-l-[0.5px] border-[#555555]" aria-hidden />
-          <div className="absolute left-[222px] top-[745px] z-10 h-0 w-[934px] max-w-[calc(100%-40px)] border-t-[0.5px] border-[#555555]" aria-hidden />
+          <div className="absolute left-[20px] top-[186px] z-10 h-0 w-[1136px] max-w-[calc(100%-40px)] border-t-[0.5px] border-dash-divider-alt" aria-hidden />
+          <div className="absolute bottom-0 left-[845px] top-[140px] z-10 w-0 border-l-[0.5px] border-dash-divider-alt" aria-hidden />
+          <div className="absolute left-[222px] top-[745px] z-10 h-0 w-[934px] max-w-[calc(100%-40px)] border-t-[0.5px] border-dash-divider-alt" aria-hidden />
 
           {columns.map((path, i) => {
             const left = [245, 555, 862][i];
@@ -176,7 +176,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
                   type="button"
                   disabled={selecting}
                   onClick={() => void handleProceed(path.id)}
-                  className="group absolute top-[773px] z-10 box-border inline-flex h-[50px] w-[268px] items-center justify-center gap-2.5 rounded-[10px] bg-[#064655] px-5 py-3 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                  className="group absolute top-[773px] z-10 box-border inline-flex h-[50px] w-[268px] items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
                   style={{ left }}
                 >
                   <span className="h-[13px] w-[198px] whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
@@ -190,7 +190,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
                 key={path.id}
                 href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
                 onClick={onClose}
-                className="group absolute top-[773px] z-10 box-border inline-flex h-[50px] w-[268px] items-center justify-center gap-2.5 rounded-[10px] bg-[#064655] px-5 py-3 transition-colors hover:bg-white"
+                className="group absolute top-[773px] z-10 box-border inline-flex h-[50px] w-[268px] items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white"
                 style={{ left }}
               >
                 <span className="h-[13px] w-[110px] whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">

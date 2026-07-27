@@ -54,16 +54,6 @@ const EFFORT_LABEL: Record<TrajectoryPathOption['effortLevel'], string> = {
   very_high: 'Very High',
 };
 
-function ReasonTag({ label }: { label: string }) {
-  return (
-    <span className="inline-flex h-[25px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3">
-      <span className="brand-gradient-text flex h-[21px] items-center justify-center whitespace-nowrap text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-        {label}
-      </span>
-    </span>
-  );
-}
-
 function SkillTag({ label, width }: { label: string; width?: number }) {
   return (
     <span
@@ -115,7 +105,7 @@ function PerspectiveGrid({ className }: { className?: string }) {
 
 function TimelineNode({ id }: { id: string }) {
   return (
-    <span className="relative z-10 flex h-[54.43px] w-[54.43px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]" aria-hidden>
+    <span className="relative z-10 flex h-[54.43px] w-[54.43px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-bg" aria-hidden>
       <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
         <defs>
           <linearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -166,10 +156,10 @@ function ProfileFitRing({ pct }: { pct: number }) {
         <circle cx={knobX} cy={knobY} r="9" fill="#FFFFFF" />
         <circle cx={knobX} cy={knobY} r="6" fill="url(#fit-ring-gradient)" />
       </svg>
-      <span className="absolute left-[28px] top-[34px] z-10 flex h-[34.88px] w-[61.86px] items-center justify-center text-center font-outfit text-[28px] font-normal leading-none tracking-[-0.04em] text-[#F2F2F2]">
+      <span className="absolute left-[28px] top-[34px] z-10 flex h-[34.88px] w-[61.86px] items-center justify-center text-center font-outfit text-[28px] font-normal leading-none tracking-[-0.04em] text-dash-fit-pct-text">
         {pct}%
       </span>
-      <span className="absolute left-[33px] top-[70px] z-10 flex h-[14px] w-[51px] items-center justify-center text-center font-outfit text-[12px] font-normal leading-[13.58px] tracking-normal text-[#868686]">
+      <span className="absolute left-[33px] top-[70px] z-10 flex h-[14px] w-[51px] items-center justify-center text-center font-outfit text-[12px] font-normal leading-[13.58px] tracking-normal text-dash-text-role">
         Profile Fit
       </span>
     </div>
@@ -341,9 +331,9 @@ function TrajectoryDetailContent() {
       <DashboardTopBar />
 
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
-        <div className="absolute left-[933px] top-[910px] h-[765px] w-[765px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
-        <div className="absolute left-[-65px] top-[571px] h-[553px] w-[553px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
-        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
+        <div className="absolute left-[933px] top-[910px] h-[765px] w-[765px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
+        <div className="absolute left-[-65px] top-[571px] h-[553px] w-[553px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
       </div>
 
       <TrajectoryCompareOverlay open={compareOpen} onClose={() => setCompareOpen(false)} paths={allPaths} />
@@ -429,11 +419,11 @@ function TrajectoryDetailContent() {
                     </div>
                   </div>
                   {path.whyThisPath && (
-                    <div className="absolute left-[37px] top-[199px] z-10 flex h-[57px] w-[475px] max-w-[calc(100%-74px)] flex-col justify-between rounded-[6px]">
+                    <div className="absolute left-[37px] top-[199px] z-10 flex w-[475px] max-w-[calc(100%-74px)] flex-col gap-1 rounded-[6px]">
                       <p className="font-outfit text-[14px] text-dash-text-role">The reason this fits you</p>
-                      <div className="flex flex-wrap gap-2">
-                        <ReasonTag label={path.whyThisPath} />
-                      </div>
+                      <p className="brand-gradient-text font-outfit text-[13px] font-normal leading-5">
+                        {path.whyThisPath}
+                      </p>
                     </div>
                   )}
 
@@ -468,7 +458,7 @@ function TrajectoryDetailContent() {
                               <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-white">
                                 {stage.title}
                               </p>
-                              <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-[#868686]">
+                              <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
                                 {stage.subtitle}
                               </p>
                             </div>
@@ -526,7 +516,7 @@ function TrajectoryDetailContent() {
                   {COMMITMENTS.map((item) => (
                     <div
                       key={item.label}
-                      className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-[#202732] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
+                      className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
                     >
                       <p className="absolute left-[19px] top-[26px] flex h-4 w-[222.22px] max-w-[calc(100%-38px)] items-center font-outfit text-[24px] font-medium leading-[14.31px] tracking-normal text-brand-green">
                         {item.value}
@@ -534,13 +524,13 @@ function TrajectoryDetailContent() {
                       <p className="absolute left-[20.71px] top-[57px] flex h-4 w-[242.23px] max-w-[calc(100%-40px)] items-center font-outfit text-[16px] font-medium leading-[14.31px] tracking-normal text-auth-text">
                         {item.label}
                       </p>
-                      <p className="absolute left-[21.02px] top-[79px] flex h-[22px] w-[260.52px] max-w-[calc(100%-42px)] items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-[#717171]">
+                      <p className="absolute left-[21.02px] top-[79px] flex h-[22px] w-[260.52px] max-w-[calc(100%-42px)] items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
                         {item.detail}
                       </p>
                     </div>
                   ))}
                 </div>
-                <div className="mt-auto mb-6 flex h-[62px] w-[608.11px] max-w-full items-center gap-2 rounded-[15px] bg-[#212327] px-4">
+                <div className="mt-auto mb-6 flex h-[62px] w-[608.11px] max-w-full items-center gap-2 rounded-[15px] bg-dash-ai-badge-alt-bg px-4">
                   <svg viewBox="0 0 24 24" fill="none" className="h-[28.71px] w-[28.71px] shrink-0" aria-hidden>
                     <defs>
                       <linearGradient id="rise-icon-grad" x1="0%" y1="100%" x2="100%" y2="0%">
@@ -555,7 +545,7 @@ function TrajectoryDetailContent() {
                     <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-auth-text">
                       Consistent small steps compound into big outcomes
                     </p>
-                    <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-[#848484]">
+                    <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-dash-text-muted-alt">
                       Stay consistent and this path is very achievable
                     </p>
                   </div>
@@ -580,7 +570,7 @@ function TrajectoryDetailContent() {
                 <ul className="mt-4 space-y-3">
                   {THINGS_TO_KNOW.map((item) => (
                     <li key={item} className="flex gap-2.5 font-outfit text-[14px] leading-relaxed text-dash-text-dim">
-                      <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-[#848484]" aria-hidden />
+                      <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-dash-text-muted-alt" aria-hidden />
                       {item}
                     </li>
                   ))}
@@ -609,7 +599,7 @@ function TrajectoryDetailContent() {
           <section className="relative isolate mt-6 flex h-[399px] w-full animate-fade-up flex-col overflow-hidden rounded-[40px] bg-dash-card-bg px-6 py-8 lg:px-8">
             <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[40px]" aria-hidden>
               <PerspectiveGrid className="absolute inset-0 h-full w-full scale-110" />
-              <div className="absolute left-1/2 top-[92px] h-[215px] w-[215px] -translate-x-1/2 rounded-full bg-[#0D3D49] opacity-100 blur-[100px]" />
+              <div className="absolute left-1/2 top-[92px] h-[215px] w-[215px] -translate-x-1/2 rounded-full bg-dash-match-badge-bg opacity-100 blur-[100px]" />
             </div>
             <h2 className="relative z-10 text-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
               What Happens Next
@@ -625,11 +615,11 @@ function TrajectoryDetailContent() {
                         </svg>
                       </span>
                     )}
-                    <span className="relative z-10 flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-[#1D3237]">
+                    <span className="relative z-10 flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-bg">
                       <NextStepIcon icon={step.icon} />
                     </span>
                     <p className="mt-3 font-outfit text-[14px] font-medium text-white">{step.title}</p>
-                    <p className="mt-1 w-[190px] max-w-full text-center font-outfit text-[16px] font-light leading-5 tracking-normal text-[#B8B5B5]">
+                    <p className="mt-1 w-[190px] max-w-full text-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
                       {step.subtitle}
                     </p>
                   </li>

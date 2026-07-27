@@ -44,16 +44,6 @@ function SourceBadgePill({ source }: { source: SourceBadge }) {
   );
 }
 
-function ReasonTag({ label }: { label: string }) {
-  return (
-    <span className="inline-flex h-[25px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-[11px]">
-      <span className="brand-gradient-text flex h-[21px] items-center justify-center whitespace-nowrap text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-        {label}
-      </span>
-    </span>
-  );
-}
-
 function StatCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
@@ -73,19 +63,19 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
   return (
     <article
-      className="relative flex h-[624px] w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[26px] pb-5 pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]"
+      className="relative flex h-full w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[26px] pb-[47px] pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]"
       style={{ animationDelay: `${index * 90}ms` }}
     >
-      <div className="relative h-[26px]">
-        <span className="absolute left-0 top-0 flex h-[26px] w-[149px] items-center font-outfit text-[16px] font-light leading-[26.97px] tracking-normal text-brand-green">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="font-outfit text-[16px] font-light leading-[26.97px] tracking-normal text-brand-green">
           {optionLabel}
         </span>
-        <span className="absolute left-[71px] top-0 inline-flex h-[26px] w-[102px] items-center justify-center rounded-[8.09px] border-[1.35px] border-dash-match-badge-bg bg-dash-match-badge-bg">
-          <span className="flex h-[17px] w-[89px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-[#C3C1C1]">
+        <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
+          <span className="text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-match-pct-text">
             {path.matchScorePct}% Profile Fit
           </span>
         </span>
-        <div className="absolute right-0 top-0">
+        <div className="ml-auto shrink-0">
           <SourceBadgePill source={source} />
         </div>
       </div>
@@ -110,13 +100,13 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
           <p className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
             The reason this fits you
           </p>
-          <div className="mt-[12px] flex flex-wrap gap-2">
-            <ReasonTag label={path.whyThisPath} />
-          </div>
+          <p className="brand-gradient-text mt-[12px] font-outfit text-[13px] font-normal leading-5 tracking-normal">
+            {path.whyThisPath}
+          </p>
         </div>
       )}
 
-      <div className="mt-auto flex flex-col gap-3">
+      <div className="mt-auto flex flex-col gap-[31px]">
         <div
           className="mock-ribbon flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
           style={{
@@ -156,8 +146,8 @@ export default function YourTrajectoryMatchesPage() {
 
       {/* Ambient shades — Figma */}
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
-        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
-        <div className="absolute left-[-65px] top-[726px] h-[553px] w-[553px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
+        <div className="absolute left-[-65px] top-[726px] h-[553px] w-[553px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
       </div>
 
       <div className="relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
