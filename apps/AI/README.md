@@ -37,6 +37,7 @@ Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service
 | `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
 | `POST` | `/internal/trajectory/generate-paths` | `GeneratePathsResponse` (`paths` + `realityCheck`) |
+| `POST` | `/internal/trajectory/summary` | `TrajectorySummaryResponse` (pre-select summary sections) |
 | `POST` | `/internal/trajectory/generate-milestones` | ad hoc `{ stages, detailsCache }` |
 | `POST` | `/internal/trajectory/enrich-derivations` | ad hoc `{ stages, detailsCache }` with milestone derivations |
 | `POST` | `/internal/trajectory/refine` | ad hoc `{ stages, detailsCache }` (same as generate-milestones) |
@@ -456,6 +457,7 @@ Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `POST` | `/internal/trajectory/generate-paths` | 3–4 path cards + Gap 4/13 `realityCheck` |
+| `POST` | `/internal/trajectory/summary` | Pre-select summary (outlook, commitment, skills, things to know) |
 | `POST` | `/internal/trajectory/generate-milestones` | Full roadmap from catalog id |
 | `POST` | `/internal/trajectory/refine` | In-place roadmap adjustment |
 | `POST` | `/internal/trajectory/curate-focus` | Exactly 3 ranked focus actions only |
@@ -740,6 +742,54 @@ curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
       "target_timeline": "2 years"
     }
   }' | jq '{paths: [.paths[].pathName], realityCheck}'
+```
+
+---
+
+## `POST /internal/trajectory/summary`
+
+Project the **pre-select Trajectory Summary** sections from a catalog document (no LLM). Use with `catalogTrajectoryId` from a path card **before** “Proceed” — separate from Gap 4 `realityCheck`.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `catalogTrajectoryId` | string | yes | Catalog primary key |
+| `profile` | object | no | Optional `ProfileSnapshot` (current role label override) |
+
+**200 — `TrajectorySummaryResponse`**
+
+| Top-level field | UI section | Catalog sources |
+|-----------------|------------|-----------------|
+| `header` | Title / meta strip | `title`, `subtitle`, `transition_type`, `difficulty`, duration months, provenance |
+| `careerOutlook` | Career Outlook & Earning Value | `start_role` + `stages[]` salary / duration / milestones |
+| `commitment` | Commitment Required | duration months + skill `time_investment_hours` heuristics (no invented cohort %) |
+| `skillsYouWillBuild` | Skills you will build | `stages[].skills_to_acquire` (fallback target `key_skills`) |
+| `thingsToKnow` | Things to know + AI Impact | `not_right_for`, `success_factors`, `future_proofing.ai_impact_on_trajectory` |
+| `decisionPoints` | Decision Point card | `branching.decision_points` |
+
+**Commitment heuristics**
+
+| Field | Rule |
+|-------|------|
+| `learningInvestmentLabel` | Paid skill hours when flagged; else total hours → bands `2-5K` / `5-10K` / `10-20K` (`learningInvestmentSource`: `catalog` \| `heuristic`) |
+| `weeklyEffortLabel` | `total_hours / (mid_months × 4.3)` → `4-6` / `6-8` / `8-12` / `10-15` hrs a week |
+| `successRateLabel` | Qualitative from `typical_timeline_deviation` — **never** a fake numeric success % |
+
+**404** — `{"detail":"Catalog trajectory not found"}`.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/summary" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5
+    }
+  }' | jq '{header, commitment, skillsYouWillBuild: .skillsYouWillBuild[:3], thingsToKnow}'
 ```
 
 ---

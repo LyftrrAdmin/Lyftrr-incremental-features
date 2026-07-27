@@ -131,6 +131,114 @@ class GeneratePathsResponse(BaseModel):
     reality_check: RealityCheckResponse = Field(..., alias="realityCheck")
 
 
+class TrajectorySummaryRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    catalog_trajectory_id: str = Field(..., alias="catalogTrajectoryId")
+    profile: Optional[ProfileSnapshot] = None
+
+
+class TrajectorySummaryHeader(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    title: str
+    subtitle: str = ""
+    transition_type: str = Field(default="", alias="transitionType")
+    track_label: str = Field(default="", alias="trackLabel")
+    stage_count: int = Field(default=0, alias="stageCount", ge=0)
+    typical_timeline_label: str = Field(..., alias="typicalTimelineLabel")
+    difficulty: str = ""
+    provenance: str = "curated"
+
+
+class CareerOutlookNode(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: Literal["current", "stage"]
+    label: str
+    role_title: str = Field(..., alias="roleTitle")
+    timeline_label: Optional[str] = Field(default=None, alias="timelineLabel")
+    milestone_count: Optional[int] = Field(default=None, alias="milestoneCount")
+    salary_lpa_label: Optional[str] = Field(default=None, alias="salaryLpaLabel")
+
+
+class CareerOutlookSection(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    caption: str
+    nodes: List[CareerOutlookNode] = Field(default_factory=list)
+
+
+class CommitmentSection(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    learning_investment_label: str = Field(..., alias="learningInvestmentLabel")
+    learning_investment_caption: str = Field(
+        ...,
+        alias="learningInvestmentCaption",
+    )
+    learning_investment_source: str = Field(
+        default="heuristic",
+        alias="learningInvestmentSource",
+    )
+    average_timeline_label: str = Field(..., alias="averageTimelineLabel")
+    average_timeline_caption: str = Field(..., alias="averageTimelineCaption")
+    weekly_effort_label: str = Field(..., alias="weeklyEffortLabel")
+    weekly_effort_caption: str = Field(..., alias="weeklyEffortCaption")
+    weekly_effort_source: str = Field(default="heuristic", alias="weeklyEffortSource")
+    success_rate_label: str = Field(..., alias="successRateLabel")
+    success_rate_caption: str = Field(..., alias="successRateCaption")
+    footer_note: str = Field(..., alias="footerNote")
+
+
+class SkillYouWillBuild(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str
+    category: str = ""
+
+
+class AiImpactBlock(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    level: str
+    summary: str
+    detail: str = ""
+
+
+class ThingsToKnowSection(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    bullets: List[str] = Field(default_factory=list)
+    ai_impact: AiImpactBlock = Field(..., alias="aiImpact")
+
+
+class DecisionPointSummary(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    after_stage: int = Field(..., alias="afterStage", ge=1)
+    badge: str = "Coming Later"
+    summary: str = ""
+
+
+class TrajectorySummaryResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    catalog_trajectory_id: str = Field(..., alias="catalogTrajectoryId")
+    header: TrajectorySummaryHeader
+    career_outlook: CareerOutlookSection = Field(..., alias="careerOutlook")
+    commitment: CommitmentSection
+    skills_you_will_build: List[SkillYouWillBuild] = Field(
+        default_factory=list,
+        alias="skillsYouWillBuild",
+    )
+    things_to_know: ThingsToKnowSection = Field(..., alias="thingsToKnow")
+    decision_points: List[DecisionPointSummary] = Field(
+        default_factory=list,
+        alias="decisionPoints",
+    )
+
+
 class GenerateMilestonesRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 

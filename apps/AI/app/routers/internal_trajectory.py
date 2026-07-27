@@ -22,6 +22,8 @@ from ..internal_trajectory_schemas import (
     ScopedRecalcRequest,
     ScopedRecalcResponse,
     ThisWeekAction,
+    TrajectorySummaryRequest,
+    TrajectorySummaryResponse,
 )
 from ..services.bff_trajectory_catalog import (
     generate_paths_payload_for_profile,
@@ -33,6 +35,10 @@ from ..services.trajectory_retrieval import fetch_trajectories_by_ids
 from ..services.trajectory_drift import drift_regen_trajectory
 from ..services.trajectory_focus_llm import curate_focus_actions_llm_first
 from ..services.trajectory_scoped_recalc import scoped_recalc_stage
+from ..services.trajectory_summary import (
+    CatalogNotFoundError,
+    build_trajectory_summary,
+)
 
 router = APIRouter(prefix="/internal/trajectory", tags=["internal-trajectory"])
 
@@ -69,6 +75,23 @@ async def generate_milestones(
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
+
+
+@router.post("/summary", response_model=TrajectorySummaryResponse)
+async def trajectory_summary(
+    body: TrajectorySummaryRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> TrajectorySummaryResponse:
+    """Project pre-select Trajectory Summary sections from a catalog document."""
+    _require_internal_key(x_internal_api_key)
+    profile = None
+    if body.profile is not None:
+        profile = profile_from_body(body.profile.model_dump())
+    try:
+        payload = await build_trajectory_summary(body.catalog_trajectory_id, profile)
+    except CatalogNotFoundError:
+        raise HTTPException(status_code=404, detail="Catalog trajectory not found") from None
+    return TrajectorySummaryResponse.model_validate(payload)
 
 
 @router.post("/enrich-derivations", response_model=EnrichDerivationsResponse)
