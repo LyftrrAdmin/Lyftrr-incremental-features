@@ -564,3 +564,22 @@ input.edit-roadmap-range[type='range']::-moz-range-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   pointer-events: none;
 }
+/*
+ * `mock-tag` is the flat-badge counterpart for inline/single-line content
+ * too small for the corner-ribbon geometry above (the diagonal banner needs
+ * real box height to clear text without overlapping it).
+ */
+.mock-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1a1206;
+  background: #f2b705;
+}

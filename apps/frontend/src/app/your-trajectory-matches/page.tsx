@@ -181,14 +181,6 @@ export default function YourTrajectoryMatchesPage() {
             </div>
           )}
         </main>
-
-        <Link
-          href="/trajectory/refine"
-          className="mx-auto mb-10 flex h-[34px] w-full max-w-[438px] animate-fade-up items-center justify-center text-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green underline transition-opacity hover:opacity-80"
-          style={{ animationDelay: '280ms' }}
-        >
-          None of these fit. Refine Inputs
-        </Link>
       </div>
     </div>
   );
