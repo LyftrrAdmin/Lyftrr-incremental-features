@@ -1,0 +1,669 @@
+"""Aspiration realism scorer (Blueprint Gaps 4 + 13).
+
+Deterministic, catalog-grounded scoring for unrealistic goals. Exposed on
+``POST /internal/trajectory/generate-paths`` as ``realityCheck``. Thresholds are
+product config (see Settings), not AI-invented hard caps.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from ..config import Settings, get_settings
+from ..observability import emit_json
+from ..schemas import TrajectorySearchItem
+from .bff_trajectory_catalog import ProfileFields, resolve_roles_for_profile
+from .movement_classify import Movement, classify_movement
+from .taxonomy.loader import get_level_by_id, get_taxonomy, lookup_level
+from .taxonomy.types import LevelRecord, ResolvedRoles
+
+log = logging.getLogger("app.aspiration_realism")
+
+_MONTH_RE = re.compile(
+    r"(?P<a>\d+(?:\.\d+)?)\s*(?:-\s*(?P<b>\d+(?:\.\d+)?))?\s*"
+    r"(?P<unit>years?|yrs?|months?|mos?)",
+    re.IGNORECASE,
+)
+_BARE_NUMBER_RE = re.compile(r"^\s*(?P<a>\d+(?:\.\d+)?)\s*(?:-\s*(?P<b>\d+(?:\.\d+)?))?\s*$")
+
+_CONFLICT_SALARY = re.compile(
+    r"\b(salary|comp|compensation|pay|high\s*pay|earn|lpa|ctc)\b",
+    re.IGNORECASE,
+)
+_CONFLICT_NONPROFIT = re.compile(
+    r"\b(nonprofit|non-profit|ngo|social\s*impact|mission.driven|lower\s*pay)\b",
+    re.IGNORECASE,
+)
+
+_HIGH_AI_RISK = frozenset({"high", "critical", "very_high", "severe"})
+
+MAX_NEAR_TERM_TARGETS = 3
+_MONTHS_PER_LEVEL_ESTIMATE = 24
+
+
+def parse_timeline_to_months(raw: Optional[str]) -> Optional[int]:
+    """Parse free-text timeline to months. Ranges use the upper bound."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    match = _MONTH_RE.search(text)
+    if match:
+        a = float(match.group("a"))
+        b = match.group("b")
+        value = float(b) if b is not None else a
+        unit = match.group("unit").lower()
+        if unit.startswith("year") or unit.startswith("yr"):
+            return max(1, int(round(value * 12)))
+        return max(1, int(round(value)))
+    bare = _BARE_NUMBER_RE.match(text)
+    if bare:
+        a = float(bare.group("a"))
+        b = bare.group("b")
+        value = float(b) if b is not None else a
+        # Bare numbers in onboarding are typically years (e.g. "2").
+        return max(1, int(round(value * 12)))
+    return None
+
+
+def format_months_as_timeline_label(months_min: int, months_max: Optional[int] = None) -> str:
+    lo = max(1, int(months_min))
+    hi = max(lo, int(months_max if months_max is not None else months_min))
+    lo_y = max(1, lo // 12) if lo >= 12 else None
+    hi_y = max(1, hi // 12) if hi >= 12 else None
+    if lo_y is not None and hi_y is not None:
+        if lo_y == hi_y:
+            return f"{lo_y} year" if lo_y == 1 else f"{lo_y} years"
+        return f"{lo_y}-{hi_y} years"
+    if lo < 12 and hi < 12:
+        if lo == hi:
+            return f"{lo} months"
+        return f"{lo}-{hi} months"
+    # Mixed: prefer year framing from max.
+    years = max(1, hi // 12)
+    return f"{years} years" if years == 1 else f"~{years} years"
+
+
+def _levels_on_track(track_id: str) -> List[LevelRecord]:
+    tax = get_taxonomy()
+    out: List[LevelRecord] = []
+    for track in tax.get("tracks") or []:
+        if str(track.get("track_id") or "") != track_id:
+            continue
+        for level in track.get("levels") or []:
+            lid = str(level.get("level_id") or "")
+            rec = get_level_by_id(lid)
+            if rec is not None:
+                out.append(rec)
+        break
+    out.sort(key=lambda r: r.ordinal)
+    return out
+
+
+def _doc_duration_months(doc: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+    lo = doc.get("total_duration_months_min")
+    hi = doc.get("total_duration_months_max")
+    try:
+        lo_i = int(lo) if lo is not None else None
+    except (TypeError, ValueError):
+        lo_i = None
+    try:
+        hi_i = int(hi) if hi is not None else None
+    except (TypeError, ValueError):
+        hi_i = None
+    return lo_i, hi_i
+
+
+def _catalog_ai_risk(doc: Dict[str, Any]) -> str:
+    target = doc.get("target_role") if isinstance(doc.get("target_role"), dict) else {}
+    risk = (
+        doc.get("ai_automation_risk")
+        or target.get("ai_automation_risk")
+        or ""
+    )
+    return str(risk).strip().lower()
+
+
+def _pick_grounding_item(
+    items: Sequence[TrajectorySearchItem],
+    roles: ResolvedRoles,
+) -> Optional[TrajectorySearchItem]:
+    if not items:
+        return None
+    start_id = roles.start.level_id if roles.start else None
+    target_id = roles.target.level_id if roles.target else None
+    for item in items:
+        doc = dict(item.document or {})
+        if start_id and str(doc.get("start_level_id") or "") == start_id:
+            if not target_id or str(doc.get("target_level_id") or "") == target_id:
+                return item
+    for item in items:
+        doc = dict(item.document or {})
+        if target_id and str(doc.get("target_level_id") or "") == target_id:
+            return item
+    return items[0]
+
+
+def _estimate_months_from_levels(
+    start: LevelRecord | None,
+    target: LevelRecord | None,
+    *,
+    domain_switch: bool,
+) -> Tuple[int, int]:
+    if start is None and target is None:
+        return 36, 60
+    if start is None or target is None:
+        base = 60 if domain_switch else 36
+        return base, base + 24
+    distance = abs(target.ordinal - start.ordinal)
+    if domain_switch:
+        distance = max(distance, 2) + 2
+    if distance == 0:
+        return 12, 24
+    lo = distance * _MONTHS_PER_LEVEL_ESTIMATE
+    hi = int(lo * 1.5)
+    return lo, hi
+
+
+def _timeline_fit_score(
+    stated_months: Optional[int],
+    catalog_min: Optional[int],
+    catalog_max: Optional[int],
+) -> float:
+    if stated_months is None:
+        return 70.0
+    if catalog_min is None:
+        return 55.0
+    if stated_months >= catalog_min:
+        if catalog_max is not None and stated_months <= catalog_max:
+            return 95.0
+        if catalog_max is not None and stated_months > catalog_max:
+            return 85.0
+        return 90.0
+    ratio = stated_months / max(1, catalog_min)
+    if ratio >= 0.75:
+        return 70.0
+    if ratio >= 0.5:
+        return 45.0
+    if ratio >= 0.33:
+        return 25.0
+    if ratio >= 0.2:
+        return 12.0
+    return 5.0
+
+
+def _level_pace_score(
+    level_distance: int,
+    stated_months: Optional[int],
+    max_levels_per_year: float,
+) -> float:
+    if level_distance <= 0:
+        return 90.0
+    if stated_months is None:
+        return 65.0
+    years = max(stated_months / 12.0, 1 / 12)
+    pace = level_distance / years
+    if pace <= max_levels_per_year:
+        return 95.0
+    if pace <= max_levels_per_year * 1.5:
+        return 70.0
+    if pace <= max_levels_per_year * 2.5:
+        return 40.0
+    if pace <= max_levels_per_year * 4:
+        return 18.0
+    return 5.0
+
+
+def _domain_switch_score(
+    domain_switch: bool,
+    stated_months: Optional[int],
+    min_years: float,
+) -> float:
+    if not domain_switch:
+        return 100.0
+    if stated_months is None:
+        return 55.0
+    years = stated_months / 12.0
+    if years >= min_years:
+        return 80.0
+    if years >= min_years * 0.66:
+        return 45.0
+    return 15.0
+
+
+def _success_pct_band(stated_months: Optional[int], catalog_min: Optional[int]) -> str:
+    if stated_months is None or catalog_min is None:
+        return "20-30%"
+    ratio = stated_months / max(1, catalog_min)
+    if ratio >= 1.0:
+        return "40-60%"
+    if ratio >= 0.75:
+        return "20-30%"
+    if ratio >= 0.5:
+        return "10-15%"
+    if ratio >= 0.33:
+        return "5-10%"
+    return "2-3%"
+
+
+def _is_reverse_transition(start: LevelRecord | None, target: LevelRecord | None) -> bool:
+    if start is None or target is None:
+        return False
+    if start.is_management_track and not target.is_management_track:
+        return True
+    if start.track_id == target.track_id and target.ordinal < start.ordinal:
+        return True
+    return False
+
+
+def _has_conflicting_goals(ambition: Optional[str]) -> bool:
+    text = (ambition or "").strip()
+    if not text:
+        return False
+    return bool(_CONFLICT_SALARY.search(text) and _CONFLICT_NONPROFIT.search(text))
+
+
+def _skills_without_credentials(
+    profile: ProfileFields,
+    roles: ResolvedRoles,
+) -> bool:
+    if not profile.skills:
+        return False
+    if profile.years_experience > 2:
+        return False
+    start_res = roles.start_resolution
+    if start_res is None:
+        return True
+    if start_res.method in ("skill_overlap", "unresolved") and start_res.confidence != "high":
+        return True
+    if roles.start is None:
+        return True
+    return False
+
+
+def _pick_edge_scenario(
+    *,
+    score: int,
+    trigger: float,
+    reverse: bool,
+    unrealistic_timeline: bool,
+    domain_switch_unrealistic: bool,
+    target_unresolved: bool,
+    declining_ai: bool,
+    conflicting: bool,
+    skills_no_creds: bool,
+) -> Optional[str]:
+    # Priority order from plan.
+    if reverse:
+        return "reverse_transition"
+    if unrealistic_timeline:
+        return "unrealistic_timeline"
+    if domain_switch_unrealistic:
+        return "unrealistic_domain_switch"
+    if target_unresolved:
+        return "non_standard_target_role"
+    if declining_ai:
+        return "declining_ai_disrupted_field"
+    if conflicting:
+        return "conflicting_goals"
+    if skills_no_creds:
+        return "skills_without_credentials"
+    if score < trigger:
+        return "unrealistic_timeline"
+    return None
+
+
+def _near_term_from_taxonomy(
+    start: LevelRecord,
+    target: LevelRecord | None,
+    stated_months: Optional[int],
+) -> List[Dict[str, Any]]:
+    levels = _levels_on_track(start.track_id)
+    candidates = [lv for lv in levels if lv.ordinal > start.ordinal]
+    if target is not None and target.track_id == start.track_id:
+        candidates = [lv for lv in candidates if lv.ordinal <= target.ordinal]
+    if not candidates:
+        return []
+    # Prefer the nearest step that fits stated timeline (~1 level / year budget).
+    budget_levels = 1
+    if stated_months is not None:
+        budget_levels = max(1, int(stated_months / 12.0 * 1.0 + 0.5))
+    picks: List[LevelRecord] = []
+    for lv in candidates:
+        gap = lv.ordinal - start.ordinal
+        if gap <= budget_levels:
+            picks.append(lv)
+    if not picks:
+        picks = [candidates[0]]
+    # Add one farther intermediate if available (toward long-term target).
+    if len(picks) == 1 and len(candidates) > 1:
+        mid = candidates[min(len(candidates) - 1, budget_levels)]
+        if mid.level_id != picks[0].level_id:
+            picks.append(mid)
+    out: List[Dict[str, Any]] = []
+    for lv in picks[:MAX_NEAR_TERM_TARGETS]:
+        gap = max(1, lv.ordinal - start.ordinal)
+        months = gap * _MONTHS_PER_LEVEL_ESTIMATE
+        label = format_months_as_timeline_label(months, int(months * 1.25))
+        out.append(
+            {
+                "title": lv.canonical_title,
+                "timelineLabel": label,
+                "catalogTrajectoryId": None,
+                "rationale": "Closest grounded step within your stated timeline",
+            }
+        )
+    return out
+
+
+def _near_term_from_catalog(
+    items: Sequence[TrajectorySearchItem],
+    start: LevelRecord | None,
+    stated_months: Optional[int],
+) -> List[Dict[str, Any]]:
+    if not items or start is None:
+        return []
+    scored: List[Tuple[int, Dict[str, Any]]] = []
+    for item in items:
+        doc = dict(item.document or {})
+        tid = str(doc.get("target_level_id") or "")
+        target_lv = get_level_by_id(tid) if tid else None
+        if target_lv is None and item.target_title:
+            target_lv = lookup_level(str(item.target_title))
+        if target_lv is None:
+            continue
+        if target_lv.track_id != start.track_id:
+            continue
+        if target_lv.ordinal <= start.ordinal:
+            continue
+        lo, hi = _doc_duration_months(doc)
+        if lo is None:
+            lo = max(1, (target_lv.ordinal - start.ordinal) * _MONTHS_PER_LEVEL_ESTIMATE)
+        if stated_months is not None and lo > stated_months * 1.25:
+            # Prefer nearer steps when stated timeline is tight.
+            if target_lv.ordinal - start.ordinal > 1:
+                continue
+        title = (
+            (item.target_title or "").strip()
+            or target_lv.canonical_title
+        )
+        label = format_months_as_timeline_label(lo, hi)
+        scored.append(
+            (
+                target_lv.ordinal,
+                {
+                    "title": title,
+                    "timelineLabel": label,
+                    "catalogTrajectoryId": str(item.trajectory_id),
+                    "rationale": "Catalog path target achievable sooner than the long-term goal",
+                },
+            )
+        )
+    scored.sort(key=lambda t: t[0])
+    seen: set[str] = set()
+    out: List[Dict[str, Any]] = []
+    for _, row in scored:
+        key = str(row["title"]).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+        if len(out) >= MAX_NEAR_TERM_TARGETS:
+            break
+    return out
+
+
+def _build_suggested_near_term(
+    profile: ProfileFields,
+    roles: ResolvedRoles,
+    items: Sequence[TrajectorySearchItem],
+    stated_months: Optional[int],
+) -> List[Dict[str, Any]]:
+    catalog = _near_term_from_catalog(items, roles.start, stated_months)
+    if roles.start is not None:
+        tax = _near_term_from_taxonomy(roles.start, roles.target, stated_months)
+    else:
+        tax = []
+    # Prefer catalog ids; fill from taxonomy.
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in catalog + tax:
+        key = str(row.get("title") or "").strip().lower()
+        if not key or key in seen:
+            continue
+        # Skip if same as long-term target title.
+        target_title = (profile.target_role or "").strip().lower()
+        if target_title and key == target_title:
+            continue
+        if roles.target and key == roles.target.canonical_title.lower():
+            # Keep only if there is no nearer option yet; otherwise skip full target.
+            if out:
+                continue
+        seen.add(key)
+        out.append(row)
+        if len(out) >= MAX_NEAR_TERM_TARGETS:
+            break
+    if not out and roles.start is not None:
+        levels = _levels_on_track(roles.start.track_id)
+        nxt = next((lv for lv in levels if lv.ordinal > roles.start.ordinal), None)
+        if nxt is not None:
+            out.append(
+                {
+                    "title": nxt.canonical_title,
+                    "timelineLabel": format_months_as_timeline_label(
+                        _MONTHS_PER_LEVEL_ESTIMATE,
+                        int(_MONTHS_PER_LEVEL_ESTIMATE * 1.5),
+                    ),
+                    "catalogTrajectoryId": None,
+                    "rationale": "Next taxonomy level on your current track",
+                }
+            )
+    return out
+
+
+def _goal_summary(profile: ProfileFields, selected_timeline: str) -> str:
+    current = (profile.current_role or "Current role").strip()
+    yoe = profile.years_experience
+    if yoe > 0:
+        current = f"{current} ({yoe} yr)" if yoe == 1 else f"{current} ({yoe} yrs)"
+    target = (profile.target_role or "target role").strip()
+    if selected_timeline and selected_timeline != "Not specified":
+        return f"{current} → {target} in {selected_timeline}"
+    return f"{current} → {target}"
+
+
+def assess_aspiration_realism(
+    profile: ProfileFields,
+    catalog_items: Sequence[TrajectorySearchItem] | None = None,
+    *,
+    settings: Settings | None = None,
+) -> Dict[str, Any]:
+    """Return a camelCase ``realityCheck`` dict for generate-paths."""
+    cfg = settings or get_settings()
+    items = list(catalog_items or [])
+    roles = resolve_roles_for_profile(profile)
+    movement = classify_movement(roles.start, roles.target)
+    domain_switch = (
+        roles.start is not None
+        and roles.target is not None
+        and roles.start.track_id != roles.target.track_id
+    )
+    reverse = _is_reverse_transition(roles.start, roles.target)
+
+    stated_months = parse_timeline_to_months(profile.target_timeline)
+    selected_timeline = (
+        str(profile.target_timeline).strip()
+        if profile.target_timeline and str(profile.target_timeline).strip()
+        else "Not specified"
+    )
+
+    grounding = _pick_grounding_item(items, roles)
+    catalog_min: Optional[int] = None
+    catalog_max: Optional[int] = None
+    ai_risk = ""
+    if grounding is not None:
+        catalog_min, catalog_max = _doc_duration_months(dict(grounding.document or {}))
+        ai_risk = _catalog_ai_risk(dict(grounding.document or {}))
+
+    target_unresolved = bool((profile.target_role or "").strip()) and roles.target is None
+
+    if catalog_min is None:
+        if target_unresolved:
+            # Unresolved long-horizon titles (e.g. CEO) — assume multi-level span.
+            catalog_min, catalog_max = 120, 180
+        else:
+            est_lo, est_hi = _estimate_months_from_levels(
+                roles.start,
+                roles.target,
+                domain_switch=domain_switch or reverse,
+            )
+            catalog_min, catalog_max = est_lo, est_hi
+
+    if roles.start is not None and roles.target is not None:
+        level_distance = roles.target.ordinal - roles.start.ordinal
+        if domain_switch:
+            # Cross-track: use absolute ordinal gap as a rough complexity proxy.
+            level_distance = abs(roles.target.ordinal - roles.start.ordinal) + 2
+    elif roles.start is None and roles.target is None:
+        level_distance = 0
+    elif target_unresolved:
+        level_distance = 6
+    else:
+        level_distance = 3
+
+    timeline_score = _timeline_fit_score(stated_months, catalog_min, catalog_max)
+    pace_score = _level_pace_score(
+        abs(level_distance) if not reverse else abs(level_distance),
+        stated_months,
+        float(cfg.aspiration_realism_max_levels_per_year),
+    )
+    domain_score = _domain_switch_score(
+        domain_switch and not reverse,
+        stated_months,
+        float(cfg.aspiration_realism_domain_switch_min_years),
+    )
+    if target_unresolved:
+        resolution_penalty = 30.0
+    else:
+        resolution_penalty = 0.0
+
+    blended = (
+        0.45 * timeline_score
+        + 0.35 * pace_score
+        + 0.20 * domain_score
+        - resolution_penalty
+    )
+    if reverse:
+        blended = min(blended, 55.0)
+    score = int(round(max(0.0, min(100.0, blended))))
+
+    trigger = float(cfg.aspiration_realism_trigger_score)
+    requires = score < trigger
+
+    unrealistic_timeline = False
+    if stated_months is not None and catalog_min is not None:
+        unrealistic_timeline = stated_months < catalog_min * 0.5 or (
+            abs(level_distance) > 0
+            and stated_months / 12.0 > 0
+            and abs(level_distance) / (stated_months / 12.0)
+            > float(cfg.aspiration_realism_max_levels_per_year) * 2
+        )
+
+    domain_switch_unrealistic = (
+        domain_switch
+        and not reverse
+        and stated_months is not None
+        and (stated_months / 12.0)
+        < float(cfg.aspiration_realism_domain_switch_min_years)
+    )
+
+    declining_ai = ai_risk in _HIGH_AI_RISK
+    conflicting = _has_conflicting_goals(profile.career_ambition)
+    skills_no_creds = _skills_without_credentials(profile, roles)
+
+    edge = _pick_edge_scenario(
+        score=score,
+        trigger=trigger,
+        reverse=reverse,
+        unrealistic_timeline=unrealistic_timeline,
+        domain_switch_unrealistic=domain_switch_unrealistic,
+        target_unresolved=target_unresolved,
+        declining_ai=declining_ai,
+        conflicting=conflicting,
+        skills_no_creds=skills_no_creds,
+    )
+    if not requires and edge in (
+        "unrealistic_timeline",
+        "unrealistic_domain_switch",
+        None,
+    ):
+        # High score and no hard edge → clear soft timeline/domain tags.
+        if edge in ("unrealistic_timeline", "unrealistic_domain_switch"):
+            edge = None
+
+    suggestions = _build_suggested_near_term(profile, roles, items, stated_months)
+    nearest = suggestions[0] if suggestions else None
+    nearest_title = (
+        str(nearest["title"])
+        if nearest
+        else (roles.start.canonical_title if roles.start else "your next role")
+    )
+    nearest_timeline = (
+        str(nearest["timelineLabel"])
+        if nearest
+        else format_months_as_timeline_label(_MONTHS_PER_LEVEL_ESTIMATE)
+    )
+
+    typical_label = format_months_as_timeline_label(
+        catalog_min or 36,
+        catalog_max,
+    )
+    pct_label = _success_pct_band(stated_months, catalog_min)
+
+    if requires:
+        headline = "Your goal is ambitious, here's what the data says"
+    else:
+        headline = "Your goal looks grounded — here's the data"
+
+    result = {
+        "aspirationRealismScore": score,
+        "requiresRealityCheck": requires,
+        "edgeScenario": edge,
+        "headline": headline,
+        "goalSummary": _goal_summary(profile, selected_timeline),
+        "selectedTimelineLabel": selected_timeline,
+        "typicalTimelineLabel": typical_label,
+        "typicalTimelineCaption": "for the transition among comparable profiles",
+        "achievedInTimelinePctLabel": pct_label,
+        "achievedInTimelineCaption": "grounded estimate from comparable catalog timelines",
+        "realisticNearestStep": nearest_title,
+        "realisticNearestStepCaption": (
+            f"achievable in {nearest_timeline} from your current level"
+        ),
+        "suggestedNearTermTargets": suggestions,
+        "signals": {
+            "levelDistance": int(level_distance),
+            "movement": movement.value if isinstance(movement, Movement) else str(movement),
+            "statedTimelineMonths": stated_months,
+            "catalogTypicalMonthsMin": catalog_min,
+            "catalogTypicalMonthsMax": catalog_max,
+            "domainSwitch": bool(domain_switch),
+        },
+    }
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.reality_check.scored",
+        score=score,
+        requires=requires,
+        edge_scenario=edge,
+        level_distance=level_distance,
+        movement=result["signals"]["movement"],
+        stated_timeline_months=stated_months,
+        catalog_typical_months_min=catalog_min,
+        near_term_count=len(suggestions),
+    )
+    return result

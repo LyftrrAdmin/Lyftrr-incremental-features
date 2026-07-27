@@ -16,6 +16,7 @@ from ..internal_trajectory_schemas import (
     EnrichDerivationsResponse,
     GenerateMilestonesRequest,
     GeneratePathsRequest,
+    GeneratePathsResponse,
     RefineTrajectoryRequest,
     RefineTrajectoryResponse,
     ScopedRecalcRequest,
@@ -23,7 +24,7 @@ from ..internal_trajectory_schemas import (
     ThisWeekAction,
 )
 from ..services.bff_trajectory_catalog import (
-    generate_path_cards_for_profile,
+    generate_paths_payload_for_profile,
     profile_from_body,
     refine_trajectory_milestones,
 )
@@ -44,16 +45,16 @@ def _require_internal_key(x_internal_api_key: Optional[str]) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-@router.post("/generate-paths")
+@router.post("/generate-paths", response_model=GeneratePathsResponse)
 async def generate_paths(
     body: GeneratePathsRequest,
     x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
-) -> Dict[str, Any]:
-    """Return 3–4 path cards from lexical + optional dense catalog retrieval."""
+) -> GeneratePathsResponse:
+    """Return 3–4 path cards plus Gap 4/13 aspiration ``realityCheck``."""
     _require_internal_key(x_internal_api_key)
     p = profile_from_body(body.profile.model_dump())
-    paths = await generate_path_cards_for_profile(p)
-    return {"paths": paths}
+    payload = await generate_paths_payload_for_profile(p)
+    return GeneratePathsResponse.model_validate(payload)
 
 
 @router.post("/generate-milestones")

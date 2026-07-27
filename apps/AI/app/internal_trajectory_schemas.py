@@ -45,6 +45,92 @@ class GeneratePathsRequest(BaseModel):
     profile: ProfileSnapshot
 
 
+EdgeScenario = Literal[
+    "unrealistic_timeline",
+    "unrealistic_domain_switch",
+    "reverse_transition",
+    "declining_ai_disrupted_field",
+    "conflicting_goals",
+    "non_standard_target_role",
+    "skills_without_credentials",
+]
+
+
+class SuggestedNearTermTarget(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    title: str
+    timeline_label: str = Field(..., alias="timelineLabel")
+    catalog_trajectory_id: Optional[str] = Field(
+        default=None,
+        alias="catalogTrajectoryId",
+    )
+    rationale: str = ""
+
+
+class RealityCheckSignals(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    level_distance: int = Field(..., alias="levelDistance")
+    movement: str
+    stated_timeline_months: Optional[int] = Field(
+        default=None,
+        alias="statedTimelineMonths",
+    )
+    catalog_typical_months_min: Optional[int] = Field(
+        default=None,
+        alias="catalogTypicalMonthsMin",
+    )
+    catalog_typical_months_max: Optional[int] = Field(
+        default=None,
+        alias="catalogTypicalMonthsMax",
+    )
+    domain_switch: bool = Field(..., alias="domainSwitch")
+
+
+class RealityCheckResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    aspiration_realism_score: int = Field(
+        ...,
+        alias="aspirationRealismScore",
+        ge=0,
+        le=100,
+    )
+    requires_reality_check: bool = Field(..., alias="requiresRealityCheck")
+    edge_scenario: Optional[EdgeScenario] = Field(default=None, alias="edgeScenario")
+    headline: str
+    goal_summary: str = Field(..., alias="goalSummary")
+    selected_timeline_label: str = Field(..., alias="selectedTimelineLabel")
+    typical_timeline_label: str = Field(..., alias="typicalTimelineLabel")
+    typical_timeline_caption: str = Field(..., alias="typicalTimelineCaption")
+    achieved_in_timeline_pct_label: str = Field(
+        ...,
+        alias="achievedInTimelinePctLabel",
+    )
+    achieved_in_timeline_caption: str = Field(
+        ...,
+        alias="achievedInTimelineCaption",
+    )
+    realistic_nearest_step: str = Field(..., alias="realisticNearestStep")
+    realistic_nearest_step_caption: str = Field(
+        ...,
+        alias="realisticNearestStepCaption",
+    )
+    suggested_near_term_targets: List[SuggestedNearTermTarget] = Field(
+        default_factory=list,
+        alias="suggestedNearTermTargets",
+    )
+    signals: RealityCheckSignals
+
+
+class GeneratePathsResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    paths: List[Dict[str, Any]]
+    reality_check: RealityCheckResponse = Field(..., alias="realityCheck")
+
+
 class GenerateMilestonesRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
