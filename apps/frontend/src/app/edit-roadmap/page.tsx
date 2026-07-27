@@ -1,18 +1,22 @@
 'use client';
 
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { useAuth } from '@/lib/clerk-react';
+import {
+  fetchRefinementStatus,
+  fetchRoadmap,
+  fetchTrajectory,
+  postRefineTrajectory,
+  type RefinementStatus,
+  type RoadmapData,
+} from '@/lib/rise-api';
 
 const MIN_MONTHS = 36;
 const MAX_MONTHS = 52;
 const WEEKLY_HOURS = [2, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20, 25] as const;
-
-const INITIAL_STAGES = [
-  { id: 'stage-1', label: 'Stage 1- Own a domain' },
-  { id: 'stage-2', label: 'Stage 2- Expand the influence' },
-  { id: 'stage-3', label: 'Stage 3- Secure the role' },
-] as const;
 
 function DragHandleIcon() {
   return (
@@ -27,14 +31,64 @@ function DragHandleIcon() {
   );
 }
 
+type StageRow = { id: string; label: string; name: string };
+
 export default function EditRoadmapPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const router = useRouter();
+
+  const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
+  const [refinement, setRefinement] = useState<RefinementStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitMsg, setSubmitMsg] = useState<string | null>(null);
+
   const [timelineMonths, setTimelineMonths] = useState(44);
   const [weeklyEffort, setWeeklyEffort] = useState<(typeof WEEKLY_HOURS)[number]>(5);
-  const [stages, setStages] = useState<{ id: string; label: string }[]>(() => [
-    ...INITIAL_STAGES,
-  ]);
+  const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [rm, ref, trajRes] = await Promise.all([
+          fetchRoadmap(ac.signal),
+          fetchRefinementStatus(ac.signal).catch(() => null),
+          fetchTrajectory(ac.signal).catch(() => null),
+        ]);
+        if (ac.signal.aborted) return;
+        setRoadmap(rm);
+        setRefinement(ref);
+        setStages(
+          rm.stages.map((s) => ({
+            id: s.id,
+            name: s.name,
+            label: `Stage ${s.number}- ${s.name}`,
+          })),
+        );
+        const est = trajRes?.trajectory?.stats.estCompletionMonths;
+        if (est != null && est >= MIN_MONTHS && est <= MAX_MONTHS) {
+          setTimelineMonths(est);
+        } else {
+          setTimelineMonths(Math.round((MIN_MONTHS + MAX_MONTHS) / 2));
+        }
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        if (err instanceof Error && err.message === 'no_trajectory') setError('no_trajectory');
+        else if (err instanceof Error && err.message === 'riser_only') setError('riser_only');
+        else setError('generic');
+      } finally {
+        if (!ac.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
 
   const timelinePct = useMemo(
     () => ((timelineMonths - MIN_MONTHS) / (MAX_MONTHS - MIN_MONTHS)) * 100,
@@ -61,8 +115,81 @@ export default function EditRoadmapPage() {
     setDragIndex(null);
   }
 
+  async function handleApplyChanges() {
+    if (submitting) return;
+    if (refinement && !refinement.canRefine) {
+      setSubmitMsg(
+        refinement.nextRefineAt
+          ? `Refine available after ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}.`
+          : 'Refinement is not available right now.',
+      );
+      return;
+    }
+    setSubmitting(true);
+    setSubmitMsg(null);
+    try {
+      const body = {
+        timelineMonths,
+        stageOrder: stages.map((s) => s.name),
+        ...(feedback.trim() ? { freeTextRequest: feedback.trim() } : {}),
+      };
+      const result = await postRefineTrajectory(body);
+      if (result.reset) {
+        setSubmitMsg('Roadmap reset applied.');
+        router.push('/rise');
+        return;
+      }
+      setSubmitMsg(
+        result.estimatedSeconds
+          ? `Changes queued. Estimated ~${result.estimatedSeconds}s.`
+          : 'Changes submitted.',
+      );
+      router.push('/rise');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'refine_failed';
+      if (msg.startsWith('cooldown:')) {
+        setSubmitMsg(`Cooldown active until ${new Date(msg.slice(9)).toLocaleString('en-IN')}.`);
+      } else if (msg === 'PLAN_CANNOT_REFINE') {
+        setSubmitMsg('Your plan cannot refine the roadmap.');
+      } else {
+        setSubmitMsg('Could not apply changes. Try again.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!isLoaded || (isSignedIn && loading && !roadmap)) {
+    return (
+      <div className="relative flex min-h-screen items-center justify-center bg-dash-header-bg">
+        <DashboardTopBar />
+        <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
+      </div>
+    );
+  }
+
+  if (error || !roadmap) {
+    return (
+      <div className="relative min-h-screen bg-dash-header-bg pb-16">
+        <DashboardTopBar />
+        <div className="mx-auto mt-24 max-w-lg px-4 text-center">
+          <p className="font-outfit text-lg text-dash-text-heading">
+            {error === 'no_trajectory'
+              ? 'Your trajectory is being generated.'
+              : error === 'riser_only'
+                ? 'Edit Roadmap is available for Riser accounts.'
+                : 'Could not load your roadmap.'}
+          </p>
+          <Link href="/rise" className="mt-4 inline-block text-brand-green underline">
+            Back to Rise
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="relative h-[1093px] min-h-[1093px] bg-dash-header-bg pb-16">
+    <div className="relative min-h-screen bg-dash-header-bg pb-16">
       <DashboardTopBar />
 
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
@@ -74,43 +201,56 @@ export default function EditRoadmapPage() {
       <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="mt-[53px] flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="flex h-7 w-[597px] max-w-full items-center font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-dash-text-heading">
+            <h1 className="flex min-h-7 max-w-full items-center font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-dash-text-heading">
               Edit Roadmap
             </h1>
-            <p className="mt-3 flex h-5 w-[839px] max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
+            <p className="mt-3 flex min-h-5 max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
               Make changes to personalise your journey. Preview before you apply
             </p>
+            {refinement ? (
+              <p className="mt-2 font-outfit text-[14px] text-dash-insight-body">
+                Refinements remaining: {refinement.refinementsRemaining}/{refinement.refinementsTotal}
+                {!refinement.canRefine && refinement.nextRefineAt
+                  ? ` · Next: ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}`
+                  : ''}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
-            className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90"
+            onClick={() => void handleApplyChanges()}
+            disabled={submitting || (refinement != null && !refinement.canRefine)}
+            className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            <span className="flex h-[13px] w-[123px] items-center justify-center text-center">
-              Preview Changes
+            <span className="flex h-[13px] min-w-[123px] items-center justify-center text-center">
+              {submitting ? 'Applying…' : 'Preview Changes'}
             </span>
           </button>
         </header>
 
+        {submitMsg ? (
+          <p className="mt-4 font-outfit text-[14px] text-brand-green">{submitMsg}</p>
+        ) : null}
+
         <div className="mt-10 grid grid-cols-1 gap-6 xl:grid-cols-2 xl:gap-[54px]">
-          {/* Overall Timeline */}
           <section
-            className="relative box-border flex h-[255px] w-full max-w-[673px] flex-col overflow-hidden rounded-bl-[40px] rounded-tl-[40px] bg-cover bg-center bg-no-repeat px-8 py-7"
+            className="relative box-border flex min-h-[255px] w-full max-w-[673px] flex-col overflow-hidden rounded-bl-[40px] rounded-tl-[40px] bg-cover bg-center bg-no-repeat px-8 py-7"
             style={{
               backgroundImage: 'url(/images/edit-roadmap-timeline-bg.png)',
             }}
           >
-            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+            <h2 className="flex h-[34px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
               Overall Timeline
             </h2>
-            <p className="mt-2 flex h-[29px] w-[603px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
+            <p className="mt-2 flex min-h-[29px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
               Drag to compress or relax timeline. Milestones will respace proportionally
             </p>
             <div className="relative mt-8 w-full max-w-[596px]">
               <div className="mb-[22px] flex items-center justify-between">
-                <span className="flex h-4 w-[76px] items-center font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
+                <span className="font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
                   {MIN_MONTHS} months
                 </span>
-                <span className="flex h-4 w-[76px] items-center justify-end text-right font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
+                <span className="text-right font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
                   {MAX_MONTHS} months
                 </span>
               </div>
@@ -157,12 +297,11 @@ export default function EditRoadmapPage() {
             </div>
           </section>
 
-          {/* Weekly Effort */}
-          <section className="box-border flex h-[255px] w-full max-w-[654px] flex-col rounded-[40px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_15px_0px_var(--color-dash-shadow-soft)]">
-            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+          <section className="box-border flex min-h-[255px] w-full max-w-[654px] flex-col rounded-[40px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_15px_0px_var(--color-dash-shadow-soft)]">
+            <h2 className="flex h-[34px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
               Weekly Effort
             </h2>
-            <p className="mt-2 flex h-[56px] w-[603px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
+            <p className="mt-2 flex min-h-[56px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
               Update the pacing constraint you set at setup. More hours per week means shorter
               stages, denser action items
             </p>
@@ -182,8 +321,7 @@ export default function EditRoadmapPage() {
                     style={
                       selected
                         ? {
-                            background:
-                              'linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%)',
+                            background: 'linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%)',
                           }
                         : undefined
                     }
@@ -197,12 +335,11 @@ export default function EditRoadmapPage() {
             </div>
           </section>
 
-          {/* Stages */}
-          <section className="box-border flex h-[430px] w-full max-w-[674px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
-            <h2 className="flex h-5 w-[395px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
+          <section className="box-border flex min-h-[430px] w-full max-w-[674px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
+            <h2 className="flex h-5 max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
               Stages
             </h2>
-            <p className="mt-3 flex h-[19px] w-[278px] max-w-full items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
+            <p className="mt-3 flex h-[19px] max-w-full items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
               Drag to reorder the stages
             </p>
             <div className="mt-8 flex flex-col gap-4">
@@ -213,12 +350,12 @@ export default function EditRoadmapPage() {
                   onDragStart={() => handleStageDragStart(index)}
                   onDragOver={(event) => handleStageDragOver(event, index)}
                   onDragEnd={handleStageDragEnd}
-                  className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-5 shadow-[0px_0px_10.74px_0px_var(--color-dash-shadow-soft)] active:cursor-grabbing ${
+                  className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] active:cursor-grabbing ${
                     dragIndex === index ? 'opacity-70' : ''
                   }`}
                 >
                   <DragHandleIcon />
-                  <p className="flex h-6 w-[350px] max-w-full items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
+                  <p className="flex h-6 max-w-full items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
                     {stage.label}
                   </p>
                 </div>
@@ -230,7 +367,8 @@ export default function EditRoadmapPage() {
                 setStages((prev) => [
                   ...prev,
                   {
-                    id: `stage-${prev.length + 1}-${Date.now()}`,
+                    id: `custom-${Date.now()}`,
+                    name: `Custom stage ${prev.length + 1}`,
                     label: `Stage ${prev.length + 1}- Custom stage`,
                   },
                 ])
@@ -241,10 +379,9 @@ export default function EditRoadmapPage() {
             </button>
           </section>
 
-          {/* Feedback + Change Career Goal */}
-          <section className="box-border flex h-[430px] w-full max-w-[655px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
+          <section className="box-border flex min-h-[430px] w-full max-w-[655px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
             <label className="block">
-              <span className="flex h-5 w-[531px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
+              <span className="flex min-h-5 max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
                 Let us know what you&apos;d like to change (optional)
               </span>
               <textarea
@@ -264,7 +401,7 @@ export default function EditRoadmapPage() {
               <p className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[20px] font-normal leading-5 tracking-normal text-dash-text-heading">
                 Changed your goal?
               </p>
-              <p className="mt-1 flex h-[56px] w-[595px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
+              <p className="mt-1 flex min-h-[56px] w-[595px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
                 Update your goal and we&apos;ll create a revised roadmap based on your experience and
                 progress so far.
               </p>
@@ -282,6 +419,27 @@ export default function EditRoadmapPage() {
                   Change Career Goal
                 </span>
               </Link>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() =>
+                  void (async () => {
+                    setSubmitting(true);
+                    setSubmitMsg(null);
+                    try {
+                      await postRefineTrajectory({ resetToOriginal: true });
+                      router.push('/rise');
+                    } catch {
+                      setSubmitMsg('Could not reset roadmap.');
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  })()
+                }
+                className="mt-3 inline-flex h-[40px] w-full max-w-[589px] items-center justify-center font-outfit text-[14px] font-normal text-brand-green transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                Reset to Original Path
+              </button>
             </div>
           </section>
         </div>
