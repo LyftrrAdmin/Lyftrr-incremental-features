@@ -58,13 +58,13 @@ export default function QuestionnaireTwoPage() {
           aria-hidden
         />
         <div
-          className="pointer-events-none absolute left-[-65px] top-[565px] z-0 h-[511px] w-[511px] rounded-full bg-[#33434A] opacity-100 blur-[160px]"
+          className="pointer-events-none absolute left-[-65px] top-[565px] z-0 h-[511px] w-[511px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]"
           aria-hidden
         />
 
-        <section className="absolute left-[340px] top-[178px] z-10 flex h-[980px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-[#12171E]">
+        <section className="absolute left-[340px] top-[178px] z-10 flex h-[980px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-dash-panel-bg">
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[889px] rounded-t-[30px] border border-b-0 border-[#5B5B5B]"
+            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[889px] rounded-t-[30px] border border-b-0 border-dash-panel-border"
             aria-hidden
           />
 
@@ -91,7 +91,7 @@ export default function QuestionnaireTwoPage() {
             <div className="relative top-12 flex h-[95px] w-[681px] max-w-full flex-col gap-5">
               <label
                 htmlFor="learning-budget"
-                className="font-outfit text-[20px] font-medium leading-none tracking-normal text-[#DDDDDD]"
+                className="font-outfit text-[20px] font-medium leading-none tracking-normal text-dash-text-heading"
               >
                 Learning budget
               </label>
@@ -100,13 +100,13 @@ export default function QuestionnaireTwoPage() {
                   id="learning-budget"
                   value={budget}
                   onChange={(e) => setBudget(e.target.value)}
-                  className="box-border h-[50px] w-[681px] max-w-full cursor-pointer appearance-none rounded-[12px] border-none bg-[#354749] px-5 pr-12 font-outfit text-[16px] font-normal text-[#93A9A2] outline-none focus:outline-none"
+                  className="box-border h-[50px] w-[681px] max-w-full cursor-pointer appearance-none rounded-[12px] border-none bg-dash-select-bg px-5 pr-12 font-outfit text-[16px] font-normal text-dash-select-placeholder outline-none focus:outline-none"
                 >
-                  <option value="" disabled className="bg-[#354749] text-[#93A9A2]">
+                  <option value="" disabled className="bg-dash-select-bg text-dash-select-placeholder">
                     Select
                   </option>
                   {BUDGET_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt} className="bg-[#354749] text-[#93A9A2]">
+                    <option key={opt} value={opt} className="bg-dash-select-bg text-dash-select-placeholder">
                       {opt}
                     </option>
                   ))}
@@ -114,7 +114,7 @@ export default function QuestionnaireTwoPage() {
                 <svg
                   viewBox="0 0 20 20"
                   fill="none"
-                  className="pointer-events-none absolute right-5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#93A9A2]"
+                  className="pointer-events-none absolute right-5 top-1/2 h-4 w-4 -translate-y-1/2 text-dash-select-placeholder"
                   aria-hidden
                 >
                   <path
@@ -131,10 +131,10 @@ export default function QuestionnaireTwoPage() {
             {/* Time commitment */}
             <div className="flex min-h-[116px] w-[681px] max-w-full flex-col gap-5">
               <div className="flex flex-col gap-2">
-                <h2 className="relative top-15 font-outfit text-[20px] font-medium leading-none tracking-normal text-[#DDDDDD]">
+                <h2 className="relative top-15 font-outfit text-[20px] font-medium leading-none tracking-normal text-dash-text-heading">
                   Time you can invest per week
                 </h2>
-                <p className="relative left-1 top-[90px] flex h-[13px] w-[429px] max-w-full items-center font-outfit text-[13px] font-semibold leading-[13px] tracking-normal text-[#D6D6D6]">
+                <p className="relative left-1 top-[90px] flex h-[13px] w-[429px] max-w-full items-center font-outfit text-[13px] font-semibold leading-[13px] tracking-normal text-dash-label-text">
                   At 5 hrs/wk this path typically takes ~42 months. At 8 hrs/wk: ~34 months.
                 </p>
               </div>
@@ -142,12 +142,12 @@ export default function QuestionnaireTwoPage() {
               <div className="relative mt-25 h-[48px] w-[677px] max-w-full shrink-0 overflow-visible">
                 {/* Base track — visible 6px bar */}
                 <div
-                  className="absolute left-0 top-[10px] z-0 h-[6px] w-full rounded-full bg-[#404747]"
+                  className="absolute left-0 top-[10px] z-0 h-[6px] w-full rounded-full bg-dash-slider-track"
                   aria-hidden
                 />
                 {/* Active fill — #16F3A2 */}
                 <div
-                  className="absolute left-[1.46px] top-[10px] z-[1] h-[6px] rounded-full bg-[#16F3A2]"
+                  className="absolute left-[1.46px] top-[10px] z-[1] h-[6px] rounded-full bg-brand-green"
                   style={{
                     width: `${Math.max(11, (sliderPct / 100) * 675.54)}px`,
                   }}
@@ -164,11 +164,11 @@ export default function QuestionnaireTwoPage() {
                 >
                   <div className="relative flex h-[15px] w-[15px] items-center justify-center">
                     <div className="absolute inset-0 rounded-full bg-white shadow-[0px_5.43px_5.43px_0px_rgba(0,0,0,0.25)]" />
-                    <div className="relative z-[1] h-[11px] w-[11px] rounded-full bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)]" />
+                    <div className="relative z-[1] h-[11px] w-[11px] rounded-full dash-ai-badge-gradient-bg" />
                   </div>
                 </div>
                 <span
-                  className="absolute z-[2] -translate-x-1/2 whitespace-nowrap font-outfit text-[14px] font-medium leading-none text-[#9E9E9E]"
+                  className="absolute z-[2] -translate-x-1/2 whitespace-nowrap font-outfit text-[14px] font-medium leading-none text-dash-slider-label"
                   style={{
                     left: `${1.46 + (sliderPct / 100) * 675.54}px`,
                     top: '28px',
@@ -194,7 +194,7 @@ export default function QuestionnaireTwoPage() {
 
             {/* Learning preferences */}
             <div className="mt-4 flex h-[199px] w-[681px] max-w-full flex-col gap-5">
-              <h2 className="flex h-[25px] w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-none tracking-normal text-[#DDDDDD]">
+              <h2 className="flex h-[25px] w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-none tracking-normal text-dash-text-heading">
                 How do you learn best? (optional)
               </h2>
               <div className="grid min-h-0 flex-1 grid-cols-2 gap-x-[25px] gap-y-6">
@@ -206,11 +206,11 @@ export default function QuestionnaireTwoPage() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => togglePref(pref.id)}
-                      className="box-border flex h-[65px] w-[328px] max-w-full items-center gap-3 rounded-[20px] border-0 bg-[#1D232B] px-4 text-left transition-colors hover:bg-[#222830]"
+                      className="box-border flex h-[65px] w-[328px] max-w-full items-center gap-3 rounded-[20px] border-0 bg-dash-insight-tag-bg px-4 text-left transition-colors hover:bg-dash-card-hover-bg"
                     >
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] ${
-                          selected ? 'bg-[#16F3A2]' : 'bg-[#343940]'
+                          selected ? 'bg-brand-green' : 'bg-dash-option-unselected-bg'
                         }`}
                         aria-hidden
                       >
@@ -226,7 +226,7 @@ export default function QuestionnaireTwoPage() {
                           </svg>
                         ) : null}
                       </span>
-                      <span className="font-outfit text-[15px] font-medium leading-none text-[#D7D7D7]">
+                      <span className="font-outfit text-[15px] font-medium leading-none text-dash-radio-label">
                         {pref.label}
                       </span>
                     </button>
@@ -239,7 +239,7 @@ export default function QuestionnaireTwoPage() {
             <div className="flex h-[154px] w-[681px] max-w-full flex-col gap-5">
               <label
                 htmlFor="anything-else"
-                className="flex h-[25px] w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-none tracking-normal text-[#DDDDDD]"
+                className="flex h-[25px] w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-none tracking-normal text-dash-text-heading"
               >
                 Anything we should know? (optional)
               </label>
@@ -248,18 +248,18 @@ export default function QuestionnaireTwoPage() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="e.g. 'I want to stay in Pune', 'new baby — light load for 6 months', 'prefer open-source over certifications'..."
-                className="box-border h-[109px] w-[681px] max-w-full resize-none rounded-[12px] border-none bg-[#354749] px-5 py-4 font-outfit text-[15px] font-normal leading-relaxed text-[#D7D7D7] outline-none placeholder:text-[#93A9A2] focus:outline-none"
+                className="box-border h-[109px] w-[681px] max-w-full resize-none rounded-[12px] border-none bg-dash-select-bg px-5 py-4 font-outfit text-[15px] font-normal leading-relaxed text-dash-radio-label outline-none placeholder:text-dash-select-placeholder focus:outline-none"
               />
             </div>
           </div>
 
           <div
-            className="absolute bottom-0 left-0 z-10 h-[91px] w-full rounded-b-[30px] border-0 bg-[#181D25] shadow-none"
+            className="absolute bottom-0 left-0 z-10 h-[91px] w-full rounded-b-[30px] border-0 bg-dash-footer-bg shadow-none"
             aria-hidden
           />
           <Link
             href="/roadmap-loading"
-            className="absolute left-[487px] top-[910px] z-20 box-border inline-flex h-[50px] w-[246px] items-center justify-center gap-2.5 rounded-[10px] bg-[#064655] px-5 py-3 transition-opacity hover:opacity-90"
+            className="absolute left-[487px] top-[910px] z-20 box-border inline-flex h-[50px] w-[246px] items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-opacity hover:opacity-90"
           >
             <span className="h-[13px] w-[130px] text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white">
               Build my roadmap

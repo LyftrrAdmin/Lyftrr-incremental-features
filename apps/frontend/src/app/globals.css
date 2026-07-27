@@ -250,6 +250,25 @@
   --color-dash-footer-bg:         #181D25;
   --color-dash-ai-badge-alt-bg:   #212327;
   --color-dash-commitment-tile-bg: #202732;
+
+  /* rise / stage-details / edit-roadmap / questionnaire-two / milestone modals */
+  --color-dash-shadow-soft:        #00000014;
+  --color-dash-shadow-medium:      #00000040;
+  --color-dash-info-box-bg:        #0C3D48;
+  --color-dash-badge-green-bg:     #162820;
+  --color-dash-badge-gray-bg:      #1D2530;
+  --color-dash-question-card-bg:   #222A33;
+  --color-dash-icon-circle-alt-bg: #2D3A40;
+  --color-dash-option-unselected-bg: #343940;
+  --color-dash-icon-circle-alt2-bg: #3C3E43;
+  --color-dash-outline-border:     #484949;
+  --color-dash-badge-gray-text:    #555656;
+  --color-dash-decision-panel-bg:  #62656933;
+  --color-dash-text-meta:          #646464;
+  --color-dash-text-dimmer:        #6E6E6E;
+  --color-dash-radio-outline:      #7D7D7D;
+  --color-dash-text-light-gray:    #BABABA;
+  --color-dash-btn-text-bright:    #FDFFFF;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */

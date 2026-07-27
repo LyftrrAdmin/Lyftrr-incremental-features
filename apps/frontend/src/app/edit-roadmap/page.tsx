@@ -66,24 +66,24 @@ export default function EditRoadmapPage() {
       <DashboardTopBar />
 
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
-        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-[#063142] opacity-100 blur-[160px]" />
-        <div className="absolute left-[-172px] top-[531px] h-[763px] w-[763px] rounded-full bg-[#33434A] opacity-100 blur-[160px]" />
-        <div className="absolute left-[922px] top-[1127px] h-[545px] w-[545px] rounded-full bg-[#063142] opacity-100 blur-[400px]" />
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
+        <div className="absolute left-[-172px] top-[531px] h-[763px] w-[763px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
+        <div className="absolute left-[922px] top-[1127px] h-[545px] w-[545px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[400px]" />
       </div>
 
       <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="mt-[53px] flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
-            <h1 className="flex h-7 w-[597px] max-w-full items-center font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-[#DDDDDD]">
+            <h1 className="flex h-7 w-[597px] max-w-full items-center font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-dash-text-heading">
               Edit Roadmap
             </h1>
-            <p className="mt-3 flex h-5 w-[839px] max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#7F7F7F]">
+            <p className="mt-3 flex h-5 w-[839px] max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
               Make changes to personalise your journey. Preview before you apply
             </p>
           </div>
           <button
             type="button"
-            className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-[#064655] px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90"
+            className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90"
           >
             <span className="flex h-[13px] w-[123px] items-center justify-center text-center">
               Preview Changes
@@ -99,23 +99,23 @@ export default function EditRoadmapPage() {
               backgroundImage: 'url(/images/edit-roadmap-timeline-bg.png)',
             }}
           >
-            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-[#DDDDDD]">
+            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
               Overall Timeline
             </h2>
-            <p className="mt-2 flex h-[29px] w-[603px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-[#9A9898]">
+            <p className="mt-2 flex h-[29px] w-[603px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
               Drag to compress or relax timeline. Milestones will respace proportionally
             </p>
             <div className="relative mt-8 w-full max-w-[596px]">
               <div className="mb-[22px] flex items-center justify-between">
-                <span className="flex h-4 w-[76px] items-center font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-[#DDDDDD]">
+                <span className="flex h-4 w-[76px] items-center font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
                   {MIN_MONTHS} months
                 </span>
-                <span className="flex h-4 w-[76px] items-center justify-end text-right font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-[#DDDDDD]">
+                <span className="flex h-4 w-[76px] items-center justify-end text-right font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
                   {MAX_MONTHS} months
                 </span>
               </div>
               <div className="relative">
-                <div className="relative h-[11px] w-full overflow-hidden rounded-[100px] bg-[#262E3A]">
+                <div className="relative h-[11px] w-full overflow-hidden rounded-[100px] bg-dash-track-bg">
                   <div
                     className="absolute left-0 top-1/2 h-[10.84px] max-w-full -translate-y-1/2 rounded-[100px]"
                     style={{
@@ -125,7 +125,7 @@ export default function EditRoadmapPage() {
                   />
                 </div>
                 <span
-                  className="pointer-events-none absolute top-1/2 z-20 flex h-[24.44px] w-[24.44px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-0 bg-white outline-none ring-0 shadow-[0px_5.43px_5.43px_0px_#00000040]"
+                  className="pointer-events-none absolute top-1/2 z-20 flex h-[24.44px] w-[24.44px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-0 bg-white outline-none ring-0 shadow-[0px_5.43px_5.43px_0px_var(--color-dash-shadow-medium)]"
                   style={{ left: `${timelinePct}%` }}
                   aria-hidden
                 >
@@ -148,7 +148,7 @@ export default function EditRoadmapPage() {
               </div>
               <div className="relative mt-3 h-[29px]">
                 <span
-                  className="absolute flex h-[29px] w-[131px] -translate-x-1/2 items-center justify-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-[#9A9898]"
+                  className="absolute flex h-[29px] w-[131px] -translate-x-1/2 items-center justify-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body"
                   style={{ left: `${timelinePct}%` }}
                 >
                   Current Roadmap
@@ -158,11 +158,11 @@ export default function EditRoadmapPage() {
           </section>
 
           {/* Weekly Effort */}
-          <section className="box-border flex h-[255px] w-full max-w-[654px] flex-col rounded-[40px] border-[0.67px] border-[#1E2227] bg-[#11161DB2] px-8 py-7 shadow-[0px_0px_15px_0px_#00000014]">
-            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-[#DDDDDD]">
+          <section className="box-border flex h-[255px] w-full max-w-[654px] flex-col rounded-[40px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_15px_0px_var(--color-dash-shadow-soft)]">
+            <h2 className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
               Weekly Effort
             </h2>
-            <p className="mt-2 flex h-[56px] w-[603px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-[#9A9898]">
+            <p className="mt-2 flex h-[56px] w-[603px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
               Update the pacing constraint you set at setup. More hours per week means shorter
               stages, denser action items
             </p>
@@ -177,7 +177,7 @@ export default function EditRoadmapPage() {
                     className={`box-border flex h-[38px] w-[85px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] px-5 py-3 font-outfit text-[14px] font-normal leading-[13px] tracking-normal outline-none transition-opacity hover:opacity-90 focus:outline-none ${
                       selected
                         ? 'border-0 text-white'
-                        : 'border border-solid border-[#484949] bg-[#232C3A] text-[#BCBCBC]'
+                        : 'border border-solid border-dash-outline-border bg-dash-view-profile-bg text-dash-view-profile-text'
                     }`}
                     style={
                       selected
@@ -198,11 +198,11 @@ export default function EditRoadmapPage() {
           </section>
 
           {/* Stages */}
-          <section className="box-border flex h-[430px] w-full max-w-[674px] flex-col rounded-[40.46px] border-[0.67px] border-[#1E2227] bg-[#11161DB2] px-8 py-7 shadow-[0px_0px_20.23px_0px_#00000014]">
-            <h2 className="flex h-5 w-[395px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-[#DDDDDD]">
+          <section className="box-border flex h-[430px] w-full max-w-[674px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
+            <h2 className="flex h-5 w-[395px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
               Stages
             </h2>
-            <p className="mt-3 flex h-[19px] w-[278px] max-w-full items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-[#B8B5B5]">
+            <p className="mt-3 flex h-[19px] w-[278px] max-w-full items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
               Drag to reorder the stages
             </p>
             <div className="mt-8 flex flex-col gap-4">
@@ -213,12 +213,12 @@ export default function EditRoadmapPage() {
                   onDragStart={() => handleStageDragStart(index)}
                   onDragOver={(event) => handleStageDragOver(event, index)}
                   onDragEnd={handleStageDragEnd}
-                  className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] active:cursor-grabbing ${
+                  className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-5 shadow-[0px_0px_10.74px_0px_var(--color-dash-shadow-soft)] active:cursor-grabbing ${
                     dragIndex === index ? 'opacity-70' : ''
                   }`}
                 >
                   <DragHandleIcon />
-                  <p className="flex h-6 w-[350px] max-w-full items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-[#BABABA]">
+                  <p className="flex h-6 w-[350px] max-w-full items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
                     {stage.label}
                   </p>
                 </div>
@@ -235,42 +235,42 @@ export default function EditRoadmapPage() {
                   },
                 ])
               }
-              className="mt-auto ml-auto flex h-[34px] w-[174px] items-center justify-end text-right font-outfit text-[18px] font-normal leading-5 tracking-normal text-[#16F3A2] transition-opacity hover:opacity-90"
+              className="mt-auto ml-auto flex h-[34px] w-[174px] items-center justify-end text-right font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green transition-opacity hover:opacity-90"
             >
               + Add Custom Stage
             </button>
           </section>
 
           {/* Feedback + Change Career Goal */}
-          <section className="box-border flex h-[430px] w-full max-w-[655px] flex-col rounded-[40.46px] border-[0.67px] border-[#1E2227] bg-[#11161DB2] px-8 py-7 shadow-[0px_0px_20.23px_0px_#00000014]">
+          <section className="box-border flex h-[430px] w-full max-w-[655px] flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-8 py-7 shadow-[0px_0px_20.23px_0px_var(--color-dash-shadow-soft)]">
             <label className="block">
-              <span className="flex h-5 w-[531px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-[#DDDDDD]">
+              <span className="flex h-5 w-[531px] max-w-full items-center font-outfit text-[24px] font-semibold leading-[26.97px] tracking-normal text-dash-text-heading">
                 Let us know what you&apos;d like to change (optional)
               </span>
               <textarea
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
                 placeholder='e.g. "I want more system design practice, fewer theory-based tasks, and a roadmap focused on hands-on projects."'
-                className="mt-8 box-border h-[109px] w-full max-w-[594px] resize-none rounded-[12px] border-none bg-[#354749] px-4 py-3 font-outfit text-[16px] font-normal leading-none tracking-normal text-[#DDDDDD] outline-none placeholder:text-[#93A9A2] focus:outline-none"
+                className="mt-8 box-border h-[109px] w-full max-w-[594px] resize-none rounded-[12px] border-none bg-dash-select-bg px-4 py-3 font-outfit text-[16px] font-normal leading-none tracking-normal text-dash-text-heading outline-none placeholder:text-dash-select-placeholder focus:outline-none"
               />
             </label>
 
             <div
-              className="mt-6 mr-[-32px] h-0 w-[calc(100%+32px)] border-t-[0.67px] border-solid border-[#494949]"
+              className="mt-6 mr-[-32px] h-0 w-[calc(100%+32px)] border-t-[0.67px] border-solid border-dash-card-divider"
               aria-hidden
             />
 
             <div className="mt-auto pt-6">
-              <p className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[20px] font-normal leading-5 tracking-normal text-[#DDDDDD]">
+              <p className="flex h-[34px] w-[453px] max-w-full items-center font-outfit text-[20px] font-normal leading-5 tracking-normal text-dash-text-heading">
                 Changed your goal?
               </p>
-              <p className="mt-1 flex h-[56px] w-[595px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-[#9A9898]">
+              <p className="mt-1 flex h-[56px] w-[595px] max-w-full items-start font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-insight-body">
                 Update your goal and we&apos;ll create a revised roadmap based on your experience and
                 progress so far.
               </p>
               <Link
                 href="/rise"
-                className="mt-4 inline-flex h-[50px] w-full max-w-[589px] items-center justify-center gap-2.5 rounded-[10px] border border-transparent px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-[#BCBCBC] transition-opacity hover:opacity-90"
+                className="mt-4 inline-flex h-[50px] w-full max-w-[589px] items-center justify-center gap-2.5 rounded-[10px] border border-transparent px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-dash-view-profile-text transition-opacity hover:opacity-90"
                 style={{
                   backgroundImage:
                     'linear-gradient(#232C3A, #232C3A), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
