@@ -6,6 +6,7 @@ import { db } from '../../db';
 import * as schema from '../../db/schema';
 import { incomingRequestCorrelationId } from '../../lib/correlation-id';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
+import { generateUniqueReferralCode, attributeReferralSignup } from '../../services/referral.service';
 
 export const clerkWebhookRouter = Router();
 
@@ -85,6 +86,35 @@ function extractRegistrationProfile(
   return profile;
 }
 
+/** The referral code the signup screen forwards via unsafeMetadata.ref (see RegisterPanel.tsx). */
+function extractReferralCode(meta: Record<string, unknown> | undefined): string | null {
+  if (!meta) return null;
+  const ref = meta['ref'];
+  return typeof ref === 'string' && /^[A-Z0-9]{6,12}$/.test(ref) ? ref : null;
+}
+
+/** Attributes a signup to a referrer if it carried a valid referral code. Never
+ * throws — attribution failing must never affect the (already-succeeded) signup. */
+async function tryAttributeReferral(
+  code: string | null,
+  newUserId: string,
+  newUserEmail: string,
+  correlationId: string | undefined,
+): Promise<void> {
+  if (!code) return;
+  try {
+    const result = await attributeReferralSignup({ code, referredUserId: newUserId, referredUserEmail: newUserEmail });
+    webhookLog.info({ event: 'webhook.clerk.referral_attribution', correlationId, internalUserId: newUserId, result });
+  } catch (err) {
+    webhookLog.error({
+      event: 'webhook.clerk.referral_attribution_failed',
+      correlationId,
+      internalUserId: newUserId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 async function insertUserIfPossible(
   database: typeof db,
   values: typeof schema.users.$inferInsert,
@@ -148,6 +178,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
     if (event.type === 'user.created') {
       const email = getPrimaryEmail(data);
       const name = getFullName(data);
+      const referralCode = await generateUniqueReferralCode(db);
 
       const newUser = await insertUserIfPossible(db, {
         clerk_id: data.id,
@@ -155,9 +186,11 @@ clerkWebhookRouter.post('/', async (req, res) => {
         name,
         avatar_url: data.image_url ?? null,
         user_type: 'riser',
+        referral_code: referralCode,
       });
 
       if (newUser) {
+        await tryAttributeReferral(extractReferralCode(data.unsafe_metadata), newUser.id, email, correlationId);
         webhookLog.info({
           event: 'webhook.clerk.user_created',
           correlationId,
@@ -253,6 +286,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
       if (!existing && embeddedUser) {
         const email = getPrimaryEmail(embeddedUser);
         const name = getFullName(embeddedUser);
+        const referralCode = await generateUniqueReferralCode(db);
 
         const newUser = await insertUserIfPossible(db, {
           clerk_id: clerkUserId,
@@ -260,6 +294,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
           name,
           avatar_url: embeddedUser.image_url ?? null,
           user_type: 'riser',
+          referral_code: referralCode,
         });
 
         if (newUser) {
@@ -270,6 +305,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
             internalUserId: newUser.id,
           });
           await insertDefaultUserSettings(newUser.id);
+          await tryAttributeReferral(extractReferralCode(embeddedUser.unsafe_metadata), newUser.id, email, correlationId);
           await insertAudit(db, {
             actor_user_id: newUser.id,
             action: 'USER_CREATED',

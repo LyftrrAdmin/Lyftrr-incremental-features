@@ -60,6 +60,13 @@ type PathOpt = z.infer<typeof trajectoryPathOptionSchema>;
 type MilestoneStatus = z.infer<typeof milestoneStatusSchema>;
 type SkillStatus = z.infer<typeof skillStatusSchema>;
 
+export class GenerationInProgressError extends Error {
+  constructor() {
+    super('A trajectory generation is already in progress for this user');
+    this.name = 'GenerationInProgressError';
+  }
+}
+
 export async function loadProfileSnapshot(userId: string) {
   const db = getDb();
   const skillProficiency = await loadUserSkillProficiency(userId);
@@ -113,13 +120,39 @@ export async function loadProfileSnapshot(userId: string) {
 
 export async function postGenerate(userId: string, correlationId?: string) {
   const db = getDb();
-  const profile = await loadProfileSnapshot(userId);
   const [existing] = await db
     .select()
     .from(careerTrajectories)
     .where(eq(careerTrajectories.user_id, userId))
     .limit(1);
 
+  if (existing?.status === 'generating') {
+    throw new GenerationInProgressError();
+  }
+
+  if (existing?.status === 'ready' && existing.generation_id) {
+    const [readyPath] = await db
+      .select({ id: trajectoryPathOptions.id })
+      .from(trajectoryPathOptions)
+      .where(
+        and(
+          eq(trajectoryPathOptions.user_id, userId),
+          eq(trajectoryPathOptions.generation_id, existing.generation_id),
+        ),
+      )
+      .limit(1);
+    if (readyPath) {
+      return {
+        alreadyReady: true as const,
+        generationId: formatGenerationId(existing.generation_id),
+        trajectoryId: existing.id,
+      };
+    }
+    // status says 'ready' but the path rows are gone (e.g. manual cleanup) —
+    // fall through and regenerate for real.
+  }
+
+  const profile = await loadProfileSnapshot(userId);
   let trajId: string;
   const genUuid = newGenerationUuid();
   if (!existing) {
@@ -178,6 +211,7 @@ export async function postGenerate(userId: string, correlationId?: string) {
   );
 
   return {
+    alreadyReady: false as const,
     publicJobId,
     genUuid,
     estimatedSeconds: 35,

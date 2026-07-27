@@ -55,7 +55,7 @@ export function LifterTopBar() {
 
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="lifter" />}
-          <AccountMenu displayName={displayName} settingsHref="/settings" />
+          <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
         </div>
       </div>
     </header>

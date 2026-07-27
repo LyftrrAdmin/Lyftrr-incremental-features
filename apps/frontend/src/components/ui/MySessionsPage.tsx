@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
-import { fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
+import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
+import { SessionFeedbackModal } from './SessionFeedbackModal';
+import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
@@ -228,15 +230,17 @@ function SessionCardShell({
   );
 }
 
-// ⚠️ The Cancel / Add Review buttons are still display-only — their endpoints exist
-// (POST /api/sessions/:id/cancel, /:id/feedback) but the interaction flows (confirm
-// dialog, review form) are the next wiring step. Join Session is wired below.
+// ⚠️ Add Review is still display-only — its endpoint exists (POST /api/sessions/:id/feedback)
+// but the review-form flow is a separate piece of work. Cancel is wired below via
+// SessionCancelModals; Join Session is wired below too.
 function UpcomingSessionCard({
   session,
   lifterProfile,
+  onCancelClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  onCancelClick: (session: SessionDetail) => void;
 }) {
   const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
@@ -244,6 +248,7 @@ function UpcomingSessionCard({
       <button
         type="button"
         aria-label="Cancel session"
+        onClick={() => onCancelClick(session)}
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[rgba(193,23,11,0.1)] transition-opacity hover:opacity-90"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -287,19 +292,25 @@ function UpcomingSessionCard({
 function CompletedSessionCard({
   session,
   lifterProfile,
+  reviewed,
+  onAddReview,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  reviewed: boolean;
+  onAddReview: (session: SessionDetail) => void;
 }) {
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       {session.status === 'COMPLETED' && (
         <button
           type="button"
-          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90"
+          onClick={() => onAddReview(session)}
+          disabled={reviewed}
+          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
         >
           <span className="flex h-full w-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text">
-            Add Review
+            {reviewed ? 'Review Submitted' : 'Add Review'}
           </span>
         </button>
       )}
@@ -340,6 +351,7 @@ export function MySessionsPage({
   role: SessionsViewerRole;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isLoaded, isSignedIn } = useAuth();
   const { TopBar, homeHref, tabRoutes, emptyCopy, showBrowseLiftersCta } = ROLE_CONFIG[role];
   const [activeTab, setActiveTab] = useState<SessionTab>(initialTab);
@@ -352,6 +364,24 @@ export function MySessionsPage({
   const [lifterProfiles, setLifterProfiles] = useState<Record<string, LifterProfile>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const [cancelFlowSession, setCancelFlowSession] = useState<SessionDetail | null>(null);
+  const [cancelBookingOpen, setCancelBookingOpen] = useState(false);
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
+  const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
+
+  // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
+  // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
+  // gap, see DRIFT-020), so this opens the reschedule modal for the first upcoming session
+  // once the list has loaded, rather than doing nothing.
+  useEffect(() => {
+    if (searchParams.get('overlay') !== 'reschedule') return;
+    if (sessions.length === 0) return;
+    setRescheduleOpen(true);
+  }, [searchParams, sessions]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -416,16 +446,63 @@ export function MySessionsPage({
     }
   };
 
+  const handleCancelClick = (session: SessionDetail) => {
+    setCancelFlowSession(session);
+  };
+
+  const closeCancelFlow = () => {
+    setCancelFlowSession(null);
+    setCancelBookingOpen(false);
+  };
+
+  const handleChooseCancel = () => {
+    setCancelBookingOpen(true);
+  };
+
+  const handleChooseReschedule = () => {
+    setCancelFlowSession(null);
+    setRescheduleOpen(true);
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelFlowSession) return;
+    setCancelSubmitting(true);
+    try {
+      await cancelSession(cancelFlowSession.id);
+      setSessions((prev) => prev.filter((s) => s.id !== cancelFlowSession.id));
+      closeCancelFlow();
+    } catch {
+      setError(true);
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
   const renderCard = (session: SessionDetail) => {
     const profile =
       session.other_party.role === 'lifter'
         ? (lifterProfiles[session.other_party.user_id] ?? null)
         : null;
     if (activeTab === 'Upcoming') {
-      return <UpcomingSessionCard key={session.id} session={session} lifterProfile={profile} />;
+      return (
+        <UpcomingSessionCard
+          key={session.id}
+          session={session}
+          lifterProfile={profile}
+          onCancelClick={handleCancelClick}
+        />
+      );
     }
     if (activeTab === 'Completed') {
-      return <CompletedSessionCard key={session.id} session={session} lifterProfile={profile} />;
+      return (
+        <CompletedSessionCard
+          key={session.id}
+          session={session}
+          lifterProfile={profile}
+          reviewed={reviewedSessionIds.has(session.id)}
+          onAddReview={setFeedbackFlowSession}
+        />
+      );
     }
     return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
   };
@@ -533,6 +610,34 @@ export function MySessionsPage({
           )}
         </div>
       </main>
+
+      <CancelSessionModal
+        session={cancelFlowSession}
+        scheduledLabel={cancelFlowSession ? formatSessionDate(cancelFlowSession.scheduled_at) : ''}
+        open={cancelFlowSession !== null && !cancelBookingOpen}
+        onClose={closeCancelFlow}
+        onChooseCancel={handleChooseCancel}
+        onChooseReschedule={handleChooseReschedule}
+      />
+      <CancelBookingConfirmationModal
+        open={cancelBookingOpen}
+        onClose={closeCancelFlow}
+        onConfirm={handleConfirmCancel}
+        submitting={cancelSubmitting}
+      />
+      <RescheduleDateTimeModal open={rescheduleOpen} onClose={() => setRescheduleOpen(false)} />
+      {feedbackFlowSession && (
+        <SessionFeedbackModal
+          open={feedbackFlowSession !== null}
+          onClose={() => setFeedbackFlowSession(null)}
+          sessionId={feedbackFlowSession.id}
+          role={role}
+          otherPartyName={feedbackFlowSession.other_party.name}
+          onSubmitted={() => {
+            setReviewedSessionIds((prev) => new Set(prev).add(feedbackFlowSession.id));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -8,20 +8,56 @@ import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
-  { label: 'Rise', href: '/dashboardrise' },
+  { label: 'Rise', href: '/rise' },
   { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: '/dashboardsubscriptionuser#feeds' },
+  { label: 'Feeds', href: '/feeds-all' },
   { label: 'Sessions', href: '/sessions-upcoming' },
 ] as const;
 
+/**
+ * Settings-family routes (settings-*, refer-and-earn, invite-friends) are their own
+ * section reached via the avatar/account menu, not from this main nav — so none of
+ * these tabs should show as active while on one of them, rather than falsely lighting
+ * up "Dashboard".
+ */
+const SETTINGS_FAMILY_PREFIXES = [
+  '/settings-notifications-settings',
+  '/settings-profile',
+  '/settings-subscription',
+  '/settings-payment-methods',
+  '/settings-support',
+  '/refer-and-earn',
+  '/invite-friends',
+] as const;
+
+function isSettingsFamilyRoute(pathname: string) {
+  return SETTINGS_FAMILY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 function navIsActive(pathname: string, href: string) {
   if (href.includes('#')) return false;
+  if (isSettingsFamilyRoute(pathname)) return false;
   if (href === '/dashboardsubscriptionuser') {
     return pathname === '/dashboardsubscriptionuser';
   }
-  if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
+  if (href === '/rise') {
+    return (
+      pathname.startsWith('/rise') ||
+      pathname.startsWith('/dashboardrise') ||
+      pathname.startsWith('/roi')
+    );
+  }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/sessions-upcoming') {
+  if (href === '/feeds-all') {
+    return (
+      pathname.startsWith('/feeds-all') ||
+      pathname.startsWith('/feeds-post') ||
+      pathname.startsWith('/feeds-articles') ||
+      pathname.startsWith('/feeds-details') ||
+      pathname.startsWith('/create-post') ||
+      pathname.startsWith('/create-article')
+    );
+  }  if (href === '/sessions-upcoming') {
     return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
   }
   return pathname.startsWith(href);
@@ -80,7 +116,7 @@ export function DashboardTopBar() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
             </svg>
           </button>
-          <AccountMenu displayName={displayName} settingsHref="/settings" />
+          <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
         </div>
       </div>
     </header>

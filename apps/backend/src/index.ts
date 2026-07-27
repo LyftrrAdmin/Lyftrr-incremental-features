@@ -23,9 +23,23 @@ import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
 import { sessionsRouter } from './routes/sessions';
 import { lifterRouter } from './routes/lifter';
 import { adminDisputesRouter } from './routes/admin/disputes';
+import { adminSupportTicketsRouter } from './routes/admin/support-tickets';
+import { adminReferralRewardTiersRouter } from './routes/admin/referral-reward-tiers';
+import { adminReferralsRouter } from './routes/admin/referrals';
+import { adminReputationConfigRouter } from './routes/admin/reputation-config';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
 import { getEscrowReleaseQueue } from './workers/escrow-release.queue';
+import { startSubscriptionActivationWorker } from './workers/subscription-activation.worker';
+import { getSubscriptionActivationQueue } from './workers/subscription-activation.queue';
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
+import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
+import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
+import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
+import { startRoleResolutionWorker } from './workers/role-resolution.worker';
+import { getRoleResolutionQueue } from './workers/role-resolution.queue';
+import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
+import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -33,6 +47,8 @@ import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
 import { usersRouter } from './routes/users';
+import { supportTicketsRouter } from './routes/support-tickets';
+import { referralsRouter } from './routes/referrals';
 import { trajectoryRouter } from './routes/trajectory';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
@@ -45,7 +61,7 @@ import { dashboardRouter } from './routes/dashboard';
 import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
 import { baselineRouter } from './routes/baseline-router';
-import { getDb, closeDb, ensureAuditTrigger } from './db';
+import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
@@ -135,6 +151,12 @@ app.use('/api/sessions', sessionsRouter);
 app.use('/api/baseline', baselineRouter);
 app.use('/api/lifter', lifterRouter);
 app.use('/api/admin/disputes', adminDisputesRouter);
+app.use('/api/admin/support-tickets', adminSupportTicketsRouter);
+app.use('/api/support-tickets', supportTicketsRouter);
+app.use('/api/admin/referral-reward-tiers', adminReferralRewardTiersRouter);
+app.use('/api/admin/referrals', adminReferralsRouter);
+app.use('/api/referrals', referralsRouter);
+app.use('/api/admin/reputation-config', adminReputationConfigRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -160,6 +182,7 @@ async function bootstrap() {
     migrationsFolder: path.join(__dirname, 'db/migrations'),
   });
   await ensureAuditTrigger(config.DATABASE_URL);
+  await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
   console.log('[lyftrr-api] migrations up to date');
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
@@ -203,6 +226,57 @@ async function bootstrap() {
   }
 
   try {
+    startSubscriptionActivationWorker();
+    console.log('[lyftrr-api] subscription activation worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] subscription activation worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startSessionReliabilityWorker();
+    void scheduleSessionReliabilitySweep();
+    console.log('[lyftrr-api] session reliability worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] session reliability worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startLifterMatchCacheWorker();
+    console.log('[lyftrr-api] lifter match cache worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] lifter match cache worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startRoleResolutionWorker();
+    console.log('[lyftrr-api] role resolution worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] role resolution worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startBaselineAnchorWorker();
+    console.log('[lyftrr-api] baseline anchor worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] baseline anchor worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
@@ -210,6 +284,11 @@ async function bootstrap() {
         new BullMQAdapter(getTrajectoryQueue()),
         new BullMQAdapter(getEscrowReleaseQueue()),
         new BullMQAdapter(getSkillPromotionsQueue()),
+        new BullMQAdapter(getSubscriptionActivationQueue()),
+        new BullMQAdapter(getSessionReliabilityQueue()),
+        new BullMQAdapter(getLifterMatchCacheQueue()),
+        new BullMQAdapter(getRoleResolutionQueue()),
+        new BullMQAdapter(getBaselineAnchorQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

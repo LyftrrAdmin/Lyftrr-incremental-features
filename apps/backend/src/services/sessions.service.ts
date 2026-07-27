@@ -27,6 +27,9 @@ import type {
   ListSessionsResponse,
 } from '../contracts/sessions';
 import { createSessionOrder } from './session-payment';
+import { checkReferralConversion } from './referral.service';
+import { terminateSessionRoomIfActive } from './video.service';
+import { refreshReputationScore } from './reputation.service';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -457,6 +460,33 @@ export async function transitionSession(
   }
 
   if (rule.audit) await writeAudit(ctx.userId, rule.audit, sessionId, { action, from: row.status, to: rule.to });
+
+  // Referral "first_session" conversion — never let this affect the session
+  // transition itself if it fails (a referral bug must not break a real session).
+  if (action === 'complete') {
+    checkReferralConversion(updated.riser_id).catch((err) => {
+      console.error('[sessions.service] referral conversion check failed', err);
+    });
+
+    // The reactive session_ended webhook path already ends the 100ms room
+    // itself (video.service.ts); this manual completion path doesn't otherwise
+    // touch 100ms at all, so the room could be left live. Fire-and-forget —
+    // a 100ms API failure must not block the Lifter's completion action.
+    terminateSessionRoomIfActive(sessionId).catch((err) => {
+      console.error('[sessions.service] failed to terminate 100ms room on completion', err);
+    });
+
+    // Crossing min_sessions_for_score doesn't require a feedback/reliability
+    // event of its own — refresh both sides so a cached score reflects a
+    // newly-eligible session count even on an uneventful, on-time session.
+    refreshReputationScore(updated.riser_id, 'riser').catch((err) => {
+      console.error('[sessions.service] failed to refresh riser reputation on completion', err);
+    });
+    refreshReputationScore(updated.lifter_id, 'lifter').catch((err) => {
+      console.error('[sessions.service] failed to refresh lifter reputation on completion', err);
+    });
+  }
+
   return toSessionView(updated);
 }
 

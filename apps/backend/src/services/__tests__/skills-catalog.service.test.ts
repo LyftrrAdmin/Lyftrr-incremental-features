@@ -53,4 +53,14 @@ describe('searchCatalog', () => {
     const results = searchCatalog(SAMPLE, 'zzzzunknown', 10);
     expect(results).toHaveLength(0);
   });
+
+  it('ignores a stray trailing comma leaked from the comma-to-tag input', () => {
+    const results = searchCatalog(SAMPLE, 'Python,', 10);
+    expect(results.some((r) => r.key === 'python')).toBe(true);
+  });
+
+  it('keeps internal spaces for multi-word matches', () => {
+    const results = searchCatalog(SAMPLE, 'team leadership', 10);
+    expect(results.some((r) => r.key === 'team_leadership')).toBe(true);
+  });
 });

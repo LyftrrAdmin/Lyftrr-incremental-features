@@ -24,6 +24,16 @@ export const liftersQuerySchema = z.object({
     blankToUndefined,
     z.string().trim().min(1).max(100).optional(),
   ),
+  // 'relevance' (default): ranked by match score against the Riser's needed skills,
+  // rating as tiebreaker. 'rating_desc'/'rating_asc': the Figma "Sort By Rating"
+  // filter's two directions — an explicit opt-in, never silently removed.
+  // 'rating' accepted as a legacy alias for 'rating_desc' (DRIFT-022's original
+  // shipped value, before ascending support existed) — normalized on the way out
+  // so downstream code only ever sees the 3 real values.
+  sort: z
+    .enum(['relevance', 'rating', 'rating_desc', 'rating_asc'])
+    .default('relevance')
+    .transform((v) => (v === 'rating' ? 'rating_desc' : v)),
 });
 
 export const lifterPriceSchema = z.object({
@@ -93,6 +103,11 @@ export const lifterProfileSchema = z.object({
   review_count: z.number().int().nonnegative(),
   bookable: z.boolean(),
   offerings: z.array(serviceOfferingSchema),
+  // TI-REPUTATION: composite reliability + feedback score, distinct from
+  // `rating` above (which is feedback-only). Null + 'insufficient_data' below
+  // the admin-configured minimum session count, never a fabricated number.
+  reputation_score: z.number().int().min(0).max(100).nullable(),
+  reputation_status: z.enum(['insufficient_data', 'scored']),
 });
 
 export type LifterProfile = z.infer<typeof lifterProfileSchema>;

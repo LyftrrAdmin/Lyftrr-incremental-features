@@ -1,10 +1,5 @@
-import { SettingsPlaceholder } from '@/components/settings/SettingsPlaceholder';
+import { redirect } from 'next/navigation';
 
 export default function PaymentMethodsSettingsPage() {
-  return (
-    <SettingsPlaceholder
-      title="Payment Methods"
-      description="Manage your cards and billing information"
-    />
-  );
+  redirect('/settings-payment-methods');
 }

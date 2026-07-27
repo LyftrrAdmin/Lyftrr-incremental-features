@@ -23,6 +23,7 @@ import {
   postGenerate,
   refineTrajectory,
   selectPath,
+  GenerationInProgressError,
 } from '../services/trajectory.service';
 import {
   refreshThisWeekActions,
@@ -82,7 +83,23 @@ trajectoryRouter.post('/generate', async (req, res) => {
   }
   const correlationId =
     (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
-  const result = await postGenerate(ctx.userId, correlationId);
+  let result;
+  try {
+    result = await postGenerate(ctx.userId, correlationId);
+  } catch (err) {
+    if (err instanceof GenerationInProgressError) {
+      res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    throw err;
+  }
+  if (result.alreadyReady) {
+    res.status(200).json({
+      status: 'ready' as const,
+      generationId: result.generationId,
+    });
+    return;
+  }
   businessLogger(req)?.info({
     event: 'trajectory.generate_enqueued',
     userId: ctx.userId,

@@ -62,10 +62,18 @@ import {
   AlreadyGaveFeedbackError,
 } from '../services/feedback.service';
 import {
-  submitFeedbackRequestSchema,
+  submitRiserFeedbackRequestSchema,
+  submitLifterFeedbackRequestSchema,
   feedbackViewSchema,
   sessionFeedbackPairSchema,
+  reportIssueRequestSchema,
 } from '../contracts/feedback';
+import { postSessionMessage, getSessionMessages } from '../services/session-messages.service';
+import {
+  postMessageRequestSchema,
+  sessionMessageViewSchema,
+  sessionMessagesResponseSchema,
+} from '../contracts/session-messages';
 
 export const sessionsRouter = Router();
 
@@ -92,7 +100,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof SessionJoinWindowError) { res.status(403).json({ error: 'outside_join_window' }); return true; }
   if (err instanceof VideoServiceNotConfiguredError) { res.status(503).json({ error: 'video_not_configured' }); return true; }
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
-  if (err instanceof SubmissionWindowClosedError) { res.status(403).json({ error: 'submission_window_closed' }); return true; }
+  if (err instanceof SubmissionWindowClosedError) { res.status(410).json({ error: 'submission_window_closed' }); return true; }
   if (err instanceof AlreadyGaveFeedbackError) { res.status(409).json({ error: 'already_gave_feedback' }); return true; }
   return false;
 }
@@ -298,7 +306,7 @@ sessionsRouter.post('/:id/feedback', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
-  const parsed = submitFeedbackRequestSchema.safeParse(req.body ?? {});
+  const parsed = submitRiserFeedbackRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     sendValidationError(res, 'invalid_body', parsed.error.flatten());
     return;
@@ -325,7 +333,7 @@ sessionsRouter.post('/:id/lifter-feedback', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
-  const parsed = submitFeedbackRequestSchema.safeParse(req.body ?? {});
+  const parsed = submitLifterFeedbackRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     sendValidationError(res, 'invalid_body', parsed.error.flatten());
     return;
@@ -335,6 +343,44 @@ sessionsRouter.post('/:id/lifter-feedback', async (req, res) => {
     const feedback = await submitFeedback(ctx, id, 'lifter', parsed.data);
     businessLogger(req)?.info({ event: 'session.feedback', userId: ctx.userId, sessionId: id, role: 'lifter' });
     res.status(201).json(feedbackViewSchema.parse(feedback));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// GET /api/sessions/:id/messages — the session's in-session chat transcript,
+// oldest first. Either participant may read it.
+sessionsRouter.get('/:id/messages', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  try {
+    const messages = await getSessionMessages(ctx, id);
+    res.status(200).json(sessionMessagesResponseSchema.parse({ messages }));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// POST /api/sessions/:id/messages — persists one in-session chat message
+// (dual-written by the frontend alongside 100ms's own ephemeral broadcast).
+sessionsRouter.post('/:id/messages', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = postMessageRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const message = await postSessionMessage(ctx, id, parsed.data.content);
+    res.status(201).json(sessionMessageViewSchema.parse(message));
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }
@@ -620,10 +666,12 @@ sessionsRouter.post(
   }),
 );
 
-// POST /api/sessions/:id/dispute
-// Raises a dispute for the session payment. Caller must be the riser. Only allowed while in_escrow.
+// POST /api/sessions/:id/report-issue
+// Raises a dispute for the session payment. Caller must be the riser. Only
+// allowed while the session payment is still in escrow — 410 once that window
+// has closed (payment already released, refunded, or otherwise resolved).
 sessionsRouter.post(
-  '/:id/dispute',
+  '/:id/report-issue',
   asyncRoute(async (req, res) => {
     const clerkId = await verifiedClerkUserId(req);
     if (!clerkId) {
@@ -659,19 +707,19 @@ sessionsRouter.post(
       return;
     }
 
-    const { reason, description } = req.body as { reason?: string; description?: string };
-    if (!reason) {
-      res.status(400).json({ error: 'reason_required' });
+    const parsed = reportIssueRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
       return;
     }
 
     try {
-      const { disputeId } = await raiseDispute(sp.id, caller.id, reason, description);
+      const { disputeId } = await raiseDispute(sp.id, caller.id, parsed.data.reason, parsed.data.description);
       res.status(201).json({ disputeId });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'unknown';
       if (msg === 'dispute_not_allowed_outside_escrow') {
-        res.status(409).json({ error: msg });
+        res.status(410).json({ error: msg });
       } else {
         throw err;
       }

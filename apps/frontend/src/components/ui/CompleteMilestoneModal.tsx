@@ -1,0 +1,255 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+const SKILL_ROWS = [
+  { id: 'system-design', label: 'System Design', initial: 2 },
+  { id: 'technical-writing', label: 'Technical Writing', initial: 2 },
+] as const;
+
+function TrendIcon() {
+  return (
+    <svg
+      width="24.19"
+      height="17.58"
+      viewBox="6.5 9 16 10"
+      fill="none"
+      aria-hidden
+      className="shrink-0"
+    >
+      <defs>
+        <linearGradient id="what-happens-next-icon" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="1.1%" stopColor="#0B9BC1" />
+          <stop offset="101.2%" stopColor="#16F3A2" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M7 18l4.5-4.5 3 3L21 10"
+        stroke="url(#what-happens-next-icon)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M17 10h4v4"
+        stroke="url(#what-happens-next-icon)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function CompleteMilestoneModal({
+  open,
+  onClose,
+  onComplete,
+  milestoneTitle = 'Author & Drive adoption of 2+ RFCs',
+}: {
+  open: boolean;
+  onClose: () => void;
+  onComplete?: () => void;
+  milestoneTitle?: string;
+}) {
+  const [link, setLink] = useState('');
+  const [note, setNote] = useState('');
+  const [ratings, setRatings] = useState<Record<string, number>>(() =>
+    Object.fromEntries(SKILL_ROWS.map((s) => [s.id, s.initial])),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    window.scrollTo(0, 0);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  if (!open) return null;
+
+  function handleClose() {
+    setLink('');
+    setNote('');
+    setRatings(Object.fromEntries(SKILL_ROWS.map((s) => [s.id, s.initial])));
+    onClose();
+  }
+
+  function handleComplete() {
+    setLink('');
+    setNote('');
+    setRatings(Object.fromEntries(SKILL_ROWS.map((s) => [s.id, s.initial])));
+    onClose();
+    onComplete?.();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-x-hidden overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px] sm:pt-[99px] sm:pb-8"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="complete-milestone-modal-title"
+      onClick={handleClose}
+    >
+      <div
+        className="relative box-border flex h-[803px] w-full max-w-[782px] flex-col overflow-hidden rounded-[30px] bg-[#12171E] shadow-[0px_0px_15px_0px_#00000014]"
+        style={{ maxHeight: 'min(803px, calc(100vh - 2rem))' }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto rounded-t-[30px] border-x-[0.5px] border-t-[0.5px] border-b-0 border-solid border-[#5B5B5B] px-[44px] pb-7 pt-8">
+        <div className="flex h-7 w-fit max-w-full items-center gap-0">
+          <h2
+            id="complete-milestone-modal-title"
+            className="flex h-7 w-[247px] max-w-full shrink-0 items-center font-outfit text-[24px] font-semibold leading-7 tracking-normal text-[#DDDDDD]"
+          >
+            Complete Milestone
+          </h2>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/complete-milestone-sparkle.png"
+            alt=""
+            className="-ml-6 h-[21px] w-[23px] shrink-0"
+            aria-hidden
+          />
+        </div>
+
+        <div className="mt-5 flex items-start gap-3">
+          <span className="flex h-[39.5px] w-[39.5px] shrink-0 items-center justify-center rounded-full bg-[#2D3A40]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/complete-milestone-target.png"
+              alt=""
+              className="h-6 w-6"
+              aria-hidden
+            />
+          </span>
+          <div className="min-w-0">
+            <p className="flex h-5 w-[385px] max-w-full items-center font-outfit text-[16px] font-medium leading-none tracking-normal text-[#DDDDDD]">
+              {milestoneTitle}
+            </p>
+            <p className="mt-1.5 flex h-[15px] w-[385px] max-w-full items-center font-outfit text-[12px] font-light leading-none tracking-normal text-[#646464]">
+              Great Progress! Two quick things to keep your report accurate:
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <h3 className="flex h-[17px] w-[350px] max-w-full items-center font-outfit text-[18px] font-semibold leading-[13px] tracking-normal text-[#D6D6D6]">
+            Evidence (optional but recommended)
+          </h3>
+
+          <div className="mt-6 box-border flex h-[210px] w-full max-w-[695px] flex-col justify-between">
+            <label className="block">
+              <span className="flex h-[13px] w-[154px] max-w-full items-center font-outfit text-[13px] font-semibold leading-[13px] tracking-normal text-[#D6D6D6]">
+                Link to&nbsp;&nbsp;RFC / Doc / Report
+              </span>
+              <input
+                type="url"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder="Upload"
+                className="mt-2 box-border h-[50px] w-full rounded-[12px] border-none bg-[#354749] px-4 font-outfit text-[16px] font-normal leading-none tracking-normal text-[#DDDDDD] outline-none placeholder:text-[#93A9A2] focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="flex h-[13px] w-16 max-w-full items-center font-outfit text-[13px] font-semibold leading-[13px] tracking-normal text-[#D6D6D6]">
+                Short Note
+              </span>
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="What was the outcome?"
+                className="mt-2 box-border h-[94px] w-full resize-none rounded-[12px] border-none bg-[#354749] px-4 py-3 font-outfit text-[16px] font-normal leading-none tracking-normal text-[#DDDDDD] outline-none placeholder:text-[#93A9A2] focus:outline-none"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div
+          className="ml-[-24px] mt-6 h-0 w-[calc(100%+48px)] border-t-[0.5px] border-solid border-[#4F4F4F]"
+          aria-hidden
+        />
+
+        <div className="mt-6">
+          <h3 className="flex h-[17px] w-[350px] max-w-full items-center font-outfit text-[18px] font-semibold leading-[13px] tracking-normal text-[#D6D6D6]">
+            Where are the skills now?
+          </h3>
+
+          <div className="mt-4 flex flex-col gap-6">
+            {SKILL_ROWS.map((skill) => (
+              <div
+                key={skill.id}
+                className="box-border flex h-[28.93px] w-full items-center justify-between gap-3 rounded-[6.94px]"
+              >
+                <p className="font-outfit text-[14px] font-normal leading-5 text-[#DDDDDD]">
+                  {skill.label}
+                </p>
+                <div className="flex items-center gap-2" role="radiogroup" aria-label={skill.label}>
+                  {[1, 2, 3, 4].map((level) => {
+                    const selected = ratings[skill.id] === level;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() =>
+                          setRatings((prev) => ({ ...prev, [skill.id]: level }))
+                        }
+                        className="flex h-[28.93px] w-[40.5px] items-center justify-center rounded-[6.94px] bg-[#1D232B] transition-opacity hover:opacity-90"
+                      >
+                        <span
+                          className="flex h-[24.3px] w-[36.13px] items-center justify-center bg-[linear-gradient(90deg,#0B9BC1_1.1%,#16F3A2_101.2%)] bg-clip-text text-center font-outfit text-[14px] font-normal leading-[23.14px] tracking-normal text-transparent"
+                        >
+                          {level}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-10 box-border flex h-14 w-full max-w-[694px] items-center gap-3 rounded-[15px] bg-[#202732] px-4">
+          <TrendIcon />
+          <div className="min-w-0">
+            <p className="mt-1 flex h-6 w-full max-w-[506px] items-center font-outfit text-[14px] font-normal leading-5 tracking-normal text-[#DDDDDD]">
+              What Happens Next
+            </p>
+            <p className="-mt-2 flex h-6 w-full max-w-[616px] items-center overflow-hidden whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-[#848484]">
+              Your proficiency + timeline update instantly. If this changes your path, we will
+              show you before applying.
+            </p>
+          </div>
+        </div>
+        </div>
+
+        <div className="box-border flex h-[97px] w-full shrink-0 items-center justify-between gap-6 rounded-t-none rounded-b-[30px] border-0 bg-[#181D25] px-[44px] shadow-[0px_0px_15px_0px_#00000014] outline-none ring-0">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="inline-flex h-[50px] w-[190px] shrink-0 items-center justify-center gap-[10px] overflow-hidden rounded-[10px] border border-solid border-transparent px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-[#BCBCBC] transition-opacity hover:opacity-90"
+            style={{
+              background:
+                'linear-gradient(#35393F, #35393F) padding-box, linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box',
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleComplete}
+            className="inline-flex h-[50px] w-full max-w-[481px] items-center justify-center gap-2.5 overflow-hidden rounded-[10px] border-0 bg-[#064655] px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90"
+          >
+            Mark Milestone as Complete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

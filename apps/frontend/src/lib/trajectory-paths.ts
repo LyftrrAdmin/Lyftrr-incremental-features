@@ -1,0 +1,156 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+import { pollTrajectoryPaths } from '@/lib/trajectory-polling';
+
+export interface TrajectoryPathOption {
+  id: string;
+  generationId: string;
+  pathName: string;
+  matchScorePct: number;
+  isBestMatch: boolean;
+  roiIndicator: string;
+  salaryLpa: string;
+  timelineLabel: string;
+  skillGapCount: number;
+  effortLevel: 'low' | 'medium' | 'high' | 'very_high';
+  whyThisPath?: string;
+  catalogTrajectoryId?: string;
+  isSelected: boolean;
+}
+
+export type TrajectoryPathsStatus = 'loading' | 'ready' | 'error';
+
+export interface TrajectoryPathGenerationResult {
+  status: TrajectoryPathsStatus;
+  paths: TrajectoryPathOption[];
+  error: string | null;
+}
+
+/**
+ * Triggers real trajectory path generation and resolves with the result —
+ * same mechanics as trajectory/generating/page.tsx (SSE + bounded poll
+ * backstop + 60s timeout guard), factored out so every screen that needs
+ * real path options (your-trajectory-matches, the compare overlay, etc.)
+ * shares one implementation instead of duplicating SSE/abort handling.
+ */
+export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
+  const { userId, getToken } = useAuth();
+  const [status, setStatus] = useState<TrajectoryPathsStatus>('loading');
+  const [paths, setPaths] = useState<TrajectoryPathOption[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const pathsShownRef = useRef(false);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    const ctrl = new AbortController();
+    const pollCtrl = new AbortController();
+
+    const timeoutTimer = setTimeout(() => {
+      if (!pathsShownRef.current) {
+        setError('This is taking longer than expected.');
+        setStatus('error');
+      }
+      ctrl.abort();
+      pollCtrl.abort();
+    }, 60_000);
+
+    function showPaths(rawPaths: TrajectoryPathOption[]) {
+      if (pathsShownRef.current) return;
+      pathsShownRef.current = true;
+      pollCtrl.abort();
+      setPaths(rawPaths);
+      setStatus('ready');
+      clearTimeout(timeoutTimer);
+    }
+
+    function handleData(raw: string) {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (msg['type'] === 'paths_ready') {
+        showPaths((msg['paths'] as TrajectoryPathOption[]) ?? []);
+      }
+      // 'queued'/'progress'/'retrying' only matter for a status message UI —
+      // callers here just show their own loading state, no per-message text.
+    }
+
+    void (async () => {
+      let token: string | null = null;
+      try {
+        token = await getToken();
+      } catch {
+        /* handled below via the generate call's own failure path */
+      }
+
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => handleData(ev.data),
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff; a
+          // hard failure is surfaced by the 60s timeout guard instead.
+        },
+      }).catch(() => {
+        /* aborted or fatal — the timeout guard handles the user-facing error */
+      });
+
+      let generationId: string | null = null;
+      try {
+        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        if (!res.ok) {
+          const data = (await res.json()) as { error?: string };
+          if (data.error !== 'generation_in_progress') {
+            setError(`Generation failed: ${data.error ?? 'unknown error'}`);
+            setStatus('error');
+            clearTimeout(timeoutTimer);
+            return;
+          }
+          // A previous run owns the job (e.g. page refresh mid-generation) —
+          // its paths_ready event may have already fired, so the recovery
+          // poll below is the only way to still reach the results.
+        } else {
+          const data = (await res.json()) as { generationId?: string };
+          generationId = data.generationId ?? null;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setError('Could not reach the server. Please check your connection.');
+        setStatus('error');
+        clearTimeout(timeoutTimer);
+        return;
+      }
+
+      // Backstop racing the SSE stream: resolves from GET /paths if the
+      // paths_ready event was missed.
+      if (!token) return;
+      const snapshot = await pollTrajectoryPaths(token, generationId, {
+        signal: pollCtrl.signal,
+      });
+      if (snapshot) showPaths(snapshot.paths as TrajectoryPathOption[]);
+    })();
+
+    return () => {
+      clearTimeout(timeoutTimer);
+      ctrl.abort();
+      pollCtrl.abort();
+    };
+  }, [userId, getToken]);
+
+  return { status, paths, error };
+}

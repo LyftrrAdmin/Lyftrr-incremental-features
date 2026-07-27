@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 25 25" fill="none">
+  <defs>
+    <linearGradient id="feedsBookmarkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="1.1%" stop-color="#0B9BC1" />
+      <stop offset="101.2%" stop-color="#16F3A2" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M6.5 3.5h12c.55 0 1 .45 1 1v16.2c0 .45-.5.72-.86.48L12.5 16.6 6.36 21.18c-.36.24-.86-.03-.86-.48V4.5c0-.55.45-1 1-1Z"
+    stroke="url(#feedsBookmarkGrad)"
+    stroke-width="1.8"
+    stroke-linejoin="round"
+  />
+</svg>

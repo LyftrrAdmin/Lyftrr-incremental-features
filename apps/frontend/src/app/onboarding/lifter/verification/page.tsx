@@ -53,7 +53,7 @@ export default function LifterVerificationPage() {
   const [error, setError] = useState<string | null>(null);
   // Captured at submit time, before clearStorage() resets the store — a "both" user still
   // needs their Riser-side trajectory generated, which never otherwise happens for this path
-  // (nothing redirects to /trajectory/generating except the plain 'riser' completion flow).
+  // (nothing redirects to /your-trajectory-matches except the plain 'riser' completion flow).
   const [completedPath, setCompletedPath] = useState<OnboardingPath | undefined>(undefined);
   const attemptedRef = useRef(false);
 
@@ -213,7 +213,7 @@ export default function LifterVerificationPage() {
         </div>
 
         <button
-          onClick={() => router.push(completedPath === 'both_lifter_phase' ? '/trajectory/generating' : LIFTER_HOME_URL)}
+          onClick={() => router.push(completedPath === 'both_lifter_phase' ? '/your-trajectory-matches' : LIFTER_HOME_URL)}
           className="brand-gradient-bg w-full py-4 rounded-xl font-outfit text-base font-bold text-white transition-opacity hover:opacity-90"
         >
           {completedPath === 'both_lifter_phase' ? 'Generate My Trajectory' : 'Go to Dashboard'}
