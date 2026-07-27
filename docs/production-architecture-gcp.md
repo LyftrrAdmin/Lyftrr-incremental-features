@@ -60,7 +60,7 @@ flowchart TB
     AI -.tracing.-> LF
 ```
 
-CI/CD: GitHub Actions (push to `main`) → build images → Artifact Registry → run migration jobs → deploy to Cloud Run, authenticated via Workload Identity Federation (no stored keys).
+CI/CD (two branches): `develop` → existing pipeline → Hostinger VPS (dev/staging, unchanged) · `main` → build images → Artifact Registry → run migration jobs → deploy to Cloud Run (production), authenticated via Workload Identity Federation (no stored keys). Promotion = merge `develop` → `main`.
 
 ## Production service map
 
@@ -96,9 +96,12 @@ Division of labor: **Terraform = what exists** (run occasionally, via PR review)
 
 ## CI/CD
 
-New `.github/workflows/deploy-prod.yml` on push to `main`:
+Two branches, two environments:
 
-Workload Identity Federation (no SA keys) → Nx build/lint → docker build affected apps → push `:$GITHUB_SHA` → execute migrate jobs `--wait` → `gcloud run deploy`. `NEXT_PUBLIC_*` prod values passed as build args. Promotion = merge `develop` → `main`.
+- **`develop` → Hostinger VPS (dev/staging)** — the existing `deploy-develop.yml` pipeline stays exactly as it is today (SSH + docker compose).
+- **`main` → GCP Cloud Run (production)** — new `.github/workflows/deploy-prod.yml`: Workload Identity Federation (no SA keys) → Nx build/lint → docker build affected apps → push `:$GITHUB_SHA` → execute migrate jobs `--wait` → `gcloud run deploy`. `NEXT_PUBLIC_*` prod values passed as build args.
+
+Promotion to production = merge `develop` → `main`.
 
 ## Required code changes (pre-req, small — ~2–3 days)
 
