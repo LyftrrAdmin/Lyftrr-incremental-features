@@ -57,6 +57,11 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
     }
   }
 
+<<<<<<< HEAD
+=======
+  const colClass = (i: number) => (i > 0 ? 'border-l border-dash-divider-alt pl-6' : '');
+
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
   return (
     <div
       role="dialog"
@@ -67,6 +72,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
     >
       <div className="fixed inset-0 bg-black/80 backdrop-blur-[2px]" aria-hidden />
 
+<<<<<<< HEAD
       <div className="relative mx-auto min-h-[1050px] w-full max-w-[1440px]">
         <h2
           id="compare-trajectories-title"
@@ -144,10 +150,23 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
               {path.matchScorePct} %
             </span>
           ))}
+=======
+      <div className="relative mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-10 sm:px-8 lg:px-[163px]">
+        <div>
+          <h2
+            id="compare-trajectories-title"
+            className="font-outfit text-[20px] font-semibold leading-5 tracking-normal text-auth-text"
+          >
+            Compare all trajectory options
+          </h2>
+          <p className="mt-3 font-outfit text-[14px] font-normal leading-6 tracking-normal text-dash-insight-body">
+            Choose the path that aligns best with your goals, timeline and preferences
+          </p>
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
         </div>
 
         <div
-          className="absolute left-[127px] top-[148px] h-[860px] w-[1186px] max-w-[calc(100%-32px)] overflow-hidden rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-10 pb-8 pt-[110px] shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
+          className="relative w-full max-w-full rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -161,6 +180,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
             </svg>
           </button>
 
+<<<<<<< HEAD
           <div className="pointer-events-none absolute bottom-0 left-[222px] top-[127px] z-0 w-[313px] bg-dash-compare-highlight-bg" aria-hidden />
 
           <div className="absolute left-[20px] top-[186px] z-10 h-0 w-[1136px] max-w-[calc(100%-40px)] border-t-[0.5px] border-dash-divider-alt" aria-hidden />
@@ -199,6 +219,115 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
               </Link>
             );
           })}
+=======
+          <div className="overflow-x-auto pt-8">
+            <div className="grid min-w-[720px] grid-cols-[175px_repeat(3,minmax(180px,1fr))] items-start gap-x-6 gap-y-5 font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
+              {/* Header row */}
+              <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-auth-text">
+                Trajectory Overview
+              </p>
+              {columns.map((path, i) => (
+                <p key={path.id} className={`font-outfit text-[16px] font-semibold leading-5 tracking-normal ${colClass(i)}`}>
+                  <span className="text-brand-green">{COLUMN_LETTERS[i]}</span>
+                  <span className="text-auth-text"> - {path.pathName}</span>
+                </p>
+              ))}
+
+              <div className="col-span-full h-0 border-t-[0.5px] border-dash-divider-alt" aria-hidden />
+
+              <span>Estimated Salary at Target</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  Rs. {path.salaryLpa} LPA
+                </span>
+              ))}
+
+              <span className="flex items-center gap-2">
+                Typical Salary Growth
+                <span className="mock-tag">Mock</span>
+              </span>
+              <span className={colClass(0)}>107 %</span>
+              <span className={colClass(1)}>118 %</span>
+              <span className={colClass(2)}>83 %</span>
+
+              <span>Expected Timeline</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {path.timelineLabel}
+                </span>
+              ))}
+
+              <span className="flex items-center gap-2">
+                Weekly Effort
+                <span className="mock-tag">Mock</span>
+              </span>
+              <span className={colClass(0)}>6-8 hours a week</span>
+              <span className={colClass(1)}>5-7 hours a week</span>
+              <span className={colClass(2)}>7-9 hours a week</span>
+
+              <span className="flex items-center gap-2">
+                Success Rate
+                <span className="mock-tag">Mock</span>
+              </span>
+              <span className={colClass(0)}>82 %</span>
+              <span className={colClass(1)}>78 %</span>
+              <span className={colClass(2)}>64 %</span>
+
+              <span className="flex items-center gap-2">
+                Learning Investment
+                <span className="mock-tag">Mock</span>
+              </span>
+              <span className={colClass(0)}>Rs 5-10 K</span>
+              <span className={colClass(1)}>Rs 8-15 K</span>
+              <span className={colClass(2)}>Rs 10-18 K</span>
+
+              <span className="flex items-center gap-2">
+                Best if you
+                <span className="mock-tag">Mock</span>
+              </span>
+              <span className={colClass(0)}>Love deep technical work</span>
+              <span className={colClass(1)}>Enjoy leading people &amp; driving team success</span>
+              <span className={colClass(2)}>Enjoy product thinking</span>
+
+              <div className="col-span-full h-0 border-t-[0.5px] border-dash-divider-alt" aria-hidden />
+
+              <span>Overall Fit/Match</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {path.matchScorePct} %
+                </span>
+              ))}
+
+              <span aria-hidden />
+              {columns.map((path, i) =>
+                i === 0 ? (
+                  <button
+                    key={path.id}
+                    type="button"
+                    disabled={selecting}
+                    onClick={() => void handleProceed(path.id)}
+                    className={`group flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 ${colClass(i)}`}
+                  >
+                    <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
+                      {selecting ? 'Starting…' : 'Proceed with this Trajectory'}
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    key={path.id}
+                    href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
+                    onClick={onClose}
+                    className={`group flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white ${colClass(i)}`}
+                  >
+                    <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
+                      View All Details
+                    </span>
+                  </Link>
+                ),
+              )}
+            </div>
+          </div>
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
         </div>
       </div>
     </div>

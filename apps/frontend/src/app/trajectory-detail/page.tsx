@@ -132,7 +132,11 @@ function ProfileFitRing({ pct }: { pct: number }) {
   const knobY = center + radius * Math.sin(angleRad);
 
   return (
+<<<<<<< HEAD
     <div className="absolute left-[41px] top-[33px] z-10 flex h-[127px] w-[118.45px] shrink-0 items-center justify-center" aria-label={`${pct}% Profile Fit`}>
+=======
+    <div className="relative flex h-[127px] w-[118.45px] shrink-0 items-center justify-center" aria-label={`${pct}% Profile Fit`}>
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute" aria-hidden>
         <defs>
           <linearGradient id="fit-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -352,10 +356,20 @@ function TrajectoryDetailContent() {
                   </span>
                 </span>
               )}
+<<<<<<< HEAD
             </div>
             <p className="mock-ribbon mt-3 inline-block font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
               Vertical Growth | Same Track | 3 Stages | Typically {path.timelineLabel}
             </p>
+=======
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <p className="font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
+                Vertical Growth | Same Track | 3 Stages | Typically {path.timelineLabel}
+              </p>
+              <span className="mock-tag">Mock</span>
+            </div>
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
           </div>
 
           <div className="flex flex-wrap items-center gap-3 lg:shrink-0">
@@ -391,10 +405,17 @@ function TrajectoryDetailContent() {
         <main className="pb-16 pt-10">
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,639fr)_minmax(0,680fr)]">
             <div className="flex w-full min-w-0 flex-col gap-5">
+<<<<<<< HEAD
               <div className="relative flex h-[791px] w-full animate-fade-up flex-col overflow-visible rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <section className="min-h-[310px]">
                   <ProfileFitRing pct={path.matchScorePct} />
                   <div className="absolute left-[200px] top-[35px] z-10 grid h-[116px] w-[361px] max-w-[calc(100%-220px)] grid-cols-2 gap-x-6 gap-y-3">
+=======
+              <div className="relative flex w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
+                  <ProfileFitRing pct={path.matchScorePct} />
+                  <div className="grid min-w-[240px] flex-1 grid-cols-2 gap-x-6 gap-y-3">
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
                     <div>
                       <p className="font-outfit text-[14px] text-dash-text-role">Salary</p>
                       <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
@@ -418,6 +439,7 @@ function TrajectoryDetailContent() {
                       <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">3</p>
                     </div>
                   </div>
+<<<<<<< HEAD
                   {path.whyThisPath && (
                     <div className="absolute left-[37px] top-[199px] z-10 flex w-[475px] max-w-[calc(100%-74px)] flex-col gap-1 rounded-[6px]">
                       <p className="font-outfit text-[14px] text-dash-text-role">The reason this fits you</p>
@@ -444,6 +466,36 @@ function TrajectoryDetailContent() {
                       return (
                         <li key={stage.title} className="relative flex min-h-0 flex-1 items-start gap-[14px]">
                           <div className="relative flex h-full w-[54.43px] shrink-0 flex-col items-center">
+=======
+                </div>
+
+                <div className="mt-6 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+
+                {path.whyThisPath && (
+                  <div className="mt-4 flex flex-col gap-1">
+                    <p className="font-outfit text-[14px] text-dash-text-role">The reason this fits you</p>
+                    <p className="brand-gradient-text font-outfit text-[13px] font-normal leading-5">
+                      {path.whyThisPath}
+                    </p>
+                  </div>
+                )}
+
+                <div className="mt-6 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+
+                <div className="mock-ribbon mt-6">
+                  <h2 className="flex h-5 w-full max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                    Career Outlook &amp; Earning Value Unlocked
+                  </h2>
+                  <p className="flex h-5 w-full max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                    Illustrative — a typical progression for this direction
+                  </p>
+                  <ol className="mt-[34px] flex w-full flex-col gap-[34px]">
+                    {STAGES.map((stage, index) => {
+                      const isLast = index === STAGES.length - 1;
+                      return (
+                        <li key={stage.title} className="relative flex items-start gap-[14px]">
+                          <div className="relative flex w-[54.43px] shrink-0 flex-col items-center self-stretch">
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
                             <TimelineNode id={`timeline-node-${index}`} />
                             {!isLast && (
                               <span className="absolute left-1/2 top-[54.43px] z-0 h-[34px] w-[2px] -translate-x-1/2" aria-hidden>

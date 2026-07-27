@@ -166,6 +166,7 @@ export default function YourTrajectoryMatchesPage() {
               Finding your best-fit trajectories…
             </p>
           )}
+<<<<<<< HEAD
 
           {status === 'error' && (
             <p className="py-16 text-center text-sm text-dash-text-faint">
@@ -181,14 +182,23 @@ export default function YourTrajectoryMatchesPage() {
             </div>
           )}
         </main>
+=======
+>>>>>>> f3ce84d4e8224b4bb83286be8ba8afde39d13751
 
-        <Link
-          href="/trajectory/refine"
-          className="mx-auto mb-10 flex h-[34px] w-full max-w-[438px] animate-fade-up items-center justify-center text-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green underline transition-opacity hover:opacity-80"
-          style={{ animationDelay: '280ms' }}
-        >
-          None of these fit. Refine Inputs
-        </Link>
+          {status === 'error' && (
+            <p className="py-16 text-center text-sm text-dash-text-faint">
+              {error ?? 'Could not load your trajectory matches.'}
+            </p>
+          )}
+
+          {status === 'ready' && (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {paths.map((path, index) => (
+                <TrajectoryCard key={path.id} path={path} index={index} />
+              ))}
+            </div>
+          )}
+        </main>
       </div>
     </div>
   );
