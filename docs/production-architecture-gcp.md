@@ -2,7 +2,7 @@
 
 > **Status:** Draft — pending management approval
 > **GCP project:** `lyftrr-492808` · **Region:** `asia-south1` (Mumbai) · **Compute:** Cloud Run
-> **Budget posture:** lean startup — est. **$220–300/mo** excluding Vertex AI inference usage
+> **Budget posture:** lean startup — est. **₹19,500–26,500/mo** excluding Vertex AI inference usage (all INR figures at ≈ ₹88/USD)
 > A manager-friendly PDF version of this document lives at [`docs/Lyftrr-Production-Architecture-GCP.pdf`](./Lyftrr-Production-Architecture-GCP.pdf).
 
 ## Context
@@ -78,7 +78,7 @@ All images in Artifact Registry `asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr
 | **Cloud SQL** `lyftrr-prod-pg` | Postgres 16 + pgvector, zonal, db-custom-1-3840, 20GB SSD, **private IP only** (new instance — don't reuse the public-IP dev one) | `DATABASE_URL=postgresql://lyftrr_app:…@10.x.x.x:5432/lyftrr` — works with existing `pg.Pool`, no code change |
 | **Memorystore Redis** `lyftrr-redis` | Basic 1GB, AUTH on, **TLS off** (code's redis parser drops TLS), shared by BullMQ (`bull:` prefix, db 0) + Celery (kombu keys, db 0/1) — verified no key collision | private network only |
 | **VPC + Direct VPC egress** | Private path to Cloud SQL/Redis from api/worker/ai/celery. Direct VPC egress, **not** a Serverless VPC connector (saves ~$15+/mo, GA, lower latency) | `lyftrr-vpc` + Private Service Access peering |
-| **Global External HTTPS LB** | Serverless NEGs for `app.` and `api.lyftrr.ai`, Google-managed certs, stable IP for webhooks. Backend-service timeout 3600s for SSE. Caddy retired; Cloudflare stays as DNS (proxied Full-strict OK) | ~$18–30/mo, the one non-lean line item |
+| **Global External HTTPS LB** | Serverless NEGs for `app.` and `api.lyftrr.ai`, Google-managed certs, stable IP for webhooks. Backend-service timeout 3600s for SSE. Caddy retired; Cloudflare stays as DNS (proxied Full-strict OK) | ~₹1,600–2,600/mo, the one non-lean line item |
 | **Secret Manager** | Clerk, Razorpay/X, 100ms, LinkedIn, internal API key, DB/Redis URLs, bull-board password → `--set-secrets`. Drop `GOOGLE_APPLICATION_CREDENTIALS` — ADC via attached SA | per-service SAs, least privilege |
 | **Artifact Registry, Cloud Logging/Monitoring, Error Reporting** | Pino JSON parses natively; uptime checks on `/health`; alerts: 5xx ratio, SQL/Redis memory, `trajectory.job.failed` | |
 
@@ -122,13 +122,13 @@ Workload Identity Federation (no SA keys) → Nx build/lint → docker build aff
 
 ## Estimated monthly cost (lean)
 
-≈ **$220–300/mo** excluding Vertex AI usage: Cloud SQL ~$60, Redis ~$38, LB ~$25, the two always-on workers ~$90 (biggest lever — worker can drop to 0.5 vCPU), API/frontend/AI ~$25–45, misc ~$10.
+≈ **₹19,500–26,500/mo** excluding Vertex AI usage (all INR at ≈ ₹88/USD; vendors bill in USD): Cloud SQL ~₹5,300, Redis ~₹3,300, LB ~₹2,200, the two always-on workers ~₹8,000 (biggest lever — worker can drop to 0.5 vCPU), API/frontend/AI ~₹2,200–4,000, misc ~₹900.
 
-Upgrading later to HA Postgres + a second Redis instance adds roughly $250–450/mo — deferred until traffic justifies it.
+Upgrading later to HA Postgres + a second Redis instance adds roughly ₹22,000–40,000/mo — deferred until traffic justifies it.
 
 ### How cost scales with traffic
 
-~$210–260/mo is a fixed baseline (DB, Redis, always-on workers, LB); the rest scales with usage:
+~₹18,500–23,000/mo is a fixed baseline (DB, Redis, always-on workers, LB); the rest scales with usage:
 
 | | Launch | Growth | Scale |
 |---|---|---|---|
@@ -136,27 +136,27 @@ Upgrading later to HA Postgres + a second Redis instance adds roughly $250–450
 | Page views / API requests per month | ~100K | ~1.5M | ~10M |
 | Coaching sessions booked/mo | ~100 | ~1,000 | ~5,000 |
 | AI trajectory generations/mo | ~300 | ~3,000 | ~15,000 |
-| Extra Cloud Run compute | $5–15 | $40–80 | $150–300 |
-| DB / Redis upsizing | included | included | +$155–220 (HA DB, 2nd Redis) |
-| Egress + LB data | ~$5 | $15–30 | $60–120 |
-| Vertex AI (Gemini) usage* | $10–25 | $100–250 | $500–1,200 |
-| **Total GCP / month** | **≈ $230–300** | **≈ $400–600** | **≈ $1,100–1,900** |
+| Extra Cloud Run compute | ₹450–1,300 | ₹3,500–7,000 | ₹13,000–26,500 |
+| DB / Redis upsizing | included | included | +₹13,500–19,500 (HA DB, 2nd Redis) |
+| Egress + LB data | ~₹450 | ₹1,300–2,600 | ₹5,300–10,500 |
+| Vertex AI (Gemini) usage* | ₹900–2,200 | ₹8,800–22,000 | ₹44,000–1,05,000 |
+| **Total GCP / month** | **≈ ₹20,000–26,500** | **≈ ₹35,000–53,000** | **≈ ₹97,000–1,67,000** |
 
-\* Main variable and least certain (order of $0.03–0.08 per trajectory generation) — measure real per-generation cost on dev before quoting firm numbers.
+\* Main variable and least certain (order of ₹3–7 per trajectory generation) — measure real per-generation cost on dev before quoting firm numbers.
 
 ### Third-party services (separate from GCP, usage-billed)
 
 | Vendor | Launch | Growth | Notes |
 |---|---|---|---|
-| Clerk Pro | ~$20–25/mo | + per-MAU beyond 10K; SMS OTP ~$0.10/SMS | SMS OTP pending client confirmation |
-| 100ms | low $10s | ~$100–400 | Per participant-minute; transcription $0.004/min + AI summary $0.0035/min extra (not in original scope) |
+| Clerk Pro | ~₹1,750–2,200/mo | + per-MAU beyond 10K; SMS OTP ~₹9/SMS | SMS OTP pending client confirmation |
+| 100ms | ~₹1,000–3,000 | ~₹8,800–35,000 | Per participant-minute; transcription ~₹0.35/min + AI summary ~₹0.31/min extra (not in original scope) |
 | Razorpay | ~2% of payment volume | same | Cost of revenue, not infra |
 | RazorpayX | small per-payout fee | same | — |
-| Postmark | ~$15/mo | scales with volume | Transactional email, 10K/mo tier; SPF/DKIM configured |
-| Cloudflare Pro | $20/mo | same | Custom WAF rules for production |
-| Langfuse Core | ~$29/mo | usage-tiered | Enabled for prod AI tracing |
+| Postmark | ~₹1,300/mo | scales with volume | Transactional email, 10K/mo tier; SPF/DKIM configured |
+| Cloudflare Pro | ~₹1,750/mo | same | Custom WAF rules for production |
+| Langfuse Core | ~₹2,550/mo | usage-tiered | Enabled for prod AI tracing |
 
-Fixed third-party baseline ≈ $85–95/mo (Clerk Pro, Postmark, Cloudflare Pro, Langfuse Core) on top of GCP totals, plus usage-based video/payment/SMS fees.
+Fixed third-party baseline ≈ ₹7,500–8,400/mo (Clerk Pro, Postmark, Cloudflare Pro, Langfuse Core) on top of GCP totals, plus usage-based video/payment/SMS fees.
 
 **Budgeting one-liner:** GCP infra starts at ≈$250–300/mo at launch (~$220 fixed), growing to ≈$500/mo around 5K MAU — AI model usage is the main variable. Third-party adds usage-based costs on top, dominated by the ~2% payment-processing fee.
 
