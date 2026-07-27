@@ -227,6 +227,29 @@
   --color-feeds-editor-divider:      #E1E1E2;
   --color-feeds-editor-placeholder:  #8F8F8F;
   --color-feeds-editor-swatch:       #16E0E8;
+
+  /* Trajectory selection + skill check (your-trajectory-matches, trajectory-detail,
+     roadmap-loading, baseline-assessment, TrajectoryCompareOverlay) */
+  --color-dash-text-heading:      #DDDDDD;
+  --color-dash-select-placeholder: #93A9A2;
+  --color-dash-select-bg:         #354749;
+  --color-dash-primary-btn-bg:    #064655;
+  --color-dash-glow-slate:        #33434A;
+  --color-dash-glow-teal-dark:    #063142;
+  --color-dash-divider-alt:       #555555;
+  --color-dash-radio-label:       #D7D7D7;
+  --color-dash-text-muted-alt:    #848484;
+  --color-dash-timeline-dash:     #707374;
+  --color-dash-fit-pct-text:      #F2F2F2;
+  --color-dash-match-pct-text:    #C3C1C1;
+  --color-dash-slider-label:      #9E9E9E;
+  --color-dash-slider-track:      #404747;
+  --color-dash-ring-track:        #313639;
+  --color-dash-card-hover-bg:     #222830;
+  --color-dash-compare-highlight-bg: #212730;
+  --color-dash-footer-bg:         #181D25;
+  --color-dash-ai-badge-alt-bg:   #212327;
+  --color-dash-commitment-tile-bg: #202732;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
@@ -248,6 +271,10 @@
 
 .dash-insight-gradient-bg {
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
+}
+
+.dash-ai-badge-gradient-bg {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%);
 }
 
 /* Text variant — the -bg class's `background:` shorthand resets background-clip,
@@ -505,4 +532,35 @@ input.edit-roadmap-range[type='range']::-moz-range-thumb {
   outline: none;
   box-shadow: none;
   cursor: pointer;
+}
+
+/*
+ * ─── Mock-data ribbon ───────────────────────────────────────────────────────
+ * Apply `mock-ribbon` to any container that displays UI with no real data
+ * source yet (design kept intact, content flagged instead of dropped or
+ * faked). Host needs no other setup — this sets position: relative itself.
+ */
+.mock-ribbon {
+  position: relative;
+  overflow: hidden;
+}
+.mock-ribbon::after {
+  content: 'MOCK';
+  position: absolute;
+  top: 16px;
+  right: -34px;
+  z-index: 30;
+  width: 130px;
+  padding: 3px 0;
+  transform: rotate(45deg);
+  transform-origin: center;
+  text-align: center;
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #1a1206;
+  background: #f2b705;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
 }

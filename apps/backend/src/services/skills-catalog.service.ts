@@ -28,7 +28,16 @@ function catalogRedisKey(version: number): string {
 }
 
 function normalizeQuery(q: string): string {
-  return q.trim().toLowerCase();
+  // Strips stray punctuation (e.g. a trailing comma leaked from the
+  // comma-to-tag input before it's stripped client-side) while keeping
+  // spaces intact, since multi-word matches like "product management"
+  // depend on them — unlike normalizeLookupToken, which strips spaces too.
+  return q
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Canonical token used for alias/label → key resolution (resume + onboarding). */

@@ -6,7 +6,7 @@
     "outDir": "./dist",
     "rootDir": "../..",
     "baseUrl": "../..",
-    "ignoreDeprecations": "6.0",
+    "ignoreDeprecations": "5.0",
     "paths": {
       "@lyftrr/auth": ["libs/auth/src/index.ts"],
       "@lyftrr/types": ["libs/types/src/index.ts"],

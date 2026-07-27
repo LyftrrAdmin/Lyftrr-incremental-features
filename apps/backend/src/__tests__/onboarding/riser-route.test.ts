@@ -50,7 +50,7 @@ function makeUserLookupDb(userRow = { id: 'db-user-1' } as { id: string } | null
 }
 
 describe('POST /api/onboarding/complete — riser path', () => {
-  it('returns redirectTo /trajectory/generating on success', async () => {
+  it('returns redirectTo /your-trajectory-matches on success', async () => {
     mockRequireConsent.mockResolvedValue(undefined);
     mockCompleteRiser.mockResolvedValue(undefined);
     mockGetDb.mockReturnValue(makeUserLookupDb());
@@ -61,7 +61,7 @@ describe('POST /api/onboarding/complete — riser path', () => {
       .send({ path: 'riser', userId: 'user-1', riserData: {} });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, redirectTo: '/trajectory/generating' });
+    expect(res.body).toMatchObject({ success: true, redirectTo: '/your-trajectory-matches' });
     expect(mockCompleteRiser).toHaveBeenCalledWith(expect.anything(), 'db-user-1', {}, expect.anything());
   });
 

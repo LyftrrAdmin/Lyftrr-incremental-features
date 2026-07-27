@@ -38,6 +38,8 @@ import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker
 import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { getRoleResolutionQueue } from './workers/role-resolution.queue';
+import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
+import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -265,6 +267,16 @@ async function bootstrap() {
   }
 
   try {
+    startBaselineAnchorWorker();
+    console.log('[lyftrr-api] baseline anchor worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] baseline anchor worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     const bullBoardAdapter = new ExpressAdapter();
     bullBoardAdapter.setBasePath('/admin/queues');
     createBullBoard({
@@ -276,6 +288,7 @@ async function bootstrap() {
         new BullMQAdapter(getSessionReliabilityQueue()),
         new BullMQAdapter(getLifterMatchCacheQueue()),
         new BullMQAdapter(getRoleResolutionQueue()),
+        new BullMQAdapter(getBaselineAnchorQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });
