@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
   fetchRoi,
   formatInr,
@@ -129,7 +130,7 @@ export default function RoiPage() {
           </p>
         </div>
         <Link
-          href="/dashboardrise"
+          href={RISE_HOME_URL}
           className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
         >
           <span aria-hidden>←</span>

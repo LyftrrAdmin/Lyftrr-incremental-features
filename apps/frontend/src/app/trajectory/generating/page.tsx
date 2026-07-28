@@ -8,6 +8,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -127,7 +128,7 @@ export default function TrajectoryGeneratingPage() {
         ctrl.abort();
         pollCtrl.abort();
         clearTimeout(timeoutTimer);
-        setTimeout(() => router.push('/dashboardrise'), 400);
+        setTimeout(() => router.push(RISE_HOME_URL), 400);
       }
     }
 
@@ -235,7 +236,7 @@ export default function TrajectoryGeneratingPage() {
       doneRef.current = true;
       setProgressPct(100);
       setPhase('done');
-      setTimeout(() => router.push('/dashboardrise'), 400);
+      setTimeout(() => router.push(RISE_HOME_URL), 400);
     } else if (outcome === 'failed') {
       setError('We could not build this roadmap. Please try again.');
       setPhase('paths');

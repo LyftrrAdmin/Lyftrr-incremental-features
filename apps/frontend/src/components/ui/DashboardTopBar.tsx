@@ -5,10 +5,11 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
-  { label: 'Rise', href: '/rise' },
+  { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
   { label: 'Feeds', href: '/feeds-all' },
   { label: 'Sessions', href: '/sessions-upcoming' },
@@ -40,9 +41,9 @@ function navIsActive(pathname: string, href: string) {
   if (href === '/dashboardsubscriptionuser') {
     return pathname === '/dashboardsubscriptionuser';
   }
-  if (href === '/rise') {
+  if (href === RISE_HOME_URL) {
     return (
-      pathname.startsWith('/rise') ||
+      pathname.startsWith(RISE_HOME_URL) ||
       pathname.startsWith('/dashboardrise') ||
       pathname.startsWith('/roi')
     );

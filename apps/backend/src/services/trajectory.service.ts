@@ -836,6 +836,7 @@ export async function refineTrajectory(
   body: {
     freeTextRequest?: string;
     timelineMonths?: number;
+    weeklyHours?: number;
     stageOrder?: string[];
     skillPriorities?: { skill: string; priority: string }[];
     resetToOriginal?: boolean;
@@ -931,6 +932,7 @@ export async function refineTrajectory(
       refinementRequest: {
         freeTextRequest: body.freeTextRequest,
         timelineMonths: body.timelineMonths,
+        weeklyHours: body.weeklyHours,
         stageOrder: body.stageOrder,
         skillPriorities: body.skillPriorities as
           | Array<{ skill: string; priority: 'priority' | 'normal' }>

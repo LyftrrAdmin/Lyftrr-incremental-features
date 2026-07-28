@@ -7,6 +7,7 @@ import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
 import { fetchLifterProfile, fetchLifters } from '@/lib/connect';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -462,7 +463,7 @@ export default function DashboardSubscriptionUserPage() {
             <div className="flex items-center justify-between gap-4">
               <span className="font-outfit text-sm text-dash-text-subtle">My Trajectory</span>
               {tp && (
-                <Link href="/dashboardrise" className="font-outfit text-sm font-medium text-white hover:underline">
+                <Link href={RISE_HOME_URL} className="font-outfit text-sm font-medium text-white hover:underline">
                   View All
                 </Link>
               )}
@@ -587,7 +588,7 @@ export default function DashboardSubscriptionUserPage() {
                             Stage {action.stageNumber} | {action.stageName}
                           </p>
                           <Link
-                            href="/dashboardrise"
+                            href={RISE_HOME_URL}
                             className="shrink-0 rounded-xl bg-auth-btn px-3 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
                           >
                             View Details

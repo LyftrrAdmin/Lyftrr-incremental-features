@@ -65,6 +65,7 @@ export const refineTrajectoryRequestSchema = z
   .object({
     freeTextRequest: z.string().optional(),
     timelineMonths: z.number().int().positive().optional(),
+    weeklyHours: z.number().int().positive().optional(),
     stageOrder: z.array(z.string()).optional(),
     skillPriorities: z
       .array(

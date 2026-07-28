@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth, useUser } from '@clerk/nextjs';
 import { config } from '@/config';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
   createSubscription,
   openSubscriptionCheckout,
@@ -30,7 +31,7 @@ function CheckoutInner() {
   const searchParams = useSearchParams();
   const planSlug = searchParams.get('plan') ?? 'rise-monthly';
   const rawReturnTo = searchParams.get('returnTo') ?? '';
-  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : '/dashboardrise';
+  const returnTo = rawReturnTo.startsWith('/') ? rawReturnTo : RISE_HOME_URL;
 
   const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const { user } = useUser();
@@ -291,7 +292,7 @@ function CheckoutInner() {
                   </p>
                   {!activating && (
                     <button
-                      onClick={() => router.push('/dashboardrise')}
+                      onClick={() => router.push(RISE_HOME_URL)}
                       className="px-6 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm"
                     >
                       Go to Roadmap

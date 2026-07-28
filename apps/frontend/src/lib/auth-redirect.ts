@@ -16,6 +16,14 @@ export const LIFTER_HOME_URL: string = REDIRECT_PATHS.LIFTER_HOME;
 export const RISER_HOME_URL: string = REDIRECT_PATHS.RISER_HOME;
 
 /**
+ * The Riser roadmap ("Rise") page. Sourced from @lyftrr/constants so every nav
+ * link, post-checkout/post-refine/post-generation redirect, and topbar/sidebar
+ * active-route matcher references one value instead of each inlining its own
+ * copy of the path.
+ */
+export const RISE_HOME_URL: string = REDIRECT_PATHS.RISE;
+
+/**
  * Single source of truth for "where does a signed-in user land". Every auth success
  * path (password, OTP, 2FA, forgot-password, OAuth, the /auth guard, the landing-page
  * menu) must call this instead of hardcoding a path — that duplication is what caused

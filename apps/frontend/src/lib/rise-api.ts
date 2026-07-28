@@ -92,6 +92,7 @@ export interface RefinementStatus {
 export interface RefineTrajectoryBody {
   freeTextRequest?: string;
   timelineMonths?: number;
+  weeklyHours?: number;
   stageOrder?: string[];
   resetToOriginal?: boolean;
 }
