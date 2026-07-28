@@ -224,6 +224,7 @@ function toDetailView(
   callerId: string,
   display: Map<string, { name: string; title: string }>,
   paymentStatus: SessionDetail['payment_status'],
+  durationMinutes: number | null,
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
@@ -236,6 +237,7 @@ function toDetailView(
       title:   info?.title ?? '',
     },
     payment_status: paymentStatus,
+    duration_minutes: durationMinutes,
   };
 }
 
@@ -287,9 +289,14 @@ export async function listSessions(
     .where(where);
 
   const rows = await db
-    .select({ ...getTableColumns(sessions), payment_status: sessionPayments.status })
+    .select({
+      ...getTableColumns(sessions),
+      payment_status: sessionPayments.status,
+      duration_minutes: serviceOfferings.duration_minutes,
+    })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
+    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .where(where)
     .orderBy(desc(sessions.created_at))
     .limit(query.limit)
@@ -297,7 +304,9 @@ export async function listSessions(
 
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
-    sessions: rows.map((r) => toDetailView(r, ctx.userId, display, r.payment_status ?? null)),
+    sessions: rows.map((r) =>
+      toDetailView(r, ctx.userId, display, r.payment_status ?? null, r.duration_minutes ?? null),
+    ),
     total,
     page: query.page,
     limit: query.limit,
@@ -318,7 +327,16 @@ export async function getSessionForUser(
     .from(sessionPayments)
     .where(eq(sessionPayments.session_id, sessionId))
     .limit(1);
-  return toDetailView(row, ctx.userId, display, payment?.status ?? null);
+  const durationMinutes = row.offering_id
+    ? (
+        await db
+          .select({ duration: serviceOfferings.duration_minutes })
+          .from(serviceOfferings)
+          .where(eq(serviceOfferings.id, row.offering_id))
+          .limit(1)
+      )[0]?.duration ?? null
+    : null;
+  return toDetailView(row, ctx.userId, display, payment?.status ?? null, durationMinutes);
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────

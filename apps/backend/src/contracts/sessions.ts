@@ -73,6 +73,9 @@ export const SESSION_PAYMENT_STATUSES = [
 export const sessionDetailSchema = sessionViewSchema.extend({
   other_party: sessionOtherPartySchema,
   payment_status: z.enum(SESSION_PAYMENT_STATUSES).nullable(),
+  // From the booked offering — null for legacy sessions with no offering_id.
+  // Lets the Live Session screen show elapsed/total (e.g. "20:24 / 60:00").
+  duration_minutes: z.number().int().positive().nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the

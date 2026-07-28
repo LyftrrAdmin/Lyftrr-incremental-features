@@ -46,6 +46,8 @@ export interface SessionDetail extends SessionView {
   other_party: SessionOtherParty;
   /** Null for legacy sessions with no payment row. `'created'` means unpaid — not yet safe for the lifter to accept. */
   payment_status: SessionPaymentStatus | null;
+  /** From the booked offering — null for legacy sessions with no offering_id. */
+  duration_minutes: number | null;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */

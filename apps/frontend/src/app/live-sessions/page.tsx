@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   HMSNotificationTypes,
+  selectConnectionQualities,
   selectHMSBroadcastMessages,
   selectIsConnectedToRoom,
   selectIsLocalAudioEnabled,
@@ -42,6 +43,10 @@ const AGENDA_ITEMS = [
 ] as const;
 
 const JOIN_EARLY_MINUTES = 5;
+
+// Distinct HMS broadcast-message type for Raise Hand signals — keeps them out
+// of the chat thread (which only ever renders the default 'chat' type).
+const RAISE_HAND_MESSAGE_TYPE = 'raise_hand';
 
 const PAGE_CLASS = 'flex min-h-screen w-full flex-col bg-dash-header-bg';
 
@@ -97,6 +102,13 @@ const VIDEO_PARTICIPANT_BADGE_CLASS =
   'absolute bottom-4 left-4 flex h-[21px] items-center gap-1.5 rounded-[8px] bg-[#0000004D] px-2';
 
 const VIDEO_PARTICIPANT_NAME_CLASS = 'font-outfit text-[12px] font-normal leading-[100%] text-white';
+
+const VIDEO_RAISE_HAND_BADGE_CLASS =
+  'absolute left-4 top-4 flex h-[30px] items-center gap-1.5 rounded-[8px] bg-[#0000004D] px-3';
+
+const VIDEO_RAISE_HAND_ICON_CLASS = 'h-[14px] w-[14px] object-contain';
+
+const VIDEO_RAISE_HAND_TEXT_CLASS = 'font-outfit text-[12px] text-white';
 
 const VIDEO_PLACEHOLDER_CLASS =
   'absolute inset-0 flex flex-col items-center justify-center gap-3 bg-dash-card-bg';
@@ -224,6 +236,37 @@ function FullscreenIcon() {
   );
 }
 
+// downlinkQuality is 100ms's real per-peer network score (0-100, see
+// HMSConnectionQuality) — undefined until the SDK's first quality update
+// arrives, which we treat as "unknown" (all bars dim) rather than "bad".
+function SignalBars({ downlinkQuality }: { downlinkQuality: number | undefined }) {
+  const activeBars =
+    downlinkQuality === undefined
+      ? 0
+      : downlinkQuality >= 75
+        ? 4
+        : downlinkQuality >= 50
+          ? 3
+          : downlinkQuality >= 25
+            ? 2
+            : 1;
+  return (
+    <span
+      className="flex h-[10px] items-end gap-[2px]"
+      role="img"
+      aria-label={downlinkQuality === undefined ? 'Connection quality unknown' : `Connection quality ${downlinkQuality} percent`}
+    >
+      {[1, 2, 3, 4].map((bar) => (
+        <span
+          key={bar}
+          className={`w-[3px] rounded-[1px] ${bar <= activeBars ? 'bg-brand-green' : 'bg-white/25'}`}
+          style={{ height: `${bar * 2.5}px` }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function PlayIcon() {
   return (
     <div className={SESSION_AGENDA_PLAY_ICON_CLASS}>
@@ -266,16 +309,25 @@ function ControlButton({
   );
 }
 
-function ElapsedTimer({ since }: { since: Date }) {
+function formatMinutesSeconds(totalSeconds: number): string {
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+function ElapsedTimer({ since, durationMinutes }: { since: Date; durationMinutes: number | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(interval);
   }, []);
-  const totalSeconds = Math.max(0, Math.floor((now - since.getTime()) / 1000));
-  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
-  const seconds = String(totalSeconds % 60).padStart(2, '0');
-  return <span className={HEADER_TIMER_TEXT_CLASS}>{minutes}:{seconds}</span>;
+  const elapsedSeconds = Math.max(0, Math.floor((now - since.getTime()) / 1000));
+  return (
+    <span className={HEADER_TIMER_TEXT_CLASS}>
+      {formatMinutesSeconds(elapsedSeconds)}
+      {durationMinutes ? ` / ${formatMinutesSeconds(durationMinutes * 60)}` : null}
+    </span>
+  );
 }
 
 function VideoTile({
@@ -339,12 +391,34 @@ function LiveSessionContent() {
   const cameraOn = useHMSStore(selectIsLocalVideoEnabled);
   const sharing = useHMSStore(selectIsLocalScreenShared);
   const messages = useHMSStore(selectHMSBroadcastMessages);
+  const connectionQualities = useHMSStore(selectConnectionQualities);
   const [handRaised, setHandRaised] = useState(false);
   const [chatHidden, setChatHidden] = useState(false);
   const [draft, setDraft] = useState('');
 
   const localPeer = peers.find((p) => p.isLocal);
   const remotePeer = peers.find((p) => !p.isLocal);
+
+  // Raise Hand is synced via the same broadcast-message channel as chat, just
+  // tagged with a distinct type so it never renders in the chat thread — 100ms's
+  // core SDK has no built-in synced raise-hand action, but sendBroadcastMessage
+  // already supports an arbitrary `type` param for exactly this kind of signal.
+  const chatMessages = useMemo(() => messages.filter((m) => m.type !== RAISE_HAND_MESSAGE_TYPE), [messages]);
+  const remoteHandRaised = useMemo(() => {
+    if (!remotePeer) return false;
+    const latest = [...messages]
+      .reverse()
+      .find((m) => m.type === RAISE_HAND_MESSAGE_TYPE && m.sender === remotePeer.id);
+    return latest?.message === 'true';
+  }, [messages, remotePeer]);
+
+  const toggleHandRaised = useCallback(() => {
+    setHandRaised((prev) => {
+      const next = !prev;
+      void hmsActions.sendBroadcastMessage(String(next), RAISE_HAND_MESSAGE_TYPE);
+      return next;
+    });
+  }, [hmsActions]);
 
   // Fetch session + room token, then join the 100ms room. Loads once per
   // sessionId/retry — guarded against React StrictMode's double-invoke so we
@@ -555,7 +629,9 @@ function LiveSessionContent() {
         <div className="ml-auto flex items-center gap-3 sm:gap-4">
           <div className={HEADER_TIMER_CLASS}>
             <TimerIcon />
-            {joinedAtRef.current ? <ElapsedTimer since={joinedAtRef.current} /> : null}
+            {joinedAtRef.current ? (
+              <ElapsedTimer since={joinedAtRef.current} durationMinutes={session.duration_minutes} />
+            ) : null}
           </div>
           <button type="button" onClick={() => void handleLeave()} className={HEADER_LEAVE_SESSION_CLASS}>
             <span className={HEADER_LEAVE_SESSION_TEXT_CLASS}>Leave Session</span>
@@ -575,6 +651,14 @@ function LiveSessionContent() {
             />
             <div className={VIDEO_MAIN_OVERLAY_CLASS} aria-hidden />
 
+            {remoteHandRaised ? (
+              <div className={VIDEO_RAISE_HAND_BADGE_CLASS}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/control-hand-icon.png" alt="" className={VIDEO_RAISE_HAND_ICON_CLASS} aria-hidden />
+                <span className={VIDEO_RAISE_HAND_TEXT_CLASS}>{otherName} raised a hand</span>
+              </div>
+            ) : null}
+
             <div className={VIDEO_PIP_CLASS}>
               <VideoTile trackId={localPeer?.videoTrack} muted name={localPeer?.name ?? 'You'} />
               <div className={VIDEO_PIP_BADGE_CLASS}>
@@ -593,6 +677,7 @@ function LiveSessionContent() {
             {remotePeer ? (
               <div className={VIDEO_PARTICIPANT_BADGE_CLASS}>
                 <span className={VIDEO_PARTICIPANT_NAME_CLASS}>{remotePeer.name}</span>
+                <SignalBars downlinkQuality={connectionQualities[remotePeer.id]?.downlinkQuality} />
               </div>
             ) : null}
           </div>
@@ -618,13 +703,9 @@ function LiveSessionContent() {
               icon="/images/control-share-icon.png"
             />
             <ControlButton
-              // Cosmetic only for now — 100ms's core SDK has no built-in synced
-              // raise-hand action; peer.isHandRaised exists in the schema but
-              // needs a custom metadata broadcast to actually sync, which is
-              // out of scope for this pass.
               label="Raise Hand"
               active={handRaised}
-              onClick={() => setHandRaised((v) => !v)}
+              onClick={toggleHandRaised}
               icon="/images/control-hand-icon.png"
             />
             <ControlButton
@@ -661,10 +742,10 @@ function LiveSessionContent() {
               <h2 className={CHAT_TITLE_CLASS}>Chat</h2>
 
               <div className={CHAT_MESSAGES_LIST_CLASS}>
-                {messages.length === 0 ? (
+                {chatMessages.length === 0 ? (
                   <p className={CHAT_EMPTY_STATE_CLASS}>No messages yet — say hello!</p>
                 ) : (
-                  messages.map((msg) => {
+                  chatMessages.map((msg) => {
                     const isYou = msg.sender === localPeer?.id;
                     const senderName = isYou ? 'You' : (msg.senderName ?? otherName);
                     return (
