@@ -9,6 +9,7 @@ import { LifterTopBar } from './LifterTopBar';
 import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
 import { SessionFeedbackModal } from './SessionFeedbackModal';
 import { ReportIssueModal } from './ReportIssueModal';
+import { AgendaEditorModal } from './AgendaEditorModal';
 import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
@@ -237,11 +238,15 @@ function SessionCardShell({
 function UpcomingSessionCard({
   session,
   lifterProfile,
+  role,
   onCancelClick,
+  onEditAgendaClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
   onCancelClick: (session: SessionDetail) => void;
+  onEditAgendaClick: (session: SessionDetail) => void;
 }) {
   const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
@@ -255,6 +260,17 @@ function UpcomingSessionCard({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
+      {role === 'lifter' && (
+        <button
+          type="button"
+          aria-label="Edit session agenda"
+          onClick={() => onEditAgendaClick(session)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/solar-calendar-linear-icon.png" alt="" className="h-5 w-5 object-contain" aria-hidden />
+        </button>
+      )}
       {canJoin ? (
         <Link
           href={`/video-pre-lobby?session=${session.id}`}
@@ -408,6 +424,7 @@ export function MySessionsPage({
   const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
   const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
   const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
+  const [agendaFlowSession, setAgendaFlowSession] = useState<SessionDetail | null>(null);
 
   // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
@@ -525,7 +542,9 @@ export function MySessionsPage({
           key={session.id}
           session={session}
           lifterProfile={profile}
+          role={role}
           onCancelClick={handleCancelClick}
+          onEditAgendaClick={setAgendaFlowSession}
         />
       );
     }
@@ -683,6 +702,16 @@ export function MySessionsPage({
           sessionId={disputeFlowSession.id}
         />
       )}
+      <AgendaEditorModal
+        session={agendaFlowSession}
+        open={agendaFlowSession !== null}
+        onClose={() => setAgendaFlowSession(null)}
+        onSaved={(agenda) => {
+          setSessions((prev) =>
+            prev.map((s) => (s.id === agendaFlowSession?.id ? { ...s, agenda } : s)),
+          );
+        }}
+      />
     </div>
   );
 }

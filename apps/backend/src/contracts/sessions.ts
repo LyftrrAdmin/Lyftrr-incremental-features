@@ -21,6 +21,18 @@ export const rescheduleRequestSchema = z
   })
   .strict();
 
+export const sessionAgendaItemSchema = z.object({
+  label: z.string().trim().min(1).max(200),
+  duration_minutes: z.number().int().positive().max(180),
+});
+
+// PATCH /api/sessions/:id/agenda — Lifter-only, up to 10 ordered items.
+export const updateSessionAgendaRequestSchema = z
+  .object({
+    agenda: z.array(sessionAgendaItemSchema).max(10),
+  })
+  .strict();
+
 // GET /api/sessions filters. `status` accepts repeated (?status=A&status=B) or
 // comma-separated (?status=A,B) values; `role` narrows to the side the caller is
 // on; `page`/`limit` paginate (newest first).
@@ -58,6 +70,9 @@ export const sessionViewSchema = z.object({
   // Raw actor id, null until CANCELLED. "Was it the lifter" is derived by
   // comparing to lifter_id — never a separately-stored role that could drift.
   cancelled_by: z.string().uuid().nullable(),
+  // Ordered, Lifter-authored agenda for this session — null/empty means the
+  // Lifter hasn't set one yet, not a fabricated default.
+  agenda: z.array(sessionAgendaItemSchema).nullable(),
 });
 
 // PATCH /api/sessions/:id/summary — Lifter-only, COMPLETED sessions only.
@@ -137,6 +152,9 @@ export const sessionRoomResponseSchema = z.object({
   auth_token:     z.string(),
   can_join_from:  z.string(),
   can_join_until: z.string(),
+  // Whether 100ms will actually record this room (account/template config) —
+  // lets the UI show a real recording indicator instead of a hardcoded claim.
+  recording_enabled: z.boolean(),
 });
 
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;

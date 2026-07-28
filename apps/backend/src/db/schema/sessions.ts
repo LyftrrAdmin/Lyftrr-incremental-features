@@ -1,8 +1,13 @@
-import { pgTable, uuid, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { users } from './users';
 import { serviceOfferings } from './service-offerings';
 import { sessionStatusEnum } from './enums';
+
+export type SessionAgendaItem = {
+  label: string;
+  duration_minutes: number;
+};
 
 export const sessions = pgTable('sessions', {
   id:            uuid('id').primaryKey().defaultRandom(),
@@ -21,6 +26,10 @@ export const sessions = pgTable('sessions', {
   // pipeline for this exists — P3-AI-01.1 — so this is the product's chosen
   // substitute, not a stopgap for it).
   lifter_summary: text('lifter_summary'),
+  // Ordered, Lifter-authored agenda for this specific session — set any time
+  // before the call starts. Null/empty means the Lifter hasn't set one; the
+  // UI shows a real empty state rather than fabricating content.
+  agenda: jsonb('agenda').$type<SessionAgendaItem[] | null>(),
   scheduled_at:  timestamp('scheduled_at'),
   video_room_id: text('video_room_id'),
   started_at:    timestamp('started_at'),

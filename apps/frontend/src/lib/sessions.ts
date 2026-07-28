@@ -31,6 +31,14 @@ export interface SessionView {
   /** Raw actor id, null until CANCELLED. Compare to `lifter_id`/`riser_id` to
    * tell which side cancelled — never a separately-stored role. */
   cancelled_by: string | null;
+  /** Ordered, Lifter-authored agenda for this session. Null/empty means the
+   * Lifter hasn't set one yet — render a real empty state, not a default. */
+  agenda: SessionAgendaItem[] | null;
+}
+
+export interface SessionAgendaItem {
+  label: string;
+  duration_minutes: number;
 }
 
 export interface SessionOtherParty {
@@ -144,6 +152,25 @@ export async function updateSessionSummary(
   return res.json() as Promise<SessionView>;
 }
 
+/** Lifter sets/edits the session-specific agenda. Editable any time before COMPLETED/terminal. */
+export async function updateSessionAgenda(
+  id: string,
+  agenda: SessionAgendaItem[],
+  signal?: AbortSignal,
+): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/agenda`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agenda }),
+      signal,
+    },
+  );
+  if (!res.ok) await throwApiError(res, `agenda_${res.status}`);
+  return res.json() as Promise<SessionView>;
+}
+
 /** Lifter accepts a PENDING request. 400 `fund_account_required` if no payout account is on file yet. */
 export async function acceptSession(id: string, signal?: AbortSignal): Promise<SessionView> {
   const res = await authedFetch(
@@ -161,6 +188,9 @@ export interface SessionRoomResponse {
   auth_token: string;
   can_join_from: string;
   can_join_until: string;
+  /** Whether 100ms will actually record this room (account/template config) —
+   * not whether it's recording right now. */
+  recording_enabled: boolean;
 }
 
 /** Creates/reuses the 100ms room and returns a per-user join token. 403 `outside_join_window`, 503 `video_not_configured`, 502 `video_provider_error`. */

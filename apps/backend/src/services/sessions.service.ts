@@ -10,6 +10,7 @@ import {
   auditLogs,
   userSettings,
 } from '../db/schema';
+import type { SessionAgendaItem } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
 import { getAvailability } from './availability.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
@@ -83,6 +84,7 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     created_at:   row.created_at.toISOString(),
     lifter_summary: row.lifter_summary ?? null,
     cancelled_by: row.cancelled_by ?? null,
+    agenda:       row.agenda ?? null,
   });
 }
 
@@ -541,6 +543,33 @@ export async function updateSessionSummary(
   const [updated] = await db
     .update(sessions)
     .set({ lifter_summary: summary })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  return toSessionView(updated!);
+}
+
+const AGENDA_EDITABLE_STATUSES: SessionStatus[] = ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'];
+
+/**
+ * Lifter sets/edits the session-specific agenda shown on the Live Session
+ * screen. Editable any time before the session reaches a terminal state —
+ * re-callable any number of times, not a one-shot submission.
+ */
+export async function updateSessionAgenda(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  agenda: SessionAgendaItem[],
+): Promise<SessionView> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (!AGENDA_EDITABLE_STATUSES.includes(row.status)) {
+    throw new InvalidTransitionError(`cannot edit the agenda while ${row.status}`);
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(sessions)
+    .set({ agenda })
     .where(eq(sessions.id, sessionId))
     .returning();
 

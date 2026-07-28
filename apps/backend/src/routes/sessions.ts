@@ -34,6 +34,7 @@ import {
   sessionRoomResponseSchema,
   bookSessionResponseSchema,
   updateSessionSummaryRequestSchema,
+  updateSessionAgendaRequestSchema,
 } from '../contracts/sessions';
 import {
   bookSession,
@@ -43,6 +44,7 @@ import {
   declineSession,
   rescheduleSession,
   updateSessionSummary,
+  updateSessionAgenda,
   TierForbiddenError,
   SessionNotFoundError,
   SessionForbiddenError,
@@ -74,16 +76,28 @@ import {
   sessionFeedbackPairSchema,
   reportIssueRequestSchema,
 } from '../contracts/feedback';
-import { postSessionMessage, getSessionMessages } from '../services/session-messages.service';
+import {
+  postSessionMessage,
+  getSessionMessages,
+  getMessageAttachmentUrl,
+  toggleMessageReaction,
+  ChatAttachmentError,
+} from '../services/session-messages.service';
 import {
   postMessageRequestSchema,
   sessionMessageViewSchema,
   sessionMessagesResponseSchema,
+  toggleReactionRequestSchema,
 } from '../contracts/session-messages';
 
 export const sessionsRouter = Router();
 
 const disputeEvidenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+const chatAttachmentUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 });
@@ -387,6 +401,34 @@ sessionsRouter.patch('/:id/summary', async (req, res) => {
   }
 });
 
+// PATCH /api/sessions/:id/agenda — Lifter sets/edits the session-specific
+// agenda shown on the Live Session screen. Editable any time before the
+// session reaches a terminal state; re-callable any number of times.
+sessionsRouter.patch('/:id/agenda', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireLifterOrBoth(ctx)) {
+    res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = updateSessionAgendaRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const session = await updateSessionAgenda(ctx, id, parsed.data.agenda);
+    businessLogger(req)?.info({ event: 'session.agenda_updated', userId: ctx.userId, sessionId: id });
+    res.status(200).json(sessionViewSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
 // GET /api/sessions/:id/messages — the session's in-session chat transcript,
 // oldest first. Either participant may read it.
 sessionsRouter.get('/:id/messages', async (req, res) => {
@@ -405,22 +447,107 @@ sessionsRouter.get('/:id/messages', async (req, res) => {
 
 // POST /api/sessions/:id/messages — persists one in-session chat message
 // (dual-written by the frontend alongside 100ms's own ephemeral broadcast).
-sessionsRouter.post('/:id/messages', async (req, res) => {
+// Multipart: content as an optional field, attachment (optional) as a file —
+// same shape as report-issue/support-tickets. At least one of the two is required.
+sessionsRouter.post('/:id/messages', (req, res) => {
+  chatAttachmentUpload.single('attachment')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code =
+          uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+            ? 'file_too_large'
+            : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const ctx = await authOr401(req, res);
+      if (!ctx) return;
+      const id = parseId(req, res);
+      if (!id) return;
+
+      const parsed = postMessageRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(res, 'invalid_body', parsed.error.flatten());
+        return;
+      }
+
+      try {
+        const message = await postSessionMessage(
+          ctx,
+          id,
+          parsed.data.content ?? null,
+          req.file
+            ? { buffer: req.file.buffer, mimetype: req.file.mimetype, originalFilename: req.file.originalname }
+            : null,
+        );
+        res.status(201).json(sessionMessageViewSchema.parse(message));
+      } catch (err) {
+        if (err instanceof ChatAttachmentError) {
+          res.status(400).json({ error: err.code });
+          return;
+        }
+        if (!handleServiceError(res, err)) throw err;
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
+
+// GET /api/sessions/:id/messages/:messageId/attachment-url — participant-only;
+// 404 (not 403) for anyone else, or when the message has no attachment, so a
+// guess can't confirm either the message's or the attachment's existence.
+sessionsRouter.get('/:id/messages/:messageId/attachment-url', async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
   const id = parseId(req, res);
   if (!id) return;
+  const messageIdParse = z.string().uuid().safeParse(req.params['messageId']);
+  if (!messageIdParse.success) {
+    res.status(400).json({ error: 'invalid_message_id' });
+    return;
+  }
 
-  const parsed = postMessageRequestSchema.safeParse(req.body ?? {});
+  try {
+    const url = await getMessageAttachmentUrl(ctx, id, messageIdParse.data);
+    res.json({ url });
+  } catch (err) {
+    if (err instanceof ChatAttachmentError) {
+      res.status(404).json({ error: err.code });
+      return;
+    }
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// POST /api/sessions/:id/messages/:messageId/reactions — toggles the caller's
+// reaction on a message (adds it if absent, removes it if already present).
+sessionsRouter.post('/:id/messages/:messageId/reactions', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+  const messageIdParse = z.string().uuid().safeParse(req.params['messageId']);
+  if (!messageIdParse.success) {
+    res.status(400).json({ error: 'invalid_message_id' });
+    return;
+  }
+
+  const parsed = toggleReactionRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     sendValidationError(res, 'invalid_body', parsed.error.flatten());
     return;
   }
 
   try {
-    const message = await postSessionMessage(ctx, id, parsed.data.content);
-    res.status(201).json(sessionMessageViewSchema.parse(message));
+    const reactions = await toggleMessageReaction(ctx, id, messageIdParse.data, parsed.data.emoji);
+    res.status(200).json({ reactions });
   } catch (err) {
+    if (err instanceof ChatAttachmentError) {
+      res.status(404).json({ error: err.code });
+      return;
+    }
     if (!handleServiceError(res, err)) throw err;
   }
 });

@@ -34,13 +34,31 @@ function makeDb(selects: unknown[][]) {
       ]),
     })),
   }));
-  return { select, insert };
+  const deleteFn = vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) }));
+  return { select, insert, delete: deleteFn };
 }
 
 const { mockGetDb } = vi.hoisted(() => ({ mockGetDb: vi.fn() }));
 vi.mock('../../db', () => ({ getDb: mockGetDb }));
 
-import { postSessionMessage, getSessionMessages } from '../session-messages.service';
+const { mockIsPrivateGcsConfigured, mockUploadPrivateObject, mockGetSignedReadUrl } = vi.hoisted(() => ({
+  mockIsPrivateGcsConfigured: vi.fn().mockReturnValue(true),
+  mockUploadPrivateObject: vi.fn().mockResolvedValue(undefined),
+  mockGetSignedReadUrl: vi.fn().mockResolvedValue('https://signed.example.com/attachment'),
+}));
+vi.mock('../../lib/gcs', () => ({
+  isPrivateGcsConfigured: mockIsPrivateGcsConfigured,
+  uploadPrivateObject: mockUploadPrivateObject,
+  getSignedReadUrl: mockGetSignedReadUrl,
+}));
+
+import {
+  postSessionMessage,
+  getSessionMessages,
+  getMessageAttachmentUrl,
+  toggleMessageReaction,
+  ChatAttachmentError,
+} from '../session-messages.service';
 import { SessionNotFoundError, SessionForbiddenError } from '../sessions.service';
 import type { TrajectoryAuthContext } from '../../middleware/trajectory-auth';
 
@@ -78,6 +96,72 @@ describe('session-messages.service', () => {
       await expect(postSessionMessage(ctx(RISER_ID), SESSION_ID, 'hi')).rejects.toBeInstanceOf(
         SessionNotFoundError,
       );
+    });
+
+    it('rejects a message with neither content nor an attachment', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()]]));
+
+      await expect(postSessionMessage(ctx(RISER_ID), SESSION_ID, null)).rejects.toBeInstanceOf(
+        ChatAttachmentError,
+      );
+    });
+
+    it('uploads and persists an attachment-only message', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()], [{ name: 'Riya' }]]));
+
+      const view = await postSessionMessage(ctx(RISER_ID), SESSION_ID, null, {
+        buffer: Buffer.from('fake-image'),
+        mimetype: 'image/png',
+        originalFilename: 'screenshot.png',
+      });
+
+      expect(mockUploadPrivateObject).toHaveBeenCalledWith(
+        expect.objectContaining({ contentType: 'image/png' }),
+      );
+      expect(view.has_attachment).toBe(true);
+      expect(view.attachment_filename).toBe('screenshot.png');
+      expect(view.content).toBeNull();
+    });
+
+    it('rejects an unsupported attachment type without uploading', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()]]));
+
+      await expect(
+        postSessionMessage(ctx(RISER_ID), SESSION_ID, null, {
+          buffer: Buffer.from('x'),
+          mimetype: 'application/zip',
+          originalFilename: 'archive.zip',
+        }),
+      ).rejects.toMatchObject({ code: 'unsupported_attachment_type' });
+      expect(mockUploadPrivateObject).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getMessageAttachmentUrl', () => {
+    it('returns a signed URL when the message has an attachment', async () => {
+      mockGetDb.mockReturnValue(
+        makeDb([[sessionRow()], [{ attachment_key: 'session-messages/abc.png' }]]),
+      );
+
+      const url = await getMessageAttachmentUrl(ctx(RISER_ID), SESSION_ID, '770e8400-e29b-41d4-a716-446655440009');
+
+      expect(url).toBe('https://signed.example.com/attachment');
+    });
+
+    it('throws no_attachment when the message has none', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()], [{ attachment_key: null }]]));
+
+      await expect(
+        getMessageAttachmentUrl(ctx(RISER_ID), SESSION_ID, '770e8400-e29b-41d4-a716-446655440009'),
+      ).rejects.toMatchObject({ code: 'no_attachment' });
+    });
+
+    it('rejects a non-participant', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()]]));
+
+      await expect(
+        getMessageAttachmentUrl(ctx(STRANGER_ID), SESSION_ID, '770e8400-e29b-41d4-a716-446655440009'),
+      ).rejects.toBeInstanceOf(SessionForbiddenError);
     });
   });
 
@@ -121,6 +205,58 @@ describe('session-messages.service', () => {
       await expect(getSessionMessages(ctx(STRANGER_ID), SESSION_ID)).rejects.toBeInstanceOf(
         SessionForbiddenError,
       );
+    });
+  });
+
+  describe('toggleMessageReaction', () => {
+    const MESSAGE_ID = '770e8400-e29b-41d4-a716-446655440009';
+
+    it('adds a reaction when none exists yet', async () => {
+      const db = makeDb([
+        [sessionRow()],
+        [{ id: MESSAGE_ID }],
+        [], // no existing reaction from this user
+        [{ message_id: MESSAGE_ID, emoji: '👍', user_id: RISER_ID }], // after insert
+      ]);
+      mockGetDb.mockReturnValue(db);
+
+      const reactions = await toggleMessageReaction(ctx(RISER_ID), SESSION_ID, MESSAGE_ID, '👍');
+
+      expect(db.insert).toHaveBeenCalled();
+      expect(db.delete).not.toHaveBeenCalled();
+      expect(reactions).toEqual([{ emoji: '👍', count: 1, reacted_by_me: true }]);
+    });
+
+    it('removes a reaction when the same emoji is toggled again', async () => {
+      const db = makeDb([
+        [sessionRow()],
+        [{ id: MESSAGE_ID }],
+        [{ id: 'existing-reaction-1' }],
+        [], // no reactions left after delete
+      ]);
+      mockGetDb.mockReturnValue(db);
+
+      const reactions = await toggleMessageReaction(ctx(RISER_ID), SESSION_ID, MESSAGE_ID, '👍');
+
+      expect(db.delete).toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(reactions).toEqual([]);
+    });
+
+    it('throws message_not_found for a message outside this session', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()], []]));
+
+      await expect(
+        toggleMessageReaction(ctx(RISER_ID), SESSION_ID, MESSAGE_ID, '👍'),
+      ).rejects.toMatchObject({ code: 'message_not_found' });
+    });
+
+    it('rejects a non-participant', async () => {
+      mockGetDb.mockReturnValue(makeDb([[sessionRow()]]));
+
+      await expect(
+        toggleMessageReaction(ctx(STRANGER_ID), SESSION_ID, MESSAGE_ID, '👍'),
+      ).rejects.toBeInstanceOf(SessionForbiddenError);
     });
   });
 });

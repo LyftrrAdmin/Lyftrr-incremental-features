@@ -12,14 +12,30 @@ import {
   selectIsLocalScreenShared,
   selectIsLocalVideoEnabled,
   selectPeers,
+  selectRecordingState,
   selectVideoTrackByID,
   type HMSException,
 } from '@100mslive/hms-video-store';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { useHMSActions, useHMSNotifications, useHMSStore, useVideoRef } from '@/lib/hms';
 import { initialsFromName } from '@/lib/connect';
-import { fetchSession, getSessionRoom, type SessionDetail, type SessionRoomResponse } from '@/lib/sessions';
-import { postSessionMessage } from '@/lib/session-messages';
+import {
+  fetchSession,
+  getSessionRoom,
+  type SessionAgendaItem,
+  type SessionDetail,
+  type SessionRoomResponse,
+} from '@/lib/sessions';
+import {
+  fetchMessageAttachmentUrl,
+  fetchSessionMessages,
+  postSessionMessage,
+  toggleMessageReaction,
+  REACTION_EMOJIS,
+  type MessageReactionSummary,
+  type ReactionEmoji,
+  type SessionMessageView,
+} from '@/lib/session-messages';
 
 // Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
 // /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
@@ -36,17 +52,65 @@ function sessionCompletedPathFor(otherPartyRole: 'riser' | 'lifter', sessionId: 
   return `${base}/${sessionId}`;
 }
 
-const AGENDA_ITEMS = [
-  { id: 'trajectory', label: 'Trajectory review (10 mins)', active: true },
-  { id: 'skill-gap', label: 'Skill gap analysis (15 mins)', active: false },
-  { id: 'action-plan', label: 'Action plan creation (20 mins)', active: false },
-] as const;
-
 const JOIN_EARLY_MINUTES = 5;
 
 // Distinct HMS broadcast-message type for Raise Hand signals — keeps them out
 // of the chat thread (which only ever renders the default 'chat' type).
 const RAISE_HAND_MESSAGE_TYPE = 'raise_hand';
+
+// Attachments can't ride the broadcast as binary (sendBroadcastMessage is
+// string-only) — every message (text, an attachment, or both) is persisted
+// first via a real POST, then the saved SessionMessageView is JSON-stringified
+// and sent over this same broadcast channel (100ms has no built-in structured
+// payload, but nothing stops JSON.stringify like the Raise Hand type-tagging
+// above already relies on). Persisting first — rather than the old
+// fire-and-forget-after-broadcasting text path — means every message has a
+// real, stable id from the moment it's shown, which reactions need. No
+// polling: this is the one real-time channel both participants already hold
+// open for the whole call, reused rather than duplicated with a second live
+// transport (e.g. our own Redis pub/sub, which solves a different problem —
+// no existing connection at all — that doesn't apply here).
+const PERSISTED_MESSAGE_TYPE = 'chat_message';
+const CHAT_ATTACHMENT_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
+const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+
+// Reaction toggles ride the same broadcast channel as chat/attachments — both
+// participants already hold this connection open for the whole call, so
+// there's no reason to stand up a second live transport (e.g. our own Redis
+// pub/sub) for something the video provider's own channel already covers.
+// Persisted underneath via the real toggle endpoint, so a reload still shows
+// the correct state (unlike Raise Hand, which is fine to lose).
+const REACTION_MESSAGE_TYPE = 'reaction_update';
+
+/** Common shape both message sources (persisted history + the 100ms
+ * broadcast, for either text or attachment payloads) render through. Does
+ * NOT carry reactions directly — those are looked up separately at render
+ * time via the latest reaction_update broadcast for this message, so a
+ * reaction on a message from before this session's own history fetch still
+ * updates live without re-fetching the whole transcript. */
+type ChatFeedItem = {
+  key: string;
+  senderId: string;
+  senderName: string;
+  timestampMs: number;
+  text: string | null;
+  attachment: { messageId: string; filename: string | null; mime: string | null } | null;
+  initialReactions: MessageReactionSummary[];
+};
+
+function historyToFeedItem(m: SessionMessageView): ChatFeedItem {
+  return {
+    key: m.id,
+    senderId: m.sender_id,
+    senderName: m.sender_name,
+    timestampMs: new Date(m.sent_at).getTime(),
+    text: m.content,
+    attachment: m.has_attachment
+      ? { messageId: m.id, filename: m.attachment_filename, mime: m.attachment_mime }
+      : null,
+    initialReactions: m.reactions,
+  };
+}
 
 const PAGE_CLASS = 'flex min-h-screen w-full flex-col bg-dash-header-bg';
 
@@ -330,6 +394,56 @@ function ElapsedTimer({ since, durationMinutes }: { since: Date; durationMinutes
   );
 }
 
+/** Highlights whichever agenda item the elapsed call time falls into — derived
+ * live, not a fabricated flag (the item this replaces hardcoded `active`). */
+function SessionAgendaSection({
+  agenda,
+  since,
+}: {
+  agenda: SessionAgendaItem[] | null;
+  since: Date | null;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const elapsedMinutes = since ? Math.max(0, (now - since.getTime()) / 60000) : -1;
+
+  const items = (agenda ?? []).reduce<
+    { key: number; item: SessionAgendaItem; active: boolean; cumulativeEnd: number }[]
+  >((acc, item, index) => {
+    const start = acc.length > 0 ? acc[acc.length - 1]!.cumulativeEnd : 0;
+    const cumulativeEnd = start + item.duration_minutes;
+    return [
+      ...acc,
+      { key: index, item, active: elapsedMinutes >= start && elapsedMinutes < cumulativeEnd, cumulativeEnd },
+    ];
+  }, []);
+
+  return (
+    <section className={SESSION_AGENDA_CLASS}>
+      <h2 className={SESSION_AGENDA_TITLE_CLASS}>Session Agenda</h2>
+      <p className={SESSION_AGENDA_SUBTITLE_CLASS}>In this session we will be covering</p>
+      {items.length === 0 ? (
+        <p className={`${SESSION_AGENDA_ITEM_TEXT_CLASS} mt-4`}>No agenda has been set for this session yet.</p>
+      ) : (
+        <div className={SESSION_AGENDA_LIST_CLASS}>
+          {items.map(({ key, item, active }) => (
+            <div key={key} className={active ? SESSION_AGENDA_ITEM_ACTIVE_CLASS : SESSION_AGENDA_ITEM_CLASS}>
+              <span className={active ? SESSION_AGENDA_ACTIVE_ITEM_TEXT_CLASS : SESSION_AGENDA_ITEM_TEXT_CLASS}>
+                {item.label} ({item.duration_minutes} mins)
+              </span>
+              {active ? <PlayIcon /> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function VideoTile({
   trackId,
   muted,
@@ -392,18 +506,69 @@ function LiveSessionContent() {
   const sharing = useHMSStore(selectIsLocalScreenShared);
   const messages = useHMSStore(selectHMSBroadcastMessages);
   const connectionQualities = useHMSStore(selectConnectionQualities);
+  const recordingState = useHMSStore(selectRecordingState);
   const [handRaised, setHandRaised] = useState(false);
   const [chatHidden, setChatHidden] = useState(false);
   const [draft, setDraft] = useState('');
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [sendingAttachment, setSendingAttachment] = useState(false);
+  // Persisted transcript, fetched once on mount — fixes a real pre-existing
+  // gap where the chat thread only ever showed 100ms's ephemeral broadcast,
+  // so a reload/rejoin lost everything. New messages sent during this page's
+  // own session still arrive live via the broadcast below, not by re-fetching.
+  const [historyMessages, setHistoryMessages] = useState<SessionMessageView[]>([]);
+  const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isSignedIn || !sessionId) return;
+    const ac = new AbortController();
+    fetchSessionMessages(sessionId, ac.signal)
+      .then((history) => {
+        if (!ac.signal.aborted) setHistoryMessages(history);
+      })
+      .catch((err) => {
+        if (!ac.signal.aborted) console.error('[live-sessions] failed to load chat history', err);
+      });
+    return () => ac.abort();
+  }, [isSignedIn, sessionId]);
 
   const localPeer = peers.find((p) => p.isLocal);
   const remotePeer = peers.find((p) => !p.isLocal);
 
-  // Raise Hand is synced via the same broadcast-message channel as chat, just
-  // tagged with a distinct type so it never renders in the chat thread — 100ms's
-  // core SDK has no built-in synced raise-hand action, but sendBroadcastMessage
-  // already supports an arbitrary `type` param for exactly this kind of signal.
-  const chatMessages = useMemo(() => messages.filter((m) => m.type !== RAISE_HAND_MESSAGE_TYPE), [messages]);
+  // Latest reaction_update per message — a plain chronological scan (like
+  // Raise Hand's "latest wins" below), so a reaction toggled after this
+  // session's history fetch still reflects live without re-fetching anything.
+  const reactionOverrides = useMemo(() => {
+    const map = new Map<string, MessageReactionSummary[]>();
+    for (const m of messages) {
+      if (m.type !== REACTION_MESSAGE_TYPE) continue;
+      try {
+        const payload = JSON.parse(m.message) as { messageId: string; reactions: MessageReactionSummary[] };
+        map.set(payload.messageId, payload.reactions);
+      } catch {
+        // ignore malformed payload
+      }
+    }
+    return map;
+  }, [messages]);
+  // Every message sent during this page's own session (text, an attachment,
+  // or both) rides the broadcast tagged as PERSISTED_MESSAGE_TYPE, carrying
+  // the already-persisted SessionMessageView as JSON — no second fetch
+  // needed to display it the instant it's sent/received.
+  const liveMessages = useMemo<ChatFeedItem[]>(() => {
+    return messages
+      .filter((m) => m.type === PERSISTED_MESSAGE_TYPE)
+      .map((m) => {
+        try {
+          return historyToFeedItem(JSON.parse(m.message) as SessionMessageView);
+        } catch {
+          return null;
+        }
+      })
+      .filter((item): item is ChatFeedItem => item !== null);
+  }, [messages]);
   const remoteHandRaised = useMemo(() => {
     if (!remotePeer) return false;
     const latest = [...messages]
@@ -411,6 +576,24 @@ function LiveSessionContent() {
       .find((m) => m.type === RAISE_HAND_MESSAGE_TYPE && m.sender === remotePeer.id);
     return latest?.message === 'true';
   }, [messages, remotePeer]);
+
+  // Unified, time-sorted feed: persisted history (fetched once) + this
+  // session's own live messages. No overlap between the two — history is a
+  // snapshot taken once at mount, before any message sent during this page's
+  // own session exists.
+  const feedItems = useMemo<ChatFeedItem[]>(() => {
+    const fromHistory = historyMessages.map(historyToFeedItem);
+    return [...fromHistory, ...liveMessages].sort((a, b) => a.timestampMs - b.timestampMs);
+  }, [historyMessages, liveMessages]);
+
+  const toggleReaction = useCallback(async (messageId: string, emoji: ReactionEmoji) => {
+    try {
+      const reactions = await toggleMessageReaction(sessionId, messageId, emoji);
+      void hmsActions.sendBroadcastMessage(JSON.stringify({ messageId, reactions }), REACTION_MESSAGE_TYPE);
+    } catch (err) {
+      console.error('[live-sessions] failed to toggle reaction', err);
+    }
+  }, [sessionId, hmsActions]);
 
   const toggleHandRaised = useCallback(() => {
     setHandRaised((prev) => {
@@ -493,19 +676,61 @@ function LiveSessionContent() {
     );
   }, [hmsActions, router, state]);
 
+  // Persist first (a reaction needs a real, stable message id, which only
+  // exists once the row is written — a fire-and-forget broadcast-then-persist
+  // path, like this used to be for text-only, can never provide that for the
+  // sender's own live-typed messages), then send the saved record itself over
+  // the broadcast — file bytes never go over it, only this small JSON payload.
+  const sendChatMessage = useCallback(async (text: string, file: File | null) => {
+    setSendingAttachment(true);
+    setAttachmentError(null);
+    try {
+      const saved = await postSessionMessage(sessionId, { content: text || null, attachment: file });
+      void hmsActions.sendBroadcastMessage(JSON.stringify(saved), PERSISTED_MESSAGE_TYPE);
+      setDraft('');
+      setAttachment(null);
+    } catch (err) {
+      console.error('[live-sessions] failed to send message', err);
+      setAttachmentError('Could not send — please try again.');
+    } finally {
+      setSendingAttachment(false);
+    }
+  }, [sessionId, hmsActions]);
+
   const sendMessage = useCallback(() => {
     const text = draft.trim();
-    if (!text) return;
-    void hmsActions.sendBroadcastMessage(text);
-    // Persisted separately from the real-time broadcast above — 100ms has no
-    // way to retrieve chat after the call ends, so this is the only copy that
-    // survives (GET /api/sessions/:id/messages). A persistence failure
-    // shouldn't block the live chat UX, just log it.
-    postSessionMessage(sessionId, text).catch((err) => {
-      console.error('[live-sessions] failed to persist chat message', err);
-    });
-    setDraft('');
-  }, [draft, hmsActions, sessionId]);
+    if (!text && !attachment) return;
+    void sendChatMessage(text, attachment);
+  }, [draft, attachment, sendChatMessage]);
+
+  const handleAttachmentChange = useCallback((file: File | null) => {
+    if (!file) {
+      setAttachment(null);
+      setAttachmentError(null);
+      return;
+    }
+    if (!CHAT_ATTACHMENT_ACCEPT.split(',').includes(file.type)) {
+      setAttachment(null);
+      setAttachmentError('Please attach a JPG, PNG, WEBP, or PDF file.');
+      return;
+    }
+    if (file.size > CHAT_ATTACHMENT_MAX_BYTES) {
+      setAttachment(null);
+      setAttachmentError('That file is too large — max 5MB.');
+      return;
+    }
+    setAttachment(file);
+    setAttachmentError(null);
+  }, []);
+
+  const viewAttachment = useCallback(async (messageId: string) => {
+    try {
+      const url = await fetchMessageAttachmentUrl(sessionId, messageId);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('[live-sessions] failed to load attachment', err);
+    }
+  }, [sessionId]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
@@ -565,7 +790,7 @@ function LiveSessionContent() {
     );
   }
 
-  const { session } = state;
+  const { session, room } = state;
   const otherName = session.other_party.name;
 
   // hmsActions.join() can resolve successfully and still fail asynchronously
@@ -716,21 +941,7 @@ function LiveSessionContent() {
             />
           </div>
 
-          {/* Session Agenda */}
-          <section className={SESSION_AGENDA_CLASS}>
-            <h2 className={SESSION_AGENDA_TITLE_CLASS}>Session Agenda</h2>
-            <p className={SESSION_AGENDA_SUBTITLE_CLASS}>In this session we will be covering</p>
-            <div className={SESSION_AGENDA_LIST_CLASS}>
-              {AGENDA_ITEMS.map((item) => (
-                <div key={item.id} className={item.active ? SESSION_AGENDA_ITEM_ACTIVE_CLASS : SESSION_AGENDA_ITEM_CLASS}>
-                  <span className={item.active ? SESSION_AGENDA_ACTIVE_ITEM_TEXT_CLASS : SESSION_AGENDA_ITEM_TEXT_CLASS}>
-                    {item.label}
-                  </span>
-                  {item.active ? <PlayIcon /> : null}
-                </div>
-              ))}
-            </div>
-          </section>
+          <SessionAgendaSection agenda={session.agenda} since={joinedAtRef.current} />
         </div>
 
         {/* Chat sidebar — real-time only via 100ms broadcast messages; not
@@ -742,24 +953,91 @@ function LiveSessionContent() {
               <h2 className={CHAT_TITLE_CLASS}>Chat</h2>
 
               <div className={CHAT_MESSAGES_LIST_CLASS}>
-                {chatMessages.length === 0 ? (
+                {feedItems.length === 0 ? (
                   <p className={CHAT_EMPTY_STATE_CLASS}>No messages yet — say hello!</p>
                 ) : (
-                  chatMessages.map((msg) => {
-                    const isYou = msg.sender === localPeer?.id;
-                    const senderName = isYou ? 'You' : (msg.senderName ?? otherName);
+                  feedItems.map((item) => {
+                    const isYou = item.senderId === localPeer?.id;
+                    const senderName = isYou ? 'You' : (item.senderName || otherName);
+                    const reactions = reactionOverrides.get(item.key) ?? item.initialReactions;
+                    const pickerOpen = reactionPickerFor === item.key;
                     return (
-                      <div key={msg.id} className={`flex gap-2 ${isYou ? 'flex-row-reverse' : ''}`}>
+                      <div key={item.key} className={`group flex gap-2 ${isYou ? 'flex-row-reverse' : ''}`}>
                         <div className={CHAT_AVATAR_CLASS} aria-hidden>
                           {initialsFromName(senderName)}
                         </div>
                         <div className={`flex max-w-[75%] flex-col ${isYou ? 'items-end' : 'items-start'}`}>
-                          <div className={isYou ? CHAT_MESSAGE_BUBBLE_OUTGOING_CLASS : CHAT_MESSAGE_BUBBLE_INCOMING_CLASS}>
-                            <span className="font-outfit text-sm text-dash-text-body">{msg.message}</span>
+                          <div className="flex items-center gap-1">
+                            {isYou && (
+                              <button
+                                type="button"
+                                aria-label="React"
+                                onClick={() => setReactionPickerFor(pickerOpen ? null : item.key)}
+                                className="opacity-0 transition-opacity group-hover:opacity-100 font-outfit text-xs text-dash-text-quiet hover:opacity-80"
+                              >
+                                🙂+
+                              </button>
+                            )}
+                            <div className={isYou ? CHAT_MESSAGE_BUBBLE_OUTGOING_CLASS : CHAT_MESSAGE_BUBBLE_INCOMING_CLASS}>
+                              {item.text && <span className="font-outfit text-sm text-dash-text-body">{item.text}</span>}
+                              {item.attachment && (
+                                <button
+                                  type="button"
+                                  onClick={() => void viewAttachment(item.attachment!.messageId)}
+                                  className={`flex items-center gap-2 font-outfit text-sm text-accent-cyan underline ${item.text ? 'mt-1' : ''}`}
+                                >
+                                  📎 {item.attachment.filename ?? 'Attachment'}
+                                </button>
+                              )}
+                            </div>
+                            {!isYou && (
+                              <button
+                                type="button"
+                                aria-label="React"
+                                onClick={() => setReactionPickerFor(pickerOpen ? null : item.key)}
+                                className="opacity-0 transition-opacity group-hover:opacity-100 font-outfit text-xs text-dash-text-quiet hover:opacity-80"
+                              >
+                                🙂+
+                              </button>
+                            )}
                           </div>
+                          {pickerOpen && (
+                            <div className="mt-1 flex gap-1 rounded-[10px] bg-dash-insight-tag-bg px-2 py-1">
+                              {REACTION_EMOJIS.map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => {
+                                    void toggleReaction(item.key, emoji);
+                                    setReactionPickerFor(null);
+                                  }}
+                                  className="text-base transition-transform hover:scale-125"
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {reactions.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {reactions.map((r) => (
+                                <button
+                                  key={r.emoji}
+                                  type="button"
+                                  onClick={() => void toggleReaction(item.key, r.emoji)}
+                                  className={`flex items-center gap-1 rounded-full px-2 py-0.5 font-outfit text-xs ${
+                                    r.reacted_by_me ? 'bg-accent-cyan/20 text-accent-cyan' : 'bg-dash-insight-tag-bg text-dash-text-quiet'
+                                  }`}
+                                >
+                                  <span>{r.emoji}</span>
+                                  <span>{r.count}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           <div className={`${CHAT_MESSAGE_TIME_ROW_CLASS} ${isYou ? 'justify-end' : ''}`}>
                             <span className={CHAT_MESSAGE_TIME_CLASS}>
-                              {msg.time.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                              {new Date(item.timestampMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
                             </span>
                           </div>
                         </div>
@@ -769,7 +1047,39 @@ function LiveSessionContent() {
                 )}
               </div>
 
+              {attachment && (
+                <div className="mx-4 mb-2 flex items-center justify-between rounded-[8px] bg-dash-insight-tag-bg px-3 py-2">
+                  <span className="truncate font-outfit text-xs text-dash-text-quiet">📎 {attachment.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove attachment"
+                    onClick={() => handleAttachmentChange(null)}
+                    className="font-outfit text-xs text-dash-text-quiet hover:opacity-80"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+              {attachmentError && (
+                <p className="mx-4 mb-2 font-outfit text-xs text-dash-badge-red">{attachmentError}</p>
+              )}
+
               <div className={CHAT_INPUT_ROW_CLASS}>
+                <input
+                  ref={attachmentInputRef}
+                  type="file"
+                  accept={CHAT_ATTACHMENT_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => handleAttachmentChange(e.target.files?.[0] ?? null)}
+                />
+                <button
+                  type="button"
+                  aria-label="Attach a file"
+                  onClick={() => attachmentInputRef.current?.click()}
+                  className={CHAT_SEND_BUTTON_CLASS}
+                >
+                  📎
+                </button>
                 <div className={CHAT_SEARCH_BG_CLASS}>
                   <input
                     type="text"
@@ -783,7 +1093,7 @@ function LiveSessionContent() {
                 <button
                   type="button"
                   aria-label="Send message"
-                  disabled={!draft.trim()}
+                  disabled={(!draft.trim() && !attachment) || sendingAttachment}
                   onClick={sendMessage}
                   className={CHAT_SEND_BUTTON_CLASS}
                 >
@@ -793,14 +1103,17 @@ function LiveSessionContent() {
               </div>
             </aside>
 
-            {/* Static — backend has no recording-start call yet, so this is
-                display-only. Flagging rather than silently deciding: either
-                wire real 100ms recording, or change/remove this copy so it
-                doesn't assert a false claim about recording being active. */}
-            <div className={SESSION_RECORDING_ON_BG_CLASS}>
-              <span className={SESSION_RECORDING_ON_ELLIPSE_CLASS} aria-hidden />
-              <span className={SESSION_RECORDING_ON_TEXT_CLASS}>Session recording is ON</span>
-            </div>
+            {/* Real, not a static claim: room.recording_enabled reflects 100ms's
+                actual room/template config (checked server-side at join time),
+                and recordingState reflects whether a recording is genuinely
+                running right now. Renders nothing when either is false, rather
+                than asserting something that isn't happening. */}
+            {room.recording_enabled && (recordingState.browser?.running || recordingState.server?.running) && (
+              <div className={SESSION_RECORDING_ON_BG_CLASS}>
+                <span className={SESSION_RECORDING_ON_ELLIPSE_CLASS} aria-hidden />
+                <span className={SESSION_RECORDING_ON_TEXT_CLASS}>Session recording is ON</span>
+              </div>
+            )}
           </div>
         )}
       </main>
