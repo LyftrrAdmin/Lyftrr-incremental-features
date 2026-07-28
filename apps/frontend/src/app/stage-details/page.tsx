@@ -11,9 +11,11 @@ import {
   fetchRoadmap,
   fetchTrajectory,
   patchMilestoneStatus,
+  patchTrajectoryActivity,
   type RoadmapData,
   type RoadmapMilestone,
   type RoadmapStage,
+  type TrajectoryActivity,
   type TrajectoryMilestoneDetail,
   type TrajectoryPayload,
   type TrajectorySkillProgress,
@@ -102,6 +104,7 @@ function StageDetailsContent() {
   const [progressDelta, setProgressDelta] = useState<number | null>(null);
   const [valueLabel, setValueLabel] = useState<string | null>(null);
   const [completedMilestoneName, setCompletedMilestoneName] = useState<string | null>(null);
+  const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [rm, trajRes] = await Promise.all([
@@ -180,6 +183,20 @@ function StageDetailsContent() {
   const openComplete = (milestone: RoadmapMilestone) => {
     setActiveMilestone(milestone);
     setCompleteOpen(true);
+  };
+
+  const toggleActivity = async (activity: TrajectoryActivity) => {
+    if (activityBusyId) return;
+    const nextStatus = activity.status === 'done' ? 'not_started' : 'done';
+    setActivityBusyId(activity.id);
+    try {
+      await patchTrajectoryActivity(activity.id, nextStatus);
+      await load();
+    } catch {
+      // leave state as-is; user can retry the checkbox
+    } finally {
+      setActivityBusyId(null);
+    }
   };
 
   const handleComplete = async () => {
@@ -431,6 +448,7 @@ function StageDetailsContent() {
                 const label = milestoneStatusLabel(milestone, ui);
                 const expanded = expandedId === milestone.id;
                 const detail = actionsByMilestoneId.get(milestone.id);
+                const activities = detail?.activities ?? [];
                 const actions = detail?.recommendedActions ?? [];
 
                 return (
@@ -501,7 +519,54 @@ function StageDetailsContent() {
 
                       {expanded && !roadmap.isGated && (
                         <div className="mt-7 box-border flex w-full max-w-full flex-col overflow-hidden rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-question-card-bg pt-[28px] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                          {actions.length === 0 ? (
+                          {activities.length > 0 ? (
+                            <ul className="mx-5 mb-4 flex max-w-full flex-col gap-4">
+                              {activities.map((activity, actionIndex) => {
+                                const done = activity.status === 'done';
+                                const busy = activityBusyId === activity.id;
+                                return (
+                                  <li key={activity.id} className="flex flex-col gap-3">
+                                    <div className="flex min-h-[44px] items-center justify-between gap-3">
+                                      <button
+                                        type="button"
+                                        role="checkbox"
+                                        aria-checked={done}
+                                        disabled={busy}
+                                        onClick={() => void toggleActivity(activity)}
+                                        className="flex items-center gap-3 text-left disabled:opacity-50"
+                                      >
+                                        <span
+                                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[12px] ${
+                                            done
+                                              ? 'border-brand-green bg-brand-green text-dash-tab-active-text'
+                                              : 'border-dash-card-divider text-transparent'
+                                          }`}
+                                          aria-hidden
+                                        >
+                                          ✓
+                                        </span>
+                                        <span
+                                          className={`font-outfit text-[14px] font-medium leading-5 tracking-normal ${
+                                            done
+                                              ? 'text-dash-text-description line-through'
+                                              : 'text-dash-text-heading'
+                                          }`}
+                                        >
+                                          {activity.action}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    {actionIndex < activities.length - 1 && (
+                                      <div
+                                        className="h-0 border-t-[0.67px] border-solid border-dash-card-divider"
+                                        aria-hidden
+                                      />
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : actions.length === 0 ? (
                             <p className="mx-5 mb-6 font-outfit text-[14px] text-dash-text-description">
                               Recommended actions will appear when available.
                             </p>

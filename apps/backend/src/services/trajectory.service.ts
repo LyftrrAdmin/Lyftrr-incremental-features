@@ -5,6 +5,7 @@ import {
   legacyTrajectories,
   profiles,
   careerTrajectories,
+  trajectoryActivities,
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
@@ -508,9 +509,37 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       careerValueInr: number;
       status: string;
       completionPercent: number;
+      activities: {
+        id: string;
+        action: string;
+        skillKey: string;
+        status: string;
+        activityOrder: number;
+      }[];
     }[];
     _stagePct: number;
   };
+
+  const activityRows = await db
+    .select()
+    .from(trajectoryActivities)
+    .where(eq(trajectoryActivities.trajectory_id, rt.id))
+    .orderBy(asc(trajectoryActivities.activity_order));
+  const activitiesByMilestoneId = new Map<
+    string,
+    StageDto['milestones'][number]['activities']
+  >();
+  for (const a of activityRows) {
+    const list = activitiesByMilestoneId.get(a.milestone_id) ?? [];
+    list.push({
+      id: a.id,
+      action: a.action,
+      skillKey: a.skill_key,
+      status: a.status,
+      activityOrder: a.activity_order,
+    });
+    activitiesByMilestoneId.set(a.milestone_id, list);
+  }
 
   const stageDtos: StageDto[] = [];
   const allMilestones: (typeof trajectoryMilestones.$inferSelect)[] = [];
@@ -550,6 +579,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         careerValueInr: m.career_value_inr,
         status: m.status,
         completionPercent: m.completion_percent,
+        activities: activitiesByMilestoneId.get(m.id) ?? [],
       })),
       _stagePct: scp,
     });

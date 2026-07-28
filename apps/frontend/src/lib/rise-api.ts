@@ -30,6 +30,16 @@ export interface TrajectoryYearByYear {
   growthPct: number;
 }
 
+export type TrajectoryActivityStatus = 'not_started' | 'in_progress' | 'done';
+
+export interface TrajectoryActivity {
+  id: string;
+  action: string;
+  skillKey: string;
+  status: TrajectoryActivityStatus;
+  activityOrder: number;
+}
+
 export interface TrajectoryMilestoneDetail {
   id: string;
   name: string;
@@ -39,6 +49,7 @@ export interface TrajectoryMilestoneDetail {
   careerValueInr: number;
   status: string;
   completionPercent: number;
+  activities: TrajectoryActivity[];
 }
 
 export interface TrajectoryStageDetail {
@@ -140,6 +151,22 @@ export async function postRefineTrajectory(body: RefineTrajectoryBody): Promise<
   }
   if (!res.ok) throw new Error(`refine_${res.status}`);
   return res.json() as Promise<{ jobId?: string; reset?: boolean; estimatedSeconds?: number }>;
+}
+
+/** Set one activity's status (triggers backend proficiency + milestone % rollup). */
+export async function patchTrajectoryActivity(
+  id: string,
+  status: TrajectoryActivityStatus,
+): Promise<void> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/trajectory/activities/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  );
+  if (!res.ok) throw new Error(`activity_patch_${res.status}`);
 }
 
 export function roadmapStageUiStatus(
