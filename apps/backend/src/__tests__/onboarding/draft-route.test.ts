@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-const { mockGetDb, mockUpsertDraft, mockGetDraft } = vi.hoisted(() => ({
+const { mockGetDb, mockUpsertDraft, mockGetDraft, mockVerifyToken } = vi.hoisted(() => ({
   mockGetDb: vi.fn(),
   mockUpsertDraft: vi.fn(),
   mockGetDraft: vi.fn(),
+  mockVerifyToken: vi.fn().mockResolvedValue({ sub: 'clerk_user_1' }),
 }));
 
 vi.mock('../../services/onboarding-draft.service', () => ({
@@ -20,6 +21,10 @@ vi.mock('../../db', async (importOriginal) => {
     getDb: mockGetDb,
   };
 });
+
+vi.mock('@clerk/backend', () => ({
+  verifyToken: mockVerifyToken,
+}));
 
 import { onboardingRouter } from '../../routes/onboarding';
 
@@ -60,6 +65,7 @@ describe('onboarding draft routes', () => {
     const app = buildApp();
     const res = await request(app)
       .patch('/api/onboarding/riser/draft')
+      .set('authorization', 'Bearer test-token')
       .send({
         userId: 'clerk_user_1',
         currentStep: 2,
@@ -95,6 +101,7 @@ describe('onboarding draft routes', () => {
     const app = buildApp();
     const res = await request(app)
       .get('/api/onboarding/lifter/draft')
+      .set('authorization', 'Bearer test-token')
       .query({ userId: 'clerk_user_1' });
 
     expect(res.status).toBe(200);
@@ -110,9 +117,12 @@ describe('onboarding draft routes', () => {
   });
 
   it('rejects invalid flow values', async () => {
+    mockGetDb.mockReturnValue(makeUserLookupDb());
+
     const app = buildApp();
     const res = await request(app)
       .patch('/api/onboarding/both/draft')
+      .set('authorization', 'Bearer test-token')
       .send({
         userId: 'clerk_user_1',
         currentStep: 1,

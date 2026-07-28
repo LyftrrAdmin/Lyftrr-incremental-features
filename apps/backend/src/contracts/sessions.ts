@@ -21,6 +21,18 @@ export const rescheduleRequestSchema = z
   })
   .strict();
 
+export const sessionAgendaItemSchema = z.object({
+  label: z.string().trim().min(1).max(200),
+  duration_minutes: z.number().int().positive().max(180),
+});
+
+// PATCH /api/sessions/:id/agenda — Lifter-only, up to 10 ordered items.
+export const updateSessionAgendaRequestSchema = z
+  .object({
+    agenda: z.array(sessionAgendaItemSchema).max(10),
+  })
+  .strict();
+
 // GET /api/sessions filters. `status` accepts repeated (?status=A&status=B) or
 // comma-separated (?status=A,B) values; `role` narrows to the side the caller is
 // on; `page`/`limit` paginate (newest first).
@@ -51,7 +63,24 @@ export const sessionViewSchema = z.object({
   started_at:   z.string().nullable(),
   ended_at:     z.string().nullable(),
   created_at:   z.string(),
+  // Manual, Lifter-authored recap shown to the Riser on Session Completed —
+  // the product's chosen substitute for an AI-generated summary (P3-AI-01.1
+  // doesn't exist), not a stopgap for it.
+  lifter_summary: z.string().nullable(),
+  // Raw actor id, null until CANCELLED. "Was it the lifter" is derived by
+  // comparing to lifter_id — never a separately-stored role that could drift.
+  cancelled_by: z.string().uuid().nullable(),
+  // Ordered, Lifter-authored agenda for this session — null/empty means the
+  // Lifter hasn't set one yet, not a fabricated default.
+  agenda: z.array(sessionAgendaItemSchema).nullable(),
 });
+
+// PATCH /api/sessions/:id/summary — Lifter-only, COMPLETED sessions only.
+export const updateSessionSummaryRequestSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(4000),
+  })
+  .strict();
 
 // The other party relative to the caller: a riser sees the lifter, a lifter
 // sees the riser. `role` is that party's side, so a "both" user's mixed list is
@@ -73,6 +102,12 @@ export const SESSION_PAYMENT_STATUSES = [
 export const sessionDetailSchema = sessionViewSchema.extend({
   other_party: sessionOtherPartySchema,
   payment_status: z.enum(SESSION_PAYMENT_STATUSES).nullable(),
+  // From the booked offering — null for legacy sessions with no offering_id.
+  // Lets the Live Session screen show elapsed/total (e.g. "20:24 / 60:00").
+  duration_minutes: z.number().int().positive().nullable(),
+  // From the booked offering — lets a declined session's recovery UI link to
+  // Connect pre-filtered to the same category, instead of a bare browse.
+  offering_category: z.string().nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the
@@ -117,6 +152,9 @@ export const sessionRoomResponseSchema = z.object({
   auth_token:     z.string(),
   can_join_from:  z.string(),
   can_join_until: z.string(),
+  // Whether 100ms will actually record this room (account/template config) —
+  // lets the UI show a real recording indicator instead of a hardcoded claim.
+  recording_enabled: z.boolean(),
 });
 
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
@@ -131,3 +169,4 @@ export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type AlternativeLifter   = z.infer<typeof alternativeLifterSchema>;
 export type DeclineResponse     = z.infer<typeof declineResponseSchema>;
 export type SessionRoomResponse = z.infer<typeof sessionRoomResponseSchema>;
+export type UpdateSessionSummaryRequest = z.infer<typeof updateSessionSummaryRequestSchema>;

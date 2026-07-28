@@ -20,7 +20,16 @@ export const lifterMatchIndex = pgTable('lifter_match_index', {
   // Precomputed: verification_status.status = 'approved' AND at least one
   // active + approved service_offering exists for this lifter.
   is_bookable: boolean('is_bookable').notNull().default(false),
+  // Unused — added by migration 0029, never wired to a writer or reader. Left
+  // alone rather than repurposed: `rating_score`/`reliability_score` below are
+  // the two independent signals matching actually reads (see lifter-match.utils.ts);
+  // reusing this blended column for either would silently double-count reliability.
   reputation_score: integer('reputation_score'),
+  // profiles.rating_avg (1-5) scaled to 0-100 — pure feedback signal, no reliability mixed in.
+  rating_score: integer('rating_score'),
+  // profiles.lifter_reliability_score, mirrored here so buildRiserMatchCache can
+  // score candidates without a live join back to profiles per Lifter.
+  reliability_score: integer('reliability_score'),
   updated_at: timestamp('updated_at').notNull().defaultNow(),
 }, (table) => ({
   skillKeysGinIdx: index('lifter_match_index_skill_keys_gin_idx').using('gin', table.skill_keys),

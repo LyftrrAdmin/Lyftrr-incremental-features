@@ -10,6 +10,7 @@ import {
   auditLogs,
   userSettings,
 } from '../db/schema';
+import type { SessionAgendaItem } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
 import { getAvailability } from './availability.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
@@ -81,6 +82,9 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     started_at:   row.started_at ? row.started_at.toISOString() : null,
     ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
     created_at:   row.created_at.toISOString(),
+    lifter_summary: row.lifter_summary ?? null,
+    cancelled_by: row.cancelled_by ?? null,
+    agenda:       row.agenda ?? null,
   });
 }
 
@@ -224,6 +228,8 @@ function toDetailView(
   callerId: string,
   display: Map<string, { name: string; title: string }>,
   paymentStatus: SessionDetail['payment_status'],
+  durationMinutes: number | null,
+  offeringCategory: string | null,
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
@@ -236,6 +242,8 @@ function toDetailView(
       title:   info?.title ?? '',
     },
     payment_status: paymentStatus,
+    duration_minutes: durationMinutes,
+    offering_category: offeringCategory,
   };
 }
 
@@ -287,9 +295,15 @@ export async function listSessions(
     .where(where);
 
   const rows = await db
-    .select({ ...getTableColumns(sessions), payment_status: sessionPayments.status })
+    .select({
+      ...getTableColumns(sessions),
+      payment_status: sessionPayments.status,
+      duration_minutes: serviceOfferings.duration_minutes,
+      offering_category: serviceOfferings.category,
+    })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
+    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .where(where)
     .orderBy(desc(sessions.created_at))
     .limit(query.limit)
@@ -297,7 +311,9 @@ export async function listSessions(
 
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
-    sessions: rows.map((r) => toDetailView(r, ctx.userId, display, r.payment_status ?? null)),
+    sessions: rows.map((r) =>
+      toDetailView(r, ctx.userId, display, r.payment_status ?? null, r.duration_minutes ?? null, r.offering_category ?? null),
+    ),
     total,
     page: query.page,
     limit: query.limit,
@@ -318,7 +334,23 @@ export async function getSessionForUser(
     .from(sessionPayments)
     .where(eq(sessionPayments.session_id, sessionId))
     .limit(1);
-  return toDetailView(row, ctx.userId, display, payment?.status ?? null);
+  const offering = row.offering_id
+    ? (
+        await db
+          .select({ duration: serviceOfferings.duration_minutes, category: serviceOfferings.category })
+          .from(serviceOfferings)
+          .where(eq(serviceOfferings.id, row.offering_id))
+          .limit(1)
+      )[0]
+    : undefined;
+  return toDetailView(
+    row,
+    ctx.userId,
+    display,
+    payment?.status ?? null,
+    offering?.duration ?? null,
+    offering?.category ?? null,
+  );
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────
@@ -490,6 +522,60 @@ export async function transitionSession(
   return toSessionView(updated);
 }
 
+/**
+ * Lifter writes/edits their manual session recap — shown to the Riser on
+ * Session Completed in place of an AI-generated summary (no AI pipeline for
+ * this exists yet, see P3-AI-01.1). Only on COMPLETED sessions; re-callable
+ * any number of times (edit, not one-shot) since there's no submission
+ * window like feedback has.
+ */
+export async function updateSessionSummary(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  summary: string,
+): Promise<SessionView> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (row.status !== 'COMPLETED') {
+    throw new InvalidTransitionError(`cannot add a summary while ${row.status}`);
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(sessions)
+    .set({ lifter_summary: summary })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  return toSessionView(updated!);
+}
+
+const AGENDA_EDITABLE_STATUSES: SessionStatus[] = ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'];
+
+/**
+ * Lifter sets/edits the session-specific agenda shown on the Live Session
+ * screen. Editable any time before the session reaches a terminal state —
+ * re-callable any number of times, not a one-shot submission.
+ */
+export async function updateSessionAgenda(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  agenda: SessionAgendaItem[],
+): Promise<SessionView> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (!AGENDA_EDITABLE_STATUSES.includes(row.status)) {
+    throw new InvalidTransitionError(`cannot edit the agenda while ${row.status}`);
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(sessions)
+    .set({ agenda })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  return toSessionView(updated!);
+}
+
 // ─── Decline (lifter) → cancel + alternative match suggestions ────────────────
 
 export async function declineSession(
@@ -504,7 +590,7 @@ export async function declineSession(
   const db = getDb();
   const [updated] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED' })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
     .where(eq(sessions.id, sessionId))
     .returning();
 

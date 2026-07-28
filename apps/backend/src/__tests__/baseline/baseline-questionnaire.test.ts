@@ -63,11 +63,15 @@ const LADDER = {
   rephrased: false,
 };
 
-function profileRow() {
+function profileRow(
+  currentMetaOverrides: Record<string, unknown> = {},
+  resumeSkillEstimates: Record<string, number> | null = null,
+) {
   return [
     {
       levelId: 'product_ic_eng.sde_2',
-      meta: { current: { trackId: 'product_ic_eng' } },
+      meta: { current: { trackId: 'product_ic_eng', ...currentMetaOverrides } },
+      resumeSkillEstimates,
     },
   ];
 }
@@ -167,6 +171,8 @@ describe('baseline-questionnaire.service', () => {
         skillKey: 'python',
         skillLabel: 'Python',
         domainTrack: 'product_ic_eng',
+        roleTitle: null,
+        suggestedLevel: null,
         ladder: LADDER,
         totalExpected: 1,
         remainingCount: 1,
@@ -176,6 +182,51 @@ describe('baseline-questionnaire.service', () => {
         domainTrack: 'product_ic_eng',
         roleProficiencyTarget: 'intermediate',
       });
+    });
+
+    it('includes suggestedLevel from a pending resume skill estimate when present', async () => {
+      mockGetDb.mockReturnValue(
+        makeDb([profileRow({}, { python: 3 }), expectedSkillRows()]),
+      );
+      mockLoadProficiency.mockResolvedValue({});
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(planResponse()) as unknown as typeof fetch;
+      mockGenerateAnchors.mockResolvedValue(LADDER);
+
+      const result = await getNextQuestion('user-1');
+
+      expect(result).toMatchObject({ status: 'question', suggestedLevel: 3 });
+    });
+
+    it('leaves suggestedLevel null when the resume estimate is for a different skill', async () => {
+      mockGetDb.mockReturnValue(
+        makeDb([profileRow({}, { sql: 2 }), expectedSkillRows()]),
+      );
+      mockLoadProficiency.mockResolvedValue({});
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(planResponse()) as unknown as typeof fetch;
+      mockGenerateAnchors.mockResolvedValue(LADDER);
+
+      const result = await getNextQuestion('user-1');
+
+      expect(result).toMatchObject({ status: 'question', suggestedLevel: null });
+    });
+
+    it('includes roleTitle from the profile\'s resolved canonical title when present', async () => {
+      mockGetDb.mockReturnValue(
+        makeDb([profileRow({ canonicalTitle: 'Senior Product Manager' }), expectedSkillRows()]),
+      );
+      mockLoadProficiency.mockResolvedValue({});
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(planResponse()) as unknown as typeof fetch;
+      mockGenerateAnchors.mockResolvedValue(LADDER);
+
+      const result = await getNextQuestion('user-1');
+
+      expect(result).toMatchObject({ status: 'question', roleTitle: 'Senior Product Manager' });
     });
 
     it('returns unavailable when anchor ladder generation fails', async () => {

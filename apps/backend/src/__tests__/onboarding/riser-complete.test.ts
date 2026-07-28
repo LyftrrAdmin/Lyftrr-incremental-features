@@ -14,6 +14,16 @@ vi.mock('../../services/skills-validation.service', async (importOriginal) => {
   };
 });
 
+// completeRiserOnboarding calls these two directly (not via the injected `db`
+// mock above) — they use the real getDb() internally, so they're mocked here
+// rather than left to hit a real connection with this file's fake user ids.
+vi.mock('../../services/role-resolution.service', () => ({
+  resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../services/user-skills.service', () => ({
+  seedUserSkillsFromProfileKeys: vi.fn().mockResolvedValue(undefined),
+}));
+
 const riserData: RiserStepData = {
   current_role: 'Software Engineer',
   current_company: 'Acme Corp',
@@ -99,18 +109,14 @@ describe('completeRiserOnboarding()', () => {
     expect(true).toBe(true);
   });
 
-  it('clears riser draft fields when onboarding completes', async () => {
+  it('retains riser draft fields on completion (kept for future reference)', async () => {
     const db = makeMockDb(true);
     const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
     await completeRiserOnboarding(db as never, 'user-1', riserData, adapter as never);
 
-    expect(db._profileOnConflictDoUpdate).toHaveBeenCalledWith({
-      target: expect.anything(),
-      set: expect.objectContaining({
-        riser_draft: null,
-        riser_draft_step: null,
-        draft_last_updated: null,
-      }),
-    });
+    const setArg = db._profileOnConflictDoUpdate.mock.calls[0][0].set;
+    expect(setArg).not.toHaveProperty('riser_draft');
+    expect(setArg).not.toHaveProperty('riser_draft_step');
+    expect(setArg).not.toHaveProperty('draft_last_updated');
   });
 });

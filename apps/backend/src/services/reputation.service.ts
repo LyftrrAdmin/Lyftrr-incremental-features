@@ -8,6 +8,10 @@ export interface ReputationScore {
   score: number | null;
   status: 'insufficient_data' | 'scored';
   sessions_counted: number;
+  /** The reliability-only sub-score (before blending in feedback rating) — kept
+   * distinct so callers (e.g. lifter-match.utils.ts) can weight reliability
+   * independently instead of re-decomposing the blended score above. */
+  reliability_score: number | null;
 }
 
 const DEFAULT_CONFIG = {
@@ -71,7 +75,7 @@ export async function computeReputationScore(userId: string, role: ReliabilityRo
     .where(and(eq(sessionIdColumn, userId), eq(sessions.status, 'COMPLETED')));
 
   if (sessionsCounted < config.min_sessions_for_score) {
-    return { score: null, status: 'insufficient_data', sessions_counted: sessionsCounted };
+    return { score: null, status: 'insufficient_data', sessions_counted: sessionsCounted, reliability_score: null };
   }
 
   const events = await loadReliabilityCounts(userId, role);
@@ -94,7 +98,12 @@ export async function computeReputationScore(userId: string, role: ReliabilityRo
     finalScore = reliabilityScore * weight + feedbackScore * (1 - weight);
   }
 
-  return { score: Math.round(finalScore), status: 'scored', sessions_counted: sessionsCounted };
+  return {
+    score: Math.round(finalScore),
+    status: 'scored',
+    sessions_counted: sessionsCounted,
+    reliability_score: Math.round(reliabilityScore),
+  };
 }
 
 // ── Admin: scoring weights (single row, seeded by migration 0028) ──────────────
@@ -128,7 +137,15 @@ export async function refreshReputationScore(userId: string, role: ReliabilityRo
   const db = getDb();
   const values =
     role === 'lifter'
-      ? { lifter_reputation_score: result.score, lifter_reputation_status: result.status }
-      : { riser_reputation_score: result.score, riser_reputation_status: result.status };
+      ? {
+          lifter_reputation_score: result.score,
+          lifter_reputation_status: result.status,
+          lifter_reliability_score: result.reliability_score,
+        }
+      : {
+          riser_reputation_score: result.score,
+          riser_reputation_status: result.status,
+          riser_reliability_score: result.reliability_score,
+        };
   await db.update(profiles).set(values).where(eq(profiles.user_id, userId));
 }

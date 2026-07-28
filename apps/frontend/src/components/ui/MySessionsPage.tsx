@@ -8,6 +8,8 @@ import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
 import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
 import { SessionFeedbackModal } from './SessionFeedbackModal';
+import { ReportIssueModal } from './ReportIssueModal';
+import { AgendaEditorModal } from './AgendaEditorModal';
 import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
@@ -236,11 +238,15 @@ function SessionCardShell({
 function UpcomingSessionCard({
   session,
   lifterProfile,
+  role,
   onCancelClick,
+  onEditAgendaClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
   onCancelClick: (session: SessionDetail) => void;
+  onEditAgendaClick: (session: SessionDetail) => void;
 }) {
   const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
@@ -254,9 +260,20 @@ function UpcomingSessionCard({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
+      {role === 'lifter' && (
+        <button
+          type="button"
+          aria-label="Edit session agenda"
+          onClick={() => onEditAgendaClick(session)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/solar-calendar-linear-icon.png" alt="" className="h-5 w-5 object-contain" aria-hidden />
+        </button>
+      )}
       {canJoin ? (
         <Link
-          href={`/live-sessions?session=${session.id}`}
+          href={`/video-pre-lobby?session=${session.id}`}
           className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -293,13 +310,20 @@ function CompletedSessionCard({
   session,
   lifterProfile,
   reviewed,
+  role,
   onAddReview,
+  onRaiseDispute,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
   reviewed: boolean;
+  role: SessionsViewerRole;
   onAddReview: (session: SessionDetail) => void;
+  onRaiseDispute: (session: SessionDetail) => void;
 }) {
+  // Matches the backend's own gate (POST /:id/report-issue, 410 once resolved) —
+  // only the Riser can dispute, and only while the payment is still in escrow.
+  const canDispute = role === 'riser' && session.payment_status === 'in_escrow';
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       {session.status === 'COMPLETED' && (
@@ -312,6 +336,15 @@ function CompletedSessionCard({
           <span className="flex h-full w-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text">
             {reviewed ? 'Review Submitted' : 'Add Review'}
           </span>
+        </button>
+      )}
+      {canDispute && (
+        <button
+          type="button"
+          onClick={() => onRaiseDispute(session)}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Raise Dispute
         </button>
       )}
       <button
@@ -327,12 +360,30 @@ function CompletedSessionCard({
 function CancelledSessionCard({
   session,
   lifterProfile,
+  role,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
 }) {
+  // Only the Riser gets a recovery prompt, and only when the Lifter was the
+  // one who cancelled — comparing cancelled_by to lifter_id (not a stored
+  // role) so this stays correct even for a 'both' user (see sessions.service.ts).
+  const showExploreOtherLifters = role === 'riser' && session.cancelled_by === session.lifter_id;
+  const exploreHref = session.offering_category
+    ? `/connect-lifter?category=${encodeURIComponent(session.offering_category)}`
+    : '/connect-lifter';
+
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
+      {showExploreOtherLifters && (
+        <Link
+          href={exploreHref}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Explore other lifters
+        </Link>
+      )}
       <button
         type="button"
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
@@ -372,6 +423,8 @@ export function MySessionsPage({
 
   const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
   const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
+  const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
+  const [agendaFlowSession, setAgendaFlowSession] = useState<SessionDetail | null>(null);
 
   // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
@@ -489,7 +542,9 @@ export function MySessionsPage({
           key={session.id}
           session={session}
           lifterProfile={profile}
+          role={role}
           onCancelClick={handleCancelClick}
+          onEditAgendaClick={setAgendaFlowSession}
         />
       );
     }
@@ -500,11 +555,13 @@ export function MySessionsPage({
           session={session}
           lifterProfile={profile}
           reviewed={reviewedSessionIds.has(session.id)}
+          role={role}
           onAddReview={setFeedbackFlowSession}
+          onRaiseDispute={setDisputeFlowSession}
         />
       );
     }
-    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
+    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} role={role} />;
   };
 
   return (
@@ -638,6 +695,23 @@ export function MySessionsPage({
           }}
         />
       )}
+      {disputeFlowSession && (
+        <ReportIssueModal
+          open={disputeFlowSession !== null}
+          onClose={() => setDisputeFlowSession(null)}
+          sessionId={disputeFlowSession.id}
+        />
+      )}
+      <AgendaEditorModal
+        session={agendaFlowSession}
+        open={agendaFlowSession !== null}
+        onClose={() => setAgendaFlowSession(null)}
+        onSaved={(agenda) => {
+          setSessions((prev) =>
+            prev.map((s) => (s.id === agendaFlowSession?.id ? { ...s, agenda } : s)),
+          );
+        }}
+      />
     </div>
   );
 }

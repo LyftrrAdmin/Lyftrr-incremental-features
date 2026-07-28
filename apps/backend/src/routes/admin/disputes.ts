@@ -38,14 +38,15 @@ adminDisputesRouter.get(
         lifter_payout_paise: sessionPayments.lifter_payout_paise,
         session_id: sessionPayments.session_id,
         payment_status: sessionPayments.status,
+        evidence_key: sessionDisputes.evidence_key,
       })
       .from(sessionDisputes)
       .innerJoin(sessionPayments, eq(sessionPayments.id, sessionDisputes.session_payment_id))
       .orderBy(desc(sessionDisputes.created_at));
 
-    const filtered = statusFilter
-      ? rows.filter((r) => r.status === statusFilter)
-      : rows;
+    const filtered = (statusFilter ? rows.filter((r) => r.status === statusFilter) : rows).map(
+      ({ evidence_key, ...rest }) => ({ ...rest, has_evidence: Boolean(evidence_key) }),
+    );
 
     res.json({ disputes: filtered });
   }),

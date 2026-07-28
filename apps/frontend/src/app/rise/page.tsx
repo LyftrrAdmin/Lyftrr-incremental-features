@@ -2,7 +2,6 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { useAuth } from '@/lib/clerk-react';
 import {
   fetchRoadmap,
@@ -199,7 +198,6 @@ export default function RisePage() {
   if (!isLoaded || (isSignedIn && loading && !roadmap)) {
     return (
       <div className="relative flex min-h-screen items-center justify-center bg-dash-header-bg">
-        <DashboardTopBar />
         <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
       </div>
     );
@@ -208,7 +206,6 @@ export default function RisePage() {
   if (error === 'no_trajectory') {
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
-        <DashboardTopBar />
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
           <p className="font-outfit text-lg text-dash-text-heading">Your trajectory is being generated.</p>
           <Link href="/trajectory/generating" className="mt-4 inline-block text-brand-green underline">
@@ -222,7 +219,6 @@ export default function RisePage() {
   if (error === 'riser_only') {
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
-        <DashboardTopBar />
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
           <p className="font-outfit text-lg text-dash-text-heading">Rise is available for Riser accounts.</p>
         </div>
@@ -233,7 +229,6 @@ export default function RisePage() {
   if (error || !roadmap) {
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
-        <DashboardTopBar />
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
           <p className="font-outfit text-lg text-dash-text-heading">Could not load your roadmap.</p>
         </div>
@@ -243,8 +238,6 @@ export default function RisePage() {
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg pb-16">
-      <DashboardTopBar />
-
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
         <div className="absolute left-[-172px] top-[531px] h-[763px] w-[763px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />

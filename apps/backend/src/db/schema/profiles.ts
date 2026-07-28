@@ -57,6 +57,12 @@ export const profiles = pgTable('profiles', {
   industry: varchar('industry', { length: 100 }),
   professional_function: varchar('professional_function', { length: 100 }),
   resume_parsed: boolean('resume_parsed').default(false),
+  // skillKey -> AI-estimated BARS level (1-3), from resume text. Pending until
+  // the Riser confirms/corrects it via the baseline questionnaire (TI-FE-01.2)
+  // — never written to user_skills directly, only offered as a pre-selected
+  // suggestion. Survives onboarding completion (unlike riser_draft, which is
+  // cleared then) since the baseline flow runs afterward, on its own page.
+  resume_skill_estimates: jsonb('resume_skill_estimates').$type<Record<string, number> | null>(),
   expertise_areas: json('expertise_areas').$type<string[]>().default([]),
   key_achievements: text('key_achievements'),
   certifications: json('certifications')
@@ -102,4 +108,11 @@ export const profiles = pgTable('profiles', {
   riser_reputation_status: reputationStatusEnum('riser_reputation_status')
     .notNull()
     .default('insufficient_data'),
+  // The reliability-only sub-score reputation.service.ts computes on the way to the
+  // blended score above (100 minus no-show/late-join/cancellation penalties), kept
+  // as its own field so matching can weight reliability independently of feedback
+  // rating instead of re-decomposing an already-blended number. Same null-until-
+  // min_sessions_for_score convention as the reputation scores.
+  lifter_reliability_score: integer('lifter_reliability_score'),
+  riser_reliability_score: integer('riser_reliability_score'),
 });

@@ -67,6 +67,8 @@ export interface LiftersQuery {
   limit?: number;
   industry?: string;
   experience?: ExperienceBand;
+  /** Matches an active, approved offering's category (service_offerings.category). */
+  category?: string;
   price_min?: number;
   price_max?: number;
   q?: string;
@@ -105,6 +107,9 @@ export async function fetchLifters(
   }
   if (query.experience) {
     params.set('experience', query.experience);
+  }
+  if (query.category) {
+    params.set('category', query.category);
   }
   if (query.price_min !== undefined) {
     params.set('price_min', String(query.price_min));

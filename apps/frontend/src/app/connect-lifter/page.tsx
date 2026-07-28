@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
@@ -171,13 +172,20 @@ function pageWindow(current: number, totalPages: number): (number | 'gap')[] {
   return out;
 }
 
-export default function ConnectLifterPage() {
+function ConnectLifterContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
+  // `category` arrives via URL (e.g. a declined session's "Explore other
+  // lifters" link) rather than a filter control on this page, so it's seeded
+  // once from the query string and stays active independent of the Apply
+  // Filters button below — not folded into `applied`.
+  const searchParams = useSearchParams();
+  const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
+
   const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   // Neither checked by default -> the backend's own default, sort=relevance (match
@@ -220,6 +228,7 @@ export default function ConnectLifterPage() {
             q: debouncedQuery || undefined,
             experience: applied.experience,
             industry: applied.industry,
+            category,
             price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
             price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
             sort: sortHighToLow ? 'rating_desc' : sortLowToHigh ? 'rating_asc' : 'relevance',
@@ -241,7 +250,7 @@ export default function ConnectLifterPage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, currentPage, sortHighToLow, sortLowToHigh]);
+  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, category, currentPage, sortHighToLow, sortLowToHigh]);
 
   const applyFilters = () => {
     setApplied({
@@ -503,5 +512,13 @@ export default function ConnectLifterPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function ConnectLifterPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-dash-header-bg" />}>
+      <ConnectLifterContent />
+    </Suspense>
   );
 }

@@ -11,6 +11,7 @@ const log = pino({
 export type TrajectoryRefinementRequestPayload = {
   freeTextRequest?: string;
   timelineMonths?: number;
+  weeklyHours?: number;
   stageOrder?: string[];
   skillPriorities?: Array<{ skill: string; priority: 'priority' | 'normal' }>;
   resetToOriginal?: boolean;

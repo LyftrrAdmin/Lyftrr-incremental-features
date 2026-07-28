@@ -10,6 +10,7 @@ import {
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { feedbackViewSchema } from '../contracts/feedback';
 import { refreshReputationScore } from './reputation.service';
+import { triggerScopedRecalcForSessionFeedback } from './trajectory-job-processor';
 import type {
   SubmitRiserFeedbackRequest,
   SubmitLifterFeedbackRequest,
@@ -21,6 +22,15 @@ import type {
 
 // Feedback may only be left within this window after the session ends.
 export const FEEDBACK_WINDOW_MS = 72 * 60 * 60 * 1000; // 72 hours
+
+// result_tags values that plausibly mean the session moved the Riser's roadmap
+// forward — gates the P3-SYS-01.1 scoped-recalc trigger below so it doesn't fire
+// on every feedback submission regardless of relevance.
+const SCOPED_RECALC_RESULT_TAGS: ReadonlySet<string> = new Set([
+  'improved_skills',
+  'got_unstuck',
+  'gained_clarity',
+]);
 
 const UNIQUE_VIOLATION = '23505'; // Postgres: one-feedback-per-side guard tripped.
 
@@ -159,10 +169,9 @@ export async function submitFeedback(
           .set({ rating_avg: agg?.avgRating ?? null, rating_count: agg?.ratingCount ?? 0 })
           .where(eq(profiles.user_id, subjectId));
 
-        // AI matching-weight refresh: intentionally deferred. The real matching
-        // engine (lifter-match.service.ts) is dead/unwired code — see DRIFT-014 —
-        // and needs a separate cross-team conversation before anything can call
-        // it. No stub, no fake async job here.
+        // AI matching-weight refresh: no explicit call needed here — a DB trigger
+        // (lifter_match_index_sync_rating_reliability, db/index.ts) fires on this
+        // rating_avg write automatically and keeps lifter_match_index current.
       }
 
       return inserted!;
@@ -186,6 +195,18 @@ export async function submitFeedback(
   refreshReputationScore(subjectId, subjectRole).catch((err) => {
     console.error('[feedback.service] failed to refresh reputation score after feedback', err);
   });
+
+  // P3-SYS-01.1: recalculate the Riser's current stage when their own result_tags
+  // signal something actually moved (not on every submission — a session's
+  // outcome tags are the only manual signal we have that the session changed
+  // anything the roadmap should reflect; there's no session→milestone link to
+  // target a more specific stage). Riser-authored only — a Lifter rating their
+  // Riser has no result_tags and isn't the one whose trajectory would update.
+  if (authorRole === 'riser' && riserInput?.result_tags?.some((tag) => SCOPED_RECALC_RESULT_TAGS.has(tag))) {
+    triggerScopedRecalcForSessionFeedback(ctx.userId).catch((err) => {
+      console.error('[feedback.service] failed to trigger scoped recalc after feedback', err);
+    });
+  }
 
   const display = await loadAuthorDisplay([ctx.userId]);
   return toFeedbackView(row, display.get(ctx.userId) ?? EMPTY_DISPLAY, sessionDate(session), false);

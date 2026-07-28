@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 interface StageItem {
   id: string;
@@ -264,7 +265,7 @@ export default function DashboardTrajectoryRefinePage() {
         // diff is optional — proceed even if it fails
       }
 
-      router.push('/dashboardrise');
+      router.push(RISE_HOME_URL);
     } catch {
       showToast('Could not reach the server.', 'error');
       setSubmitting(false);
@@ -528,7 +529,7 @@ export default function DashboardTrajectoryRefinePage() {
               </div>
             )}
             <button
-              onClick={() => router.push('/dashboardrise')}
+              onClick={() => router.push(RISE_HOME_URL)}
               className="mt-2 w-full rounded-xl bg-accent-cyan py-2.5 text-sm font-semibold text-black hover:opacity-90"
             >
               View Updated Roadmap →

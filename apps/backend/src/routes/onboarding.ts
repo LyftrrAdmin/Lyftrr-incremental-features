@@ -515,6 +515,23 @@ onboardingRouter.post('/parse-resume', async (req, res) => {
             mimeType: req.file.mimetype,
           });
 
+          // Persisted now (ahead of onboarding completion) so it survives into
+          // the baseline questionnaire, which runs on its own page afterward —
+          // riser_draft doesn't work for this since it's cleared on completion.
+          // Never written to user_skills directly, only offered there as a
+          // pre-selected suggestion the Riser can accept or correct.
+          const skillProficiencyEstimates = parsed.skill_proficiency_estimates ?? {};
+          if (Object.keys(skillProficiencyEstimates).length > 0) {
+            const db = getDb();
+            await db
+              .insert(schema.profiles)
+              .values({ user_id: dbUserId, resume_skill_estimates: skillProficiencyEstimates })
+              .onConflictDoUpdate({
+                target: schema.profiles.user_id,
+                set: { resume_skill_estimates: skillProficiencyEstimates },
+              });
+          }
+
           res.json({
             success: true,
             ...parsed,

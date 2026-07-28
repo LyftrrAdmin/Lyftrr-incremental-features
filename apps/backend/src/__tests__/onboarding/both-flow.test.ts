@@ -2,9 +2,20 @@ import { describe, it, expect, vi } from 'vitest';
 import { completeBothRiserPhase, getBothPrefilledData } from '../../services/onboarding.service';
 import type { RiserStepData } from '@lyftrr/types';
 
+// completeBothRiserPhase calls these directly (not via the injected `db`
+// mock below) — they use the real getDb() internally, so they're mocked here
+// rather than left to hit a real connection with this file's fake user ids.
+vi.mock('../../services/role-resolution.service', () => ({
+  resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../services/user-skills.service', () => ({
+  seedUserSkillsFromProfileKeys: vi.fn().mockResolvedValue(undefined),
+}));
+
 const riserData: RiserStepData = {
   current_role: 'Product Manager',
   current_company: 'StartupCo',
+  current_skills: ['typescript', 'react', 'python'],
   session_style: 'conversational',
   frequency: 'once_a_week',
 };

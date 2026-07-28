@@ -117,6 +117,9 @@ describe('getUserProfile', () => {
       targetRole: 'Senior Product Manager',
       careerAmbition: 'Lead a team of PMs',
       certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
+      resolvedCurrentLevelId: null,
+      resolvedTargetLevelId: null,
+      roleResolution: undefined,
     });
   });
 

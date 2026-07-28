@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { fetchSession, type SessionDetail } from '@/lib/sessions';
+import { fetchSession, updateSessionSummary, type SessionDetail } from '@/lib/sessions';
 import { fetchSessionFeedback, type FeedbackView } from '@/lib/feedback';
 import { initialsFromName } from '@/lib/connect';
 import { SessionFeedbackForm, GivenFeedbackView } from './SessionFeedbackForm';
@@ -13,6 +13,104 @@ function formatScheduledAt(iso: string | null): string {
   return new Date(iso).toLocaleString('en-US', {
     day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit',
   });
+}
+
+// No AI-generated summary pipeline exists (P3-AI-01.1) — this is the manual,
+// Lifter-authored substitute the product chose instead, not a stopgap for it.
+function SessionSummarySection({
+  sessionId,
+  role,
+  summary,
+  onSaved,
+}: {
+  sessionId: string;
+  role: 'riser' | 'lifter';
+  summary: string | null;
+  onSaved: (summary: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(summary ?? '');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  if (role === 'riser') {
+    return (
+      <div className="mt-5 border-t border-dash-card-divider pt-5">
+        <h3 className="font-outfit text-sm font-semibold text-white">Session Summary</h3>
+        <p className="mt-2 whitespace-pre-wrap font-outfit text-sm text-dash-text-quiet">
+          {summary?.trim() ? summary : 'Your Lifter hasn’t added a session summary yet.'}
+        </p>
+      </div>
+    );
+  }
+
+  const handleSave = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    setSaveError(false);
+    updateSessionSummary(sessionId, trimmed)
+      .then((updated) => {
+        onSaved(updated.lifter_summary ?? trimmed);
+        setEditing(false);
+      })
+      .catch(() => setSaveError(true))
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <div className="mt-5 border-t border-dash-card-divider pt-5">
+      <h3 className="font-outfit text-sm font-semibold text-white">Session Summary</h3>
+      <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
+        Add a short recap of what you covered — your Riser will see this on their Session Completed screen.
+      </p>
+      {editing || !summary ? (
+        <div className="mt-3 flex flex-col gap-2">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={4}
+            maxLength={4000}
+            placeholder="e.g. We reviewed your career trajectory and identified two priority skill gaps..."
+            className="w-full rounded-[10px] border border-dash-card-divider bg-dash-input-bg p-3 font-outfit text-sm text-white outline-none placeholder:text-dash-text-quiet"
+          />
+          {saveError ? (
+            <p className="font-outfit text-xs text-red-400">Couldn&apos;t save your summary. Please try again.</p>
+          ) : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || !draft.trim()}
+              className="flex h-9 items-center justify-center rounded-[10px] bg-dash-match-badge-bg px-4 font-outfit text-sm text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Save Summary'}
+            </button>
+            {summary ? (
+              <button
+                type="button"
+                onClick={() => { setDraft(summary); setEditing(false); }}
+                className="flex h-9 items-center justify-center rounded-[10px] px-4 font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-80"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="whitespace-pre-wrap font-outfit text-sm text-dash-text-quiet">{summary}</p>
+          <button
+            type="button"
+            onClick={() => { setDraft(summary); setEditing(true); }}
+            className="self-start font-outfit text-xs text-accent-cyan transition-opacity hover:opacity-80"
+          >
+            Edit
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function SessionCompletedHero({
@@ -105,6 +203,15 @@ export function SessionCompletedHero({
               </div>
             </div>
           </div>
+
+          <SessionSummarySection
+            sessionId={sessionId}
+            role={role}
+            summary={session.lifter_summary}
+            onSaved={(updatedSummary) =>
+              setSession((prev) => (prev ? { ...prev, lifter_summary: updatedSummary } : prev))
+            }
+          />
         </section>
 
         <section className="flex-1 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8">
@@ -147,7 +254,7 @@ export function SessionCompletedHero({
                   onClick={() => setReportOpen(true)}
                   className="flex h-10 shrink-0 items-center justify-center rounded-[10px] bg-dash-match-badge-bg px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
                 >
-                  Report an Issue
+                  Raise Dispute
                 </button>
               </div>
             </>

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { useAuth } from '@/lib/clerk-react';
 import {
   fetchRefinementStatus,
@@ -130,6 +129,7 @@ export default function EditRoadmapPage() {
     try {
       const body = {
         timelineMonths,
+        weeklyHours: weeklyEffort,
         stageOrder: stages.map((s) => s.name),
         ...(feedback.trim() ? { freeTextRequest: feedback.trim() } : {}),
       };
@@ -162,7 +162,6 @@ export default function EditRoadmapPage() {
   if (!isLoaded || (isSignedIn && loading && !roadmap)) {
     return (
       <div className="relative flex min-h-screen items-center justify-center bg-dash-header-bg">
-        <DashboardTopBar />
         <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
       </div>
     );
@@ -171,7 +170,6 @@ export default function EditRoadmapPage() {
   if (error || !roadmap) {
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
-        <DashboardTopBar />
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
           <p className="font-outfit text-lg text-dash-text-heading">
             {error === 'no_trajectory'
@@ -190,8 +188,6 @@ export default function EditRoadmapPage() {
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg pb-16">
-      <DashboardTopBar />
-
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
         <div className="absolute left-[-172px] top-[531px] h-[763px] w-[763px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />

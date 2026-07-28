@@ -172,6 +172,25 @@ async function createHmsRoom(sessionId: string, now: Date): Promise<string> {
   return roomId;
 }
 
+/**
+ * Whether 100ms will actually record this room — the account/template can
+ * have recording turned off entirely, in which case there's nothing to
+ * start regardless of what the UI might otherwise claim. Never throws: a
+ * failed check degrades to "not enabled" rather than blocking the join.
+ */
+async function checkRecordingEnabled(roomId: string, now: Date): Promise<boolean> {
+  try {
+    const res = await fetch(`${HMS_API_BASE}/rooms/${encodeURIComponent(roomId)}`, {
+      headers: { Authorization: `Bearer ${createManagementToken(now)}` },
+    });
+    if (!res.ok) return false;
+    const payload = await res.json() as { recording_info?: { enabled?: unknown } };
+    return payload.recording_info?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 async function disableHmsRoom(roomId: string, now: Date): Promise<void> {
   const res = await fetch(`${HMS_API_BASE}/rooms/${encodeURIComponent(roomId)}`, {
     method: 'POST',
@@ -337,6 +356,7 @@ export async function createSessionRoomForUser(
 
   const roomId = await ensureVideoRoom(session, now);
   const role: 'lifter' | 'riser' = session.lifter_id === ctx.userId ? 'lifter' : 'riser';
+  const recordingEnabled = await checkRecordingEnabled(roomId, now);
 
   return {
     session_id: session.id,
@@ -352,6 +372,7 @@ export async function createSessionRoomForUser(
     }),
     can_join_from: canJoinFrom.toISOString(),
     can_join_until: canJoinUntil.toISOString(),
+    recording_enabled: recordingEnabled,
   };
 }
 
@@ -376,7 +397,7 @@ export async function cancelSessionAndDisableRoom(
 
   const [cancelled] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED' })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
     .where(eq(sessions.id, sessionId))
     .returning();
 
@@ -465,6 +486,14 @@ function isSessionEndedEvent(type: string): boolean {
   );
 }
 
+// 'beam.recording.success' / 'beam.recording.failed' — 100ms's recording
+// lifecycle events. Logged only for now: no artifact storage/playback is
+// built, this just closes the gap where these silently fell through to
+// `handled: false` with nothing recorded that a recording happened at all.
+function isRecordingEvent(type: string): boolean {
+  return type.includes('recording');
+}
+
 export async function handleHmsWebhookEvent(
   payload: Record<string, unknown>,
   now = new Date(),
@@ -543,6 +572,11 @@ export async function handleHmsWebhookEvent(
         console.error('[video.service] failed to refresh lifter reputation on completion', err);
       });
     }
+    return { handled: true, eventType, roomId };
+  }
+
+  if (isRecordingEvent(eventType)) {
+    console.log('[video.service] recording event', { eventType, roomId, payload });
     return { handled: true, eventType, roomId };
   }
 

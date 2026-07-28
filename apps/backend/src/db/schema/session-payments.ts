@@ -47,6 +47,9 @@ export const sessionDisputes = pgTable('session_disputes', {
   raised_by:            uuid('raised_by').notNull().references(() => users.id, { onDelete: 'restrict' }),
   reason:               text('reason').notNull(),
   description:          text('description'),
+  // Private-bucket object key, same pattern as support_tickets.attachment_key —
+  // never a bare URL, only reachable via a short-lived signed URL.
+  evidence_key:         text('evidence_key'),
   status:               sessionDisputeStatusEnum('status').notNull().default('open'),
   admin_notes:          text('admin_notes'),
   resolved_by:          uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),

@@ -70,7 +70,7 @@ d('report-issue / raiseDispute (integration)', () => {
   it('rejects reporting an issue once the escrow window has closed', async () => {
     const spId = await makeSessionPayment('released');
     await expect(
-      raiseDispute(spId, riserId, 'session_quality'),
+      raiseDispute(spId, riserId, 'session_quality', 'Not what I expected'),
     ).rejects.toThrow('dispute_not_allowed_outside_escrow');
   });
 });

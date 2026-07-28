@@ -32,7 +32,7 @@ import {
 } from '../services/trajectory-job-processor';
 import {
   activityStatusSchema,
-  milestoneStatusSchema,
+  patchMilestoneRequestSchema,
   refineTrajectoryRequestSchema,
   skillStatusSchema,
 } from '../contracts/trajectory';
@@ -339,22 +339,24 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
     if (ctx) res.status(403).json({ error: 'riser_only' });
     return;
   }
-  const st = milestoneStatusSchema.safeParse(
-    (req.body as { status?: unknown })?.status,
-  );
-  if (!st.success) {
+  const parsed = patchMilestoneRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
     res.status(400).json({ error: 'invalid_status' });
     return;
   }
   try {
-    const out = await patchMilestone(ctx, req.params['id'] ?? '', st.data);
+    const out = await patchMilestone(ctx, req.params['id'] ?? '', parsed.data.status, {
+      evidenceLink: parsed.data.evidenceLink,
+      evidenceNote: parsed.data.evidenceNote,
+      skillRatings: parsed.data.skillRatings,
+    });
     businessLogger(req)?.info({
       event: 'trajectory.milestone_patched',
       userId: ctx.userId,
     });
     res.json(out);
     void refreshThisWeekActions(ctx.userId).catch(() => {});
-    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', st.data).catch(
+    void runScopedRecalc(ctx.userId, req.params['id'] ?? '', parsed.data.status).catch(
       () => {},
     );
   } catch (e) {

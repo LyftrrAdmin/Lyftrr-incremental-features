@@ -90,14 +90,34 @@ export async function submitLifterFeedback(
   return res.json() as Promise<FeedbackView>;
 }
 
+/** `evidence` is optional; omit it to skip the upload entirely. Multipart, same
+ * shape as createSupportTicket — omit Content-Type so the browser sets the
+ * multipart boundary. */
 export async function reportSessionIssue(
   sessionId: string,
-  input: { reason: ReportIssueReason; description?: string },
+  input: { reason: ReportIssueReason; description: string; evidence?: File | null },
 ): Promise<{ disputeId: string }> {
+  const formData = new FormData();
+  formData.append('reason', input.reason);
+  formData.append('description', input.description);
+  if (input.evidence) formData.append('evidence', input.evidence);
+
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(sessionId)}/report-issue`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+    { method: 'POST', body: formData },
   );
   if (!res.ok) await throwApiError(res, `report_issue_${res.status}`);
   return res.json() as Promise<{ disputeId: string }>;
+}
+
+/** Short-lived signed URL for a dispute's evidence file. 404 if there is none,
+ * or the caller isn't the owner/an admin. */
+export async function fetchDisputeEvidenceUrl(disputeId: string, signal?: AbortSignal): Promise<string> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/disputes/${encodeURIComponent(disputeId)}/evidence-url`,
+    { signal },
+  );
+  if (!res.ok) await throwApiError(res, `evidence_url_${res.status}`);
+  const body = (await res.json()) as { url: string };
+  return body.url;
 }

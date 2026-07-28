@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
@@ -12,11 +13,29 @@ import {
 } from '../db/schema';
 import { getRazorpay } from '../lib/razorpay';
 import { createPayout, getFundAccounts } from '../lib/razorpayx';
+import { uploadPrivateObject, getSignedReadUrl, isPrivateGcsConfigured } from '../lib/gcs';
 import {
   scheduleEscrowRelease,
   cancelEscrowRelease,
 } from '../workers/escrow-release.queue';
 import { config } from '../config';
+
+export class DisputeError extends Error {
+  constructor(public code: string) {
+    super(code);
+    this.name = 'DisputeError';
+  }
+}
+
+// Matches the Raise Dispute Figma's stated set exactly ("JPG, PNG, PDF") — no
+// webp, unlike support-tickets' broader attachment set.
+const DISPUTE_EVIDENCE_MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+};
+
+const DISPUTE_EVIDENCE_URL_TTL_MS = 15 * 60 * 1000;
 
 // The session price is set per service offering (service_offerings.price_inr) and
 // passed in as paise by the caller — there is no platform-wide flat rate. Lyftrr
@@ -350,7 +369,8 @@ export async function raiseDispute(
   sessionPaymentId: string,
   raisedByUserId: string,
   reason: string,
-  description?: string,
+  description: string,
+  evidence?: { buffer: Buffer; mimetype: string } | null,
 ): Promise<{ disputeId: string }> {
   const db = getDb();
 
@@ -362,6 +382,20 @@ export async function raiseDispute(
 
   if (!sp) throw new Error('session_payment_not_found');
   if (sp.status !== 'in_escrow') throw new Error('dispute_not_allowed_outside_escrow');
+
+  let evidenceKey: string | undefined;
+  if (evidence) {
+    const ext = DISPUTE_EVIDENCE_MIME_EXT[evidence.mimetype];
+    if (!ext) throw new DisputeError('unsupported_evidence_type');
+    if (!isPrivateGcsConfigured()) throw new DisputeError('evidence_storage_not_configured');
+
+    evidenceKey = `session-disputes/${crypto.randomUUID()}.${ext}`;
+    await uploadPrivateObject({
+      key: evidenceKey,
+      buffer: evidence.buffer,
+      contentType: evidence.mimetype,
+    });
+  }
 
   // Cancel the scheduled BullMQ release
   if (sp.bullmq_job_id) {
@@ -380,6 +414,7 @@ export async function raiseDispute(
       raised_by: raisedByUserId,
       reason,
       description,
+      evidence_key: evidenceKey,
       status: 'open',
     })
     .returning();
@@ -397,6 +432,31 @@ export async function raiseDispute(
   });
 
   return { disputeId: dispute.id };
+}
+
+/**
+ * Short-lived signed URL for a dispute's evidence file — owner (the riser who
+ * raised it) or admin only. 404, not 403, for anyone else, to avoid confirming
+ * the dispute exists (same pattern as support-ticket.service.ts's equivalent).
+ */
+export async function getDisputeEvidenceUrl(
+  disputeId: string,
+  requesterUserId: string,
+  isAdmin: boolean,
+): Promise<string> {
+  const db = getDb();
+  const [dispute] = await db
+    .select()
+    .from(sessionDisputes)
+    .where(eq(sessionDisputes.id, disputeId))
+    .limit(1);
+
+  if (!dispute || (!isAdmin && dispute.raised_by !== requesterUserId)) {
+    throw new DisputeError('dispute_not_found');
+  }
+  if (!dispute.evidence_key) throw new DisputeError('no_evidence');
+
+  return getSignedReadUrl(dispute.evidence_key, DISPUTE_EVIDENCE_URL_TTL_MS);
 }
 
 // ── 6. Resolve dispute (admin only) ─────────────────────────────────────────

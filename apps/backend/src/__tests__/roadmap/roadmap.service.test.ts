@@ -38,6 +38,8 @@ function milestone(
     rationale: 'Core skill',
     career_value_inr: 25_000,
     completion_percent: partial.status === 'done' ? 100 : 0,
+    evidence_link: null,
+    evidence_note: null,
     created_at: new Date('2026-01-01'),
     updated_at: new Date('2026-03-01'),
     ...partial,

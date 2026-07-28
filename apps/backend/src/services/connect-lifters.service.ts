@@ -20,7 +20,7 @@ import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
-import { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
+import { computeJourneyFit, scoreLifterWithinTier, ratingAvgToScore100 } from './lifter-match.utils';
 import { getRedisClient } from '../lib/redis';
 import { scheduleLifterMatchCacheBuild } from '../workers/lifter-match-cache.queue';
 
@@ -127,6 +127,18 @@ export async function getLifters(
     ? eq(profiles.years_experience, params.experience)
     : undefined;
 
+  // Lifters with at least one active, approved offering in this category —
+  // an EXISTS-style subquery so it composes into whereClause like priceFilter,
+  // without adding a join that would fan out rows per matching offering.
+  const categoryFilter = params.category
+    ? sql`${users.id} IN (
+        SELECT ${serviceOfferings.lifter_id} FROM ${serviceOfferings}
+        WHERE ${serviceOfferings.category} = ${params.category}
+          AND ${serviceOfferings.is_active} = true
+          AND ${serviceOfferings.approval_status} = 'approved'
+      )`
+    : undefined;
+
   // Keyword search: every keyword must match name, role, company, or an expertise
   // tag (keyword-AND). expertise_areas is a json string[], so it's cast to text and
   // matched literally — keeping all four fields in one OR group preserves the OR
@@ -192,6 +204,7 @@ export async function getLifters(
     LIFTER_TYPES,
     industryFilter,
     experienceFilter,
+    categoryFilter,
     searchFilter,
     priceFilter,
   );
@@ -437,6 +450,7 @@ export async function getLifters(
         expertiseAreas: profiles.expertise_areas,
         ratingAvg: profiles.rating_avg,
         ratingCount: profiles.rating_count,
+        reliabilityScore: profiles.lifter_reliability_score,
         minInr: priceAgg.minInr,
         maxInr: priceAgg.maxInr,
         meta: profiles.role_resolution_meta,
@@ -494,7 +508,8 @@ export async function getLifters(
           coveredSkills.size,
           neededSkills.length,
           journeyFit,
-          false,
+          ratingAvgToScore100(row.ratingAvg),
+          row.reliabilityScore,
         );
       }
       return { row, matchScore };

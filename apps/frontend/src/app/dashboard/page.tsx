@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
   fetchDashboard,
   formatInrLakhs,
@@ -169,7 +170,7 @@ export default function DashboardPage() {
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-accent-cyan">My Trajectory</h2>
             {tp && (
-              <Link href="/dashboardrise" className="text-xs font-medium text-accent-cyan hover:underline">
+              <Link href={RISE_HOME_URL} className="text-xs font-medium text-accent-cyan hover:underline">
                 View Full →
               </Link>
             )}

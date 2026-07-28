@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/clerk-react";
 import { config } from "@/config";
+import { RISE_HOME_URL } from "@/lib/auth-redirect";
 import type { OAuthProvider } from "@lyftrr/types";
 
 const PROVIDER_LABELS: Record<OAuthProvider, string> = {
@@ -93,7 +94,7 @@ function LinkCompleteContent() {
         </p>
 
         <button
-          onClick={() => router.replace("/dashboardrise")}
+          onClick={() => router.replace(RISE_HOME_URL)}
           className="px-6 py-2.5 rounded-xl bg-[var(--color-accent-cyan)] text-zinc-900 text-sm font-semibold hover:opacity-90 transition-opacity"
         >
           Continue to home

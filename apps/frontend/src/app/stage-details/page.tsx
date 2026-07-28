@@ -3,8 +3,10 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
-import { CompleteMilestoneModal } from '@/components/ui/CompleteMilestoneModal';
+import {
+  CompleteMilestoneModal,
+  type MilestoneCompletionInput,
+} from '@/components/ui/CompleteMilestoneModal';
 import { MilestoneCompletedModal } from '@/components/ui/MilestoneCompletedModal';
 import { useAuth } from '@/lib/clerk-react';
 import { formatInr } from '@/lib/roi';
@@ -12,9 +14,11 @@ import {
   fetchRoadmap,
   fetchTrajectory,
   patchMilestoneStatus,
+  patchTrajectoryActivity,
   type RoadmapData,
   type RoadmapMilestone,
   type RoadmapStage,
+  type TrajectoryActivity,
   type TrajectoryMilestoneDetail,
   type TrajectoryPayload,
   type TrajectorySkillProgress,
@@ -75,6 +79,17 @@ function milestoneStatusLabel(
 
 const SKILL_COLORS = ['#16F3A2', '#A78BFA', '#E8C547', '#0B9BC1'];
 
+function UpgradePrompt({ message }: { message: string }) {
+  return (
+    <div className="mt-4 space-y-2">
+      <p className="font-outfit text-[14px] text-dash-text-description">{message}</p>
+      <Link href="/settings" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
+        Upgrade to Rise →
+      </Link>
+    </div>
+  );
+}
+
 function StageDetailsContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const searchParams = useSearchParams();
@@ -91,6 +106,8 @@ function StageDetailsContent() {
   const [submitting, setSubmitting] = useState(false);
   const [progressDelta, setProgressDelta] = useState<number | null>(null);
   const [valueLabel, setValueLabel] = useState<string | null>(null);
+  const [completedMilestoneName, setCompletedMilestoneName] = useState<string | null>(null);
+  const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [rm, trajRes] = await Promise.all([
@@ -171,12 +188,26 @@ function StageDetailsContent() {
     setCompleteOpen(true);
   };
 
-  const handleComplete = async () => {
+  const toggleActivity = async (activity: TrajectoryActivity) => {
+    if (activityBusyId) return;
+    const nextStatus = activity.status === 'done' ? 'not_started' : 'done';
+    setActivityBusyId(activity.id);
+    try {
+      await patchTrajectoryActivity(activity.id, nextStatus);
+      await load();
+    } catch {
+      // leave state as-is; user can retry the checkbox
+    } finally {
+      setActivityBusyId(null);
+    }
+  };
+
+  const handleComplete = async (evidence: MilestoneCompletionInput) => {
     if (!activeMilestone || submitting) return;
     setSubmitting(true);
     const before = roadmap?.summary.progressPct ?? 0;
     try {
-      await patchMilestoneStatus(activeMilestone.id, 'done');
+      await patchMilestoneStatus(activeMilestone.id, 'done', evidence);
       const fresh = await fetchRoadmap();
       setRoadmap(fresh);
       const after = fresh.summary.progressPct;
@@ -184,6 +215,7 @@ function StageDetailsContent() {
       setValueLabel(
         activeMilestone.careerValueInr > 0 ? formatInr(activeMilestone.careerValueInr) : null,
       );
+      setCompletedMilestoneName(activeMilestone.name);
       setCompleteOpen(false);
       setCompletedOpen(true);
       setActiveMilestone(null);
@@ -201,7 +233,6 @@ function StageDetailsContent() {
   if (!isLoaded || (isSignedIn && loading && !roadmap)) {
     return (
       <div className="relative flex min-h-screen items-center justify-center bg-dash-header-bg">
-        <DashboardTopBar />
         <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
       </div>
     );
@@ -210,7 +241,6 @@ function StageDetailsContent() {
   if (error === 'no_trajectory' || error === 'riser_only' || error || !roadmap || !stage) {
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
-        <DashboardTopBar />
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
           <p className="font-outfit text-lg text-dash-text-heading">
             {error === 'no_trajectory'
@@ -232,8 +262,6 @@ function StageDetailsContent() {
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg pb-16">
-      <DashboardTopBar />
-
       <CompleteMilestoneModal
         open={completeOpen}
         onClose={() => {
@@ -253,6 +281,7 @@ function StageDetailsContent() {
         onClose={() => setCompletedOpen(false)}
         progressDeltaPct={progressDelta}
         valueUnlockedLabel={valueLabel}
+        milestoneName={completedMilestoneName}
       />
 
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
@@ -422,6 +451,7 @@ function StageDetailsContent() {
                 const label = milestoneStatusLabel(milestone, ui);
                 const expanded = expandedId === milestone.id;
                 const detail = actionsByMilestoneId.get(milestone.id);
+                const activities = detail?.activities ?? [];
                 const actions = detail?.recommendedActions ?? [];
 
                 return (
@@ -484,9 +514,62 @@ function StageDetailsContent() {
                         </p>
                       ) : null}
 
-                      {expanded && (
+                      {expanded && roadmap.isGated && (
+                        <div className="mt-7 box-border flex w-full max-w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-question-card-bg px-5 pb-6 pt-[28px] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                          <UpgradePrompt message="Detailed milestones and skill gaps unlock on the Rise plan." />
+                        </div>
+                      )}
+
+                      {expanded && !roadmap.isGated && (
                         <div className="mt-7 box-border flex w-full max-w-full flex-col overflow-hidden rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-question-card-bg pt-[28px] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                          {actions.length === 0 ? (
+                          {activities.length > 0 ? (
+                            <ul className="mx-5 mb-4 flex max-w-full flex-col gap-4">
+                              {activities.map((activity, actionIndex) => {
+                                const done = activity.status === 'done';
+                                const busy = activityBusyId === activity.id;
+                                return (
+                                  <li key={activity.id} className="flex flex-col gap-3">
+                                    <div className="flex min-h-[44px] items-center justify-between gap-3">
+                                      <button
+                                        type="button"
+                                        role="checkbox"
+                                        aria-checked={done}
+                                        disabled={busy}
+                                        onClick={() => void toggleActivity(activity)}
+                                        className="flex items-center gap-3 text-left disabled:opacity-50"
+                                      >
+                                        <span
+                                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[12px] ${
+                                            done
+                                              ? 'border-brand-green bg-brand-green text-dash-tab-active-text'
+                                              : 'border-dash-card-divider text-transparent'
+                                          }`}
+                                          aria-hidden
+                                        >
+                                          ✓
+                                        </span>
+                                        <span
+                                          className={`font-outfit text-[14px] font-medium leading-5 tracking-normal ${
+                                            done
+                                              ? 'text-dash-text-description line-through'
+                                              : 'text-dash-text-heading'
+                                          }`}
+                                        >
+                                          {activity.action}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    {actionIndex < activities.length - 1 && (
+                                      <div
+                                        className="h-0 border-t-[0.67px] border-solid border-dash-card-divider"
+                                        aria-hidden
+                                      />
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : actions.length === 0 ? (
                             <p className="mx-5 mb-6 font-outfit text-[14px] text-dash-text-description">
                               Recommended actions will appear when available.
                             </p>
@@ -563,7 +646,9 @@ function StageDetailsContent() {
               <h2 className="font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
                 Skills Progress in Current Stage
               </h2>
-              {skillProgress.length === 0 && stageSkills.length === 0 ? (
+              {roadmap.isGated ? (
+                <UpgradePrompt message="Detailed milestones and skill gaps unlock on the Rise plan." />
+              ) : skillProgress.length === 0 && stageSkills.length === 0 ? (
                 <p className="mt-6 font-outfit text-[14px] text-dash-insight-body">No skill data yet.</p>
               ) : skillProgress.length > 0 ? (
                 <div className="mt-6 flex flex-col gap-5">
@@ -741,7 +826,6 @@ export default function StageDetailsPage() {
     <Suspense
       fallback={
         <div className="relative flex min-h-screen items-center justify-center bg-dash-header-bg">
-          <DashboardTopBar />
           <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
         </div>
       }

@@ -75,7 +75,7 @@ describe('lifter-match.service', () => {
   });
 
   it('scores within tier using skill and journey weights', () => {
-    const score = scoreLifterWithinTier(2, 2, 1.0, false);
+    const score = scoreLifterWithinTier(2, 2, 1.0, null, null);
     expect(score).toBeGreaterThan(50);
     expect(score).toBeLessThanOrEqual(100);
   });

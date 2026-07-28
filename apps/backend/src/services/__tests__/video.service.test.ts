@@ -233,6 +233,15 @@ describe('video.service', () => {
     });
   });
 
+  it('marks a recording lifecycle event as handled without touching the DB', async () => {
+    const result = await handleHmsWebhookEvent({
+      type: 'beam.recording.success',
+      data: { room_id: 'room-123' },
+    });
+
+    expect(result).toEqual({ handled: true, eventType: 'beam_recording_success', roomId: 'room-123' });
+  });
+
   it('ignores unknown webhook payloads', async () => {
     const result = await handleHmsWebhookEvent({ type: 'room_created' });
 

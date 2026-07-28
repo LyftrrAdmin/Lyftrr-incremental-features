@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
@@ -11,6 +11,12 @@ import {
 } from '@/lib/baseline-questionnaire';
 
 type LoadState = 'loading' | 'question' | 'complete' | 'unavailable' | 'error';
+
+// The AI-generated BARS ladder always has exactly 3 real anchors (levels 1-3) —
+// "haven't used it" is never one of them, so it's a UI-only 4th choice that
+// submits level 0 directly (the backend/AI already accept 0 as a valid score).
+const HAVENT_USED_LEVEL = 0;
+const HAVENT_USED_OPTION = { level: HAVENT_USED_LEVEL, statement: "Haven't used it" };
 
 export default function BaselineAssessmentPage() {
   const { isLoaded, isSignedIn } = useAuth();
@@ -26,6 +32,7 @@ export default function BaselineAssessmentPage() {
   // whole session (each call here serves exactly one) — so progress is tracked
   // by how many questions this session has actually answered, not that field.
   const [answeredCount, setAnsweredCount] = useState(0);
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const loadNext = useCallback(async (signal?: AbortSignal) => {
     setLoadState('loading');
@@ -35,6 +42,9 @@ export default function BaselineAssessmentPage() {
       if (signal?.aborted) return;
       if (next.status === 'question') {
         setQuestion(next);
+        // Pre-select the resume-derived suggestion, if any — Next accepts it
+        // as-is, or the Riser can pick a different option to correct it.
+        setSelectedLevel(next.suggestedLevel ?? null);
         setLoadState('question');
       } else if (next.status === 'complete') {
         setQuestion(null);
@@ -98,8 +108,29 @@ export default function BaselineAssessmentPage() {
   const currentStep = answeredCount + 1;
 
   const options = question
-    ? [...question.ladder.anchors].sort((a, b) => a.level - b.level)
+    ? [HAVENT_USED_OPTION, ...[...question.ladder.anchors].sort((a, b) => a.level - b.level)]
     : [];
+
+  const handleOptionsKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+
+    if (event.key === 'Enter') {
+      if (selectedLevel !== null && !submitting) void handleNext();
+      return;
+    }
+
+    const focusedIndex = optionRefs.current.findIndex((el) => el === document.activeElement);
+    const currentIndex =
+      focusedIndex !== -1 ? focusedIndex : options.findIndex((option) => option.level === selectedLevel);
+    const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+    const nextIndex =
+      currentIndex === -1 ? 0 : Math.min(options.length - 1, Math.max(0, currentIndex + delta));
+    const nextOption = options[nextIndex];
+    if (!nextOption) return;
+    setSelectedLevel(nextOption.level);
+    optionRefs.current[nextIndex]?.focus();
+  };
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">
@@ -185,16 +216,29 @@ export default function BaselineAssessmentPage() {
 
             {loadState === 'question' && question && (
               <div className="flex flex-col gap-5">
-                <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-dash-text-heading">
-                  How would you rate yourself in {question.ladder.skillLabel}?
-                </h1>
+                <div className="flex flex-col gap-1.5">
+                  {question.roleTitle && (
+                    <p className="font-outfit text-[13px] font-medium tracking-normal text-dash-text-quiet">
+                      As a {question.roleTitle}
+                    </p>
+                  )}
+                  <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-dash-text-heading">
+                    How would you rate yourself in {question.ladder.skillLabel}?
+                  </h1>
+                  {question.suggestedLevel !== null && (
+                    <p className="font-outfit text-[13px] text-dash-text-quiet">
+                      Pre-filled from your resume — tap Next to accept, or choose a different option.
+                    </p>
+                  )}
+                </div>
 
                 <div
                   className="flex w-[681px] max-w-full flex-col gap-6"
                   role="radiogroup"
                   aria-label={`How would you rate yourself in ${question.ladder.skillLabel}?`}
+                  onKeyDown={handleOptionsKeyDown}
                 >
-                  {options.map((option) => {
+                  {options.map((option, index) => {
                     const selected = selectedLevel === option.level;
                     return (
                       <div
@@ -209,6 +253,9 @@ export default function BaselineAssessmentPage() {
                           type="button"
                           role="radio"
                           aria-checked={selected}
+                          ref={(el) => {
+                            optionRefs.current[index] = el;
+                          }}
                           onClick={() => setSelectedLevel(option.level)}
                           className="flex min-h-[65px] w-full items-center rounded-[19px] bg-dash-insight-tag-bg px-4 py-4 text-left transition-colors hover:bg-dash-card-hover-bg"
                         >
