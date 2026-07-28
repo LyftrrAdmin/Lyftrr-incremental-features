@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { config } from '../config';
 import { getDb } from '../db';
+import { getRedisClient } from '../lib/redis';
 import {
   careerTrajectories,
   inAppNotifications,
@@ -1200,6 +1201,137 @@ function parseMilestoneUuid(externalId: string): string | null {
  * recommended_actions, stage timeline_label, and details_cache in the DB.
  * curate-focus (not this function) is the sole owner of this_week_actions updates.
  */
+/**
+ * Shared core of scoped-recalc, given a stage already decided by the caller —
+ * `runScopedRecalc` (milestone dismissal) and `triggerScopedRecalcForSessionFeedback`
+ * (session feedback) both resolve their own "which stage" logic, then hand off here.
+ */
+async function applyScopedRecalc(
+  userId: string,
+  rt: typeof careerTrajectories.$inferSelect,
+  stageRow: typeof trajectoryStages.$inferSelect,
+  trigger: ScopedRecalcTrigger,
+  eventContext: { milestoneName?: string } = {},
+): Promise<void> {
+  const db = getDb();
+
+  // Build full currentTrajectory with live milestone statuses
+  const stageRows = await db
+    .select()
+    .from(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, rt.id))
+    .orderBy(asc(trajectoryStages.stage_number));
+
+  const currentStages: unknown[] = [];
+  for (const st of stageRows) {
+    const ms = await db
+      .select()
+      .from(trajectoryMilestones)
+      .where(eq(trajectoryMilestones.stage_id, st.id))
+      .orderBy(asc(trajectoryMilestones.milestone_order));
+    const sk = await db
+      .select()
+      .from(trajectorySkills)
+      .where(eq(trajectorySkills.stage_id, st.id));
+
+    currentStages.push({
+      number: st.stage_number,
+      name: st.name,
+      timelineLabel: st.timeline_label,
+      milestones: ms.map((m) => ({
+        sortOrder: m.milestone_order,
+        name: m.name,
+        status: DISMISSED_STATUSES.has(m.status) ? 'done' : m.status,
+        description: m.description ?? '',
+        rationale: m.rationale,
+        recommendedActions: (m.recommended_actions as string[]) ?? [],
+        careerValueInr: m.career_value_inr,
+      })),
+      skills: sk.map((s) => ({ name: s.skill_name })),
+    });
+  }
+
+  const profile = await loadProfileSnapshot(userId);
+  const detailsCache = (rt.details_cache as Record<string, unknown>) ?? {};
+
+  const result = await fetchScopedRecalcFromAi({
+    profile: profile as unknown as Record<string, unknown>,
+    scope: { stageNumber: stageRow.stage_number, stageName: stageRow.name },
+    trigger,
+    currentTrajectory: { stages: currentStages, detailsCache },
+    eventContext,
+  });
+
+  if (!result) return;
+
+  const { stage: updatedStage, detailsCachePatch } = result;
+
+  // Update milestone recommended_actions by name-matching
+  const aiMilestones =
+    (updatedStage['milestones'] as
+      | Array<Record<string, unknown>>
+      | undefined) ?? [];
+  const norm = (s: string) => s.trim().toLowerCase();
+
+  const stageMilestones = await db
+    .select()
+    .from(trajectoryMilestones)
+    .where(eq(trajectoryMilestones.stage_id, stageRow.id));
+
+  for (const dbMs of stageMilestones) {
+    const aiMs = aiMilestones.find(
+      (m) => norm(String(m['name'] ?? '')) === norm(dbMs.name),
+    );
+    if (!aiMs) continue;
+    const newActions = Array.isArray(aiMs['recommendedActions'])
+      ? (aiMs['recommendedActions'] as string[])
+      : Array.isArray(aiMs['recommended_actions'])
+        ? (aiMs['recommended_actions'] as string[])
+        : null;
+    if (newActions) {
+      await db
+        .update(trajectoryMilestones)
+        .set({ recommended_actions: newActions, updated_at: new Date() })
+        .where(eq(trajectoryMilestones.id, dbMs.id));
+    }
+  }
+
+  // Update stage timeline_label if AI returned one
+  const newTimelineLabel =
+    typeof updatedStage['timelineLabel'] === 'string'
+      ? updatedStage['timelineLabel']
+      : typeof updatedStage['timeline_label'] === 'string'
+        ? updatedStage['timeline_label']
+        : null;
+  if (newTimelineLabel) {
+    await db
+      .update(trajectoryStages)
+      .set({ timeline_label: newTimelineLabel })
+      .where(eq(trajectoryStages.id, stageRow.id));
+  }
+
+  // Merge detailsCachePatch into career_trajectories.details_cache.
+  // curate-focus is the sole owner of this_week_actions and focus_updated SSE;
+  // scoped-recalc only stores its patch in the cache so curate-focus can read it
+  // on the next run.
+  if (Object.keys(detailsCachePatch).length > 0) {
+    await db
+      .update(careerTrajectories)
+      .set({
+        details_cache: { ...detailsCache, ...detailsCachePatch },
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, rt.id));
+  }
+
+  log.info({
+    event: 'trajectory.scoped_recalc.done',
+    userId,
+    stageNumber: stageRow.stage_number,
+    trigger,
+  });
+}
+
 export async function runScopedRecalc(
   userId: string,
   externalMilestoneId: string,
@@ -1234,130 +1366,90 @@ export async function runScopedRecalc(
 
     if (!row || row.user_trajectories.status !== 'ready') return;
 
-    const rt = row.user_trajectories;
-    const stageRow = row.trajectory_stages;
-    const milestoneRow = row.trajectory_milestones;
+    await applyScopedRecalc(
+      userId,
+      row.user_trajectories,
+      row.trajectory_stages,
+      'manual',
+      { milestoneName: row.trajectory_milestones.name },
+    );
+  } catch (err) {
+    log.warn({
+      event: 'trajectory.scoped_recalc.error',
+      userId,
+      err: String(err),
+    });
+  }
+}
 
-    // Build full currentTrajectory with live milestone statuses
+// 1 hour, per P3-SYS-01.1's AC — collapses multiple feedback submissions in quick
+// succession into a single recalculation rather than one per submission.
+const SCOPED_RECALC_SESSION_COOLDOWN_SECONDS = 60 * 60;
+
+/**
+ * Type-2 trigger for P3-SYS-01.1: recalculates the Riser's current active stage
+ * after session feedback signals something actually changed — see
+ * feedback.service.ts's submitFeedback, which only calls this when result_tags
+ * indicates real movement (improved_skills/got_unstuck/gained_clarity), not on
+ * every feedback submission. There's no schema link from a session to a specific
+ * milestone/stage (sessions only FK to service_offerings, which only carry a
+ * broad category enum) — recalculating "the current stage" is the same
+ * fallback-to-broad-scope this function already uses when a milestone doesn't
+ * pin down anything more specific, using the same "first stage below 100%
+ * completion, else the last stage" convention as refreshThisWeekActions above.
+ */
+export async function triggerScopedRecalcForSessionFeedback(
+  userId: string,
+): Promise<void> {
+  try {
+    const redis = getRedisClient();
+    const cooldownKey = `scoped_recalc_session_cooldown:${userId}`;
+    const acquired = await redis.set(
+      cooldownKey,
+      '1',
+      'EX',
+      SCOPED_RECALC_SESSION_COOLDOWN_SECONDS,
+      'NX',
+    );
+    if (!acquired) return;
+
+    const db = getDb();
+    const [rt] = await db
+      .select()
+      .from(careerTrajectories)
+      .where(eq(careerTrajectories.user_id, userId))
+      .limit(1);
+    if (!rt || rt.status !== 'ready') return;
+
     const stageRows = await db
       .select()
       .from(trajectoryStages)
       .where(eq(trajectoryStages.trajectory_id, rt.id))
       .orderBy(asc(trajectoryStages.stage_number));
+    if (stageRows.length === 0) return;
 
-    const currentStages: unknown[] = [];
+    let currentStage = stageRows[stageRows.length - 1]!;
     for (const st of stageRows) {
-      const ms = await db
+      const milestones = await db
         .select()
         .from(trajectoryMilestones)
-        .where(eq(trajectoryMilestones.stage_id, st.id))
-        .orderBy(asc(trajectoryMilestones.milestone_order));
-      const sk = await db
-        .select()
-        .from(trajectorySkills)
-        .where(eq(trajectorySkills.stage_id, st.id));
-
-      currentStages.push({
-        number: st.stage_number,
-        name: st.name,
-        timelineLabel: st.timeline_label,
-        milestones: ms.map((m) => ({
-          sortOrder: m.milestone_order,
-          name: m.name,
-          status: DISMISSED_STATUSES.has(m.status) ? 'done' : m.status,
-          description: m.description ?? '',
-          rationale: m.rationale,
-          recommendedActions: (m.recommended_actions as string[]) ?? [],
-          careerValueInr: m.career_value_inr,
+        .where(eq(trajectoryMilestones.stage_id, st.id));
+      const pct = stageCompletionPct(
+        milestones.map((m) => ({
+          status: m.status,
+          completionPercent: m.completion_percent,
         })),
-        skills: sk.map((s) => ({ name: s.skill_name })),
-      });
-    }
-
-    const trigger: ScopedRecalcTrigger = 'manual';
-
-    const profile = await loadProfileSnapshot(userId);
-    const detailsCache = (rt.details_cache as Record<string, unknown>) ?? {};
-
-    const result = await fetchScopedRecalcFromAi({
-      profile: profile as unknown as Record<string, unknown>,
-      scope: { stageNumber: stageRow.stage_number, stageName: stageRow.name },
-      trigger,
-      currentTrajectory: { stages: currentStages, detailsCache },
-      eventContext: { milestoneName: milestoneRow.name },
-    });
-
-    if (!result) return;
-
-    const { stage: updatedStage, detailsCachePatch } = result;
-
-    // Update milestone recommended_actions by name-matching
-    const aiMilestones =
-      (updatedStage['milestones'] as
-        | Array<Record<string, unknown>>
-        | undefined) ?? [];
-    const norm = (s: string) => s.trim().toLowerCase();
-
-    const stageMilestones = await db
-      .select()
-      .from(trajectoryMilestones)
-      .where(eq(trajectoryMilestones.stage_id, stageRow.id));
-
-    for (const dbMs of stageMilestones) {
-      const aiMs = aiMilestones.find(
-        (m) => norm(String(m['name'] ?? '')) === norm(dbMs.name),
       );
-      if (!aiMs) continue;
-      const newActions = Array.isArray(aiMs['recommendedActions'])
-        ? (aiMs['recommendedActions'] as string[])
-        : Array.isArray(aiMs['recommended_actions'])
-          ? (aiMs['recommended_actions'] as string[])
-          : null;
-      if (newActions) {
-        await db
-          .update(trajectoryMilestones)
-          .set({ recommended_actions: newActions, updated_at: new Date() })
-          .where(eq(trajectoryMilestones.id, dbMs.id));
+      if (pct < 100) {
+        currentStage = st;
+        break;
       }
     }
 
-    // Update stage timeline_label if AI returned one
-    const newTimelineLabel =
-      typeof updatedStage['timelineLabel'] === 'string'
-        ? updatedStage['timelineLabel']
-        : typeof updatedStage['timeline_label'] === 'string'
-          ? updatedStage['timeline_label']
-          : null;
-    if (newTimelineLabel) {
-      await db
-        .update(trajectoryStages)
-        .set({ timeline_label: newTimelineLabel })
-        .where(eq(trajectoryStages.id, stageRow.id));
-    }
-
-    // Merge detailsCachePatch into career_trajectories.details_cache.
-    // curate-focus is the sole owner of this_week_actions and focus_updated SSE;
-    // scoped-recalc only stores its patch in the cache so curate-focus can read it
-    // on the next run.
-    if (Object.keys(detailsCachePatch).length > 0) {
-      await db
-        .update(careerTrajectories)
-        .set({
-          details_cache: { ...detailsCache, ...detailsCachePatch },
-          updated_at: new Date(),
-        })
-        .where(eq(careerTrajectories.id, rt.id));
-    }
-
-    log.info({
-      event: 'trajectory.scoped_recalc.done',
-      userId,
-      stageNumber: stageRow.stage_number,
-      trigger,
-    });
+    await applyScopedRecalc(userId, rt, currentStage, 'session_completed');
   } catch (err) {
     log.warn({
-      event: 'trajectory.scoped_recalc.error',
+      event: 'trajectory.scoped_recalc.session_trigger_error',
       userId,
       err: String(err),
     });
