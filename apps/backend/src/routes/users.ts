@@ -455,6 +455,11 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
+    if (req.params['id'] !== clerkUserId) {
+      res.status(403).json({ success: false, error: 'forbidden' });
+      return;
+    }
+
     const rawRole = req.body?.role;
     if (typeof rawRole !== 'string' || !(rawRole in ROLE_MAP)) {
       res.status(400).json({ success: false, error: 'invalid_role' });

@@ -2,9 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-const { mockCompleteRiser, mockRequireConsent } = vi.hoisted(() => ({
+const { mockCompleteRiser, mockRequireConsent, mockVerifyToken } = vi.hoisted(() => ({
   mockCompleteRiser: vi.fn().mockResolvedValue(undefined),
   mockRequireConsent: vi.fn().mockResolvedValue(undefined),
+  mockVerifyToken: vi.fn().mockResolvedValue({ sub: 'clerk-1' }),
 }));
 
 vi.mock('../../services/onboarding.service', async (importOriginal) => {
@@ -15,6 +16,10 @@ vi.mock('../../services/onboarding.service', async (importOriginal) => {
     completeRiserOnboarding: mockCompleteRiser,
   };
 });
+
+vi.mock('@clerk/backend', () => ({
+  verifyToken: mockVerifyToken,
+}));
 
 const { mockGetDb } = vi.hoisted(() => ({
   mockGetDb: vi.fn(),
@@ -58,6 +63,7 @@ describe('POST /api/onboarding/complete — riser path', () => {
     const app = buildApp();
     const res = await request(app)
       .post('/api/onboarding/complete')
+      .set('authorization', 'Bearer test-token')
       .send({ path: 'riser', userId: 'user-1', riserData: {} });
 
     expect(res.status).toBe(200);
@@ -73,6 +79,7 @@ describe('POST /api/onboarding/complete — riser path', () => {
     const app = buildApp();
     const res = await request(app)
       .post('/api/onboarding/complete')
+      .set('authorization', 'Bearer test-token')
       .send({ path: 'riser', userId: 'user-1' });
 
     expect(res.status).toBe(403);
