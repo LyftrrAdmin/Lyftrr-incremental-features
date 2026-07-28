@@ -102,4 +102,11 @@ export const profiles = pgTable('profiles', {
   riser_reputation_status: reputationStatusEnum('riser_reputation_status')
     .notNull()
     .default('insufficient_data'),
+  // The reliability-only sub-score reputation.service.ts computes on the way to the
+  // blended score above (100 minus no-show/late-join/cancellation penalties), kept
+  // as its own field so matching can weight reliability independently of feedback
+  // rating instead of re-decomposing an already-blended number. Same null-until-
+  // min_sessions_for_score convention as the reputation scores.
+  lifter_reliability_score: integer('lifter_reliability_score'),
+  riser_reliability_score: integer('riser_reliability_score'),
 });

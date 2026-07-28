@@ -31,7 +31,7 @@ async function main() {
   console.log('[backfill-lifter-match-index] migrations up to date');
 
   const result = await pool.query(`
-    INSERT INTO lifter_match_index (lifter_id, skill_keys, track_id, ordinal, is_bookable, updated_at)
+    INSERT INTO lifter_match_index (lifter_id, skill_keys, track_id, ordinal, is_bookable, rating_score, reliability_score, updated_at)
     SELECT
       u.id,
       COALESCE(
@@ -46,6 +46,8 @@ async function main() {
         SELECT 1 FROM service_offerings so
         WHERE so.lifter_id = u.id AND so.is_active = true AND so.approval_status = 'approved'
       ),
+      CASE WHEN p.rating_avg IS NULL THEN NULL ELSE (p.rating_avg * 20)::integer END,
+      p.lifter_reliability_score,
       now()
     FROM users u
     JOIN profiles p ON p.user_id = u.id
@@ -55,6 +57,8 @@ async function main() {
       track_id = EXCLUDED.track_id,
       ordinal = EXCLUDED.ordinal,
       is_bookable = EXCLUDED.is_bookable,
+      rating_score = EXCLUDED.rating_score,
+      reliability_score = EXCLUDED.reliability_score,
       updated_at = now();
   `);
 

@@ -86,6 +86,39 @@ CREATE TRIGGER lifter_match_index_sync_role
 AFTER UPDATE OF role_resolution_meta ON profiles
 FOR EACH ROW EXECUTE FUNCTION sync_lifter_match_index_role();
 
+-- Keeps the matching index's rating/reliability columns current whenever either
+-- source changes: profiles.rating_avg (written directly by feedback.service.ts's
+-- submitFeedback on every new review) and profiles.lifter_reliability_score
+-- (written by reputation.service.ts's refreshReputationScore, called after every
+-- feedback submission, cancellation, and the reliability worker's no-show/late-join
+-- sweep). This is the "AI matching weights refresh" P3-BE-06.2 asked for, via this
+-- table's existing trigger-sync mechanism rather than a new async job. Deliberately
+-- does NOT touch the pre-existing, still-unused reputation_score column — that's
+-- the blended score, and reusing it here would double-count reliability against
+-- the independent reliability_score below.
+CREATE OR REPLACE FUNCTION sync_lifter_match_index_rating_reliability()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO lifter_match_index (lifter_id, rating_score, reliability_score, updated_at)
+  VALUES (
+    NEW.user_id,
+    CASE WHEN NEW.rating_avg IS NULL THEN NULL ELSE (NEW.rating_avg * 20)::integer END,
+    NEW.lifter_reliability_score,
+    now()
+  )
+  ON CONFLICT (lifter_id) DO UPDATE SET
+    rating_score = EXCLUDED.rating_score,
+    reliability_score = EXCLUDED.reliability_score,
+    updated_at = now();
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS lifter_match_index_sync_rating_reliability ON profiles;
+CREATE TRIGGER lifter_match_index_sync_rating_reliability
+AFTER UPDATE OF rating_avg, lifter_reliability_score ON profiles
+FOR EACH ROW EXECUTE FUNCTION sync_lifter_match_index_rating_reliability();
+
 -- Shared by both bookability triggers below — each recomputes the full two-part
 -- answer from scratch whenever either source table changes, rather than trying to
 -- patch just "their half" of it, so both always land on the same correct answer

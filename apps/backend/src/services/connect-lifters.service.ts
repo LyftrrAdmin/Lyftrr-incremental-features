@@ -20,7 +20,7 @@ import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
-import { computeJourneyFit, scoreLifterWithinTier } from './lifter-match.utils';
+import { computeJourneyFit, scoreLifterWithinTier, ratingAvgToScore100 } from './lifter-match.utils';
 import { getRedisClient } from '../lib/redis';
 import { scheduleLifterMatchCacheBuild } from '../workers/lifter-match-cache.queue';
 
@@ -437,6 +437,7 @@ export async function getLifters(
         expertiseAreas: profiles.expertise_areas,
         ratingAvg: profiles.rating_avg,
         ratingCount: profiles.rating_count,
+        reliabilityScore: profiles.lifter_reliability_score,
         minInr: priceAgg.minInr,
         maxInr: priceAgg.maxInr,
         meta: profiles.role_resolution_meta,
@@ -494,7 +495,8 @@ export async function getLifters(
           coveredSkills.size,
           neededSkills.length,
           journeyFit,
-          false,
+          ratingAvgToScore100(row.ratingAvg),
+          row.reliabilityScore,
         );
       }
       return { row, matchScore };

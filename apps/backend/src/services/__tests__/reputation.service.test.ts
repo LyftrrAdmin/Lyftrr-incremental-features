@@ -55,7 +55,12 @@ describe('reputation.service', () => {
       );
 
       const result = await computeReputationScore(USER_ID, 'lifter');
-      expect(result).toEqual({ score: null, status: 'insufficient_data', sessions_counted: 2 });
+      expect(result).toEqual({
+        score: null,
+        status: 'insufficient_data',
+        sessions_counted: 2,
+        reliability_score: null,
+      });
     });
 
     it('scores 100 with a clean record and no feedback', async () => {
@@ -69,7 +74,12 @@ describe('reputation.service', () => {
       );
 
       const result = await computeReputationScore(USER_ID, 'lifter');
-      expect(result).toEqual({ score: 100, status: 'scored', sessions_counted: 5 });
+      expect(result).toEqual({
+        score: 100,
+        status: 'scored',
+        sessions_counted: 5,
+        reliability_score: 100,
+      });
     });
 
     it('subtracts penalties per reliability event, floored at 0', async () => {
@@ -161,7 +171,11 @@ describe('reputation.service', () => {
 
       await refreshReputationScore(USER_ID, 'lifter');
 
-      expect(db.set).toHaveBeenCalledWith({ lifter_reputation_score: 100, lifter_reputation_status: 'scored' });
+      expect(db.set).toHaveBeenCalledWith({
+        lifter_reputation_score: 100,
+        lifter_reputation_status: 'scored',
+        lifter_reliability_score: 100,
+      });
     });
 
     it('writes the riser-role columns for role=riser', async () => {
@@ -176,6 +190,7 @@ describe('reputation.service', () => {
       expect(db.set).toHaveBeenCalledWith({
         riser_reputation_score: null,
         riser_reputation_status: 'insufficient_data',
+        riser_reliability_score: null,
       });
     });
   });

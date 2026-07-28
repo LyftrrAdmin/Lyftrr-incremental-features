@@ -232,6 +232,13 @@
       "when": 1782200000000,
       "tag": "0029_lifter_match_index",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1782300000000,
+      "tag": "0030_lifter_reliability_score",
+      "breakpoints": true
     }
   ]
 }

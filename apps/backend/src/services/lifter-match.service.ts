@@ -19,6 +19,7 @@ import { getResolvedLevelFromMeta } from './role-resolution.utils';
 import {
   computeJourneyFit,
   scoreLifterWithinTier,
+  ratingAvgToScore100,
   type LifterMatchContext,
   type ScoredLifter,
 } from './lifter-match.utils';
@@ -52,6 +53,8 @@ export async function recommendLiftersForSkills(
       lifterId: lifterSkills.lifter_id,
       skillKey: lifterSkills.skill_key,
       meta: profiles.role_resolution_meta,
+      ratingAvg: profiles.rating_avg,
+      reliabilityScore: profiles.lifter_reliability_score,
     })
     .from(lifterSkills)
     .innerJoin(users, eq(users.id, lifterSkills.lifter_id))
@@ -75,7 +78,12 @@ export async function recommendLiftersForSkills(
   const neededSet = new Set(needed);
   const byLifter = new Map<
     string,
-    { skills: Set<string>; meta: RoleResolutionMeta | null }
+    {
+      skills: Set<string>;
+      meta: RoleResolutionMeta | null;
+      ratingScore: number | null;
+      reliabilityScore: number | null;
+    }
   >();
   for (const row of candidateRows) {
     let entry = byLifter.get(row.lifterId);
@@ -83,6 +91,8 @@ export async function recommendLiftersForSkills(
       entry = {
         skills: new Set<string>(),
         meta: row.meta as RoleResolutionMeta | null,
+        ratingScore: ratingAvgToScore100(row.ratingAvg),
+        reliabilityScore: row.reliabilityScore,
       };
       byLifter.set(row.lifterId, entry);
     }
@@ -102,7 +112,8 @@ export async function recommendLiftersForSkills(
       covered,
       neededCount,
       journeyFit,
-      false,
+      entry.ratingScore,
+      entry.reliabilityScore,
     );
     scored.push({
       lifterId,
@@ -179,6 +190,8 @@ export async function matchScoresForLifters(
       lifterId: lifterSkills.lifter_id,
       skillKey: lifterSkills.skill_key,
       meta: profiles.role_resolution_meta,
+      ratingAvg: profiles.rating_avg,
+      reliabilityScore: profiles.lifter_reliability_score,
     })
     .from(lifterSkills)
     .innerJoin(profiles, eq(profiles.user_id, lifterSkills.lifter_id))
@@ -192,7 +205,12 @@ export async function matchScoresForLifters(
   const neededSet = new Set(needed);
   const byLifter = new Map<
     string,
-    { skills: Set<string>; meta: RoleResolutionMeta | null }
+    {
+      skills: Set<string>;
+      meta: RoleResolutionMeta | null;
+      ratingScore: number | null;
+      reliabilityScore: number | null;
+    }
   >();
   for (const row of candidateRows) {
     let entry = byLifter.get(row.lifterId);
@@ -200,6 +218,8 @@ export async function matchScoresForLifters(
       entry = {
         skills: new Set<string>(),
         meta: row.meta as RoleResolutionMeta | null,
+        ratingScore: ratingAvgToScore100(row.ratingAvg),
+        reliabilityScore: row.reliabilityScore,
       };
       byLifter.set(row.lifterId, entry);
     }
@@ -220,7 +240,8 @@ export async function matchScoresForLifters(
       entry.skills.size,
       needed.length,
       journeyFit,
-      false,
+      entry.ratingScore,
+      entry.reliabilityScore,
     );
     result.set(lifterId, score);
   }
@@ -317,6 +338,8 @@ export async function buildRiserMatchCache(riserId: string): Promise<number> {
       skillKeys: lifterMatchIndex.skill_keys,
       trackId: lifterMatchIndex.track_id,
       ordinal: lifterMatchIndex.ordinal,
+      ratingScore: lifterMatchIndex.rating_score,
+      reliabilityScore: lifterMatchIndex.reliability_score,
     })
     .from(lifterMatchIndex)
     .where(
@@ -349,7 +372,13 @@ export async function buildRiserMatchCache(riserId: string): Promise<number> {
           }
         : undefined;
     const journeyFit = computeJourneyFit(lifterLeg, riserCtx);
-    const score = scoreLifterWithinTier(covered, needed.length, journeyFit, false);
+    const score = scoreLifterWithinTier(
+      covered,
+      needed.length,
+      journeyFit,
+      c.ratingScore,
+      c.reliabilityScore,
+    );
     scored.push({ lifterId: c.lifterId, score });
   }
 

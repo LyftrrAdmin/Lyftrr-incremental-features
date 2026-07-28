@@ -55,23 +55,41 @@ function skillCoverageScore(covered: number, needed: number): number {
   return covered / needed;
 }
 
+/** profiles.rating_avg is a 1-5 numeric (returned as a string by the pg driver);
+ * scoreLifterWithinTier's ratingScore param is 0-100, matching reliability_score's
+ * scale. Null (no reviews yet) stays null rather than becoming a fabricated 0. */
+export function ratingAvgToScore100(ratingAvg: string | number | null): number | null {
+  if (ratingAvg === null) return null;
+  return Number(ratingAvg) * 20;
+}
+
+/**
+ * `ratingScore`/`reliabilityScore` are independent 0-100 signals — `null` when
+ * that specific signal has no data yet (e.g. a Lifter with a clean session
+ * record but zero reviews still has a real reliability score and a null rating
+ * score). Each missing signal folds its weight back into wSkill on its own,
+ * rather than being tied to one shared "has reputation" flag, so one signal's
+ * absence doesn't zero out the other.
+ */
 export function scoreLifterWithinTier(
   covered: number,
   needed: number,
   journeyFit: number,
-  hasReputation: boolean,
-  reputationScore = 0,
-  reliabilityScore = 0,
+  ratingScore: number | null = null,
+  reliabilityScore: number | null = null,
 ): number {
   const skillPart = skillCoverageScore(covered, needed);
   let wSkill: number = MATCH_WEIGHTS.wSkill;
-  let wJourney: number = MATCH_WEIGHTS.wJourney;
+  const wJourney: number = MATCH_WEIGHTS.wJourney;
   let wRep: number = MATCH_WEIGHTS.wRep;
   let wRel: number = MATCH_WEIGHTS.wRel;
 
-  if (!hasReputation) {
-    wSkill += wRep + wRel;
+  if (ratingScore === null) {
+    wSkill += wRep;
     wRep = 0;
+  }
+  if (reliabilityScore === null) {
+    wSkill += wRel;
     wRel = 0;
   }
 
@@ -79,7 +97,7 @@ export function scoreLifterWithinTier(
   const raw =
     (wSkill / total) * skillPart +
     (wJourney / total) * journeyFit +
-    (wRep / total) * (reputationScore / 100) +
-    (wRel / total) * (reliabilityScore / 100);
+    (wRep / total) * ((ratingScore ?? 0) / 100) +
+    (wRel / total) * ((reliabilityScore ?? 0) / 100);
   return Math.round(Math.min(100, Math.max(0, raw * 100)));
 }
