@@ -82,6 +82,7 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
     created_at:   row.created_at.toISOString(),
     lifter_summary: row.lifter_summary ?? null,
+    cancelled_by: row.cancelled_by ?? null,
   });
 }
 
@@ -226,6 +227,7 @@ function toDetailView(
   display: Map<string, { name: string; title: string }>,
   paymentStatus: SessionDetail['payment_status'],
   durationMinutes: number | null,
+  offeringCategory: string | null,
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
@@ -239,6 +241,7 @@ function toDetailView(
     },
     payment_status: paymentStatus,
     duration_minutes: durationMinutes,
+    offering_category: offeringCategory,
   };
 }
 
@@ -294,6 +297,7 @@ export async function listSessions(
       ...getTableColumns(sessions),
       payment_status: sessionPayments.status,
       duration_minutes: serviceOfferings.duration_minutes,
+      offering_category: serviceOfferings.category,
     })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
@@ -306,7 +310,7 @@ export async function listSessions(
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
     sessions: rows.map((r) =>
-      toDetailView(r, ctx.userId, display, r.payment_status ?? null, r.duration_minutes ?? null),
+      toDetailView(r, ctx.userId, display, r.payment_status ?? null, r.duration_minutes ?? null, r.offering_category ?? null),
     ),
     total,
     page: query.page,
@@ -328,16 +332,23 @@ export async function getSessionForUser(
     .from(sessionPayments)
     .where(eq(sessionPayments.session_id, sessionId))
     .limit(1);
-  const durationMinutes = row.offering_id
+  const offering = row.offering_id
     ? (
         await db
-          .select({ duration: serviceOfferings.duration_minutes })
+          .select({ duration: serviceOfferings.duration_minutes, category: serviceOfferings.category })
           .from(serviceOfferings)
           .where(eq(serviceOfferings.id, row.offering_id))
           .limit(1)
-      )[0]?.duration ?? null
-    : null;
-  return toDetailView(row, ctx.userId, display, payment?.status ?? null, durationMinutes);
+      )[0]
+    : undefined;
+  return toDetailView(
+    row,
+    ctx.userId,
+    display,
+    payment?.status ?? null,
+    offering?.duration ?? null,
+    offering?.category ?? null,
+  );
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────
@@ -550,7 +561,7 @@ export async function declineSession(
   const db = getDb();
   const [updated] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED' })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
     .where(eq(sessions.id, sessionId))
     .returning();
 

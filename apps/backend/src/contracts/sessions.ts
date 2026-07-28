@@ -55,6 +55,9 @@ export const sessionViewSchema = z.object({
   // the product's chosen substitute for an AI-generated summary (P3-AI-01.1
   // doesn't exist), not a stopgap for it.
   lifter_summary: z.string().nullable(),
+  // Raw actor id, null until CANCELLED. "Was it the lifter" is derived by
+  // comparing to lifter_id — never a separately-stored role that could drift.
+  cancelled_by: z.string().uuid().nullable(),
 });
 
 // PATCH /api/sessions/:id/summary — Lifter-only, COMPLETED sessions only.
@@ -87,6 +90,9 @@ export const sessionDetailSchema = sessionViewSchema.extend({
   // From the booked offering — null for legacy sessions with no offering_id.
   // Lets the Live Session screen show elapsed/total (e.g. "20:24 / 60:00").
   duration_minutes: z.number().int().positive().nullable(),
+  // From the booked offering — lets a declined session's recovery UI link to
+  // Connect pre-filtered to the same category, instead of a bare browse.
+  offering_category: z.string().nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the

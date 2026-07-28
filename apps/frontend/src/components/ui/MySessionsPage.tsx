@@ -344,12 +344,30 @@ function CompletedSessionCard({
 function CancelledSessionCard({
   session,
   lifterProfile,
+  role,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
 }) {
+  // Only the Riser gets a recovery prompt, and only when the Lifter was the
+  // one who cancelled — comparing cancelled_by to lifter_id (not a stored
+  // role) so this stays correct even for a 'both' user (see sessions.service.ts).
+  const showExploreOtherLifters = role === 'riser' && session.cancelled_by === session.lifter_id;
+  const exploreHref = session.offering_category
+    ? `/connect-lifter?category=${encodeURIComponent(session.offering_category)}`
+    : '/connect-lifter';
+
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
+      {showExploreOtherLifters && (
+        <Link
+          href={exploreHref}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Explore other lifters
+        </Link>
+      )}
       <button
         type="button"
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
@@ -524,7 +542,7 @@ export function MySessionsPage({
         />
       );
     }
-    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
+    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} role={role} />;
   };
 
   return (

@@ -2,6 +2,20 @@ import { z } from 'zod';
 
 export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
 
+// Mirrors service_offerings.category (serviceOfferingCategoryEnum) — kept as a
+// plain string union here rather than importing the DB enum, matching how
+// EXPERIENCE_BANDS/industry are already handled in this contract.
+export const SERVICE_OFFERING_CATEGORIES = [
+  'resume_review',
+  'mock_interview',
+  'career_guidance',
+  'skill_coaching',
+  'networking',
+  'portfolio_review',
+  'salary_negotiation',
+  'other',
+] as const;
+
 /** Treat blank / whitespace-only query strings as "not provided" rather than a 400. */
 const blankToUndefined = (v: unknown) =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
@@ -14,6 +28,10 @@ export const liftersQuerySchema = z.object({
     z.string().trim().min(1).max(100).optional(),
   ),
   experience: z.enum(EXPERIENCE_BANDS).optional(),
+  // Narrows to Lifters with an active, approved offering in this category —
+  // used by the declined-session recovery link ("Explore other lifters" in
+  // the same category as the offering that got declined).
+  category: z.enum(SERVICE_OFFERING_CATEGORIES).optional(),
   price_min: z.coerce.number().int().min(0).optional(),
   price_max: z.coerce.number().int().min(0).optional(),
   // Free-text keyword search (FR-003). Tokenized on whitespace; each token must

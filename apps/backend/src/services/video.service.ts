@@ -376,7 +376,7 @@ export async function cancelSessionAndDisableRoom(
 
   const [cancelled] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED' })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
     .where(eq(sessions.id, sessionId))
     .returning();
 

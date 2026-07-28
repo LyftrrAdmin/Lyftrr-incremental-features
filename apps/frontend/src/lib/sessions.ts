@@ -28,6 +28,9 @@ export interface SessionView {
    * product's chosen substitute for an AI-generated summary (no such pipeline
    * exists yet), not a stopgap for it. */
   lifter_summary: string | null;
+  /** Raw actor id, null until CANCELLED. Compare to `lifter_id`/`riser_id` to
+   * tell which side cancelled — never a separately-stored role. */
+  cancelled_by: string | null;
 }
 
 export interface SessionOtherParty {
@@ -52,6 +55,9 @@ export interface SessionDetail extends SessionView {
   payment_status: SessionPaymentStatus | null;
   /** From the booked offering — null for legacy sessions with no offering_id. */
   duration_minutes: number | null;
+  /** From the booked offering — lets a declined session link to Connect
+   * pre-filtered to the same category, instead of a bare browse. */
+  offering_category: string | null;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */

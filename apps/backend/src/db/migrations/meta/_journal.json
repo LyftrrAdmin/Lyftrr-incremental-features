@@ -253,6 +253,13 @@
       "when": 1782500000000,
       "tag": "0032_session_dispute_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1782600000000,
+      "tag": "0033_session_cancelled_by",
+      "breakpoints": true
     }
   ]
 }

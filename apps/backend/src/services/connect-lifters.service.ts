@@ -127,6 +127,18 @@ export async function getLifters(
     ? eq(profiles.years_experience, params.experience)
     : undefined;
 
+  // Lifters with at least one active, approved offering in this category —
+  // an EXISTS-style subquery so it composes into whereClause like priceFilter,
+  // without adding a join that would fan out rows per matching offering.
+  const categoryFilter = params.category
+    ? sql`${users.id} IN (
+        SELECT ${serviceOfferings.lifter_id} FROM ${serviceOfferings}
+        WHERE ${serviceOfferings.category} = ${params.category}
+          AND ${serviceOfferings.is_active} = true
+          AND ${serviceOfferings.approval_status} = 'approved'
+      )`
+    : undefined;
+
   // Keyword search: every keyword must match name, role, company, or an expertise
   // tag (keyword-AND). expertise_areas is a json string[], so it's cast to text and
   // matched literally — keeping all four fields in one OR group preserves the OR
@@ -192,6 +204,7 @@ export async function getLifters(
     LIFTER_TYPES,
     industryFilter,
     experienceFilter,
+    categoryFilter,
     searchFilter,
     priceFilter,
   );
