@@ -24,6 +24,7 @@ export type NextBaselineQuestion =
       skillKey: string;
       skillLabel: string;
       domainTrack: string;
+      roleTitle: string | null;
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;

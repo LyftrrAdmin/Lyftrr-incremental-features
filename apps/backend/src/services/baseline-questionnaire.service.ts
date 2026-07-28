@@ -52,6 +52,7 @@ export type NextQuestionResult =
       skillKey: string;
       skillLabel: string;
       domainTrack: string;
+      roleTitle: string | null;
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
@@ -119,8 +120,9 @@ export async function getNextQuestion(
 
   if (!profile?.levelId) return { status: 'complete' };
 
-  const domainTrack =
-    (profile.meta as RoleResolutionMeta | null)?.current?.trackId ?? 'general';
+  const currentLeg = (profile.meta as RoleResolutionMeta | null)?.current;
+  const domainTrack = currentLeg?.trackId ?? 'general';
+  const roleTitle = currentLeg?.canonicalTitle ?? null;
 
   const expectedRows = await db
     .select({
@@ -169,6 +171,7 @@ export async function getNextQuestion(
     skillKey: next.skillKey,
     skillLabel: next.skillLabel,
     domainTrack: next.domainTrack,
+    roleTitle,
     ladder,
     totalExpected: plan.totalExpected,
     remainingCount: plan.remainingCount,
