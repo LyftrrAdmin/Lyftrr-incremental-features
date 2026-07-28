@@ -81,6 +81,7 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     started_at:   row.started_at ? row.started_at.toISOString() : null,
     ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
     created_at:   row.created_at.toISOString(),
+    lifter_summary: row.lifter_summary ?? null,
   });
 }
 
@@ -506,6 +507,33 @@ export async function transitionSession(
   }
 
   return toSessionView(updated);
+}
+
+/**
+ * Lifter writes/edits their manual session recap — shown to the Riser on
+ * Session Completed in place of an AI-generated summary (no AI pipeline for
+ * this exists yet, see P3-AI-01.1). Only on COMPLETED sessions; re-callable
+ * any number of times (edit, not one-shot) since there's no submission
+ * window like feedback has.
+ */
+export async function updateSessionSummary(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  summary: string,
+): Promise<SessionView> {
+  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  if (row.status !== 'COMPLETED') {
+    throw new InvalidTransitionError(`cannot add a summary while ${row.status}`);
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(sessions)
+    .set({ lifter_summary: summary })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  return toSessionView(updated!);
 }
 
 // ─── Decline (lifter) → cancel + alternative match suggestions ────────────────

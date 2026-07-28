@@ -29,6 +29,7 @@ import {
   declineResponseSchema,
   sessionRoomResponseSchema,
   bookSessionResponseSchema,
+  updateSessionSummaryRequestSchema,
 } from '../contracts/sessions';
 import {
   bookSession,
@@ -37,6 +38,7 @@ import {
   transitionSession,
   declineSession,
   rescheduleSession,
+  updateSessionSummary,
   TierForbiddenError,
   SessionNotFoundError,
   SessionForbiddenError,
@@ -343,6 +345,34 @@ sessionsRouter.post('/:id/lifter-feedback', async (req, res) => {
     const feedback = await submitFeedback(ctx, id, 'lifter', parsed.data);
     businessLogger(req)?.info({ event: 'session.feedback', userId: ctx.userId, sessionId: id, role: 'lifter' });
     res.status(201).json(feedbackViewSchema.parse(feedback));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// PATCH /api/sessions/:id/summary — Lifter writes/edits their manual session
+// recap, shown to the Riser on Session Completed. COMPLETED sessions only;
+// re-callable any number of times (edit, not one-shot).
+sessionsRouter.patch('/:id/summary', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireLifterOrBoth(ctx)) {
+    res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = updateSessionSummaryRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const session = await updateSessionSummary(ctx, id, parsed.data.summary);
+    businessLogger(req)?.info({ event: 'session.summary_updated', userId: ctx.userId, sessionId: id });
+    res.status(200).json(sessionViewSchema.parse(session));
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }

@@ -12,6 +12,11 @@ export const sessions = pgTable('sessions', {
   status:        sessionStatusEnum('status').notNull().default('PENDING'),
   topic:         text('topic').notNull(),
   topic_notes:   text('topic_notes'),
+  // Manual, Lifter-authored recap of the session — shown to the Riser on the
+  // Session Completed screen in place of an AI-generated summary (no AI
+  // pipeline for this exists — P3-AI-01.1 — so this is the product's chosen
+  // substitute, not a stopgap for it).
+  lifter_summary: text('lifter_summary'),
   scheduled_at:  timestamp('scheduled_at'),
   video_room_id: text('video_room_id'),
   started_at:    timestamp('started_at'),

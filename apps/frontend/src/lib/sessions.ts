@@ -24,6 +24,10 @@ export interface SessionView {
   started_at: string | null;
   ended_at: string | null;
   created_at: string;
+  /** Manual, Lifter-authored recap shown to the Riser on Session Completed — the
+   * product's chosen substitute for an AI-generated summary (no such pipeline
+   * exists yet), not a stopgap for it. */
+  lifter_summary: string | null;
 }
 
 export interface SessionOtherParty {
@@ -113,6 +117,25 @@ export async function fetchSession(id: string, signal?: AbortSignal): Promise<Se
   );
   if (!res.ok) await throwApiError(res, `session_${res.status}`);
   return res.json() as Promise<SessionDetail>;
+}
+
+/** Lifter writes/edits their manual session recap. COMPLETED sessions only. */
+export async function updateSessionSummary(
+  id: string,
+  summary: string,
+  signal?: AbortSignal,
+): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/summary`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ summary }),
+      signal,
+    },
+  );
+  if (!res.ok) await throwApiError(res, `summary_${res.status}`);
+  return res.json() as Promise<SessionView>;
 }
 
 /** Lifter accepts a PENDING request. 400 `fund_account_required` if no payout account is on file yet. */

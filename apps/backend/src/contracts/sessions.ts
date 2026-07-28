@@ -51,7 +51,18 @@ export const sessionViewSchema = z.object({
   started_at:   z.string().nullable(),
   ended_at:     z.string().nullable(),
   created_at:   z.string(),
+  // Manual, Lifter-authored recap shown to the Riser on Session Completed —
+  // the product's chosen substitute for an AI-generated summary (P3-AI-01.1
+  // doesn't exist), not a stopgap for it.
+  lifter_summary: z.string().nullable(),
 });
+
+// PATCH /api/sessions/:id/summary — Lifter-only, COMPLETED sessions only.
+export const updateSessionSummaryRequestSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(4000),
+  })
+  .strict();
 
 // The other party relative to the caller: a riser sees the lifter, a lifter
 // sees the riser. `role` is that party's side, so a "both" user's mixed list is
@@ -134,3 +145,4 @@ export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type AlternativeLifter   = z.infer<typeof alternativeLifterSchema>;
 export type DeclineResponse     = z.infer<typeof declineResponseSchema>;
 export type SessionRoomResponse = z.infer<typeof sessionRoomResponseSchema>;
+export type UpdateSessionSummaryRequest = z.infer<typeof updateSessionSummaryRequestSchema>;
