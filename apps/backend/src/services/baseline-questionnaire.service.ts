@@ -53,6 +53,7 @@ export type NextQuestionResult =
       skillLabel: string;
       domainTrack: string;
       roleTitle: string | null;
+      suggestedLevel: number | null;
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
@@ -113,6 +114,7 @@ export async function getNextQuestion(
     .select({
       levelId: profiles.resolved_current_level_id,
       meta: profiles.role_resolution_meta,
+      resumeSkillEstimates: profiles.resume_skill_estimates,
     })
     .from(profiles)
     .where(eq(profiles.user_id, userId))
@@ -123,6 +125,7 @@ export async function getNextQuestion(
   const currentLeg = (profile.meta as RoleResolutionMeta | null)?.current;
   const domainTrack = currentLeg?.trackId ?? 'general';
   const roleTitle = currentLeg?.canonicalTitle ?? null;
+  const resumeSkillEstimates = profile.resumeSkillEstimates ?? {};
 
   const expectedRows = await db
     .select({
@@ -172,6 +175,10 @@ export async function getNextQuestion(
     skillLabel: next.skillLabel,
     domainTrack: next.domainTrack,
     roleTitle,
+    // Pre-select this option — the Riser accepts it with Next, or picks a
+    // different one to correct it (TI-FE-01.2). Only ever a suggestion; the
+    // real answer is whatever chosenAnchorLevel actually gets submitted.
+    suggestedLevel: resumeSkillEstimates[next.skillKey] ?? null,
     ladder,
     totalExpected: plan.totalExpected,
     remainingCount: plan.remainingCount,

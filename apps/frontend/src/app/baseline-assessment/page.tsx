@@ -42,6 +42,9 @@ export default function BaselineAssessmentPage() {
       if (signal?.aborted) return;
       if (next.status === 'question') {
         setQuestion(next);
+        // Pre-select the resume-derived suggestion, if any — Next accepts it
+        // as-is, or the Riser can pick a different option to correct it.
+        setSelectedLevel(next.suggestedLevel ?? null);
         setLoadState('question');
       } else if (next.status === 'complete') {
         setQuestion(null);
@@ -222,6 +225,11 @@ export default function BaselineAssessmentPage() {
                   <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-dash-text-heading">
                     How would you rate yourself in {question.ladder.skillLabel}?
                   </h1>
+                  {question.suggestedLevel !== null && (
+                    <p className="font-outfit text-[13px] text-dash-text-quiet">
+                      Pre-filled from your resume — tap Next to accept, or choose a different option.
+                    </p>
+                  )}
                 </div>
 
                 <div

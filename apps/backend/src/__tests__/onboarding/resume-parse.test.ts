@@ -47,6 +47,7 @@ vi.mock('../../db', () => ({
   getDb: mockGetDb,
   schema: {
     users: { id: 'id', clerk_id: 'clerk_id' },
+    profiles: { user_id: 'user_id' },
   },
 }));
 
@@ -69,6 +70,13 @@ function makeUserLookupDb(userRow = { id: 'db-user-1' } as { id: string } | null
       }),
     }),
   };
+}
+
+function makeUserLookupDbWithInsert(userRow = { id: 'db-user-1' } as { id: string } | null) {
+  const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+  const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+  const insert = vi.fn().mockReturnValue({ values });
+  return { ...makeUserLookupDb(userRow), insert, _values: values, _onConflictDoUpdate: onConflictDoUpdate };
 }
 
 describe('POST /api/onboarding/parse-resume', () => {
@@ -113,6 +121,51 @@ describe('POST /api/onboarding/parse-resume', () => {
       filename: 'resume.pdf',
       mimeType: 'application/pdf',
     }));
+  });
+
+  it('persists resume-derived skill proficiency estimates as pending, not to user_skills', async () => {
+    const db = makeUserLookupDbWithInsert();
+    mockGetDb.mockReturnValue(db);
+    mockParseResumeFile.mockResolvedValue({
+      current_role: 'Software Engineer',
+      current_company: 'Acme Corp',
+      years_experience: 6,
+      current_skills: ['typescript', 'react', 'nodejs'],
+      industry: 'Technology',
+      professional_function: 'Engineering',
+      skill_proficiency_estimates: { typescript: 3, react: 2 },
+      resume_parsed: true,
+    });
+
+    const app = buildApp();
+    const res = await request(app)
+      .post('/api/onboarding/parse-resume')
+      .set('authorization', 'Bearer test-token')
+      .attach('resume', Buffer.from('%PDF-1.4 fake resume'), 'resume.pdf');
+
+    expect(res.status).toBe(200);
+    expect(db.insert).toHaveBeenCalledWith({ user_id: 'user_id' });
+    expect(db._values).toHaveBeenCalledWith({
+      user_id: 'db-user-1',
+      resume_skill_estimates: { typescript: 3, react: 2 },
+    });
+    expect(db._onConflictDoUpdate).toHaveBeenCalledWith({
+      target: 'user_id',
+      set: { resume_skill_estimates: { typescript: 3, react: 2 } },
+    });
+  });
+
+  it('does not touch the db when the resume has no skill proficiency estimates', async () => {
+    const db = makeUserLookupDbWithInsert();
+    mockGetDb.mockReturnValue(db);
+
+    const app = buildApp();
+    await request(app)
+      .post('/api/onboarding/parse-resume')
+      .set('authorization', 'Bearer test-token')
+      .attach('resume', Buffer.from('%PDF-1.4 fake resume'), 'resume.pdf');
+
+    expect(db.insert).not.toHaveBeenCalled();
   });
 
   it('returns 401 when authorization header is missing', async () => {

@@ -260,6 +260,13 @@
       "when": 1782600000000,
       "tag": "0033_session_cancelled_by",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1782700000000,
+      "tag": "0034_resume_skill_estimates",
+      "breakpoints": true
     }
   ]
 }

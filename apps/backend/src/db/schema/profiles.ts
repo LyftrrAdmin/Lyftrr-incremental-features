@@ -57,6 +57,12 @@ export const profiles = pgTable('profiles', {
   industry: varchar('industry', { length: 100 }),
   professional_function: varchar('professional_function', { length: 100 }),
   resume_parsed: boolean('resume_parsed').default(false),
+  // skillKey -> AI-estimated BARS level (1-3), from resume text. Pending until
+  // the Riser confirms/corrects it via the baseline questionnaire (TI-FE-01.2)
+  // — never written to user_skills directly, only offered as a pre-selected
+  // suggestion. Survives onboarding completion (unlike riser_draft, which is
+  // cleared then) since the baseline flow runs afterward, on its own page.
+  resume_skill_estimates: jsonb('resume_skill_estimates').$type<Record<string, number> | null>(),
   expertise_areas: json('expertise_areas').$type<string[]>().default([]),
   key_achievements: text('key_achievements'),
   certifications: json('certifications')

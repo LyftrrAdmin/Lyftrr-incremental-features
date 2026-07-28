@@ -25,6 +25,9 @@ export type NextBaselineQuestion =
       skillLabel: string;
       domainTrack: string;
       roleTitle: string | null;
+      /** AI-estimated level from the Riser's resume, pre-selected but not yet
+       * saved — Next accepts it as-is, or the Riser can pick a different option. */
+      suggestedLevel: number | null;
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;

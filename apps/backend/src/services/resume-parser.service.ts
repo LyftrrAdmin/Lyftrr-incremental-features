@@ -30,6 +30,7 @@ const VERTEX_RESPONSE_SCHEMA: ResponseSchema = {
     'current_skills',
     'industry',
     'professional_function',
+    'skill_proficiency_estimates',
   ],
   properties: {
     current_role: {
@@ -64,6 +65,25 @@ const VERTEX_RESPONSE_SCHEMA: ResponseSchema = {
       nullable: true,
       description: 'Primary professional function inferred from the resume, if clearly supported.',
     },
+    skill_proficiency_estimates: {
+      type: SchemaType.ARRAY,
+      description:
+        'One entry per item in current_skills, estimating BARS proficiency from resume evidence.',
+      items: {
+        type: SchemaType.OBJECT,
+        required: ['skill', 'level'],
+        properties: {
+          skill: {
+            type: SchemaType.STRING,
+            description: 'Must exactly match one of the strings in current_skills.',
+          },
+          level: {
+            type: SchemaType.INTEGER,
+            description: '1 = entry, 2 = intermediate, 3 = advanced.',
+          },
+        },
+      },
+    },
   },
 };
 
@@ -74,6 +94,10 @@ const VertexResumeParseSchema = z.object({
   current_skills: z.array(z.union([z.string(), z.number()])).optional().default([]),
   industry: z.union([z.string(), z.number()]).nullable().optional(),
   professional_function: z.union([z.string(), z.number()]).nullable().optional(),
+  skill_proficiency_estimates: z
+    .array(z.object({ skill: z.union([z.string(), z.number()]), level: z.union([z.string(), z.number()]) }))
+    .optional()
+    .default([]),
 }).passthrough();
 
 export interface ResumeUploadInput {
@@ -89,6 +113,8 @@ export interface ResumeParseResult {
   current_skills: string[];
   industry: string | null;
   professional_function: string | null;
+  /** skillKey -> AI-estimated BARS level (1-3), grounded in resume evidence. */
+  skill_proficiency_estimates: Record<string, number>;
   resume_parsed: true;
 }
 
@@ -213,6 +239,25 @@ function normalizeSkillKeys(skills: Array<string | number>): string[] {
   return Array.from(deduped).slice(0, 12);
 }
 
+function normalizeSkillProficiencyEstimates(
+  estimates: Array<{ skill: string | number; level: string | number }>,
+): Record<string, number> {
+  const result: Record<string, number> = {};
+
+  for (const { skill, level } of estimates) {
+    const skillLabel = String(skill).trim();
+    if (!skillLabel) continue;
+    const skillKey = getSkillLookup().get(normalizeLookupToken(skillLabel));
+    if (!skillKey) continue;
+
+    const parsedLevel = typeof level === 'number' ? level : Number.parseInt(level, 10);
+    if (!Number.isFinite(parsedLevel)) continue;
+    result[skillKey] = Math.min(3, Math.max(1, Math.round(parsedLevel)));
+  }
+
+  return result;
+}
+
 function sanitizeResumeText(value: string): string {
   return value
     .replace(/\u0000/g, ' ')
@@ -293,7 +338,16 @@ Tie-breaking rules (to make output stable across runs):
 Output limits:
 - Return at most 12 skills.
 - Keep each text field under 80 characters.
-- Only include skills explicitly evidenced in the resume.`,
+- Only include skills explicitly evidenced in the resume.
+
+skill_proficiency_estimates: for every skill in current_skills, estimate a BARS
+level strictly from resume evidence — years spent on it, seniority of the role
+it was used in, and the specificity/impact of achievements described. Base it
+only on what's written; when evidence is thin, default to 1 (entry) rather
+than guessing higher.
+- 1 (entry): mentioned, used in a junior/support capacity, or no depth of evidence.
+- 2 (intermediate): used independently across multiple roles/projects with clear ownership.
+- 3 (advanced): led others in it, owned it at a senior/staff level, or has standout, specific, high-impact evidence.`,
   });
 
   return cachedVertexModel;
@@ -426,6 +480,9 @@ function normalizeStructuredResumeData(
     current_skills: normalizeSkillKeys(parsed.current_skills ?? []),
     industry: normalizeOptionalText(parsed.industry, 100),
     professional_function: normalizeOptionalText(parsed.professional_function, 100),
+    skill_proficiency_estimates: normalizeSkillProficiencyEstimates(
+      parsed.skill_proficiency_estimates ?? [],
+    ),
   };
 }
 
@@ -459,6 +516,7 @@ export const __resumeParserInternals = {
   detectResumeFormat,
   normalizeYearsExperience,
   normalizeSkillKeys,
+  normalizeSkillProficiencyEstimates,
   extractJsonPayload,
   normalizeStructuredResumeData,
   initResumeSkillLookup,
