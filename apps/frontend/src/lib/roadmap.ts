@@ -61,17 +61,24 @@ export function formatRoadmapDate(iso: string | null): string {
   return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(new Date(iso));
 }
 
+export interface MilestoneCompletionEvidence {
+  evidenceLink?: string;
+  evidenceNote?: string;
+  skillRatings?: { skillName: string; rating: number }[];
+}
+
 /** Set a milestone's status (triggers backend Type-1 progress recalc). */
 export async function patchMilestoneStatus(
   id: string,
   status: RoadmapMilestoneStatus,
+  evidence?: MilestoneCompletionEvidence,
 ): Promise<void> {
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/trajectory/milestones/${encodeURIComponent(id)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...evidence }),
     },
   );
   if (!res.ok) throw new Error(`milestone_patch_${res.status}`);

@@ -3,7 +3,10 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { CompleteMilestoneModal } from '@/components/ui/CompleteMilestoneModal';
+import {
+  CompleteMilestoneModal,
+  type MilestoneCompletionInput,
+} from '@/components/ui/CompleteMilestoneModal';
 import { MilestoneCompletedModal } from '@/components/ui/MilestoneCompletedModal';
 import { useAuth } from '@/lib/clerk-react';
 import { formatInr } from '@/lib/roi';
@@ -199,12 +202,12 @@ function StageDetailsContent() {
     }
   };
 
-  const handleComplete = async () => {
+  const handleComplete = async (evidence: MilestoneCompletionInput) => {
     if (!activeMilestone || submitting) return;
     setSubmitting(true);
     const before = roadmap?.summary.progressPct ?? 0;
     try {
-      await patchMilestoneStatus(activeMilestone.id, 'done');
+      await patchMilestoneStatus(activeMilestone.id, 'done', evidence);
       const fresh = await fetchRoadmap();
       setRoadmap(fresh);
       const after = fresh.summary.progressPct;

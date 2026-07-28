@@ -41,6 +41,12 @@ function TrendIcon() {
   );
 }
 
+export interface MilestoneCompletionInput {
+  evidenceLink?: string;
+  evidenceNote?: string;
+  skillRatings?: { skillName: string; rating: number }[];
+}
+
 export function CompleteMilestoneModal({
   open,
   onClose,
@@ -51,7 +57,7 @@ export function CompleteMilestoneModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onComplete?: () => void | Promise<void>;
+  onComplete?: (input: MilestoneCompletionInput) => void | Promise<void>;
   milestoneTitle?: string;
   /** Optional skill names from API; falls back to Figma defaults. */
   skillLabels?: string[];
@@ -96,8 +102,14 @@ export function CompleteMilestoneModal({
 
   async function handleComplete() {
     if (submitting) return;
-    // Evidence / ratings are UI-only until APIs exist.
-    await onComplete?.();
+    await onComplete?.({
+      evidenceLink: link.trim() || undefined,
+      evidenceNote: note.trim() || undefined,
+      skillRatings: skillRows.map((s) => ({
+        skillName: s.label,
+        rating: ratings[s.id] ?? s.initial,
+      })),
+    });
     setLink('');
     setNote('');
     setRatings(Object.fromEntries(skillRows.map((s) => [s.id, s.initial])));

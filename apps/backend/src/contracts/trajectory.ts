@@ -21,6 +21,25 @@ export const activityStatusSchema = z.enum([
   'done',
 ]);
 
+/** Body for PATCH /milestones/:id — evidence/ratings only meaningful when status is 'done'. */
+export const patchMilestoneRequestSchema = z
+  .object({
+    status: milestoneStatusSchema,
+    evidenceLink: z.string().trim().url().max(2000).optional(),
+    evidenceNote: z.string().trim().max(1000).optional(),
+    skillRatings: z
+      .array(
+        z.object({
+          skillName: z.string().trim().min(1).max(200),
+          rating: z.number().int().min(1).max(4),
+        }),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+export type PatchMilestoneRequest = z.infer<typeof patchMilestoneRequestSchema>;
+
 export const trajectoryPathOptionSchema = z.object({
   id: z.string(),
   generationId: z.string(),

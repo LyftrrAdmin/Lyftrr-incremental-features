@@ -288,6 +288,13 @@
       "when": 1783000000000,
       "tag": "0037_session_message_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1783100000000,
+      "tag": "0038_milestone_evidence_and_skill_ratings",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import {
   trajectoryActivities,
   trajectoryGenerationJobs,
   trajectoryMilestones,
+  trajectoryMilestoneSkillRatings,
   trajectoryPathOptions,
   trajectoryRefinementLog,
   trajectorySkills,
@@ -1000,6 +1001,11 @@ export async function patchMilestone(
   ctx: TrajectoryAuthContext,
   externalMilestoneId: string,
   status: MilestoneStatus,
+  evidence?: {
+    evidenceLink?: string;
+    evidenceNote?: string;
+    skillRatings?: { skillName: string; rating: number }[];
+  },
 ) {
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
@@ -1034,8 +1040,27 @@ export async function patchMilestone(
     : milestoneRow.completion_percent;
   await db
     .update(trajectoryMilestones)
-    .set({ status, updated_at: new Date(), completion_percent: newPct })
+    .set({
+      status,
+      updated_at: new Date(),
+      completion_percent: newPct,
+      ...(evidence?.evidenceLink !== undefined ? { evidence_link: evidence.evidenceLink } : {}),
+      ...(evidence?.evidenceNote !== undefined ? { evidence_note: evidence.evidenceNote } : {}),
+    })
     .where(eq(trajectoryMilestones.id, msId));
+
+  if (evidence?.skillRatings?.length) {
+    await db
+      .delete(trajectoryMilestoneSkillRatings)
+      .where(eq(trajectoryMilestoneSkillRatings.milestone_id, msId));
+    await db.insert(trajectoryMilestoneSkillRatings).values(
+      evidence.skillRatings.map((r) => ({
+        milestone_id: msId,
+        skill_name: r.skillName,
+        rating: r.rating,
+      })),
+    );
+  }
 
   // Close readiness loop: activity done → skill proficiency → next readiness.
   if (status === 'done' || status === 'already_known') {

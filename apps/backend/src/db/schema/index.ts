@@ -21,6 +21,7 @@ export * from './trajectory-path-options';
 export * from './trajectory-stages';
 export * from './trajectory-milestones';
 export * from './trajectory-activities';
+export * from './trajectory-milestone-skill-ratings';
 export * from './trajectory-skills';
 export * from './legacy-trajectories';
 export * from './skills';
