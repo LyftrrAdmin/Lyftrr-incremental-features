@@ -256,7 +256,7 @@ function UpcomingSessionCard({
       </button>
       {canJoin ? (
         <Link
-          href={`/live-sessions?session=${session.id}`}
+          href={`/video-pre-lobby?session=${session.id}`}
           className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
