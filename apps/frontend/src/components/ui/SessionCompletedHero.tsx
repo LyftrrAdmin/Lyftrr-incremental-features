@@ -254,7 +254,7 @@ export function SessionCompletedHero({
                   onClick={() => setReportOpen(true)}
                   className="flex h-10 shrink-0 items-center justify-center rounded-[10px] bg-dash-match-badge-bg px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
                 >
-                  Report an Issue
+                  Raise Dispute
                 </button>
               </div>
             </>

@@ -101,7 +101,7 @@ export const REPORT_ISSUE_REASONS = [
 export const reportIssueRequestSchema = z
   .object({
     reason:      z.enum(REPORT_ISSUE_REASONS),
-    description: z.string().trim().max(2000).optional(),
+    description: z.string().trim().min(1).max(2000),
   })
   .strict();
 

@@ -8,6 +8,7 @@ import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
 import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
 import { SessionFeedbackModal } from './SessionFeedbackModal';
+import { ReportIssueModal } from './ReportIssueModal';
 import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
@@ -293,13 +294,20 @@ function CompletedSessionCard({
   session,
   lifterProfile,
   reviewed,
+  role,
   onAddReview,
+  onRaiseDispute,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
   reviewed: boolean;
+  role: SessionsViewerRole;
   onAddReview: (session: SessionDetail) => void;
+  onRaiseDispute: (session: SessionDetail) => void;
 }) {
+  // Matches the backend's own gate (POST /:id/report-issue, 410 once resolved) —
+  // only the Riser can dispute, and only while the payment is still in escrow.
+  const canDispute = role === 'riser' && session.payment_status === 'in_escrow';
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       {session.status === 'COMPLETED' && (
@@ -312,6 +320,15 @@ function CompletedSessionCard({
           <span className="flex h-full w-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text">
             {reviewed ? 'Review Submitted' : 'Add Review'}
           </span>
+        </button>
+      )}
+      {canDispute && (
+        <button
+          type="button"
+          onClick={() => onRaiseDispute(session)}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Raise Dispute
         </button>
       )}
       <button
@@ -372,6 +389,7 @@ export function MySessionsPage({
 
   const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
   const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
+  const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
 
   // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
@@ -500,7 +518,9 @@ export function MySessionsPage({
           session={session}
           lifterProfile={profile}
           reviewed={reviewedSessionIds.has(session.id)}
+          role={role}
           onAddReview={setFeedbackFlowSession}
+          onRaiseDispute={setDisputeFlowSession}
         />
       );
     }
@@ -636,6 +656,13 @@ export function MySessionsPage({
           onSubmitted={() => {
             setReviewedSessionIds((prev) => new Set(prev).add(feedbackFlowSession.id));
           }}
+        />
+      )}
+      {disputeFlowSession && (
+        <ReportIssueModal
+          open={disputeFlowSession !== null}
+          onClose={() => setDisputeFlowSession(null)}
+          sessionId={disputeFlowSession.id}
         />
       )}
     </div>

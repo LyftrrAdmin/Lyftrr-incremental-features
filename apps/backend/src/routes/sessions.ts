@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
@@ -10,7 +11,10 @@ import {
   createSessionOrder,
   handlePaymentCaptured,
   raiseDispute,
+  getDisputeEvidenceUrl,
+  DisputeError,
 } from '../services/session-payment';
+import { checkIsAdmin } from '../lib/require-admin';
 import { z } from 'zod';
 import {
   authenticateTrajectoryRequest,
@@ -78,6 +82,11 @@ import {
 } from '../contracts/session-messages';
 
 export const sessionsRouter = Router();
+
+const disputeEvidenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
@@ -696,63 +705,108 @@ sessionsRouter.post(
   }),
 );
 
-// POST /api/sessions/:id/report-issue
+// POST /api/sessions/:id/report-issue — "Raise Dispute" in the UI.
 // Raises a dispute for the session payment. Caller must be the riser. Only
 // allowed while the session payment is still in escrow — 410 once that window
 // has closed (payment already released, refunded, or otherwise resolved).
-sessionsRouter.post(
-  '/:id/report-issue',
+// Multipart: reason/description as fields, evidence (optional) as a file —
+// same shape as POST /api/support-tickets.
+sessionsRouter.post('/:id/report-issue', (req, res) => {
+  disputeEvidenceUpload.single('evidence')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code =
+          uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+            ? 'file_too_large'
+            : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const clerkId = await verifiedClerkUserId(req);
+      if (!clerkId) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+
+      const db = getDb();
+      const [caller] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.clerk_id, clerkId))
+        .limit(1);
+
+      if (!caller) {
+        res.status(401).json({ error: 'user_not_found' });
+        return;
+      }
+
+      const [sp] = await db
+        .select()
+        .from(sessionPayments)
+        .where(eq(sessionPayments.session_id, req.params['id'] as string))
+        .limit(1);
+
+      if (!sp) {
+        res.status(404).json({ error: 'session_payment_not_found' });
+        return;
+      }
+
+      if (sp.riser_id !== caller.id) {
+        res.status(403).json({ error: 'forbidden' });
+        return;
+      }
+
+      const parsed = reportIssueRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(res, 'invalid_body', parsed.error.flatten());
+        return;
+      }
+
+      try {
+        const { disputeId } = await raiseDispute(
+          sp.id,
+          caller.id,
+          parsed.data.reason,
+          parsed.data.description,
+          req.file ? { buffer: req.file.buffer, mimetype: req.file.mimetype } : null,
+        );
+        res.status(201).json({ disputeId });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'unknown';
+        if (msg === 'dispute_not_allowed_outside_escrow') {
+          res.status(410).json({ error: msg });
+        } else if (err instanceof DisputeError) {
+          res.status(400).json({ error: msg });
+        } else {
+          throw err;
+        }
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
+
+// GET /api/sessions/disputes/:disputeId/evidence-url — owner (the riser who
+// raised it) or admin only; 404 for anyone else, to avoid confirming the
+// dispute exists.
+sessionsRouter.get(
+  '/disputes/:disputeId/evidence-url',
   asyncRoute(async (req, res) => {
-    const clerkId = await verifiedClerkUserId(req);
-    if (!clerkId) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
-
-    const db = getDb();
-    const [caller] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.clerk_id, clerkId))
-      .limit(1);
-
-    if (!caller) {
-      res.status(401).json({ error: 'user_not_found' });
-      return;
-    }
-
-    const [sp] = await db
-      .select()
-      .from(sessionPayments)
-      .where(eq(sessionPayments.session_id, req.params['id'] as string))
-      .limit(1);
-
-    if (!sp) {
-      res.status(404).json({ error: 'session_payment_not_found' });
-      return;
-    }
-
-    if (sp.riser_id !== caller.id) {
-      res.status(403).json({ error: 'forbidden' });
-      return;
-    }
-
-    const parsed = reportIssueRequestSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      sendValidationError(res, 'invalid_body', parsed.error.flatten());
-      return;
-    }
+    const ctx = await authOr401(req, res);
+    if (!ctx) return;
 
     try {
-      const { disputeId } = await raiseDispute(sp.id, caller.id, parsed.data.reason, parsed.data.description);
-      res.status(201).json({ disputeId });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'unknown';
-      if (msg === 'dispute_not_allowed_outside_escrow') {
-        res.status(410).json({ error: msg });
-      } else {
-        throw err;
+      const isAdmin = await checkIsAdmin(req);
+      const url = await getDisputeEvidenceUrl(req.params['disputeId'] as string, ctx.userId, isAdmin);
+      res.json({ url });
+    } catch (err) {
+      if (err instanceof DisputeError) {
+        res.status(404).json({ error: err.code });
+        return;
       }
+      throw err;
     }
   }),
 );
