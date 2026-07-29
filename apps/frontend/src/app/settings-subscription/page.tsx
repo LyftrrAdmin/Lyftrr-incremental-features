@@ -11,7 +11,7 @@ import {
   fetchMyPlanStatus,
   type PlanStatus,
 } from '@/lib/razorpay-checkout';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -319,7 +319,7 @@ export default function SettingsSubscriptionPage() {
 
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
-      <DashboardTopBar />
+      <AccountTopBar />
 
       <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
         <header className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
-import { RISE_HOME_URL } from '@/lib/auth-redirect';
+import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
@@ -117,7 +117,7 @@ export function DashboardTopBar() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
             </svg>
           </button>
-          <AccountMenu displayName={displayName} settingsHref="/settings-notifications-settings" />
+          <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>
     </header>
