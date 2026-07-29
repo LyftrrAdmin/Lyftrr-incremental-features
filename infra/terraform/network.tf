@@ -12,6 +12,31 @@ resource "google_compute_subnetwork" "serverless" {
   region        = var.region
   network       = google_compute_network.vpc.id
   ip_cidr_range = "10.10.0.0/24"
+  # Google APIs (Vertex, GCS, Secret Manager, *.run.app) reachable from the VPC
+  # without NAT — traffic stays on Google's backbone.
+  private_ip_google_access = true
+}
+
+# Outbound-only internet access for services with ALL_TRAFFIC VPC egress —
+# without NAT the API's calls to Razorpay/Clerk/100ms/Postmark would black-hole.
+# No inbound path exists through NAT.
+resource "google_compute_router" "router" {
+  name    = "lyftrr-router"
+  region  = var.region
+  network = google_compute_network.vpc.id
+}
+
+resource "google_compute_router_nat" "nat" {
+  name                               = "lyftrr-nat"
+  router                             = google_compute_router.router.name
+  region                             = var.region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+
+  log_config {
+    enable = true
+    filter = "ERRORS_ONLY"
+  }
 }
 
 # Reserved range + peering for Google managed services (Cloud SQL private IP).
