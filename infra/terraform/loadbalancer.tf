@@ -1,0 +1,106 @@
+# Global External HTTPS LB: one stable anycast IP for app./api. domains,
+# Google-managed certs, serverless NEGs onto Cloud Run. Cloudflare (Pro) stays
+# in front as DNS/WAF in Full-strict mode. Caddy is retired in prod.
+
+resource "google_compute_global_address" "lb_ip" {
+  name = "lyftrr-lb-ip"
+}
+
+resource "google_compute_region_network_endpoint_group" "frontend" {
+  name                  = "lyftrr-neg-frontend"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = google_cloud_run_v2_service.frontend.name
+  }
+}
+
+resource "google_compute_region_network_endpoint_group" "api" {
+  name                  = "lyftrr-neg-api"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = google_cloud_run_v2_service.api.name
+  }
+}
+
+resource "google_compute_backend_service" "frontend" {
+  name                  = "lyftrr-be-frontend"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+  backend {
+    group = google_compute_region_network_endpoint_group.frontend.id
+  }
+}
+
+resource "google_compute_backend_service" "api" {
+  name                  = "lyftrr-be-api"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+  # SSE: without this the LB kills streams at its 30s default.
+  timeout_sec = 3600
+  backend {
+    group = google_compute_region_network_endpoint_group.api.id
+  }
+}
+
+resource "google_compute_url_map" "lyftrr" {
+  name            = "lyftrr-lb"
+  default_service = google_compute_backend_service.frontend.id
+
+  host_rule {
+    hosts        = [var.app_domain]
+    path_matcher = "frontend"
+  }
+  host_rule {
+    hosts        = [var.api_domain]
+    path_matcher = "api"
+  }
+
+  path_matcher {
+    name            = "frontend"
+    default_service = google_compute_backend_service.frontend.id
+  }
+  path_matcher {
+    name            = "api"
+    default_service = google_compute_backend_service.api.id
+  }
+}
+
+# Managed certs provision only after DNS records point at the LB IP (15min–24h).
+resource "google_compute_managed_ssl_certificate" "lyftrr" {
+  name = "lyftrr-cert"
+  managed {
+    domains = [var.app_domain, var.api_domain]
+  }
+}
+
+resource "google_compute_target_https_proxy" "lyftrr" {
+  name             = "lyftrr-https-proxy"
+  url_map          = google_compute_url_map.lyftrr.id
+  ssl_certificates = [google_compute_managed_ssl_certificate.lyftrr.id]
+}
+
+resource "google_compute_global_forwarding_rule" "https" {
+  name                  = "lyftrr-https"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  target                = google_compute_target_https_proxy.lyftrr.id
+  ip_address            = google_compute_global_address.lb_ip.address
+  port_range            = "443"
+}
+
+# Public (unauthenticated) invocation for the two LB-fronted services — app-level
+# auth is Clerk JWTs. Internal services (worker/ai/celery) get no such binding.
+resource "google_cloud_run_v2_service_iam_member" "frontend_public" {
+  name     = google_cloud_run_v2_service.frontend.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "api_public" {
+  name     = google_cloud_run_v2_service.api.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
