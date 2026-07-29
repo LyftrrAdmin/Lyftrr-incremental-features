@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchRefinementStatus,
   fetchRoadmap,
@@ -42,6 +44,11 @@ export default function EditRoadmapPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
+
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end.
+  useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
 
   const [timelineMonths, setTimelineMonths] = useState(44);
   const [weeklyEffort, setWeeklyEffort] = useState<(typeof WEEKLY_HOURS)[number]>(5);
@@ -175,12 +182,14 @@ export default function EditRoadmapPage() {
             {error === 'no_trajectory'
               ? 'Your trajectory is being generated.'
               : error === 'riser_only'
-                ? 'Edit Roadmap is available for Riser accounts.'
+                ? 'Redirecting…' // redirect is already in flight — see the effect above
                 : 'Could not load your roadmap.'}
           </p>
-          <Link href="/rise" className="mt-4 inline-block text-brand-green underline">
-            Back to Rise
-          </Link>
+          {error !== 'riser_only' && (
+            <Link href="/rise" className="mt-4 inline-block text-brand-green underline">
+              Back to Rise
+            </Link>
+          )}
         </div>
       </div>
     );

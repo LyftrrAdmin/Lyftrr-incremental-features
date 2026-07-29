@@ -46,3 +46,30 @@ export function getPostAuthRedirect(
   if (userType === 'lifter') return LIFTER_HOME_URL;
   return config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL;
 }
+
+type ClerkUserLike = { publicMetadata?: Record<string, unknown> | null } | null | undefined;
+
+/**
+ * Reads the three getPostAuthRedirect() fields off a Clerk user object and returns
+ * the destination in one call. Every auth-completion call site (password, 2FA, OTP,
+ * forgot-password, OAuth) needs this exact same extraction right after `setActive()` —
+ * centralizing it here is what stops a call site from silently reverting to a
+ * hardcoded literal, which is exactly how Lifters kept ending up on the Riser
+ * dashboard (see getPostAuthRedirect's own doc comment above).
+ *
+ * Pass the live user explicitly where you already have one (e.g. `useUser()`'s
+ * `user`, or `useClerk()`'s `clerk.user`). Omit it only in a plain event handler
+ * with no reactive user value in scope — it then falls back to the global
+ * `window.Clerk.user`, which is already populated synchronously by the time
+ * `setActive()` resolves.
+ */
+export function getPostAuthRedirectForUser(user?: ClerkUserLike): string {
+  const clerkUser =
+    user ?? (globalThis as { Clerk?: { user?: ClerkUserLike } }).Clerk?.user;
+  const publicMetadata = clerkUser?.publicMetadata ?? undefined;
+  return getPostAuthRedirect(
+    publicMetadata?.['onboardingComplete'],
+    publicMetadata?.['isAdmin'],
+    publicMetadata?.['userType'],
+  );
+}

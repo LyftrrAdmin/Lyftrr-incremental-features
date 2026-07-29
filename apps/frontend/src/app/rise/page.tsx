@@ -3,6 +3,8 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/clerk-react';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -113,6 +115,11 @@ export default function RisePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end.
+  useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
@@ -217,10 +224,12 @@ export default function RisePage() {
   }
 
   if (error === 'riser_only') {
+    // Redirect is already in flight (see the effect above) — this only ever
+    // renders for the brief moment before it completes.
     return (
       <div className="relative min-h-screen bg-dash-header-bg pb-16">
         <div className="mx-auto mt-24 max-w-lg px-4 text-center">
-          <p className="font-outfit text-lg text-dash-text-heading">Rise is available for Riser accounts.</p>
+          <p className="font-outfit text-lg text-dash-text-heading">Redirecting…</p>
         </div>
       </div>
     );
