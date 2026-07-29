@@ -6,6 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 
 const PAGE_SIZE = 9;
@@ -176,6 +178,11 @@ function ConnectLifterContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
+
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end Riser shell.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
 
   // `category` arrives via URL (e.g. a declined session's "Explore other
   // lifters" link) rather than a filter control on this page, so it's seeded
@@ -429,11 +436,15 @@ function ConnectLifterContent() {
                   <div className="flex justify-center py-24">
                     <p className="font-outfit text-sm text-dash-text-quiet">Sign in to browse lifters.</p>
                   </div>
-                ) : isLifter || error ? (
+                ) : isLifter ? (
+                  // Redirect is already in flight (see the effect above) — this only
+                  // ever renders for the brief moment before it completes.
                   <div className="flex justify-center py-24">
-                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
-                      {isLifter ? 'Connect is for Risers. Your Lifter home is coming soon.' : error}
-                    </p>
+                    <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
+                  </div>
+                ) : error ? (
+                  <div className="flex justify-center py-24">
+                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{error}</p>
                   </div>
                 ) : lifters.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-24">

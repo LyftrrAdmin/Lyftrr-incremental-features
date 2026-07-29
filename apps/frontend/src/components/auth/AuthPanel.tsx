@@ -7,7 +7,7 @@ import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
-import { getPostAuthRedirect } from "@/lib/auth-redirect";
+import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import type { PlanTier } from "@lyftrr/types";
 
 type InputTab = "phone" | "email";
@@ -90,11 +90,7 @@ export function AuthPanel() {
         // API call (see proxy.ts) to double-check onboarding status for anyone not yet
         // onboarded, then bounces them back out to /onboarding. Skipping straight
         // there for new users avoids that redundant round trip entirely.
-        const clerkUser = (globalThis as { Clerk?: { user?: { publicMetadata?: Record<string, unknown> } } }).Clerk?.user;
-        const onboardingComplete = clerkUser?.publicMetadata?.onboardingComplete;
-        const isAdmin = clerkUser?.publicMetadata?.isAdmin;
-        const userType = clerkUser?.publicMetadata?.userType;
-        router.push(getPostAuthRedirect(onboardingComplete, isAdmin, userType));
+        router.push(getPostAuthRedirectForUser());
         return;
       }
       if (result.status === "needs_second_factor") {

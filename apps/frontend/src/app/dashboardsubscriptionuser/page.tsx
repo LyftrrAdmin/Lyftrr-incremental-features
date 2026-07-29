@@ -7,7 +7,8 @@ import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
 import { fetchLifterProfile, fetchLifters } from '@/lib/connect';
-import { RISE_HOME_URL } from '@/lib/auth-redirect';
+import { RISE_HOME_URL, LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -296,6 +297,11 @@ export default function DashboardSubscriptionUserPage() {
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
 
+  // A Lifter should never actually see this page — this only happens when a role-blind
+  // redirect (e.g. a post-2FA login) sends them here by mistake. Bounce them to their
+  // real home instead of leaving them on a dead-end Riser shell.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
@@ -399,16 +405,25 @@ export default function DashboardSubscriptionUserPage() {
     );
   }
 
-  if (isLifter || error) {
+  if (isLifter) {
+    // Redirect is already in flight (see the effect above) — this only ever renders
+    // for the brief moment before it completes.
     return (
       <div className="min-h-screen bg-dash-header-bg">
         <DashboardTopBar />
         <div className="flex h-[60vh] items-center justify-center px-6">
-          <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
-            {isLifter
-              ? 'This dashboard is for Risers — your Lifter home is coming soon.'
-              : error}
-          </p>
+          <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-dash-header-bg">
+        <DashboardTopBar />
+        <div className="flex h-[60vh] items-center justify-center px-6">
+          <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{error}</p>
         </div>
       </div>
     );

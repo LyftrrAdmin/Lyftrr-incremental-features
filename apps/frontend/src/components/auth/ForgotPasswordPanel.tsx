@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
-import { config } from "@/config";
+import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 
@@ -62,7 +62,11 @@ export function ForgotPasswordPanel() {
         const result = await signIn.resetPassword({ password });
         if (result.status === "complete" && setActive) {
           await setActive({ session: result.createdSessionId });
-          router.push(config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL);
+          // Route based on the now-active session's real role/onboarding status
+          // instead of a hardcoded URL — see AuthPanel.tsx's identical pattern.
+          // Without this, a password reset landed everyone on the Riser dashboard
+          // regardless of role.
+          router.push(getPostAuthRedirectForUser());
           return;
         }
       }

@@ -9,6 +9,8 @@ import {
 } from '@/components/ui/CompleteMilestoneModal';
 import { MilestoneCompletedModal } from '@/components/ui/MilestoneCompletedModal';
 import { useAuth } from '@/lib/clerk-react';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { formatInr } from '@/lib/roi';
 import {
   fetchRoadmap,
@@ -99,6 +101,11 @@ function StageDetailsContent() {
   const [trajectory, setTrajectory] = useState<TrajectoryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end.
+  useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [completedOpen, setCompletedOpen] = useState(false);
@@ -246,12 +253,14 @@ function StageDetailsContent() {
             {error === 'no_trajectory'
               ? 'Your trajectory is being generated.'
               : error === 'riser_only'
-                ? 'Stage details are available for Riser accounts.'
+                ? 'Redirecting…' // redirect is already in flight — see the effect above
                 : 'Could not load this stage.'}
           </p>
-          <Link href="/rise" className="mt-4 inline-block text-brand-green underline">
-            Back to Rise
-          </Link>
+          {error !== 'riser_only' && (
+            <Link href="/rise" className="mt-4 inline-block text-brand-green underline">
+              Back to Rise
+            </Link>
+          )}
         </div>
       </div>
     );
