@@ -3,7 +3,7 @@ import type { EscrowReleaseJobData } from './escrow-release.queue';
 import { releaseEscrow } from '../services/session-payment';
 import { getRedisConnection } from './redis-connection';
 
-export function startEscrowReleaseWorker(): void {
+export function startEscrowReleaseWorker(): Worker<EscrowReleaseJobData> {
   const worker = new Worker<EscrowReleaseJobData>(
     'escrow_release',
     async (job) => {
@@ -26,4 +26,6 @@ export function startEscrowReleaseWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }
