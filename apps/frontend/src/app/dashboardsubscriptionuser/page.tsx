@@ -322,9 +322,11 @@ export default function DashboardSubscriptionUserPage() {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
-    // The dashboard's own lifterRecs is a not-yet-built matching engine (backend always sends []),
-    // so the carousel is fed from the real Connect catalog instead. Fetched separately — a Connect
-    // failure must not blank the whole dashboard.
+    // Fetched separately from the dashboard payload — a Connect API failure must not blank
+    // the whole dashboard. Uses the same Connect matching endpoint (GET /api/connect/lifters,
+    // default relevance sort) as the /connect-lifter browse page: a real per-Riser skill and
+    // career-fit score when the Riser has stated skills, falling back to rating-only sort when
+    // they haven't (see getLifters() in connect-lifters.service.ts).
     void (async () => {
       try {
         const list = await fetchLifters({ limit: 4 }, ac.signal);
@@ -339,7 +341,7 @@ export default function DashboardSubscriptionUserPage() {
               id: l.lifter_id,
               name: l.name,
               role: l.title,
-              // match omitted — the matching engine isn't built; LifterCard hides the badge
+              match: l.match_score ?? undefined,
               bio: p?.bio ?? '',
               skills: l.expertise_tags.slice(0, 2),
               rating: l.rating,
@@ -688,7 +690,7 @@ export default function DashboardSubscriptionUserPage() {
           </div>
         </section>
 
-        {/* Recommended lifters — real Connect catalog (dashboard lifterRecs matching engine not built yet) */}
+        {/* Recommended lifters — same Connect matching endpoint /connect-lifter uses, relevance-sorted */}
         <section className="mb-10">
           <SectionHeader
             title="Recommended Lifters"
