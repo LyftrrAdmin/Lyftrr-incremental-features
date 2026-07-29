@@ -290,7 +290,7 @@ export default function RisePage() {
           {metrics.map((metric) => (
             <div
               key={metric.label}
-              className="dash-mission-gradient-bg flex h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted px-5 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
+              className="dash-mission-gradient-bg flex min-h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted px-5 py-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
             >
               <div className="flex h-[50.65px] items-center gap-[10px]">
                 <span className="flex h-[50.65px] w-[50.65px] shrink-0 items-center justify-center rounded-full bg-dash-refer-icon-bg">
@@ -300,7 +300,7 @@ export default function RisePage() {
                   {metric.label}
                 </p>
               </div>
-              <p className="flex min-h-10 items-center font-outfit text-[28px] font-medium leading-none tracking-normal text-auth-text line-clamp-2">
+              <p className="min-h-10 font-outfit text-[28px] font-medium leading-tight tracking-normal text-auth-text">
                 {metric.value}
               </p>
             </div>
@@ -320,11 +320,11 @@ export default function RisePage() {
                     backgroundClip: 'padding-box, border-box',
                   }}
                 >
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="flex h-[33px] items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
                       Continue Stage {activeStage.number}
                     </h2>
-                    <p className="-mt-1.5 flex h-5 max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                    <p className="-mt-1.5 flex h-5 max-w-full items-center truncate font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
                       {activeStage.name}
                     </p>
                   </div>
@@ -475,10 +475,10 @@ export default function RisePage() {
 
             {/* Pulse — static Figma UI (no API yet) */}
             <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="mt-2 flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-5 tracking-normal text-auth-text">
+              <h2 className="mt-2 flex min-h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-tight tracking-normal text-auth-text">
                 Monthly Pulse Checkin Due
               </h2>
-              <p className="flex h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+              <p className="flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
                 3 quick questions! Keep your roadmap honest &amp; personalised
               </p>
               <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
@@ -490,11 +490,11 @@ export default function RisePage() {
                     className="h-[39.89px] w-[130.31px] shrink-0 object-contain"
                     aria-hidden
                   />
-                  <p className="brand-gradient-text flex h-[39px] w-[378px] max-w-full items-center whitespace-nowrap font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
+                  <p className="brand-gradient-text flex min-h-[26px] min-w-0 flex-1 items-center font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
                     50+ risers did their pulse checkin today!
                   </p>
                 </div>
-                <p className="mt-2 flex h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+                <p className="mt-2 flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
                   It only takes 2 minutes of your day!
                 </p>
               </div>
@@ -543,30 +543,32 @@ export default function RisePage() {
                         aria-hidden
                       />
                     )}
-                    <div className="flex items-start gap-4 rounded-[20px] px-4 py-4">
-                      <span className="-mt-[5px] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11.54px] bg-dash-icon-bg">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={mission.icon}
-                          alt=""
-                          style={{ width: mission.iconSize, height: mission.iconSize }}
-                          aria-hidden
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="flex h-[29px] max-w-full items-center font-outfit text-[20px] font-semibold leading-5 tracking-normal text-dash-text-heading">
-                          {mission.title}
-                        </p>
-                        <p className="flex h-[29px] w-[244px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
-                          {mission.subtitle}
-                        </p>
-                        {mission.meta ? (
-                          <p className="flex h-[29px] w-[244px] max-w-full items-center">
-                            <span className="brand-gradient-text font-outfit text-[16px] font-medium leading-5 tracking-normal">
-                              {mission.meta}
-                            </span>
+                    <div className="flex flex-col gap-3 rounded-[20px] px-4 py-4 sm:flex-row sm:items-start sm:gap-4">
+                      <div className="flex min-w-0 flex-1 items-start gap-4">
+                        <span className="-mt-[5px] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11.54px] bg-dash-icon-bg">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={mission.icon}
+                            alt=""
+                            style={{ width: mission.iconSize, height: mission.iconSize }}
+                            aria-hidden
+                          />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="min-h-[29px] font-outfit text-[20px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+                            {mission.title}
                           </p>
-                        ) : null}
+                          <p className="min-h-[24px] max-w-full font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
+                            {mission.subtitle}
+                          </p>
+                          {mission.meta ? (
+                            <p className="min-h-[24px] max-w-full">
+                              <span className="brand-gradient-text font-outfit text-[16px] font-medium leading-5 tracking-normal">
+                                {mission.meta}
+                              </span>
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
                       <Link
                         href={
@@ -574,7 +576,7 @@ export default function RisePage() {
                             ? `/stage-details?stageId=${encodeURIComponent(activeStage.id)}`
                             : '/stage-details'
                         }
-                        className="flex h-[34px] w-[117px] shrink-0 items-center justify-center self-end rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90"
+                        className="flex h-[34px] w-[117px] shrink-0 items-center justify-center self-start rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90 sm:self-end"
                       >
                         View Details
                       </Link>
@@ -585,7 +587,7 @@ export default function RisePage() {
             </section>
 
             <section className="min-h-[196px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-decision-panel-bg px-[36px] py-[34px]">
-              <div className="h-[68px] w-[463px] max-w-full">
+              <div className="min-h-[68px] w-[463px] max-w-full">
                 <h2 className="font-outfit text-[20px] font-semibold text-auth-text">Need Guidance?</h2>
                 <p className="mt-2 font-outfit text-[14px] leading-relaxed text-dash-text-role">
                   Connect with an expert lifter who&apos;s been where you are.
@@ -614,7 +616,7 @@ export default function RisePage() {
             </section>
 
             <section className="min-h-[520px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[36px] pb-[36px] pt-[43px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-5 w-[417px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-dash-text-heading">
+              <h2 className="flex min-h-5 w-[417px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-dash-text-heading">
                 Career Outlook &amp; Earning Value Unlocked
               </h2>
               <ol className="relative mt-[43px] min-h-[355px] w-full max-w-[587.5px]">

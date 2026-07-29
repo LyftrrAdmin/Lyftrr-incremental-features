@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { EXPERIENCE_BAND_YEARS, type ExperienceBand } from '@lyftrr/types';
 import { getDb } from '../db';
 import {
@@ -133,17 +133,38 @@ export async function postGenerate(userId: string, correlationId?: string) {
   }
 
   if (existing?.status === 'ready' && existing.generation_id) {
-    const [readyPath] = await db
-      .select({ id: trajectoryPathOptions.id })
+    const readyPaths = await db
+      .select()
       .from(trajectoryPathOptions)
       .where(
         and(
           eq(trajectoryPathOptions.user_id, userId),
           eq(trajectoryPathOptions.generation_id, existing.generation_id),
         ),
-      )
-      .limit(1);
-    if (readyPath) {
+      );
+    if (readyPaths.length > 0) {
+      // A client that calls /generate and then unconditionally waits for the SSE
+      // paths_ready event (rather than first checking this response's status field)
+      // would otherwise hang forever here — this branch used to return without ever
+      // publishing anything. Emit the same event the worker publishes on real
+      // completion so any such listener still resolves.
+      const [originalJob] = await db
+        .select({ public_job_id: trajectoryGenerationJobs.public_job_id })
+        .from(trajectoryGenerationJobs)
+        .where(
+          and(
+            eq(trajectoryGenerationJobs.generation_id, existing.generation_id),
+            eq(trajectoryGenerationJobs.user_id, userId),
+          ),
+        )
+        .orderBy(desc(trajectoryGenerationJobs.created_at))
+        .limit(1);
+      await publishTrajectoryGen(userId, {
+        type: 'paths_ready',
+        jobId: originalJob?.public_job_id ?? formatJobId(),
+        generationId: formatGenerationId(existing.generation_id),
+        paths: readyPaths.map((r) => mapTrajectoryPathOptionRow(r)),
+      });
       return {
         alreadyReady: true as const,
         generationId: formatGenerationId(existing.generation_id),

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useUser } from '@/lib/clerk-react';
 
 const ACCOUNT_SETTINGS_NAV = [
   { label: 'Profile', href: '/settings-profile' },
@@ -12,6 +13,11 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
 ] as const;
+
+/** This sidebar is reachable by both roles at the same URL — "My Sessions" is the
+ * one link that actually differs per role (Riser vs Lifter sessions are separate
+ * routes), so it can't be a plain static href like the rest of the list. */
+const LIFTER_SESSIONS_HREF = '/dashboardlifter/sessions-upcoming';
 
 function isActive(pathname: string, href: string) {
   if (href === '/refer-and-earn') {
@@ -57,6 +63,8 @@ const NAV_ITEM_INACTIVE_TEXT_CLASS =
 
 export function AccountSettingsSidebar({ className }: { className?: string }) {
   const pathname = usePathname();
+  const { user } = useUser();
+  const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
 
   return (
     <aside
@@ -64,19 +72,21 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
       aria-label="Account settings"
     >
       <nav className="flex flex-col gap-[10px] px-[19px] py-6">
-        {ACCOUNT_SETTINGS_NAV.map((item) => {
-          const active = isActive(pathname, item.href);
+        {ACCOUNT_SETTINGS_NAV.map((navItem) => {
+          const href =
+            navItem.label === 'My Sessions' && isLifterOnly ? LIFTER_SESSIONS_HREF : navItem.href;
+          const active = isActive(pathname, href);
           if (active) {
             return (
-              <Link key={item.label} href={item.href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
-                <span className={NAV_ITEM_ACTIVE_TEXT_CLASS}>{item.label}</span>
+              <Link key={navItem.label} href={href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
+                <span className={NAV_ITEM_ACTIVE_TEXT_CLASS}>{navItem.label}</span>
               </Link>
             );
           }
 
           return (
-            <Link key={item.label} href={item.href} className={NAV_ITEM_INACTIVE_CLASS}>
-              <span className={NAV_ITEM_INACTIVE_TEXT_CLASS}>{item.label}</span>
+            <Link key={navItem.label} href={href} className={NAV_ITEM_INACTIVE_CLASS}>
+              <span className={NAV_ITEM_INACTIVE_TEXT_CLASS}>{navItem.label}</span>
             </Link>
           );
         })}

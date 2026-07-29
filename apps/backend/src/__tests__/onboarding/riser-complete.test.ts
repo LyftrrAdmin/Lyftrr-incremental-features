@@ -14,14 +14,11 @@ vi.mock('../../services/skills-validation.service', async (importOriginal) => {
   };
 });
 
-// completeRiserOnboarding calls these two directly (not via the injected `db`
-// mock above) — they use the real getDb() internally, so they're mocked here
+// completeRiserOnboarding calls this directly (not via the injected `db`
+// mock above) — it uses the real getDb() internally, so it's mocked here
 // rather than left to hit a real connection with this file's fake user ids.
 vi.mock('../../services/role-resolution.service', () => ({
   resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
-}));
-vi.mock('../../services/user-skills.service', () => ({
-  seedUserSkillsFromProfileKeys: vi.fn().mockResolvedValue(undefined),
 }));
 
 const riserData: RiserStepData = {

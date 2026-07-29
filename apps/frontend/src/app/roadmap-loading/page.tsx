@@ -6,6 +6,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 
 const DESCRIBE_OPTIONS = [
   "I haven't designed systems beyond single components",
@@ -53,7 +54,7 @@ export default function RoadmapLoadingPage() {
       ctrl.abort();
       pollCtrl.abort();
       if (outcome === 'complete') {
-        router.push('/trajectory/summary');
+        router.push(RISER_HOME_URL);
       } else {
         setFailed(true);
       }
