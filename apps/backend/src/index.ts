@@ -62,6 +62,12 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express();
 
+// Behind Caddy today and the GCP load balancer in prod — without this, req.ip is
+// the proxy's address and rate limiting collapses onto a single key.
+if (config.TRUST_PROXY) {
+  app.set('trust proxy', 1);
+}
+
 const ALLOWED_ORIGINS = config.FRONTEND_URL.split(',').map((o) => o.trim());
 
 app.use(
@@ -156,11 +162,17 @@ app.use(
 let server: ReturnType<typeof app.listen>;
 
 async function bootstrap() {
-  await migrate(getDb(), {
-    migrationsFolder: path.join(__dirname, 'db/migrations'),
-  });
-  await ensureAuditTrigger(config.DATABASE_URL);
-  console.log('[lyftrr-api] migrations up to date');
+  if (config.RUN_MIGRATIONS_ON_BOOT) {
+    await migrate(getDb(), {
+      migrationsFolder: path.join(__dirname, 'db/migrations'),
+    });
+    await ensureAuditTrigger(config.DATABASE_URL);
+    console.log('[lyftrr-api] migrations up to date');
+  } else {
+    // Prod: migrations run as a dedicated job (dist/migrate.js) before deploy —
+    // concurrent boot-time migrator runs race under Cloud Run autoscaling.
+    console.log('[lyftrr-api] RUN_MIGRATIONS_ON_BOOT=false — skipping migrations');
+  }
 
   if (process.env['SKILLS_CATALOG_WARM_ON_BOOT'] !== 'false') {
     try {
@@ -180,26 +192,33 @@ async function bootstrap() {
     }
   }
 
-  schedulePlanSelectionsCleanup(getDb());
-
-  try {
-    startTrajectoryWorker();
-    console.log('[lyftrr-api] trajectory worker started');
-  } catch (err) {
-    console.warn(
-      '[lyftrr-api] trajectory worker failed to start (Redis may not be running)',
-      err,
-    );
+  if (config.SCHEDULE_CLEANUP_ON_BOOT) {
+    schedulePlanSelectionsCleanup(getDb());
   }
 
-  try {
-    startEscrowReleaseWorker();
-    console.log('[lyftrr-api] escrow release worker started');
-  } catch (err) {
-    console.warn(
-      '[lyftrr-api] escrow release worker failed to start (Redis may not be running)',
-      err,
-    );
+  if (config.WORKERS_ENABLED) {
+    try {
+      startTrajectoryWorker();
+      console.log('[lyftrr-api] trajectory worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] trajectory worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+
+    try {
+      startEscrowReleaseWorker();
+      console.log('[lyftrr-api] escrow release worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] escrow release worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+  } else {
+    // Prod: workers run in the dedicated lyftrr-worker service (dist/worker-main.js).
+    console.log('[lyftrr-api] WORKERS_ENABLED=false — workers run externally');
   }
 
   try {
