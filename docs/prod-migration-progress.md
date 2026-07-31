@@ -23,23 +23,27 @@
 
 ## Phase B — Needs approval / external lead time
 
+> **2026-07-30: B1 APPROVED.** Vendor paid upgrades (B2–B8) are **deferred by decision** — prod launches
+> on existing test/free-tier keys first (payments stay test-mode; no real transactions until vendors go live).
+> B2–B8 become a post-launch wave; RazorpayX (B2) should still be the first application filed when that wave starts.
+
 | # | Item | Tracker ref | Status |
 |---|------|-------------|--------|
-| B1 | Manager approval of architecture + budget (₹19,500–26,500/mo GCP) | — | ⏳ pending |
-| B2 | RazorpayX live activation (longest lead — start day 1 after nod) | MIG-19 | ⏳ |
-| B3 | Razorpay live KYC + live keys + plans re-created | MIG-08 | ⏳ |
-| B4 | Clerk production instance (email OTP ON, JWT template, domains) | SN-03, MIG-16 | ⏳ |
-| B5 | OAuth apps: Google, Apple, LinkedIn (+ Marketing API approval) | SN-04, MIG-12 | ⏳ |
-| B6 | Postmark production server + SPF/DKIM verify | MIG-07 | ⏳ |
-| B7 | 100ms production app/template | — | ⏳ |
-| B8 | Cloudflare Pro upgrade | MIG-06 | ⏳ |
+| B1 | Manager approval of architecture + budget (₹19,500–26,500/mo GCP) | — | ✅ 2026-07-30 |
+| B2 | RazorpayX live activation (longest lead — file first when vendor wave starts) | MIG-19 | ⏸ deferred |
+| B3 | Razorpay live KYC + live keys + plans re-created | MIG-08 | ⏸ deferred |
+| B4 | Clerk production instance (email OTP ON, JWT template, domains) | SN-03, MIG-16 | ⏸ deferred |
+| B5 | OAuth apps: Google, Apple, LinkedIn (+ Marketing API approval) | SN-04, MIG-12 | ⏸ deferred |
+| B6 | Postmark production server + SPF/DKIM verify | MIG-07 | ⏸ deferred |
+| B7 | 100ms production app/template | — | ⏸ deferred |
+| B8 | Cloudflare Pro upgrade (free plan keeps working meanwhile) | MIG-06 | ⏸ deferred |
 
 ## Phase C — Post-approval execution (order matters)
 
 | # | Item | Depends on | Status |
 |---|------|-----------|--------|
-| C1 | `terraform apply` (VPC, Cloud SQL, Redis, registry, SAs, WIF, secrets containers) | B1 | ⬜ |
-| C2 | Populate secret values in Secret Manager | C1 + B2–B7 keys | ⬜ |
+| C1 | `terraform apply` (VPC, Cloud SQL, Redis, registry, SAs, WIF, secrets containers) | B1 ✅ | ⬜ next |
+| C2 | Populate secret values in Secret Manager (test/free-tier keys for now; swap to live keys when B2–B8 land) | C1 | ⬜ |
 | C3 | Merge `plan_for_prod` → `develop`; observe on Hostinger ≥2 days | A1–A9 | ⬜ |
 | C4 | First `develop` → `main` merge → prod pipeline builds + deploys | C1, C3 | ⬜ |
 | C5 | Migration jobs run against empty prod DB + seeds (clean start per DAT-04) | C4 | ⬜ |
@@ -58,3 +62,4 @@
 | 2026-07-27 | All costs quoted in INR (≈₹88/USD); two-branch CI/CD confirmed (develop→Hostinger, main→GCP) |
 | 2026-07-28 | Clean prod DB start (DAT-04) — seeds only, no dump/restore |
 | 2026-07-28 | Pre-approval skeleton work started on `plan_for_prod` |
+| 2026-07-30 | **Architecture + budget APPROVED.** Phase C unlocked. Vendor paid tiers deferred: prod goes up on test/free-tier keys first (no real payments until Razorpay/RazorpayX go live); vendor wave becomes post-launch |
