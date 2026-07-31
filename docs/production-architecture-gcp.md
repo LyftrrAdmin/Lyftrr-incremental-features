@@ -1,6 +1,6 @@
 # Lyftrr Production Architecture on GCP
 
-> **Status:** Draft — pending management approval
+> **Status:** **APPROVED 2026-07-30** (v1.2) — vendor paid tiers deferred to post-launch: prod goes live on free/test-tier vendor keys, payments in Razorpay test mode until the vendor wave (Jira epic 7) completes
 > **GCP project:** `lyftrr-492808` · **Region:** `asia-south1` (Mumbai) · **Compute:** Cloud Run
 > **Budget posture:** lean startup — est. **₹19,500–26,500/mo** excluding Vertex AI inference usage (all INR figures at ≈ ₹88/USD)
 > A manager-friendly PDF version of this document lives at [`docs/Lyftrr-Production-Architecture-GCP.pdf`](./Lyftrr-Production-Architecture-GCP.pdf).
@@ -159,9 +159,20 @@ Upgrading later to HA Postgres + a second Redis instance adds roughly ₹22,000�
 | Cloudflare Pro | ~₹1,750/mo | same | Custom WAF rules for production |
 | Langfuse Core | ~₹2,550/mo | usage-tiered | Enabled for prod AI tracing |
 
-Fixed third-party baseline ≈ ₹7,500–8,400/mo (Clerk Pro, Postmark, Cloudflare Pro, Langfuse Core) on top of GCP totals, plus usage-based video/payment/SMS fees.
+Fixed third-party baseline ≈ ₹7,500–8,400/mo (Clerk Pro, Postmark, Cloudflare Pro, Langfuse Core) on top of GCP totals, plus usage-based video/payment/SMS fees. **Deferred at go-live (approval decision 2026-07-30):** all vendors start on free/test tiers at ₹0/mo — payments stay in test mode until Razorpay/RazorpayX go live post-launch.
 
-**Budgeting one-liner:** GCP infra starts at ≈$250–300/mo at launch (~$220 fixed), growing to ≈$500/mo around 5K MAU — AI model usage is the main variable. Third-party adds usage-based costs on top, dominated by the ~2% payment-processing fee.
+### End-to-end monthly bill (everything combined)
+
+| Bucket | Go-live (vendors deferred, ~500 MAU) | After vendor wave (~500 MAU) | Growth (~5K MAU) |
+|---|---|---|---|
+| GCP fixed baseline (DB, Redis, workers, LB) | ₹18,500–23,000 | ₹18,500–23,000 | ₹18,500–23,000 |
+| GCP usage (extra compute, egress, Vertex AI) | ₹1,500–3,500 | ₹1,500–3,500 | ₹16,500–30,000 |
+| Third-party fixed (Clerk, Postmark, Cloudflare, Langfuse) | ₹0 (free/test) | ₹7,500–8,400 | ₹7,500–8,400+ |
+| Third-party usage (100ms video) | ₹0 (free tier) | ₹1,000–3,000 | ₹8,800–35,000 |
+| Payment processing | ₹0 (test mode) | ~2% of volume | ~2% of volume |
+| **All-in total / month** | **≈ ₹20,000–26,500** | **≈ ₹28,500–38,000** + 2% | **≈ ₹51,000–96,000** + 2% |
+
+**Budgeting one-liner:** at go-live the entire bill is GCP-only ≈ ₹20,000–26,500/mo (vendors on free tiers, payments test-mode); turning on live vendors adds ≈ ₹8,500–11,500/mo fixed + ~2% payment fee → ≈ ₹28,500–38,000/mo full production; ≈ ₹51,000–96,000/mo around 5K MAU, with AI usage and video minutes as the main variables (both track revenue). Guardrails: budget alerts at 80%/100%, max-instance caps everywhere.
 
 ## Risks & mitigations
 
