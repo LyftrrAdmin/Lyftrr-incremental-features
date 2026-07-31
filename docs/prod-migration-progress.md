@@ -2,6 +2,7 @@
 
 > Living document. Updated as work lands on `plan_for_prod`.
 > Plan: [production-architecture-gcp.md](./production-architecture-gcp.md) · As-built: [current-architecture-asbuilt.md](./current-architecture-asbuilt.md) · Task IDs reference the Go-Live Tracker.
+> Jira breakdown (2026-07-31): `Lyftrr-Prod-GoLive-Jira-Tasks.csv` — 7 epics / 38 tasks PRD-01..38; C-phase rows below map to PRD IDs (C1→PRD-07/08, C2→PRD-10, C3→PRD-01/02/12, C4→PRD-14, C5→PRD-15, C6→PRD-18, C7→PRD-19..22, C8→PRD-23, C9→PRD-24, C10→PRD-26).
 
 ## Status legend
 ✅ done · 🔨 in progress · ⬜ not started · ⏳ blocked on external
