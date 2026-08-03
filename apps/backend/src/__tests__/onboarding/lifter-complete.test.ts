@@ -2,6 +2,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { completeLifterOnboarding } from '../../services/onboarding.service';
 import type { LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
 
+// completeLifterOnboarding calls this directly (not via the injected `db`
+// mock below) — it uses the real getDb() internally, so it's mocked here
+// rather than left to hit a real connection with this file's fake user ids.
+vi.mock('../../services/role-resolution.service', () => ({
+  resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
+}));
+
 const offering: ServiceOfferingInput = {
   title: 'Resume Review',
   category: 'resume_review',

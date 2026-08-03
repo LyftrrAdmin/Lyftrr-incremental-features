@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useAuth, useClerk, useUser } from '@/lib/clerk-react';
 import { navConfig, type NavItem, type NavRole } from '@/nav.config';
 import { config } from '@/config';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import { fetchMyPlanStatus } from '@/lib/razorpay-checkout';
 
 const PLAN_LABELS: Record<string, string> = {
@@ -132,7 +133,7 @@ function visibleFor(item: NavItem, role: NavRole): boolean {
 
 function isActive(pathname: string, href: string) {
   if (href === '/dashboard') return pathname === '/dashboard';
-  if (href === '/dashboardrise') return pathname.startsWith('/dashboardrise') || pathname.startsWith('/roi');
+  if (href === RISE_HOME_URL) return pathname.startsWith(RISE_HOME_URL) || pathname.startsWith('/roi');
   if (href === '/connect') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
   return pathname.startsWith(href);
 }

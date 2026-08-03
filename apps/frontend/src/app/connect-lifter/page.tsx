@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
+import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 
 const PAGE_SIZE = 9;
@@ -39,7 +42,7 @@ function toLifterData(l: ApiLifterCard): LifterData {
     id: l.lifter_id,
     name: l.name,
     role: l.title,
-    // match omitted — match_score is null until the matching engine ships; badge hides itself
+    match: l.match_score ?? undefined,
     bio: l.bio ?? '',
     skills: l.expertise_tags.slice(0, 3),
     rating: l.rating,
@@ -171,17 +174,32 @@ function pageWindow(current: number, totalPages: number): (number | 'gap')[] {
   return out;
 }
 
-export default function ConnectLifterPage() {
+function ConnectLifterContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end Riser shell.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
+
+  // `category` arrives via URL (e.g. a declined session's "Explore other
+  // lifters" link) rather than a filter control on this page, so it's seeded
+  // once from the query string and stays active independent of the Apply
+  // Filters button below — not folded into `applied`.
+  const searchParams = useSearchParams();
+  const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
+
   const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  // Neither checked by default -> the backend's own default, sort=relevance (match
+  // score against the Riser's needed skills, not just rating). Checking "High to Low"
+  // sends sort=rating, a real server-side sort/paginate, not a client-side reorder.
   const [sortLowToHigh, setSortLowToHigh] = useState(false);
-  const [sortHighToLow, setSortHighToLow] = useState(true);
+  const [sortHighToLow, setSortHighToLow] = useState(false);
 
   // Draft filter state — committed to `applied` by the Apply Filters button.
   const [priceMin, setPriceMin] = useState(PRICE_SLIDER_MIN);
@@ -217,8 +235,10 @@ export default function ConnectLifterPage() {
             q: debouncedQuery || undefined,
             experience: applied.experience,
             industry: applied.industry,
+            category,
             price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
             price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
+            sort: sortHighToLow ? 'rating_desc' : sortLowToHigh ? 'rating_asc' : 'relevance',
           },
           ac.signal,
         );
@@ -237,7 +257,7 @@ export default function ConnectLifterPage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, currentPage]);
+  }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, category, currentPage, sortHighToLow, sortLowToHigh]);
 
   const applyFilters = () => {
     setApplied({
@@ -249,25 +269,21 @@ export default function ConnectLifterPage() {
     setCurrentPage(1);
   };
 
-  // The API has no sort param (it returns rating-sorted, highest first); these checkboxes
-  // re-order the current page client-side.
-  const sortedLifters = useMemo(() => {
-    const sorted = [...lifters];
-    if (sortHighToLow) sorted.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-    else if (sortLowToHigh) sorted.sort((a, b) => (a.rating ?? 0) - (b.rating ?? 0));
-    return sorted;
-  }, [lifters, sortHighToLow, sortLowToHigh]);
-
+  // Both directions are real server-side sorts now (sort=rating_desc/rating_asc,
+  // DRIFT-026) — default/unchecked is sort=relevance. No client-side reorder needed
+  // for either checkbox anymore; `lifters` is already in the requested order.
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const handleSortLowToHigh = (checked: boolean) => {
     setSortLowToHigh(checked);
     if (checked) setSortHighToLow(false);
+    setCurrentPage(1);
   };
 
   const handleSortHighToLow = (checked: boolean) => {
     setSortHighToLow(checked);
     if (checked) setSortLowToHigh(false);
+    setCurrentPage(1);
   };
 
   return (
@@ -420,13 +436,17 @@ export default function ConnectLifterPage() {
                   <div className="flex justify-center py-24">
                     <p className="font-outfit text-sm text-dash-text-quiet">Sign in to browse lifters.</p>
                   </div>
-                ) : isLifter || error ? (
+                ) : isLifter ? (
+                  // Redirect is already in flight (see the effect above) — this only
+                  // ever renders for the brief moment before it completes.
                   <div className="flex justify-center py-24">
-                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
-                      {isLifter ? 'Connect is for Risers. Your Lifter home is coming soon.' : error}
-                    </p>
+                    <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
                   </div>
-                ) : sortedLifters.length === 0 ? (
+                ) : error ? (
+                  <div className="flex justify-center py-24">
+                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{error}</p>
+                  </div>
+                ) : lifters.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-24">
                     <p className="font-outfit text-lg font-medium text-auth-text">No lifters found</p>
                     <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
@@ -436,7 +456,7 @@ export default function ConnectLifterPage() {
                 ) : (
                   <>
                     <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-                      {sortedLifters.map((lifter) => (
+                      {lifters.map((lifter) => (
                         <LifterCard
                           key={lifter.id}
                           lifter={lifter}
@@ -503,5 +523,13 @@ export default function ConnectLifterPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function ConnectLifterPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-dash-header-bg" />}>
+      <ConnectLifterContent />
+    </Suspense>
   );
 }

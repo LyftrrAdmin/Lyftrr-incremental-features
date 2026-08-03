@@ -55,6 +55,7 @@ connectRouter.get('/lifters', async (req, res) => {
     filters: {
       industry:   parsed.data.industry,
       experience: parsed.data.experience,
+      category:   parsed.data.category,
       price_min:  parsed.data.price_min,
       price_max:  parsed.data.price_max,
       q:          parsed.data.q,

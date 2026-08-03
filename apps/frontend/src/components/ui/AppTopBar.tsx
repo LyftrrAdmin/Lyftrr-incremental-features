@@ -7,10 +7,11 @@ import { useUser } from "@/lib/clerk-react";
 // eslint-disable-next-line no-restricted-imports
 import { useClerk } from "@clerk/nextjs";
 import { Avatar } from "./Avatar";
+import { RISE_HOME_URL } from "@/lib/auth-redirect";
 
 // Sessions returns in P3 when the /sessions route ships.
 const NAV_ITEMS = [
-  { label: "Rise",     href: "/dashboardrise",     match: ["/dashboardrise", "/trajectory"] },
+  { label: "Rise",     href: RISE_HOME_URL,     match: [RISE_HOME_URL, "/trajectory"] },
   { label: "Connect",  href: "/connect",           match: ["/connect"] },
   { label: "Profile",  href: "/dashboardprofile",  match: ["/dashboardprofile"] },
 ];

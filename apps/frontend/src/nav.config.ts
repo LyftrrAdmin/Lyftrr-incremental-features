@@ -1,3 +1,5 @@
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
+
 export type NavRole = 'riser' | 'lifter' | 'both';
 
 export interface NavBadge {
@@ -40,7 +42,7 @@ export function validateNavConfig(config: NavConfig): void {
 export const navConfig: NavConfig = {
   sidebar: [
     { id: 'home',    icon: 'Home',    label: 'Home',    href: '/dashboard',        roles: VALID_ROLES },
-    { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: '/dashboardrise',    roles: ['riser', 'both'] },
+    { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: RISE_HOME_URL,    roles: ['riser', 'both'] },
     { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/dashboardlifter',  roles: ['lifter', 'both'] },
     { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect',          roles: VALID_ROLES },
     { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },
@@ -48,7 +50,7 @@ export const navConfig: NavConfig = {
   ],
   bottomNav: [
     { id: 'home-m',    icon: 'Home',     label: 'Home',    href: '/dashboard',        roles: VALID_ROLES },
-    { id: 'rise-m',    icon: 'TrendingUp',label:'Rise',    href: '/dashboardrise',    roles: ['riser', 'both'] },
+    { id: 'rise-m',    icon: 'TrendingUp',label:'Rise',    href: RISE_HOME_URL,    roles: ['riser', 'both'] },
     { id: 'legacy-m',  icon: 'Heart',    label: 'Legacy',  href: '/dashboardlifter',  roles: ['lifter', 'both'] },
     { id: 'connect-m', icon: 'Users',    label: 'Connect', href: '/connect',          roles: VALID_ROLES },
     { id: 'profile-m', icon: 'User',     label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },

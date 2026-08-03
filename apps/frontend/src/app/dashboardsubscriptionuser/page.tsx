@@ -7,6 +7,8 @@ import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
 import { fetchLifterProfile, fetchLifters } from '@/lib/connect';
+import { RISE_HOME_URL, LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -295,6 +297,11 @@ export default function DashboardSubscriptionUserPage() {
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
 
+  // A Lifter should never actually see this page — this only happens when a role-blind
+  // redirect (e.g. a post-2FA login) sends them here by mistake. Bounce them to their
+  // real home instead of leaving them on a dead-end Riser shell.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
@@ -315,9 +322,11 @@ export default function DashboardSubscriptionUserPage() {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
-    // The dashboard's own lifterRecs is a not-yet-built matching engine (backend always sends []),
-    // so the carousel is fed from the real Connect catalog instead. Fetched separately — a Connect
-    // failure must not blank the whole dashboard.
+    // Fetched separately from the dashboard payload — a Connect API failure must not blank
+    // the whole dashboard. Uses the same Connect matching endpoint (GET /api/connect/lifters,
+    // default relevance sort) as the /connect-lifter browse page: a real per-Riser skill and
+    // career-fit score when the Riser has stated skills, falling back to rating-only sort when
+    // they haven't (see getLifters() in connect-lifters.service.ts).
     void (async () => {
       try {
         const list = await fetchLifters({ limit: 4 }, ac.signal);
@@ -332,7 +341,7 @@ export default function DashboardSubscriptionUserPage() {
               id: l.lifter_id,
               name: l.name,
               role: l.title,
-              // match omitted — the matching engine isn't built; LifterCard hides the badge
+              match: l.match_score ?? undefined,
               bio: p?.bio ?? '',
               skills: l.expertise_tags.slice(0, 2),
               rating: l.rating,
@@ -398,16 +407,25 @@ export default function DashboardSubscriptionUserPage() {
     );
   }
 
-  if (isLifter || error) {
+  if (isLifter) {
+    // Redirect is already in flight (see the effect above) — this only ever renders
+    // for the brief moment before it completes.
     return (
       <div className="min-h-screen bg-dash-header-bg">
         <DashboardTopBar />
         <div className="flex h-[60vh] items-center justify-center px-6">
-          <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">
-            {isLifter
-              ? 'This dashboard is for Risers — your Lifter home is coming soon.'
-              : error}
-          </p>
+          <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-dash-header-bg">
+        <DashboardTopBar />
+        <div className="flex h-[60vh] items-center justify-center px-6">
+          <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{error}</p>
         </div>
       </div>
     );
@@ -462,7 +480,7 @@ export default function DashboardSubscriptionUserPage() {
             <div className="flex items-center justify-between gap-4">
               <span className="font-outfit text-sm text-dash-text-subtle">My Trajectory</span>
               {tp && (
-                <Link href="/dashboardrise" className="font-outfit text-sm font-medium text-white hover:underline">
+                <Link href={RISE_HOME_URL} className="font-outfit text-sm font-medium text-white hover:underline">
                   View All
                 </Link>
               )}
@@ -587,7 +605,7 @@ export default function DashboardSubscriptionUserPage() {
                             Stage {action.stageNumber} | {action.stageName}
                           </p>
                           <Link
-                            href="/dashboardrise"
+                            href={RISE_HOME_URL}
                             className="shrink-0 rounded-xl bg-auth-btn px-3 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
                           >
                             View Details
@@ -672,7 +690,7 @@ export default function DashboardSubscriptionUserPage() {
           </div>
         </section>
 
-        {/* Recommended lifters — real Connect catalog (dashboard lifterRecs matching engine not built yet) */}
+        {/* Recommended lifters — same Connect matching endpoint /connect-lifter uses, relevance-sorted */}
         <section className="mb-10">
           <SectionHeader
             title="Recommended Lifters"

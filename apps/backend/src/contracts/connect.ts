@@ -2,6 +2,20 @@ import { z } from 'zod';
 
 export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
 
+// Mirrors service_offerings.category (serviceOfferingCategoryEnum) — kept as a
+// plain string union here rather than importing the DB enum, matching how
+// EXPERIENCE_BANDS/industry are already handled in this contract.
+export const SERVICE_OFFERING_CATEGORIES = [
+  'resume_review',
+  'mock_interview',
+  'career_guidance',
+  'skill_coaching',
+  'networking',
+  'portfolio_review',
+  'salary_negotiation',
+  'other',
+] as const;
+
 /** Treat blank / whitespace-only query strings as "not provided" rather than a 400. */
 const blankToUndefined = (v: unknown) =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
@@ -14,6 +28,10 @@ export const liftersQuerySchema = z.object({
     z.string().trim().min(1).max(100).optional(),
   ),
   experience: z.enum(EXPERIENCE_BANDS).optional(),
+  // Narrows to Lifters with an active, approved offering in this category —
+  // used by the declined-session recovery link ("Explore other lifters" in
+  // the same category as the offering that got declined).
+  category: z.enum(SERVICE_OFFERING_CATEGORIES).optional(),
   price_min: z.coerce.number().int().min(0).optional(),
   price_max: z.coerce.number().int().min(0).optional(),
   // Free-text keyword search (FR-003). Tokenized on whitespace; each token must
@@ -24,6 +42,16 @@ export const liftersQuerySchema = z.object({
     blankToUndefined,
     z.string().trim().min(1).max(100).optional(),
   ),
+  // 'relevance' (default): ranked by match score against the Riser's needed skills,
+  // rating as tiebreaker. 'rating_desc'/'rating_asc': the Figma "Sort By Rating"
+  // filter's two directions — an explicit opt-in, never silently removed.
+  // 'rating' accepted as a legacy alias for 'rating_desc' (DRIFT-022's original
+  // shipped value, before ascending support existed) — normalized on the way out
+  // so downstream code only ever sees the 3 real values.
+  sort: z
+    .enum(['relevance', 'rating', 'rating_desc', 'rating_asc'])
+    .default('relevance')
+    .transform((v) => (v === 'rating' ? 'rating_desc' : v)),
 });
 
 export const lifterPriceSchema = z.object({
@@ -93,6 +121,11 @@ export const lifterProfileSchema = z.object({
   review_count: z.number().int().nonnegative(),
   bookable: z.boolean(),
   offerings: z.array(serviceOfferingSchema),
+  // TI-REPUTATION: composite reliability + feedback score, distinct from
+  // `rating` above (which is feedback-only). Null + 'insufficient_data' below
+  // the admin-configured minimum session count, never a fabricated number.
+  reputation_score: z.number().int().min(0).max(100).nullable(),
+  reputation_status: z.enum(['insufficient_data', 'scored']),
 });
 
 export type LifterProfile = z.infer<typeof lifterProfileSchema>;

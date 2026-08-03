@@ -6,7 +6,8 @@
     "dev": "ts-node-dev -r dotenv/config -r tsconfig-paths/register --respawn --transpile-only src/index.ts",
     "build": "tsc -p tsconfig.build.json && cp -r src/db/migrations dist/db/migrations",
     "start": "node dist/index.js",
-    "seed:skills": "ts-node -r dotenv/config -r tsconfig-paths/register src/db/scripts/seed-skills.ts"
+    "seed:skills": "ts-node -r dotenv/config -r tsconfig-paths/register src/db/scripts/seed-skills.ts",
+    "backfill:referral-codes": "ts-node -r dotenv/config -r tsconfig-paths/register src/db/scripts/backfill-referral-codes.ts"
   },
   "dependencies": {
     "@bull-board/api": "^7.0.0",

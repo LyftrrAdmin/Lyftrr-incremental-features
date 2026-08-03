@@ -7,6 +7,7 @@ import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from "../../config/pricing";
 import { AnimateIn } from "../ui/AnimateIn";
 import { createSubscription, openSubscriptionCheckout, validatePromoCode, waitForSubscriptionActivation } from "../../lib/razorpay-checkout";
+import { RISE_HOME_URL } from "../../lib/auth-redirect";
 
 // Maps pricing tier id + billing period to the DB plan slug
 function toPlanSlug(tierId: string, isAnnual: boolean): string {
@@ -118,7 +119,7 @@ function PricingSectionInner() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? "/dashboardrise?subscribed=true" : "/onboarding?subscribed=true"));
+          router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -196,7 +197,7 @@ function PricingSectionInner() {
           await waitForSubscriptionActivation(subscriptionId);
           setActivatingSubscriptionId(null);
           const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? "/dashboardrise?subscribed=true" : "/onboarding?subscribed=true"));
+          router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
         },
         onDismiss: () => {
           clearTimeout(timeoutId);

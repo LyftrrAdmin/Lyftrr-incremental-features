@@ -2,11 +2,15 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
-import { fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
+import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
+import { SessionFeedbackModal } from './SessionFeedbackModal';
+import { ReportIssueModal } from './ReportIssueModal';
+import { AgendaEditorModal } from './AgendaEditorModal';
+import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
@@ -228,15 +232,21 @@ function SessionCardShell({
   );
 }
 
-// ⚠️ The Cancel / Add Review buttons are still display-only — their endpoints exist
-// (POST /api/sessions/:id/cancel, /:id/feedback) but the interaction flows (confirm
-// dialog, review form) are the next wiring step. Join Session is wired below.
+// ⚠️ Add Review is still display-only — its endpoint exists (POST /api/sessions/:id/feedback)
+// but the review-form flow is a separate piece of work. Cancel is wired below via
+// SessionCancelModals; Join Session is wired below too.
 function UpcomingSessionCard({
   session,
   lifterProfile,
+  role,
+  onCancelClick,
+  onEditAgendaClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
+  onCancelClick: (session: SessionDetail) => void;
+  onEditAgendaClick: (session: SessionDetail) => void;
 }) {
   const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
   return (
@@ -244,14 +254,26 @@ function UpcomingSessionCard({
       <button
         type="button"
         aria-label="Cancel session"
+        onClick={() => onCancelClick(session)}
         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[rgba(193,23,11,0.1)] transition-opacity hover:opacity-90"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
+      {role === 'lifter' && (
+        <button
+          type="button"
+          aria-label="Edit session agenda"
+          onClick={() => onEditAgendaClick(session)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/solar-calendar-linear-icon.png" alt="" className="h-5 w-5 object-contain" aria-hidden />
+        </button>
+      )}
       {canJoin ? (
         <Link
-          href={`/live-sessions?session=${session.id}`}
+          href={`/video-pre-lobby?session=${session.id}`}
           className="group flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -287,20 +309,42 @@ function UpcomingSessionCard({
 function CompletedSessionCard({
   session,
   lifterProfile,
+  reviewed,
+  role,
+  onAddReview,
+  onRaiseDispute,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  reviewed: boolean;
+  role: SessionsViewerRole;
+  onAddReview: (session: SessionDetail) => void;
+  onRaiseDispute: (session: SessionDetail) => void;
 }) {
+  // Matches the backend's own gate (POST /:id/report-issue, 410 once resolved) —
+  // only the Riser can dispute, and only while the payment is still in escrow.
+  const canDispute = role === 'riser' && session.payment_status === 'in_escrow';
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       {session.status === 'COMPLETED' && (
         <button
           type="button"
-          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90"
+          onClick={() => onAddReview(session)}
+          disabled={reviewed}
+          className="brand-gradient-bg flex h-11 flex-1 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-60"
         >
           <span className="flex h-full w-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text">
-            Add Review
+            {reviewed ? 'Review Submitted' : 'Add Review'}
           </span>
+        </button>
+      )}
+      {canDispute && (
+        <button
+          type="button"
+          onClick={() => onRaiseDispute(session)}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Raise Dispute
         </button>
       )}
       <button
@@ -316,12 +360,30 @@ function CompletedSessionCard({
 function CancelledSessionCard({
   session,
   lifterProfile,
+  role,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
+  role: SessionsViewerRole;
 }) {
+  // Only the Riser gets a recovery prompt, and only when the Lifter was the
+  // one who cancelled — comparing cancelled_by to lifter_id (not a stored
+  // role) so this stays correct even for a 'both' user (see sessions.service.ts).
+  const showExploreOtherLifters = role === 'riser' && session.cancelled_by === session.lifter_id;
+  const exploreHref = session.offering_category
+    ? `/connect-lifter?category=${encodeURIComponent(session.offering_category)}`
+    : '/connect-lifter';
+
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
+      {showExploreOtherLifters && (
+        <Link
+          href={exploreHref}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-match-badge-bg font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          Explore other lifters
+        </Link>
+      )}
       <button
         type="button"
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
@@ -340,6 +402,7 @@ export function MySessionsPage({
   role: SessionsViewerRole;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { isLoaded, isSignedIn } = useAuth();
   const { TopBar, homeHref, tabRoutes, emptyCopy, showBrowseLiftersCta } = ROLE_CONFIG[role];
   const [activeTab, setActiveTab] = useState<SessionTab>(initialTab);
@@ -352,6 +415,26 @@ export function MySessionsPage({
   const [lifterProfiles, setLifterProfiles] = useState<Record<string, LifterProfile>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const [cancelFlowSession, setCancelFlowSession] = useState<SessionDetail | null>(null);
+  const [cancelBookingOpen, setCancelBookingOpen] = useState(false);
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
+  const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
+  const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
+  const [agendaFlowSession, setAgendaFlowSession] = useState<SessionDetail | null>(null);
+
+  // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
+  // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
+  // gap, see DRIFT-020), so this opens the reschedule modal for the first upcoming session
+  // once the list has loaded, rather than doing nothing.
+  useEffect(() => {
+    if (searchParams.get('overlay') !== 'reschedule') return;
+    if (sessions.length === 0) return;
+    setRescheduleOpen(true);
+  }, [searchParams, sessions]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -416,18 +499,69 @@ export function MySessionsPage({
     }
   };
 
+  const handleCancelClick = (session: SessionDetail) => {
+    setCancelFlowSession(session);
+  };
+
+  const closeCancelFlow = () => {
+    setCancelFlowSession(null);
+    setCancelBookingOpen(false);
+  };
+
+  const handleChooseCancel = () => {
+    setCancelBookingOpen(true);
+  };
+
+  const handleChooseReschedule = () => {
+    setCancelFlowSession(null);
+    setRescheduleOpen(true);
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelFlowSession) return;
+    setCancelSubmitting(true);
+    try {
+      await cancelSession(cancelFlowSession.id);
+      setSessions((prev) => prev.filter((s) => s.id !== cancelFlowSession.id));
+      closeCancelFlow();
+    } catch {
+      setError(true);
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
   const renderCard = (session: SessionDetail) => {
     const profile =
       session.other_party.role === 'lifter'
         ? (lifterProfiles[session.other_party.user_id] ?? null)
         : null;
     if (activeTab === 'Upcoming') {
-      return <UpcomingSessionCard key={session.id} session={session} lifterProfile={profile} />;
+      return (
+        <UpcomingSessionCard
+          key={session.id}
+          session={session}
+          lifterProfile={profile}
+          role={role}
+          onCancelClick={handleCancelClick}
+          onEditAgendaClick={setAgendaFlowSession}
+        />
+      );
     }
     if (activeTab === 'Completed') {
-      return <CompletedSessionCard key={session.id} session={session} lifterProfile={profile} />;
+      return (
+        <CompletedSessionCard
+          key={session.id}
+          session={session}
+          lifterProfile={profile}
+          reviewed={reviewedSessionIds.has(session.id)}
+          role={role}
+          onAddReview={setFeedbackFlowSession}
+          onRaiseDispute={setDisputeFlowSession}
+        />
+      );
     }
-    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} />;
+    return <CancelledSessionCard key={session.id} session={session} lifterProfile={profile} role={role} />;
   };
 
   return (
@@ -533,6 +667,51 @@ export function MySessionsPage({
           )}
         </div>
       </main>
+
+      <CancelSessionModal
+        session={cancelFlowSession}
+        scheduledLabel={cancelFlowSession ? formatSessionDate(cancelFlowSession.scheduled_at) : ''}
+        open={cancelFlowSession !== null && !cancelBookingOpen}
+        onClose={closeCancelFlow}
+        onChooseCancel={handleChooseCancel}
+        onChooseReschedule={handleChooseReschedule}
+      />
+      <CancelBookingConfirmationModal
+        open={cancelBookingOpen}
+        onClose={closeCancelFlow}
+        onConfirm={handleConfirmCancel}
+        submitting={cancelSubmitting}
+      />
+      <RescheduleDateTimeModal open={rescheduleOpen} onClose={() => setRescheduleOpen(false)} />
+      {feedbackFlowSession && (
+        <SessionFeedbackModal
+          open={feedbackFlowSession !== null}
+          onClose={() => setFeedbackFlowSession(null)}
+          sessionId={feedbackFlowSession.id}
+          role={role}
+          otherPartyName={feedbackFlowSession.other_party.name}
+          onSubmitted={() => {
+            setReviewedSessionIds((prev) => new Set(prev).add(feedbackFlowSession.id));
+          }}
+        />
+      )}
+      {disputeFlowSession && (
+        <ReportIssueModal
+          open={disputeFlowSession !== null}
+          onClose={() => setDisputeFlowSession(null)}
+          sessionId={disputeFlowSession.id}
+        />
+      )}
+      <AgendaEditorModal
+        session={agendaFlowSession}
+        open={agendaFlowSession !== null}
+        onClose={() => setAgendaFlowSession(null)}
+        onSaved={(agenda) => {
+          setSessions((prev) =>
+            prev.map((s) => (s.id === agendaFlowSession?.id ? { ...s, agenda } : s)),
+          );
+        }}
+      />
     </div>
   );
 }

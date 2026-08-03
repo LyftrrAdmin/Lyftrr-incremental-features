@@ -1,12 +1,14 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { EXPERIENCE_BAND_YEARS, type ExperienceBand } from '@lyftrr/types';
 import { getDb } from '../db';
 import {
   legacyTrajectories,
   profiles,
   careerTrajectories,
+  trajectoryActivities,
   trajectoryGenerationJobs,
   trajectoryMilestones,
+  trajectoryMilestoneSkillRatings,
   trajectoryPathOptions,
   trajectoryRefinementLog,
   trajectorySkills,
@@ -59,6 +61,13 @@ import type { z } from 'zod';
 type PathOpt = z.infer<typeof trajectoryPathOptionSchema>;
 type MilestoneStatus = z.infer<typeof milestoneStatusSchema>;
 type SkillStatus = z.infer<typeof skillStatusSchema>;
+
+export class GenerationInProgressError extends Error {
+  constructor() {
+    super('A trajectory generation is already in progress for this user');
+    this.name = 'GenerationInProgressError';
+  }
+}
 
 export async function loadProfileSnapshot(userId: string) {
   const db = getDb();
@@ -113,13 +122,60 @@ export async function loadProfileSnapshot(userId: string) {
 
 export async function postGenerate(userId: string, correlationId?: string) {
   const db = getDb();
-  const profile = await loadProfileSnapshot(userId);
   const [existing] = await db
     .select()
     .from(careerTrajectories)
     .where(eq(careerTrajectories.user_id, userId))
     .limit(1);
 
+  if (existing?.status === 'generating') {
+    throw new GenerationInProgressError();
+  }
+
+  if (existing?.status === 'ready' && existing.generation_id) {
+    const readyPaths = await db
+      .select()
+      .from(trajectoryPathOptions)
+      .where(
+        and(
+          eq(trajectoryPathOptions.user_id, userId),
+          eq(trajectoryPathOptions.generation_id, existing.generation_id),
+        ),
+      );
+    if (readyPaths.length > 0) {
+      // A client that calls /generate and then unconditionally waits for the SSE
+      // paths_ready event (rather than first checking this response's status field)
+      // would otherwise hang forever here — this branch used to return without ever
+      // publishing anything. Emit the same event the worker publishes on real
+      // completion so any such listener still resolves.
+      const [originalJob] = await db
+        .select({ public_job_id: trajectoryGenerationJobs.public_job_id })
+        .from(trajectoryGenerationJobs)
+        .where(
+          and(
+            eq(trajectoryGenerationJobs.generation_id, existing.generation_id),
+            eq(trajectoryGenerationJobs.user_id, userId),
+          ),
+        )
+        .orderBy(desc(trajectoryGenerationJobs.created_at))
+        .limit(1);
+      await publishTrajectoryGen(userId, {
+        type: 'paths_ready',
+        jobId: originalJob?.public_job_id ?? formatJobId(),
+        generationId: formatGenerationId(existing.generation_id),
+        paths: readyPaths.map((r) => mapTrajectoryPathOptionRow(r)),
+      });
+      return {
+        alreadyReady: true as const,
+        generationId: formatGenerationId(existing.generation_id),
+        trajectoryId: existing.id,
+      };
+    }
+    // status says 'ready' but the path rows are gone (e.g. manual cleanup) —
+    // fall through and regenerate for real.
+  }
+
+  const profile = await loadProfileSnapshot(userId);
   let trajId: string;
   const genUuid = newGenerationUuid();
   if (!existing) {
@@ -178,6 +234,7 @@ export async function postGenerate(userId: string, correlationId?: string) {
   );
 
   return {
+    alreadyReady: false as const,
     publicJobId,
     genUuid,
     estimatedSeconds: 35,
@@ -474,9 +531,37 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       careerValueInr: number;
       status: string;
       completionPercent: number;
+      activities: {
+        id: string;
+        action: string;
+        skillKey: string;
+        status: string;
+        activityOrder: number;
+      }[];
     }[];
     _stagePct: number;
   };
+
+  const activityRows = await db
+    .select()
+    .from(trajectoryActivities)
+    .where(eq(trajectoryActivities.trajectory_id, rt.id))
+    .orderBy(asc(trajectoryActivities.activity_order));
+  const activitiesByMilestoneId = new Map<
+    string,
+    StageDto['milestones'][number]['activities']
+  >();
+  for (const a of activityRows) {
+    const list = activitiesByMilestoneId.get(a.milestone_id) ?? [];
+    list.push({
+      id: a.id,
+      action: a.action,
+      skillKey: a.skill_key,
+      status: a.status,
+      activityOrder: a.activity_order,
+    });
+    activitiesByMilestoneId.set(a.milestone_id, list);
+  }
 
   const stageDtos: StageDto[] = [];
   const allMilestones: (typeof trajectoryMilestones.$inferSelect)[] = [];
@@ -516,6 +601,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         careerValueInr: m.career_value_inr,
         status: m.status,
         completionPercent: m.completion_percent,
+        activities: activitiesByMilestoneId.get(m.id) ?? [],
       })),
       _stagePct: scp,
     });
@@ -802,6 +888,7 @@ export async function refineTrajectory(
   body: {
     freeTextRequest?: string;
     timelineMonths?: number;
+    weeklyHours?: number;
     stageOrder?: string[];
     skillPriorities?: { skill: string; priority: string }[];
     resetToOriginal?: boolean;
@@ -897,6 +984,7 @@ export async function refineTrajectory(
       refinementRequest: {
         freeTextRequest: body.freeTextRequest,
         timelineMonths: body.timelineMonths,
+        weeklyHours: body.weeklyHours,
         stageOrder: body.stageOrder,
         skillPriorities: body.skillPriorities as
           | Array<{ skill: string; priority: 'priority' | 'normal' }>
@@ -934,6 +1022,11 @@ export async function patchMilestone(
   ctx: TrajectoryAuthContext,
   externalMilestoneId: string,
   status: MilestoneStatus,
+  evidence?: {
+    evidenceLink?: string;
+    evidenceNote?: string;
+    skillRatings?: { skillName: string; rating: number }[];
+  },
 ) {
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
@@ -968,8 +1061,27 @@ export async function patchMilestone(
     : milestoneRow.completion_percent;
   await db
     .update(trajectoryMilestones)
-    .set({ status, updated_at: new Date(), completion_percent: newPct })
+    .set({
+      status,
+      updated_at: new Date(),
+      completion_percent: newPct,
+      ...(evidence?.evidenceLink !== undefined ? { evidence_link: evidence.evidenceLink } : {}),
+      ...(evidence?.evidenceNote !== undefined ? { evidence_note: evidence.evidenceNote } : {}),
+    })
     .where(eq(trajectoryMilestones.id, msId));
+
+  if (evidence?.skillRatings?.length) {
+    await db
+      .delete(trajectoryMilestoneSkillRatings)
+      .where(eq(trajectoryMilestoneSkillRatings.milestone_id, msId));
+    await db.insert(trajectoryMilestoneSkillRatings).values(
+      evidence.skillRatings.map((r) => ({
+        milestone_id: msId,
+        skill_name: r.skillName,
+        rating: r.rating,
+      })),
+    );
+  }
 
   // Close readiness loop: activity done → skill proficiency → next readiness.
   if (status === 'done' || status === 'already_known') {

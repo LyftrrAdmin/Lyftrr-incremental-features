@@ -124,6 +124,15 @@ export const auditActionEnum = pgEnum('audit_action', [
   'DISPUTE_RAISED',
   'DISPUTE_RESOLVED',
   'FUND_ACCOUNT_REGISTERED',
+  'SUPPORT_TICKET_RAISED',
+  'SUPPORT_TICKET_STATUS_CHANGED',
+  'SUPPORT_TICKET_RESOLVED',
+  'REFERRAL_SIGNUP_ATTRIBUTED',
+  'REFERRAL_SELF_BLOCKED',
+  'REFERRAL_CAP_EXCEEDED',
+  'REFERRAL_CONVERTED',
+  'REFERRAL_REWARD_GRANTED',
+  'REFERRAL_REWARD_APPLIED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
@@ -152,3 +161,48 @@ export const sessionDisputeStatusEnum = pgEnum('session_dispute_status', [
   'resolved_release',
   'resolved_refund',
 ]);
+
+export const supportTicketStatusEnum = pgEnum('support_ticket_status', [
+  'open',
+  'in_progress',
+  'resolved',
+]);
+
+export const referralStatusEnum = pgEnum('referral_status', [
+  'pending',
+  'converted',
+]);
+
+export const referralRewardTypeEnum = pgEnum('referral_reward_type', [
+  'free_month',
+  'discount_pct',
+  'discount_flat_inr',
+]);
+
+// What happens when a reward triggers but the referrer has no active paid
+// subscription to extend/discount — configured per reward tier, not hardcoded.
+export const referralNoSubscriptionBehaviorEnum = pgEnum('referral_no_subscription_behavior', [
+  'grant_free_month_of_plan',
+  'bank_credit',
+  'exclude',
+]);
+
+export const referralRewardStatusEnum = pgEnum('referral_reward_status', [
+  'pending_credit',
+  'applied',
+  'expired',
+]);
+
+// Which side of a session the reliability event/reputation score is about —
+// a user_type='both' account has independent reliability as a mentee vs mentor.
+export const reliabilityRoleEnum = pgEnum('reliability_role', ['riser', 'lifter']);
+
+// System-observed reliability events only — never from self-reported disputes,
+// which are unverified claims a bad-faith actor could file to tank a score.
+export const reliabilityEventTypeEnum = pgEnum('reliability_event_type', [
+  'no_show',
+  'late_join',
+  'cancellation',
+]);
+
+export const reputationStatusEnum = pgEnum('reputation_status', ['insufficient_data', 'scored']);

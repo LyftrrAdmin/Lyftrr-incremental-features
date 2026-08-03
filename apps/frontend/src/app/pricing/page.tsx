@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { config } from '@/config';
 import { PRICING_TIERS, PricingTier } from '@/config/pricing';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
   createOrder,
   openOrderCheckout,
@@ -77,7 +78,7 @@ function PricingPageInner() {
 
   async function handleCta(tierId: string) {
     if (tierId === 'discover') {
-      router.push(returnTo || '/dashboardrise');
+      router.push(returnTo || RISE_HOME_URL);
       return;
     }
     const slug = isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
@@ -118,7 +119,7 @@ function PricingPageInner() {
               // Refresh plan status
               if (token) fetchMyPlanStatus(token).then(setPlanStatus).catch(() => {});
             } else {
-              router.push(returnTo || '/dashboardrise');
+              router.push(returnTo || RISE_HOME_URL);
             }
           } catch {
             setPayError('Payment succeeded but activation failed. Please contact support.');
@@ -332,7 +333,7 @@ function PricingPageInner() {
               runs until <span className="text-white font-semibold">{fmt(stackedInfo.endsOn)}</span>.
             </p>
             <button
-              onClick={() => router.push(returnTo || '/dashboardrise')}
+              onClick={() => router.push(returnTo || RISE_HOME_URL)}
               className="mt-3 text-xs text-accent-cyan hover:underline"
             >
               Back to dashboard →

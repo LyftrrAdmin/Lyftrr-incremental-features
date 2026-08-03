@@ -28,6 +28,23 @@ describe('resume-parser.service internals', () => {
     ).toEqual(['typescript', 'react', 'nodejs']);
   });
 
+  it('normalizes skill proficiency estimates, mapping labels to skill keys and clamping levels to 1-3', () => {
+    expect(
+      __resumeParserInternals.normalizeSkillProficiencyEstimates([
+        { skill: 'TypeScript', level: 3 },
+        { skill: 'React.js', level: 0 },
+        { skill: 'Node JS', level: 5 },
+        { skill: 'Unknown Skill', level: 2 },
+      ]),
+    ).toEqual({ typescript: 3, react: 1, nodejs: 3 });
+  });
+
+  it('drops a proficiency estimate whose skill label matches nothing in the catalog', () => {
+    expect(
+      __resumeParserInternals.normalizeSkillProficiencyEstimates([{ skill: 'Not A Real Skill', level: 2 }]),
+    ).toEqual({});
+  });
+
   it('uses warmed catalog skills beyond constants fallback', () => {
     __resumeParserInternals.initResumeSkillLookup([
       { key: 'typescript', label: 'TypeScript', category: 'technical', aliases: [] },

@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
+import { useUser } from '@/lib/clerk-react';
+import { getPostAuthRedirectForUser } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchLifterMe,
   type LifterMe,
@@ -68,6 +71,7 @@ function formatEnumLabel(value: string): string {
 }
 
 export default function DashboardLifterPage() {
+  const { user } = useUser();
   const [data, setData] = useState<LifterMe | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,7 +106,10 @@ export default function DashboardLifterPage() {
         setData(me);
       } catch (err) {
         if (ac.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Could not load your dashboard.');
+        // Never surface the raw backend error code — 'lifter_only' in particular means a
+        // non-Lifter (e.g. a Riser) landed on this page by mistake; redirect them to their
+        // real home below instead of showing anything at all.
+        setError(err instanceof Error ? err.message : 'unknown_error');
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
@@ -110,6 +117,11 @@ export default function DashboardLifterPage() {
     void loadPending(ac.signal);
     return () => ac.abort();
   }, [loadPending]);
+
+  // A non-Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real home
+  // instead of leaving them on a dead-end with a raw backend error code.
+  useRedirectAwayIfWrongRole(error === 'lifter_only', getPostAuthRedirectForUser(user));
 
   async function handleAccept(id: string): Promise<boolean> {
     setActioningId(id);
@@ -166,9 +178,13 @@ export default function DashboardLifterPage() {
       <main className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 lg:px-8">
         {loading ? (
           <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+        ) : error === 'lifter_only' ? (
+          // Redirect is already in flight (see the effect above) — this only ever
+          // renders for the brief moment before it completes.
+          <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
         ) : error || !data ? (
           <div className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg py-16 text-center">
-            <p className="font-outfit text-sm text-dash-text-quiet">{error ?? 'Could not load your dashboard.'}</p>
+            <p className="font-outfit text-sm text-dash-text-quiet">Could not load your dashboard. Please try again.</p>
           </div>
         ) : (
           <>

@@ -25,12 +25,12 @@ export const PLAN_LIMITS: Record<
 // the AuthCallbackOutcome contract in libs/types) must reference these instead
 // of inlining a literal path. That duplication is exactly what let RISER_HOME
 // and LIFTER_HOME drift to a retired page (/home) and the wrong role's
-// dashboard (/dashboardrise) independently in three different files.
+// dashboard independently in three different files.
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
   RISER_HOME:   '/dashboardsubscriptionuser',
   LIFTER_HOME:  '/dashboardlifter',
-  RISE:         '/dashboardrise',
+  RISE:         '/rise',
   LINK_ACCOUNT: '/auth/link-account',
   AUTH_ERROR:   '/auth/error',
   UPGRADE:      '/upgrade',

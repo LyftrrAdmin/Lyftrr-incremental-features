@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { Badge } from '@/components/ui/Badge';
+import { RISE_HOME_URL, LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchRoi,
   formatInr,
@@ -48,6 +50,11 @@ export default function RoiPage() {
   const [error, setError] = useState<'riser_only' | 'generic' | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // A Lifter should never actually see this page — this only happens when a
+  // role-blind redirect sends them here by mistake. Bounce them to their real
+  // home instead of leaving them on a dead-end.
+  useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
@@ -84,9 +91,11 @@ export default function RoiPage() {
   }
 
   if (error === 'riser_only') {
+    // Redirect is already in flight (see the effect above) — this only ever
+    // renders for the brief moment before it completes.
     return (
       <div className="flex h-full items-center justify-center px-8">
-        <p className="text-sm text-text-secondary">Career ROI is available for Riser accounts.</p>
+        <p className="text-sm text-text-secondary">Redirecting…</p>
       </div>
     );
   }
@@ -129,7 +138,7 @@ export default function RoiPage() {
           </p>
         </div>
         <Link
-          href="/dashboardrise"
+          href={RISE_HOME_URL}
           className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/5"
         >
           <span aria-hidden>←</span>

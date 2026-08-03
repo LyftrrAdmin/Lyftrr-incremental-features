@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
@@ -10,7 +11,10 @@ import {
   createSessionOrder,
   handlePaymentCaptured,
   raiseDispute,
+  getDisputeEvidenceUrl,
+  DisputeError,
 } from '../services/session-payment';
+import { checkIsAdmin } from '../lib/require-admin';
 import { z } from 'zod';
 import {
   authenticateTrajectoryRequest,
@@ -29,6 +33,8 @@ import {
   declineResponseSchema,
   sessionRoomResponseSchema,
   bookSessionResponseSchema,
+  updateSessionSummaryRequestSchema,
+  updateSessionAgendaRequestSchema,
 } from '../contracts/sessions';
 import {
   bookSession,
@@ -37,6 +43,8 @@ import {
   transitionSession,
   declineSession,
   rescheduleSession,
+  updateSessionSummary,
+  updateSessionAgenda,
   TierForbiddenError,
   SessionNotFoundError,
   SessionForbiddenError,
@@ -62,12 +70,37 @@ import {
   AlreadyGaveFeedbackError,
 } from '../services/feedback.service';
 import {
-  submitFeedbackRequestSchema,
+  submitRiserFeedbackRequestSchema,
+  submitLifterFeedbackRequestSchema,
   feedbackViewSchema,
   sessionFeedbackPairSchema,
+  reportIssueRequestSchema,
 } from '../contracts/feedback';
+import {
+  postSessionMessage,
+  getSessionMessages,
+  getMessageAttachmentUrl,
+  toggleMessageReaction,
+  ChatAttachmentError,
+} from '../services/session-messages.service';
+import {
+  postMessageRequestSchema,
+  sessionMessageViewSchema,
+  sessionMessagesResponseSchema,
+  toggleReactionRequestSchema,
+} from '../contracts/session-messages';
 
 export const sessionsRouter = Router();
+
+const disputeEvidenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
+
+const chatAttachmentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+});
 
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
@@ -92,7 +125,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof SessionJoinWindowError) { res.status(403).json({ error: 'outside_join_window' }); return true; }
   if (err instanceof VideoServiceNotConfiguredError) { res.status(503).json({ error: 'video_not_configured' }); return true; }
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
-  if (err instanceof SubmissionWindowClosedError) { res.status(403).json({ error: 'submission_window_closed' }); return true; }
+  if (err instanceof SubmissionWindowClosedError) { res.status(410).json({ error: 'submission_window_closed' }); return true; }
   if (err instanceof AlreadyGaveFeedbackError) { res.status(409).json({ error: 'already_gave_feedback' }); return true; }
   return false;
 }
@@ -298,7 +331,7 @@ sessionsRouter.post('/:id/feedback', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
-  const parsed = submitFeedbackRequestSchema.safeParse(req.body ?? {});
+  const parsed = submitRiserFeedbackRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     sendValidationError(res, 'invalid_body', parsed.error.flatten());
     return;
@@ -325,7 +358,7 @@ sessionsRouter.post('/:id/lifter-feedback', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
-  const parsed = submitFeedbackRequestSchema.safeParse(req.body ?? {});
+  const parsed = submitLifterFeedbackRequestSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
     sendValidationError(res, 'invalid_body', parsed.error.flatten());
     return;
@@ -336,6 +369,185 @@ sessionsRouter.post('/:id/lifter-feedback', async (req, res) => {
     businessLogger(req)?.info({ event: 'session.feedback', userId: ctx.userId, sessionId: id, role: 'lifter' });
     res.status(201).json(feedbackViewSchema.parse(feedback));
   } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// PATCH /api/sessions/:id/summary — Lifter writes/edits their manual session
+// recap, shown to the Riser on Session Completed. COMPLETED sessions only;
+// re-callable any number of times (edit, not one-shot).
+sessionsRouter.patch('/:id/summary', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireLifterOrBoth(ctx)) {
+    res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = updateSessionSummaryRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const session = await updateSessionSummary(ctx, id, parsed.data.summary);
+    businessLogger(req)?.info({ event: 'session.summary_updated', userId: ctx.userId, sessionId: id });
+    res.status(200).json(sessionViewSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// PATCH /api/sessions/:id/agenda — Lifter sets/edits the session-specific
+// agenda shown on the Live Session screen. Editable any time before the
+// session reaches a terminal state; re-callable any number of times.
+sessionsRouter.patch('/:id/agenda', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireLifterOrBoth(ctx)) {
+    res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = updateSessionAgendaRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const session = await updateSessionAgenda(ctx, id, parsed.data.agenda);
+    businessLogger(req)?.info({ event: 'session.agenda_updated', userId: ctx.userId, sessionId: id });
+    res.status(200).json(sessionViewSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// GET /api/sessions/:id/messages — the session's in-session chat transcript,
+// oldest first. Either participant may read it.
+sessionsRouter.get('/:id/messages', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  try {
+    const messages = await getSessionMessages(ctx, id);
+    res.status(200).json(sessionMessagesResponseSchema.parse({ messages }));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// POST /api/sessions/:id/messages — persists one in-session chat message
+// (dual-written by the frontend alongside 100ms's own ephemeral broadcast).
+// Multipart: content as an optional field, attachment (optional) as a file —
+// same shape as report-issue/support-tickets. At least one of the two is required.
+sessionsRouter.post('/:id/messages', (req, res) => {
+  chatAttachmentUpload.single('attachment')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code =
+          uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+            ? 'file_too_large'
+            : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const ctx = await authOr401(req, res);
+      if (!ctx) return;
+      const id = parseId(req, res);
+      if (!id) return;
+
+      const parsed = postMessageRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(res, 'invalid_body', parsed.error.flatten());
+        return;
+      }
+
+      try {
+        const message = await postSessionMessage(
+          ctx,
+          id,
+          parsed.data.content ?? null,
+          req.file
+            ? { buffer: req.file.buffer, mimetype: req.file.mimetype, originalFilename: req.file.originalname }
+            : null,
+        );
+        res.status(201).json(sessionMessageViewSchema.parse(message));
+      } catch (err) {
+        if (err instanceof ChatAttachmentError) {
+          res.status(400).json({ error: err.code });
+          return;
+        }
+        if (!handleServiceError(res, err)) throw err;
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
+
+// GET /api/sessions/:id/messages/:messageId/attachment-url — participant-only;
+// 404 (not 403) for anyone else, or when the message has no attachment, so a
+// guess can't confirm either the message's or the attachment's existence.
+sessionsRouter.get('/:id/messages/:messageId/attachment-url', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+  const messageIdParse = z.string().uuid().safeParse(req.params['messageId']);
+  if (!messageIdParse.success) {
+    res.status(400).json({ error: 'invalid_message_id' });
+    return;
+  }
+
+  try {
+    const url = await getMessageAttachmentUrl(ctx, id, messageIdParse.data);
+    res.json({ url });
+  } catch (err) {
+    if (err instanceof ChatAttachmentError) {
+      res.status(404).json({ error: err.code });
+      return;
+    }
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// POST /api/sessions/:id/messages/:messageId/reactions — toggles the caller's
+// reaction on a message (adds it if absent, removes it if already present).
+sessionsRouter.post('/:id/messages/:messageId/reactions', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+  const messageIdParse = z.string().uuid().safeParse(req.params['messageId']);
+  if (!messageIdParse.success) {
+    res.status(400).json({ error: 'invalid_message_id' });
+    return;
+  }
+
+  const parsed = toggleReactionRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const reactions = await toggleMessageReaction(ctx, id, messageIdParse.data, parsed.data.emoji);
+    res.status(200).json({ reactions });
+  } catch (err) {
+    if (err instanceof ChatAttachmentError) {
+      res.status(404).json({ error: err.code });
+      return;
+    }
     if (!handleServiceError(res, err)) throw err;
   }
 });
@@ -620,61 +832,108 @@ sessionsRouter.post(
   }),
 );
 
-// POST /api/sessions/:id/dispute
-// Raises a dispute for the session payment. Caller must be the riser. Only allowed while in_escrow.
-sessionsRouter.post(
-  '/:id/dispute',
+// POST /api/sessions/:id/report-issue — "Raise Dispute" in the UI.
+// Raises a dispute for the session payment. Caller must be the riser. Only
+// allowed while the session payment is still in escrow — 410 once that window
+// has closed (payment already released, refunded, or otherwise resolved).
+// Multipart: reason/description as fields, evidence (optional) as a file —
+// same shape as POST /api/support-tickets.
+sessionsRouter.post('/:id/report-issue', (req, res) => {
+  disputeEvidenceUpload.single('evidence')(req, res, (uploadErr) => {
+    void (async () => {
+      if (uploadErr) {
+        const code =
+          uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+            ? 'file_too_large'
+            : 'upload_failed';
+        res.status(400).json({ error: code });
+        return;
+      }
+
+      const clerkId = await verifiedClerkUserId(req);
+      if (!clerkId) {
+        res.status(401).json({ error: 'unauthorized' });
+        return;
+      }
+
+      const db = getDb();
+      const [caller] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.clerk_id, clerkId))
+        .limit(1);
+
+      if (!caller) {
+        res.status(401).json({ error: 'user_not_found' });
+        return;
+      }
+
+      const [sp] = await db
+        .select()
+        .from(sessionPayments)
+        .where(eq(sessionPayments.session_id, req.params['id'] as string))
+        .limit(1);
+
+      if (!sp) {
+        res.status(404).json({ error: 'session_payment_not_found' });
+        return;
+      }
+
+      if (sp.riser_id !== caller.id) {
+        res.status(403).json({ error: 'forbidden' });
+        return;
+      }
+
+      const parsed = reportIssueRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        sendValidationError(res, 'invalid_body', parsed.error.flatten());
+        return;
+      }
+
+      try {
+        const { disputeId } = await raiseDispute(
+          sp.id,
+          caller.id,
+          parsed.data.reason,
+          parsed.data.description,
+          req.file ? { buffer: req.file.buffer, mimetype: req.file.mimetype } : null,
+        );
+        res.status(201).json({ disputeId });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'unknown';
+        if (msg === 'dispute_not_allowed_outside_escrow') {
+          res.status(410).json({ error: msg });
+        } else if (err instanceof DisputeError) {
+          res.status(400).json({ error: msg });
+        } else {
+          throw err;
+        }
+      }
+    })().catch(() => {
+      if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
+    });
+  });
+});
+
+// GET /api/sessions/disputes/:disputeId/evidence-url — owner (the riser who
+// raised it) or admin only; 404 for anyone else, to avoid confirming the
+// dispute exists.
+sessionsRouter.get(
+  '/disputes/:disputeId/evidence-url',
   asyncRoute(async (req, res) => {
-    const clerkId = await verifiedClerkUserId(req);
-    if (!clerkId) {
-      res.status(401).json({ error: 'unauthorized' });
-      return;
-    }
-
-    const db = getDb();
-    const [caller] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.clerk_id, clerkId))
-      .limit(1);
-
-    if (!caller) {
-      res.status(401).json({ error: 'user_not_found' });
-      return;
-    }
-
-    const [sp] = await db
-      .select()
-      .from(sessionPayments)
-      .where(eq(sessionPayments.session_id, req.params['id'] as string))
-      .limit(1);
-
-    if (!sp) {
-      res.status(404).json({ error: 'session_payment_not_found' });
-      return;
-    }
-
-    if (sp.riser_id !== caller.id) {
-      res.status(403).json({ error: 'forbidden' });
-      return;
-    }
-
-    const { reason, description } = req.body as { reason?: string; description?: string };
-    if (!reason) {
-      res.status(400).json({ error: 'reason_required' });
-      return;
-    }
+    const ctx = await authOr401(req, res);
+    if (!ctx) return;
 
     try {
-      const { disputeId } = await raiseDispute(sp.id, caller.id, reason, description);
-      res.status(201).json({ disputeId });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'unknown';
-      if (msg === 'dispute_not_allowed_outside_escrow') {
-        res.status(409).json({ error: msg });
-      } else {
-        throw err;
+      const isAdmin = await checkIsAdmin(req);
+      const url = await getDisputeEvidenceUrl(req.params['disputeId'] as string, ctx.userId, isAdmin);
+      res.json({ url });
+    } catch (err) {
+      if (err instanceof DisputeError) {
+        res.status(404).json({ error: err.code });
+        return;
       }
+      throw err;
     }
   }),
 );

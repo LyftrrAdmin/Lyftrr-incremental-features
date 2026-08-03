@@ -93,9 +93,9 @@ export function OAuthProviderList({ encodedState, variant = "full" }: OAuthProvi
     const origin = window.location.origin;
     const state = encodedState ? `&state=${encodeURIComponent(encodedState)}` : "";
     const redirectUrl = `${origin}/sso-callback`;
-    // The `next` param isn't read by anything today (the actual post-auth destination for
-    // OAuth is sso-callback's own signInFallbackRedirectUrl/signUpFallbackRedirectUrl props,
-    // see apps/frontend/src/app/sso-callback/page.tsx) — kept here, sourced from the same
+    // The `next` param isn't read by anything today — sso-callback/page.tsx computes the
+    // real post-auth destination itself via getPostAuthRedirect() once the session is
+    // active, rather than trusting any URL-carried value. Kept here, sourced from the same
     // config, so it can't drift into a stale literal again if that ever changes.
     const redirectUrlComplete = `${origin}/sso-callback?next=${encodeURIComponent(config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL)}${state}`;
 

@@ -23,6 +23,10 @@ export const trajectoryMilestones = pgTable('trajectory_milestones', {
   status: milestoneStatusEnum('status').notNull().default('not_started'),
   completion_percent: integer('completion_percent').notNull().default(0),
 
+  // Riser-submitted at completion time, via the Complete Milestone modal.
+  evidence_link: text('evidence_link'),
+  evidence_note: text('evidence_note'),
+
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

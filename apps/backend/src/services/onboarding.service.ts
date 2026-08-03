@@ -27,7 +27,6 @@ import type {
 } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
-import { seedUserSkillsFromProfileKeys } from './user-skills.service';
 
 export { ConsentRequiredError };
 export { requireConsent };
@@ -198,7 +197,6 @@ export async function completeRiserOnboarding(
 
   await adapter.setOnboardingComplete(userId);
   await resolveAndPersistProfileRoles(userId, 'riser');
-  await seedUserSkillsFromProfileKeys(userId, riserSkills, 'onboarding');
 }
 
 // ─── Both-Riser phase ────────────────────────────────────────────────────────
@@ -272,7 +270,6 @@ export async function completeBothRiserPhase(
   });
 
   await resolveAndPersistProfileRoles(userId, 'both');
-  await seedUserSkillsFromProfileKeys(userId, riserSkills, 'onboarding');
 }
 
 // ─── Get Both pre-filled data ─────────────────────────────────────────────────

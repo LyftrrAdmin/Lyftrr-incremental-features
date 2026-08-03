@@ -2,7 +2,7 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { config as appConfig } from '@/config';
-import { ADMIN_HOME_URL, getPostAuthRedirect } from '@/lib/auth-redirect';
+import { ADMIN_HOME_URL, LIFTER_HOME_URL, RISER_HOME_URL, getPostAuthRedirect } from '@/lib/auth-redirect';
 
 const isPublicRoute = createRouteMatcher([
   '/',                // landing page — must be publicly accessible (spec 007)
@@ -11,11 +11,32 @@ const isPublicRoute = createRouteMatcher([
   '/auth(.*)',        // OAuth provider selection, error, link-account screens
   '/onboarding(.*)',
   '/sso-callback(.*)',
+  '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
   '/status',          // system health / db-status page — no auth required
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',
 ]);
+
+// Pages that only make sense for a Riser (or a "both" user acting as one) — a pure
+// Lifter landing here is always a routing bug (a stale post-login redirect, a
+// hand-typed URL, an old bookmark), never a legitimate visit. Kept as an explicit
+// list rather than a blanket rule, matched against known pages that already had
+// their own client-side riser_only/isLifter guard — see the e2e bug writeup this
+// list was extracted from for the full inventory.
+const isRiserOnlyRoute = createRouteMatcher([
+  '/dashboardsubscriptionuser(.*)',
+  '/rise(.*)',
+  '/connect-lifter(.*)',
+  '/connect(.*)',
+  '/roi(.*)',
+  '/stage-details(.*)',
+  '/edit-roadmap(.*)',
+]);
+
+// Mirror of the above for the one Lifter-only page — a pure Riser (not "both")
+// landing here is the reciprocal routing bug.
+const isLifterOnlyRoute = createRouteMatcher(['/dashboardlifter(.*)']);
 
 export default clerkMiddleware(async (auth, request) => {
   // Public routes pass through without any auth check
@@ -82,6 +103,20 @@ export default clerkMiddleware(async (auth, request) => {
 
   if (!onboardingComplete) {
     return NextResponse.redirect(new URL('/onboarding', request.url));
+  }
+
+  // Server-side backstop for the Riser/Lifter equivalent of the Admin Routing
+  // Invariant above — same idea, same live-fetched `userType` (no extra API call,
+  // this reuses the fetch that already ran above for every request), just for the
+  // other two roles. "both" users pass both checks since they're allowed on either
+  // side. This is what stops a client-side routing bug (e.g. a login redirect
+  // hardcoding the Riser dashboard) from actually landing a Lifter there — it now
+  // gets corrected before the page ever renders, not after.
+  if (isRiserOnlyRoute(request) && userType === 'lifter') {
+    return NextResponse.redirect(new URL(LIFTER_HOME_URL, request.url));
+  }
+  if (isLifterOnlyRoute(request) && userType !== 'lifter' && userType !== 'both') {
+    return NextResponse.redirect(new URL(RISER_HOME_URL, request.url));
   }
 
   // /dashboard is a legacy route (superseded by /dashboardsubscriptionuser and

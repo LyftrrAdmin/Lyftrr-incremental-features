@@ -262,7 +262,7 @@ function BookingConfirmedContent() {
             </div>
             {canJoin ? (
               <Link
-                href={`/live-sessions?session=${session.id}`}
+                href={`/video-pre-lobby?session=${session.id}`}
                 className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">

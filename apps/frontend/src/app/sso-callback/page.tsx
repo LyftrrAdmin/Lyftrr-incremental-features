@@ -1,22 +1,34 @@
 "use client";
 
-// eslint-disable-next-line no-restricted-imports
-import { AuthenticateWithRedirectCallback } from "@clerk/nextjs";
-import { config } from "@/config";
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useClerk } from "@/lib/clerk-react";
+import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 
-// Clerk redirects here after OAuth to complete the token exchange.
-// AuthenticateWithRedirectCallback finalises the session, then navigates
-// to the fallback URLs below. New users land on the post-sign-in URL too —
-// the proxy intercepts anyone without onboardingComplete and sends them to /onboarding.
+// Clerk redirects here after OAuth to complete the token exchange. We drive
+// handleRedirectCallback() ourselves (instead of the declarative
+// <AuthenticateWithRedirectCallback> component, which only supports a static
+// fallback URL) via its `customNavigate` hook, so the destination is computed
+// from the now-active session's real role/onboarding status through
+// getPostAuthRedirect() — the same routing decision every other auth path
+// makes. Without this, every OAuth sign-in/up landed on the Riser dashboard
+// regardless of role (Lifter and Admin included).
 // clerk-captcha div is required for Smart CAPTCHA bot protection during SSO flows.
 export default function SsoCallbackPage() {
-  return (
-    <>
-      <div id="clerk-captcha" />
-      <AuthenticateWithRedirectCallback
-        signInFallbackRedirectUrl={config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL}
-        signUpFallbackRedirectUrl={config.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL}
-      />
-    </>
-  );
+  const clerk = useClerk();
+  const router = useRouter();
+  const handled = useRef(false);
+
+  useEffect(() => {
+    if (handled.current) return;
+    handled.current = true;
+
+    void clerk
+      .handleRedirectCallback({}, async (to: string) => {
+        router.push(clerk.user ? getPostAuthRedirectForUser(clerk.user) : to);
+      })
+      .catch(() => router.push("/auth"));
+  }, [clerk, router]);
+
+  return <div id="clerk-captcha" />;
 }

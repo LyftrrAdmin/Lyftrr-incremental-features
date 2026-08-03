@@ -81,18 +81,3 @@ export async function loadUserSkillProficiency(
   }
   return out;
 }
-
-export async function seedUserSkillsFromProfileKeys(
-  userId: string,
-  skillKeys: string[],
-  source = 'onboarding',
-): Promise<void> {
-  await upsertUserSkills(
-    userId,
-    skillKeys.map((skillKey) => ({
-      skillKey,
-      proficiency: 2,
-      source,
-    })),
-  );
-}

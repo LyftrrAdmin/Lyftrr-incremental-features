@@ -10,7 +10,7 @@ import {
   ProfileSkillValidationError,
   validateProfileSkillKeys,
 } from './skills-validation.service';
-import { resolveAndPersistProfileRoles } from './role-resolution.service';
+import { scheduleRoleResolution } from '../workers/role-resolution.queue';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
 
 type ProfileRow = typeof profiles.$inferSelect;
@@ -245,7 +245,13 @@ export async function patchUserProfile(
   });
 
   if (resolutionFieldsChanged) {
-    void resolveAndPersistProfileRoles(userId).catch(() => undefined);
+    // Retryable BullMQ job, not a fire-and-forget call — a transient AI-service
+    // failure used to be silently swallowed forever (no retry, ever); now it
+    // retries with backoff instead of leaving the user stuck with null resolved
+    // roles for a recoverable reason.
+    void scheduleRoleResolution(userId).catch((err) => {
+      console.error('[user-profile] failed to enqueue role resolution', err);
+    });
   }
 
   const updated = await getUserProfile(userId);

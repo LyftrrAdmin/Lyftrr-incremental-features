@@ -18,6 +18,11 @@ const LIMITS = {
   'general-unauth': { points: 20,  duration: 60 },
   /** Autocomplete — stricter than general API (per IP). */
   'skills-search':  { points: 40,  duration: 60 },
+  /** Support ticket creation — request-frequency guard; the per-user open-ticket
+   * quota is a separate business-rule check in the service layer, not this. */
+  'support-tickets': { points: 5,  duration: 60 },
+  /** Referral link clicks — public, no auth, generous (legitimate viral sharing bursts). */
+  'referral-click':  { points: 30, duration: 60 },
 } as const;
 
 export type RateLimitCategory = keyof typeof LIMITS;

@@ -161,6 +161,114 @@
 
   /* Dashboard — free (discover) community-unlock section */
   --color-dash-community-glass: rgb(46 46 46 / 0.4);
+
+  /* Settings family (profile/subscription/support) — body copy under section headings */
+  --color-dash-text-body-muted: #717171;
+
+  /* Settings — subscription (plan cards, pricing) */
+  --color-dash-price-suffix:        #777474;
+  --color-dash-feature-excluded-text: #484646;
+  --color-dash-disabled-btn-bg:     #252F3D;
+  --color-dash-disabled-btn-text:   #979393;
+
+  /* Settings — payment methods */
+  --color-dash-payment-icon-bg:     #172D3B;
+  --color-dash-payment-subtitle:    #989696;
+  --color-dash-payment-delete-text: #969393;
+  --color-dash-payment-delete-bg:   #062329;
+  --color-dash-payment-tab-border:  #2A3441;
+  --color-dash-payment-tab-bg:      #1F2630;
+  --color-dash-payment-tab-text:    #B7B7B7;
+
+  /* Settings — notifications (toggles, notification list, session-cancelled/refund modals) */
+  --color-dash-notif-body-text:    #7A748D;
+  --color-dash-notif-time-text:    #535354;
+  --color-dash-notif-divider:      #323232;
+  --color-dash-toggle-desc:        #948DA7;
+  --color-dash-toggle-on-bg:       #00C896;
+  --color-dash-modal-subtitle:     #888888;
+  --color-dash-modal-text-light:   #E5E5E5;
+  --color-dash-modal-subtitle-alt: #BBBABD;
+
+  /* Settings — support (ticket list, raise-concern modal) */
+  --color-dash-ticket-title:      #F5F7FA;
+  --color-dash-ticket-desc:       #89939E;
+  --color-dash-status-resolved:    #06CA58;
+  --color-dash-status-in-progress: #CAC000;
+  --color-dash-status-open:        #4ECDC4;
+
+  /* Settings — refer & earn (stat cards, milestone track) */
+  --color-dash-refer-icon-bg:      #1B2731;
+  --color-dash-refer-badge-border: #222B33;
+  --color-dash-refer-status-bg:    #141C2A;
+  --color-dash-refer-locked-border: #4A5565;
+
+  /* Settings — invite friends (share buttons) */
+  --color-dash-share-btn-text: #ABBED1;
+
+  /* Feeds (feeds-all/articles/post, feeds-details) */
+  --color-feeds-header-band-bg: #171B22;
+  --color-feeds-grid-dark:      #131A22;
+  --color-feeds-grid-light:     #0C1219;
+  --color-feeds-like-count:     #D5D5D5;
+  --color-feeds-meta-text:      #898585;
+  --color-feeds-divider:        #454545;
+  --color-feeds-comment-border: #2A2A2A;
+  --color-feeds-comment-placeholder: #535B59;
+
+  /* Feeds — composer (create-post / create-article) */
+  --color-feeds-tool-text: #A9A9A9;
+  --color-feeds-editor-border: #656363;
+
+  /* Feeds — create-article rich text editor */
+  --color-feeds-editor-shell-border: #474747;
+  --color-feeds-editor-select-bg:    #2B3440;
+  --color-feeds-editor-icon:         #C8C8C8;
+  --color-feeds-editor-divider:      #E1E1E2;
+  --color-feeds-editor-placeholder:  #8F8F8F;
+  --color-feeds-editor-swatch:       #16E0E8;
+
+  /* Trajectory selection + skill check (your-trajectory-matches, trajectory-detail,
+     roadmap-loading, baseline-assessment, TrajectoryCompareOverlay) */
+  --color-dash-text-heading:      #DDDDDD;
+  --color-dash-select-placeholder: #93A9A2;
+  --color-dash-select-bg:         #354749;
+  --color-dash-primary-btn-bg:    #064655;
+  --color-dash-glow-slate:        #33434A;
+  --color-dash-glow-teal-dark:    #063142;
+  --color-dash-divider-alt:       #555555;
+  --color-dash-radio-label:       #D7D7D7;
+  --color-dash-text-muted-alt:    #848484;
+  --color-dash-timeline-dash:     #707374;
+  --color-dash-fit-pct-text:      #F2F2F2;
+  --color-dash-match-pct-text:    #C3C1C1;
+  --color-dash-slider-label:      #9E9E9E;
+  --color-dash-slider-track:      #404747;
+  --color-dash-ring-track:        #313639;
+  --color-dash-card-hover-bg:     #222830;
+  --color-dash-compare-highlight-bg: #212730;
+  --color-dash-footer-bg:         #181D25;
+  --color-dash-ai-badge-alt-bg:   #212327;
+  --color-dash-commitment-tile-bg: #202732;
+
+  /* rise / stage-details / edit-roadmap / questionnaire-two / milestone modals */
+  --color-dash-shadow-soft:        #00000014;
+  --color-dash-shadow-medium:      #00000040;
+  --color-dash-info-box-bg:        #0C3D48;
+  --color-dash-badge-green-bg:     #162820;
+  --color-dash-badge-gray-bg:      #1D2530;
+  --color-dash-question-card-bg:   #222A33;
+  --color-dash-icon-circle-alt-bg: #2D3A40;
+  --color-dash-option-unselected-bg: #343940;
+  --color-dash-icon-circle-alt2-bg: #3C3E43;
+  --color-dash-outline-border:     #484949;
+  --color-dash-badge-gray-text:    #555656;
+  --color-dash-decision-panel-bg:  #62656933;
+  --color-dash-text-meta:          #646464;
+  --color-dash-text-dimmer:        #6E6E6E;
+  --color-dash-radio-outline:      #7D7D7D;
+  --color-dash-text-light-gray:    #BABABA;
+  --color-dash-btn-text-bright:    #FDFFFF;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
@@ -184,6 +292,10 @@
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
 }
 
+.dash-ai-badge-gradient-bg {
+  background: linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%);
+}
+
 /* Text variant — the -bg class's `background:` shorthand resets background-clip,
    so pairing it with Tailwind's bg-clip-text renders a solid bar, not gradient text. */
 .dash-insight-gradient-text {
@@ -195,6 +307,48 @@
 
 .dash-hero-gradient-bg {
   background: linear-gradient(90deg, #011E28 0%, #00333D 100%);
+}
+
+/* Gradient-bordered card (e.g. the current-plan highlight on settings-subscription's
+   compare cards) — double background layers a solid fill over a gradient border,
+   since CSS has no shorthand for a gradient border with a solid interior. */
+.dash-current-plan-card {
+  background:
+    linear-gradient(var(--color-dash-card-bg), var(--color-dash-card-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Same gradient-border trick, different solid fills — settings-payment-methods'
+   "Edit" button and the active payment-type tab. */
+.dash-edit-btn-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Settings-notifications' session-cancelled modal — highlighted "View Other Slots" card */
+.dash-highlight-card-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-insight-tag-bg), var(--color-dash-insight-tag-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+/* Settings-support's raise-concern modal — "Cancel" button */
+.dash-cancel-btn-gradient-border {
+  background:
+    linear-gradient(var(--color-dash-disabled-bg), var(--color-dash-disabled-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
+}
+
+.dash-payment-tab-active-border {
+  background:
+    linear-gradient(var(--color-dash-payment-tab-bg), var(--color-dash-payment-tab-bg)) padding-box,
+    linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%) border-box;
+  border: 1px solid transparent;
 }
 
 .dash-session-card {
@@ -359,4 +513,92 @@ input[type='range']::-moz-range-thumb {
 input[type='range']::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
+}
+
+.edit-roadmap-range {
+  height: 24.44px;
+}
+.edit-roadmap-range::-webkit-slider-runnable-track {
+  height: 24.44px;
+  border-radius: 100px;
+  background: transparent;
+}
+input.edit-roadmap-range[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24.44px;
+  height: 24.44px;
+  margin-top: 0;
+  border-radius: 50%;
+  background: transparent;
+  border: none !important;
+  outline: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+.edit-roadmap-range::-moz-range-track {
+  height: 24.44px;
+  border-radius: 100px;
+  background: transparent;
+  border: none;
+}
+input.edit-roadmap-range[type='range']::-moz-range-thumb {
+  width: 24.44px;
+  height: 24.44px;
+  border-radius: 50%;
+  background: transparent;
+  border: none !important;
+  outline: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+/*
+ * ─── Mock-data ribbon ───────────────────────────────────────────────────────
+ * Apply `mock-ribbon` to any container that displays UI with no real data
+ * source yet (design kept intact, content flagged instead of dropped or
+ * faked). Host needs no other setup — this sets position: relative itself.
+ */
+.mock-ribbon {
+  position: relative;
+  overflow: hidden;
+}
+.mock-ribbon::after {
+  content: 'MOCK';
+  position: absolute;
+  top: 16px;
+  right: -34px;
+  z-index: 30;
+  width: 130px;
+  padding: 3px 0;
+  transform: rotate(45deg);
+  transform-origin: center;
+  text-align: center;
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #1a1206;
+  background: #f2b705;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+/*
+ * `mock-tag` is the flat-badge counterpart for inline/single-line content
+ * too small for the corner-ribbon geometry above (the diagonal banner needs
+ * real box height to clear text without overlapping it).
+ */
+.mock-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1a1206;
+  background: #f2b705;
 }

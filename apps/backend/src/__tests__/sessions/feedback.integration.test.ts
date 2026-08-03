@@ -47,9 +47,14 @@ d('session feedback (integration)', () => {
     const { drizzle } = await import('drizzle-orm/node-postgres');
     await migrate(drizzle(pool), { migrationsFolder: './src/db/migrations' });
 
+    // Upsert, not plain INSERT: these users can't be cleanly deleted between runs
+    // (DRIFT-003 — the audit_logs append-only trigger blocks the FK's ON DELETE
+    // SET NULL cascade), so this fixture must tolerate already existing from a
+    // prior run rather than relying on afterAll cleanup.
     const mk = async (clerk: string, type: string) =>
       (await pool.query(
-        `INSERT INTO users (clerk_id, email, name, user_type) VALUES ($1,$2,$3,$4) RETURNING id`,
+        `INSERT INTO users (clerk_id, email, name, user_type) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (clerk_id) DO UPDATE SET user_type = excluded.user_type RETURNING id`,
         [clerk, `${clerk}@x.com`, clerk, type],
       )).rows[0].id as string;
 
@@ -57,12 +62,21 @@ d('session feedback (integration)', () => {
     riserId = await mk('fb-riser', 'riser');
     strangerId = await mk('fb-stranger', 'riser');
 
-    await pool.query(`INSERT INTO verification_status (user_id, status) VALUES ($1,'approved')`, [lifterId]);
     await pool.query(
-      `INSERT INTO profiles (user_id, "current_role", current_company) VALUES ($1,'Engineer','BigCo')`,
+      `INSERT INTO verification_status (user_id, status) VALUES ($1,'approved')
+       ON CONFLICT (user_id) DO NOTHING`,
       [lifterId],
     );
-    offeringId = (await pool.query(
+    await pool.query(
+      `INSERT INTO profiles (user_id, "current_role", current_company) VALUES ($1,'Engineer','BigCo')
+       ON CONFLICT (user_id) DO NOTHING`,
+      [lifterId],
+    );
+    const existingOffering = await pool.query(
+      `SELECT id FROM service_offerings WHERE lifter_id = $1 LIMIT 1`,
+      [lifterId],
+    );
+    offeringId = existingOffering.rows[0]?.id ?? (await pool.query(
       `INSERT INTO service_offerings (lifter_id, title, category, duration_minutes, price_inr, description, delivery_format)
        VALUES ($1,'Mock Interview','mock_interview',60,1000,'d','video_call') RETURNING id`,
       [lifterId],
@@ -96,7 +110,7 @@ d('session feedback (integration)', () => {
 
   it('lifter feedback is stored but NEVER appears in the public reviews list', async () => {
     const sid = await makeSession('COMPLETED', Date.now() - 60_000);
-    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', { rating: 4 });
+    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', { rating: 4, mentee_prepared: true });
 
     // The lifter is the *subject* of no public review here; they authored private feedback.
     const reviewsAboutRiser = await getLifterPublicFeedback(riserId, q());
@@ -108,7 +122,7 @@ d('session feedback (integration)', () => {
   it('both sides may leave feedback on the same session (one row each)', async () => {
     const sid = await makeSession('COMPLETED', Date.now() - 60_000);
     await submitFeedback(ctx(riserId), sid, 'riser', { rating: 5 });
-    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', { rating: 5 });
+    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', { rating: 5, mentee_prepared: false });
     const reviews = await getLifterPublicFeedback(lifterId, q());
     expect(reviews.total).toBe(1); // only the riser→lifter row is public
   });
@@ -154,7 +168,9 @@ d('session feedback (integration)', () => {
   it('lets each participant see both sides of a session\'s feedback, caller-relative', async () => {
     const sid = await makeSession('COMPLETED', Date.now() - 60_000);
     await submitFeedback(ctx(riserId), sid, 'riser', { rating: 5, comment: 'riser→lifter' });
-    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', { rating: 4, comment: 'lifter→riser' });
+    await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', {
+      rating: 4, comment: 'lifter→riser', mentee_prepared: true,
+    });
 
     // Riser: gave the riser→lifter row, received the lifter→riser row.
     const asRiser = await getSessionFeedback(ctx(riserId), sid);
@@ -198,5 +214,76 @@ d('session feedback (integration)', () => {
 
     const page2 = await getLifterPublicFeedback(lifterId, q({ page: 2, limit: 2 }));
     expect(page2.reviews).toHaveLength(1);
+  });
+
+  it('persists result_tags on riser feedback and mentee_prepared on lifter feedback', async () => {
+    const sid = await makeSession('COMPLETED', Date.now() - 60_000);
+    const riserView = await submitFeedback(ctx(riserId), sid, 'riser', {
+      rating: 5,
+      result_tags: ['got_job_offer', 'gained_clarity'],
+    });
+    expect(riserView.result_tags).toEqual(['got_job_offer', 'gained_clarity']);
+    expect(riserView.mentee_prepared).toBeNull();
+
+    const lifterView = await submitFeedback(ctx(lifterId, 'lifter'), sid, 'lifter', {
+      rating: 4,
+      mentee_prepared: true,
+    });
+    expect(lifterView.mentee_prepared).toBe(true);
+    expect(lifterView.result_tags).toEqual([]);
+
+    const reviews = await getLifterPublicFeedback(lifterId, q());
+    expect(reviews.reviews[0]!.result_tags).toEqual(['got_job_offer', 'gained_clarity']);
+  });
+
+  it('recomputes the Lifter\'s rating_avg/rating_count from riser reviews only', async () => {
+    const rating1 = async (rating: number) => {
+      const sid = await makeSession('COMPLETED', Date.now() - 60_000);
+      await submitFeedback(ctx(riserId), sid, 'riser', { rating });
+      return sid;
+    };
+
+    await rating1(4);
+    let profile = await pool.query(`SELECT rating_avg, rating_count FROM profiles WHERE user_id = $1`, [lifterId]);
+    expect(Number(profile.rows[0].rating_avg)).toBe(4);
+    expect(profile.rows[0].rating_count).toBe(1);
+
+    const sid2 = await makeSession('COMPLETED', Date.now() - 60_000);
+    await submitFeedback(ctx(riserId), sid2, 'riser', { rating: 2 });
+    profile = await pool.query(`SELECT rating_avg, rating_count FROM profiles WHERE user_id = $1`, [lifterId]);
+    expect(Number(profile.rows[0].rating_avg)).toBe(3); // (4+2)/2
+    expect(profile.rows[0].rating_count).toBe(2);
+
+    // A lifter-authored review about the riser must NOT move the lifter's own rating.
+    const sid3 = await makeSession('COMPLETED', Date.now() - 60_000);
+    await submitFeedback(ctx(lifterId, 'lifter'), sid3, 'lifter', { rating: 1, mentee_prepared: false });
+    profile = await pool.query(`SELECT rating_avg, rating_count FROM profiles WHERE user_id = $1`, [lifterId]);
+    expect(profile.rows[0].rating_count).toBe(2);
+  });
+
+  it('anonymizes the public reviewer name to first name only, keeps the full name for participants', async () => {
+    const twoWordRiser = (await pool.query(
+      `INSERT INTO users (clerk_id, email, name, user_type) VALUES ($1,$2,$3,'riser')
+       ON CONFLICT (clerk_id) DO UPDATE SET name = excluded.name RETURNING id`,
+      ['fb-riser-fullname', 'fb-riser-fullname@x.com', 'Jordan Rivera'],
+    )).rows[0].id as string;
+
+    const sid = await makeSession('COMPLETED', Date.now() - 60_000);
+    await pool.query(`UPDATE sessions SET riser_id = $1 WHERE id = $2`, [twoWordRiser, sid]);
+
+    await submitFeedback(ctx(twoWordRiser), sid, 'riser', { rating: 5 });
+
+    const reviews = await getLifterPublicFeedback(lifterId, q());
+    expect(reviews.reviews[0]!.author_name).toBe('Jordan');
+
+    const asRiser = await getSessionFeedback(ctx(twoWordRiser), sid);
+    expect(asRiser.given?.author_name).toBe('Jordan Rivera');
+  });
+
+  it('includes the session\'s own date, not the feedback row\'s created_at', async () => {
+    const endedAtMs = Date.now() - 2 * 60 * 60 * 1000; // 2h ago
+    const sid = await makeSession('COMPLETED', endedAtMs);
+    const view = await submitFeedback(ctx(riserId), sid, 'riser', { rating: 5 });
+    expect(new Date(view.session_date).getTime()).toBe(endedAtMs);
   });
 });

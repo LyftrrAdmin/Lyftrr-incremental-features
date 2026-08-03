@@ -67,9 +67,14 @@ export interface LiftersQuery {
   limit?: number;
   industry?: string;
   experience?: ExperienceBand;
+  /** Matches an active, approved offering's category (service_offerings.category). */
+  category?: string;
   price_min?: number;
   price_max?: number;
   q?: string;
+  /** Backend defaults to 'relevance' when omitted. 'rating' still accepted as a
+   * legacy alias for 'rating_desc', but prefer the explicit direction. */
+  sort?: 'relevance' | 'rating' | 'rating_desc' | 'rating_asc';
 }
 
 export function initialsFromName(name: string): string {
@@ -103,6 +108,9 @@ export async function fetchLifters(
   if (query.experience) {
     params.set('experience', query.experience);
   }
+  if (query.category) {
+    params.set('category', query.category);
+  }
   if (query.price_min !== undefined) {
     params.set('price_min', String(query.price_min));
   }
@@ -111,6 +119,9 @@ export async function fetchLifters(
   }
   if (query.q) {
     params.set('q', query.q);
+  }
+  if (query.sort) {
+    params.set('sort', query.sort);
   }
 
   const res = await authedFetch(
@@ -129,8 +140,11 @@ export interface LifterReview {
   rating: number;
   comment: string | null;
   outcome_tags: string[];
+  result_tags: string[];
+  mentee_prepared: boolean | null;
   author_name: string;
   author_title: string;
+  session_date: string;
   created_at: string;
 }
 
