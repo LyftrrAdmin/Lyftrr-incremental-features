@@ -3,7 +3,7 @@ import { buildRiserMatchCache } from '../services/lifter-match.service';
 import { getRedisConnection } from './redis-connection';
 import type { LifterMatchCacheJobData } from './lifter-match-cache.queue';
 
-export function startLifterMatchCacheWorker(): void {
+export function startLifterMatchCacheWorker(): Worker<LifterMatchCacheJobData> {
   const worker = new Worker<LifterMatchCacheJobData>(
     'lifter_match_cache_build',
     async (job: Job<LifterMatchCacheJobData>) => {
@@ -23,4 +23,6 @@ export function startLifterMatchCacheWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

@@ -3,7 +3,7 @@ import type { SubscriptionActivationJobData } from './subscription-activation.qu
 import { activateQueuedSubscription } from '../services/referral.service';
 import { getRedisConnection } from './redis-connection';
 
-export function startSubscriptionActivationWorker(): void {
+export function startSubscriptionActivationWorker(): Worker<SubscriptionActivationJobData> {
   const worker = new Worker<SubscriptionActivationJobData>(
     'subscription_activation',
     async (job) => {
@@ -26,4 +26,6 @@ export function startSubscriptionActivationWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

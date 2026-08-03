@@ -3,7 +3,7 @@ import 'dotenv/config';
 import path from 'path';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
-import { getDb, closeDb, ensureAuditTrigger } from './db';
+import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
 
 // Standalone migration entrypoint (Cloud Run Job `lyftrr-migrate`): applies Drizzle
 // migrations + the audit trigger, then exits. CI executes this job to completion
@@ -15,6 +15,7 @@ async function main() {
     migrationsFolder: path.join(__dirname, 'db/migrations'),
   });
   await ensureAuditTrigger(config.DATABASE_URL);
+  await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
   console.log('[lyftrr-migrate] migrations up to date');
   await closeDb();
 }

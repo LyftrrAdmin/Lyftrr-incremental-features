@@ -82,7 +82,7 @@ export async function runSessionReliabilitySweep(now = new Date()): Promise<Swee
   return { scanned: rows.length, noShow, expired };
 }
 
-export function startSessionReliabilityWorker(): void {
+export function startSessionReliabilityWorker(): Worker {
   const worker = new Worker(
     'session_reliability_sweep',
     async () => {
@@ -95,4 +95,6 @@ export function startSessionReliabilityWorker(): void {
   worker.on('failed', (job, err) => {
     console.error('[session-reliability-worker] job failed', { jobId: job?.id, err: err.message });
   });
+
+  return worker;
 }

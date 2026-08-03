@@ -5,6 +5,12 @@ import type { Worker } from 'bullmq';
 import { config } from './config';
 import { startTrajectoryWorker } from './workers/trajectory.worker';
 import { startEscrowReleaseWorker } from './workers/escrow-release.worker';
+import { startSubscriptionActivationWorker } from './workers/subscription-activation.worker';
+import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
+import { scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
+import { startRoleResolutionWorker } from './workers/role-resolution.worker';
+import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { closeDb } from './db';
 import { closeRedisClient } from './lib/redis';
 
@@ -26,6 +32,23 @@ function main() {
 
   workers.push(startEscrowReleaseWorker() as Worker);
   console.log('[lyftrr-worker] escrow release worker started');
+
+  workers.push(startSubscriptionActivationWorker() as Worker);
+  console.log('[lyftrr-worker] subscription activation worker started');
+
+  workers.push(startSessionReliabilityWorker());
+  // Repeatable-sweep registration is idempotent; the worker service owns it in prod.
+  void scheduleSessionReliabilitySweep();
+  console.log('[lyftrr-worker] session reliability worker started');
+
+  workers.push(startLifterMatchCacheWorker() as Worker);
+  console.log('[lyftrr-worker] lifter match cache worker started');
+
+  workers.push(startRoleResolutionWorker() as Worker);
+  console.log('[lyftrr-worker] role resolution worker started');
+
+  workers.push(startBaselineAnchorWorker() as Worker);
+  console.log('[lyftrr-worker] baseline anchor worker started');
 
   const server = http.createServer((req, res) => {
     if (req.url === '/health' || req.url === '/') {
