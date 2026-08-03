@@ -23,7 +23,7 @@
 | `postmark-server-token` | Transactional email | Postmark → production server → API tokens | api (once email lands) |
 | `langfuse-secret-key` | LLM tracing | Langfuse Core project settings | ai |
 
-**Non-secret config** (plain env vars / GitHub Actions variables, not Secret Manager): `RAZORPAY_KEY_ID`, `RAZORPAYX_ACCOUNT_NUMBER`, `CLERK_PUBLISHABLE_KEY`, `HMS_ACCESS_KEY`, `HMS_TEMPLATE_ID`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_REDIRECT_URI`, `GCS_BUCKET`, `AI_SERVICE_URL`, `FRONTEND_URL`, `NEXT_PUBLIC_*` (baked at frontend build), Vertex project/location, `LANGFUSE_PUBLIC_KEY`.
+**Non-secret config** (plain env vars / GitHub Actions variables, not Secret Manager): `RAZORPAY_KEY_ID`, `RAZORPAYX_ACCOUNT_NUMBER`, `CLERK_PUBLISHABLE_KEY`, `HMS_ACCESS_KEY`, `HMS_TEMPLATE_ID`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_REDIRECT_URI`, `GCS_BUCKET`, `GCS_PRIVATE_BUCKET` (private bucket, signed URLs — API SA needs `iam.serviceAccountTokenCreator` on itself, in Terraform), `AI_SERVICE_URL`, `FRONTEND_URL`, `NEXT_PUBLIC_*` (baked at frontend build), Vertex project/location, `LANGFUSE_PUBLIC_KEY`.
 
 ## Dashboard changes at cutover (do immediately after DNS switch)
 

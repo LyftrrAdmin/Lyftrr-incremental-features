@@ -52,6 +52,21 @@ resource "google_storage_bucket_iam_member" "api_uploads" {
   member = "serviceAccount:${google_service_account.api.email}"
 }
 
+# Private attachments bucket (support-ticket evidence etc.) — served via signed URLs.
+resource "google_storage_bucket_iam_member" "api_private_bucket" {
+  bucket = var.private_bucket
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.api.email}"
+}
+
+# Signed-URL generation under ADC (no key file) needs the SA to sign as itself
+# via the IAM Credentials signBlob API.
+resource "google_service_account_iam_member" "api_self_token_creator" {
+  service_account_id = google_service_account.api.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.api.email}"
+}
+
 # --- Deployer (GitHub Actions) ----------------------------------------------
 
 resource "google_project_iam_member" "deployer_run" {

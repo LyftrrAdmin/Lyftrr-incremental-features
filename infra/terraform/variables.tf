@@ -48,6 +48,12 @@ variable "uploads_bucket" {
   default     = "lyftrr-uploads-prod"
 }
 
+variable "private_bucket" {
+  description = "Existing private GCS bucket (no allUsers binding) for signed-URL attachments (GCS_PRIVATE_BUCKET)"
+  type        = string
+  default     = "lyftrr-private-prod"
+}
+
 # First-boot image before CI has pushed real builds; every service ignores
 # image drift afterwards (CI owns revisions).
 variable "bootstrap_image" {
