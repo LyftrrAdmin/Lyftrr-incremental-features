@@ -73,6 +73,11 @@ const BackendConfigSchema = z.object({
   /** iOS app bundle id — the APNs "topic" pushes are sent under. */
   APNS_BUNDLE_ID: z.string().optional(),
   APNS_ENVIRONMENT: z.enum(['development', 'production']).default('development'),
+  /** FCM (Firebase Cloud Messaging) — Android push. Firebase Console -> Project
+   * Settings -> Service Accounts -> Generate new private key. A separate Firebase
+   * project from GOOGLE_APPLICATION_CREDENTIALS' Vertex AI/GCS project — omit to
+   * leave Android push disabled (skipped and logged, same as APNs). */
+  FCM_SERVICE_ACCOUNT_PATH: z.string().optional(),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

@@ -66,7 +66,11 @@ d('notification dispatch (integration)', () => {
     expect(rows.rows[0]?.payload).toMatchObject({ message: 'Your career trajectory was updated.' });
     expect(rows.rows[0]?.read_at).toBeNull();
 
-    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed']);
+    // 'active'/'completed' included too — if a real notification-dispatch
+    // worker happens to be running against this same Redis (e.g. the dev
+    // backend), it can race ahead and consume the job before this assertion
+    // runs; checking only 'waiting'/'delayed' would then see nothing.
+    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed', 'active', 'completed']);
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.data).toMatchObject({ userId, channels: { push: true, email: false } });
   });
@@ -90,7 +94,7 @@ d('notification dispatch (integration)', () => {
     );
     expect(rows.rows).toHaveLength(0);
 
-    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed']);
+    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed', 'active', 'completed']);
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.data).toMatchObject({ channels: { push: true, email: true } });
   });
@@ -114,7 +118,7 @@ d('notification dispatch (integration)', () => {
       payload: { message: 'quiet update' },
     });
 
-    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed']);
+    const jobs = await getNotificationDispatchQueue().getJobs(['waiting', 'delayed', 'active', 'completed']);
     expect(jobs).toHaveLength(0);
   });
 });
