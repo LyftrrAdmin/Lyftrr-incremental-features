@@ -254,6 +254,21 @@ export async function matchScoreForLifter(
   lifterId: string,
   neededSkillKeys: string[],
 ): Promise<number | null> {
+  const hit = await scoredMatchForLifter(riserId, lifterId, neededSkillKeys);
+  return hit?.score ?? null;
+}
+
+/**
+ * Same lookup as matchScoreForLifter but returns the full ScoredLifter (score +
+ * explanation + signal breakdown), not just the bare number — used where the
+ * caller needs to show *why* a match scored the way it did (e.g. a Lifter's
+ * pending session requests), not just the number.
+ */
+export async function scoredMatchForLifter(
+  riserId: string,
+  lifterId: string,
+  neededSkillKeys: string[],
+): Promise<ScoredLifter | null> {
   const db = getDb();
   const [riserProfile] = await db
     .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
@@ -277,8 +292,7 @@ export async function matchScoreForLifter(
     riserId,
     MATCH_TOP_N,
   );
-  const hit = ranked.find((r) => r.lifterId === lifterId);
-  return hit?.score ?? null;
+  return ranked.find((r) => r.lifterId === lifterId) ?? null;
 }
 
 /**

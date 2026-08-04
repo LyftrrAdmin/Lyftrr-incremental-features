@@ -13,7 +13,7 @@ const offering: ServiceOfferingInput = {
   title: 'Resume Review',
   category: 'resume_review',
   duration_minutes: 30,
-  price_inr: 499,
+  price_inr: 1500,
   description: 'Detailed review of your resume with actionable feedback',
   delivery_format: 'video_call',
 };

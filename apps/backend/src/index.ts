@@ -34,6 +34,8 @@ import { getSubscriptionActivationQueue } from './workers/subscription-activatio
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
 import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startSessionResponseExpiryWorker } from './workers/session-response-expiry.worker';
+import { getSessionResponseExpiryQueue, scheduleSessionResponseExpirySweep } from './workers/session-response-expiry.queue';
 import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
 import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
@@ -247,6 +249,17 @@ async function bootstrap() {
   }
 
   try {
+    startSessionResponseExpiryWorker();
+    void scheduleSessionResponseExpirySweep();
+    console.log('[lyftrr-api] session response-expiry worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] session response-expiry worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     startLifterMatchCacheWorker();
     console.log('[lyftrr-api] lifter match cache worker started');
   } catch (err) {
@@ -286,6 +299,7 @@ async function bootstrap() {
         new BullMQAdapter(getSkillPromotionsQueue()),
         new BullMQAdapter(getSubscriptionActivationQueue()),
         new BullMQAdapter(getSessionReliabilityQueue()),
+        new BullMQAdapter(getSessionResponseExpiryQueue()),
         new BullMQAdapter(getLifterMatchCacheQueue()),
         new BullMQAdapter(getRoleResolutionQueue()),
         new BullMQAdapter(getBaselineAnchorQueue()),

@@ -12,6 +12,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export const channelPrefsSchema = z.object({
   push:  z.boolean(),
   inApp: z.boolean(),
+  email: z.boolean(),
 });
 
 export const notificationPrefsSchema = z.object({
@@ -38,6 +39,7 @@ const patchChannelPrefsSchema = z
   .object({
     push:  z.boolean().optional(),
     inApp: z.boolean().optional(),
+    email: z.boolean().optional(),
   })
   .strict();
 

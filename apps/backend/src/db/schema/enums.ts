@@ -19,6 +19,9 @@ export const sessionStatusEnum = pgEnum('session_status', [
   'CANCELLED',
   'EXPIRED',
   'NO_SHOW',
+  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
+  // accept/reject of that specific new time before it becomes ACCEPTED.
+  'PENDING_RISER_CONFIRMATION',
 ]);
 
 export const consentPurposeEnum = pgEnum('consent_purpose', [
@@ -133,6 +136,12 @@ export const auditActionEnum = pgEnum('audit_action', [
   'REFERRAL_CONVERTED',
   'REFERRAL_REWARD_GRANTED',
   'REFERRAL_REWARD_APPLIED',
+  // P4-BE-01.1: session request response flow
+  'SESSION_RESCHEDULE_PROPOSED',
+  'SESSION_RESCHEDULE_CONFIRMED',
+  'SESSION_RESCHEDULE_REJECTED',
+  'SESSION_EXPIRED',
+  'SESSION_PAYMENT_REFUNDED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [

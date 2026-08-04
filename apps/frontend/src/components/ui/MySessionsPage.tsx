@@ -55,7 +55,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
 
 // Tab → backend status filter (GET /api/sessions?status=A,B)
 const TAB_STATUSES: Record<SessionTab, SessionStatus[]> = {
-  Upcoming: ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'],
+  Upcoming: ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'],
   Completed: ['COMPLETED', 'NO_SHOW'],
   Cancelled: ['CANCELLED', 'EXPIRED'],
 };
@@ -69,6 +69,9 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
   CANCELLED: 'Cancelled',
   EXPIRED: 'Expired',
   NO_SHOW: 'No show',
+  // Shown to both roles (this component renders for role="riser" and role="lifter")
+  // so kept direction-neutral rather than asserting who owes the next action.
+  PENDING_RISER_CONFIRMATION: 'Awaiting confirmation',
 };
 
 // Not every session_payment_status is worth surfacing to the Riser — `payout_reversed`

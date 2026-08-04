@@ -1,8 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { eq, desc, sum } from 'drizzle-orm';
+import { eq, desc, sum, and } from 'drizzle-orm';
+import { ServiceOfferingInputSchema } from '@lyftrr/types';
 import { getDb } from '../db';
 import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { getLifterSessionRequests } from '../services/sessions.service';
+import { sendValidationError } from '../lib/api-errors';
 import {
   createContact,
   createFundAccount,
@@ -427,5 +430,85 @@ lifterRouter.get(
       },
       sessions: payments,
     });
+  }),
+);
+
+// ── GET /api/lifter/session-requests ─────────────────────────────────────────
+// The caller's own pending session requests, each with a Riser profile snapshot
+// and a live AI match score/reasoning — lets the Lifter decide without opening
+// every request individually. Ordered by response_deadline ascending (most
+// urgent first); an empty array (not 404) when there are none. Match score is
+// computed live via the existing Expert Matching signals (lifter-match.service)
+// rather than a stored historical snapshot from booking time — no such snapshot
+// is captured anywhere today, and a live "how well does this Riser fit you"
+// score serves the same "decide with full information" intent.
+lifterRouter.get(
+  '/session-requests',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const requests = await getLifterSessionRequests(lifter.id);
+    res.json({ requests });
+  }),
+);
+
+const patchOfferingRequestSchema = ServiceOfferingInputSchema.partial().strict();
+
+// ── PATCH /api/lifter/offerings/:id ──────────────────────────────────────────
+// Post-onboarding editing for a single service offering (price/session value,
+// delivery format, title, category, description) — onboarding's re-submit-all
+// flow is the only way this existed before. Any change re-enters admin review
+// (approval_status -> 'pending', clearing the prior review) — matches this
+// table's own schema comment: "A brand-new or edited offering starts 'pending'
+// and stays invisible to Risers until admin-reviewed." price_inr is bounded via
+// the same shared ServiceOfferingInputSchema onboarding uses (closes
+// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, not the real Rs 500 floor).
+lifterRouter.patch(
+  '/offerings/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = patchOfferingRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      sendValidationError(res, 'empty_update');
+      return;
+    }
+
+    const db = getDb();
+    const [existing] = await db
+      .select({ id: serviceOfferings.id, lifter_id: serviceOfferings.lifter_id })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, req.params['id'] as string))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ error: 'offering_not_found' });
+      return;
+    }
+    if (existing.lifter_id !== lifter.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const [updated] = await db
+      .update(serviceOfferings)
+      .set({
+        ...parsed.data,
+        approval_status: 'pending',
+        reviewed_by: null,
+        reviewed_at: null,
+        rejection_reason: null,
+        updated_at: new Date(),
+      })
+      .where(and(eq(serviceOfferings.id, existing.id), eq(serviceOfferings.lifter_id, lifter.id)))
+      .returning();
+
+    res.json({ offering: updated });
   }),
 );

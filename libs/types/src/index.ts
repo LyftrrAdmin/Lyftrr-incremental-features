@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -8,6 +9,7 @@ export type UserType = z.infer<typeof UserTypeSchema>;
 export const SessionStatusSchema = z.enum([
   'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
   'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
+  'PENDING_RISER_CONFIRMATION',
 ]);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 
@@ -140,7 +142,10 @@ export const ServiceOfferingInputSchema = z.object({
   title:             z.string().min(1).max(120),
   category:          z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
   duration_minutes:  z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
-  price_inr:         z.number().int().min(0).max(10000),
+  // BUG-ONB-LIFTER-01 AC-8: the min bound here was 0 (any price, including free
+  // sessions) instead of the platform's real Rs 500 floor — fixed to use the
+  // shared bounds so onboarding and post-onboarding editing enforce the same range.
+  price_inr:         z.number().int().min(SESSION_VALUE_MIN_INR).max(SESSION_VALUE_MAX_INR),
   description:       z.string().min(1).max(500),
   delivery_format:   z.enum(['video_call', 'async_feedback', 'chat']),
   // "What you will be helping with" — free-form tags, distinct from `category`.

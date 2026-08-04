@@ -295,6 +295,27 @@
       "when": 1783100000000,
       "tag": "0038_milestone_evidence_and_skill_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1783200000000,
+      "tag": "0039_snapshot_baseline_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1783300000000,
+      "tag": "0040_session_response_enum_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1783400000000,
+      "tag": "0041_session_response_flow",
+      "breakpoints": true
     }
   ]
 }

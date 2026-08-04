@@ -1263,6 +1263,32 @@ export async function patchSkill(
   };
 }
 
+export class LegacyTrajectoryNotFoundError extends Error {
+  constructor() { super('legacy_trajectory_not_found'); }
+}
+
+/**
+ * Updates only the Lifter-owned `impact_goal` free-text field. `stages`/
+ * milestones remain AI/Workers-team-generated and read-only from here — this
+ * table's own schema comment documents it as "written entirely by AI/Workers
+ * team"; impact_goal is the one Lifter-set exception (their personal impact
+ * goal, analogous to a Riser's career_ambition), not a change to that boundary.
+ */
+export async function updateLegacyImpactGoal(
+  ctx: TrajectoryAuthContext,
+  impactGoal: string,
+): Promise<void> {
+  const db = getDb();
+  const [updated] = await db
+    .update(legacyTrajectories)
+    .set({ impact_goal: impactGoal })
+    .where(eq(legacyTrajectories.lifter_id, ctx.userId))
+    .returning({ id: legacyTrajectories.id });
+  // No row yet — the AI worker hasn't generated one (created after the Lifter's
+  // first completed session). Nothing to attach a goal to until then.
+  if (!updated) throw new LegacyTrajectoryNotFoundError();
+}
+
 export async function getLegacyTrajectory(ctx: TrajectoryAuthContext) {
   const db = getDb();
   if (!(ctx.userType === 'lifter' || ctx.userType === 'both')) {

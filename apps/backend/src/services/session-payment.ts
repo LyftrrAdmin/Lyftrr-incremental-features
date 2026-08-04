@@ -459,6 +459,58 @@ export async function getDisputeEvidenceUrl(
   return getSignedReadUrl(dispute.evidence_key, DISPUTE_EVIDENCE_URL_TTL_MS);
 }
 
+// ── 5b. Refund a pre-escrow session payment (decline / reschedule-reject / expiry) ──
+// Unlike resolveDispute's refund branch (which requires 'in_escrow'), this covers
+// a session that never happened at all — the payment was captured ('paid') but
+// escrow hadn't started yet (that only begins at COMPLETED). Session declines,
+// rejected reschedules, and response-window expiries all route through here.
+
+export async function refundSessionPayment(
+  sessionId: string,
+  actorId: string | null,
+  reason: string,
+): Promise<void> {
+  const db = getDb();
+  const [sp] = await db
+    .select()
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+
+  if (!sp) return; // legacy session with no payment row — nothing to refund
+  if (sp.status === 'created') return; // Riser never completed checkout — nothing was captured
+
+  if (sp.status !== 'paid') {
+    // Only a pre-escrow capture is refundable through this path. in_escrow/disputed
+    // refunds go through resolveDispute; released/refunded/payout_reversed means
+    // money has already moved past the point this path is designed to handle.
+    throw new Error(
+      `refundSessionPayment: session_payment ${sp.id} is '${sp.status}', not 'paid' — cannot refund via this path`,
+    );
+  }
+  if (!sp.razorpay_payment_id) {
+    throw new Error(`refundSessionPayment: session_payment ${sp.id} has no razorpay_payment_id to refund`);
+  }
+
+  const razorpay = getRazorpay();
+  await razorpay.payments.refund(sp.razorpay_payment_id, {
+    amount: sp.amount_paise,
+    notes: { reason, session_id: sessionId },
+  });
+
+  await db
+    .update(sessionPayments)
+    .set({ status: 'refunded', updated_at: new Date() })
+    .where(eq(sessionPayments.id, sp.id));
+
+  await audit('SESSION_PAYMENT_REFUNDED', 'session_payment', sp.id, actorId, {
+    from_status: 'paid',
+    to_status: 'refunded',
+    reason,
+    session_id: sessionId,
+  });
+}
+
 // ── 6. Resolve dispute (admin only) ─────────────────────────────────────────
 
 export async function resolveDispute(

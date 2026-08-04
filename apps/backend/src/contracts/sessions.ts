@@ -5,6 +5,7 @@ import { z } from 'zod';
 export const SESSION_STATUSES = [
   'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
   'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
+  'PENDING_RISER_CONFIRMATION',
 ] as const;
 
 export const bookSessionRequestSchema = z
@@ -18,6 +19,14 @@ export const bookSessionRequestSchema = z
 export const rescheduleRequestSchema = z
   .object({
     proposed_time: z.string().datetime(),
+  })
+  .strict();
+
+// POST /api/sessions/:id/respond-to-reschedule — Riser-only. Accepts or rejects
+// the Lifter's proposed alternative time (set via /reschedule).
+export const respondToRescheduleRequestSchema = z
+  .object({
+    action: z.enum(['accept', 'reject']),
   })
   .strict();
 
@@ -59,6 +68,12 @@ export const sessionViewSchema = z.object({
   topic:        z.string(),
   topic_notes:  z.string().nullable(),
   scheduled_at: z.string().nullable(),          // ISO
+  // Set while status = PENDING; the Lifter must act before this instant or the
+  // session-response-expiry sweep auto-expires the request. Null once responded.
+  response_deadline: z.string().nullable(),
+  // The Lifter's proposed new time while status = PENDING_RISER_CONFIRMATION —
+  // distinct from scheduled_at (the original time). Null outside that state.
+  proposed_alternative_at: z.string().nullable(),
   video_room_id: z.string().nullable(),
   started_at:   z.string().nullable(),
   ended_at:     z.string().nullable(),
@@ -159,6 +174,7 @@ export const sessionRoomResponseSchema = z.object({
 
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
 export type RescheduleRequest   = z.infer<typeof rescheduleRequestSchema>;
+export type RespondToRescheduleRequest = z.infer<typeof respondToRescheduleRequestSchema>;
 export type ListSessionsQuery   = z.infer<typeof listSessionsQuerySchema>;
 export type SessionView         = z.infer<typeof sessionViewSchema>;
 export type SessionOtherParty   = z.infer<typeof sessionOtherPartySchema>;

@@ -42,6 +42,9 @@ const BackendConfigSchema = z.object({
     .int()
     .positive()
     .default(60_000),
+  /** Hours a Lifter has to accept/decline/suggest-alternative on a session request
+   * before it auto-expires (session-response-expiry sweep). */
+  SESSION_RESPONSE_WINDOW_HOURS: z.coerce.number().int().positive().default(24),
   /** Public GCS bucket for user uploads (e.g. profile pictures). Omit to disable uploads. */
   GCS_BUCKET: z.string().optional(),
   /** Private GCS bucket (no allUsers IAM binding) for user-submitted attachments served via

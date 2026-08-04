@@ -9,6 +9,7 @@ import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
+  { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
   { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
   { label: 'Payments', href: '/dashboardlifter/payments' },
 ] as const;

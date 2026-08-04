@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { sendValidationError } from '../lib/api-errors';
 import {
   authenticateTrajectoryRequest,
   requireLifterOrBoth,
@@ -15,6 +17,8 @@ import {
 import {
   getFullTrajectory,
   getLegacyTrajectory,
+  updateLegacyImpactGoal,
+  LegacyTrajectoryNotFoundError,
   getPathsResponse,
   getRefinementStatusDto,
   dismissTrajectoryUpdate,
@@ -448,6 +452,40 @@ trajectoryRouter.get('/legacy', async (req, res) => {
     if (ctx) res.status(403).json({ error: 'lifter_only' });
     return;
   }
+  const body = await getLegacyTrajectory(ctx);
+  res.json(body);
+});
+
+const patchLegacyTrajectoryRequestSchema = z.object({
+  impact_goal: z.string().trim().min(1).max(500),
+}).strict();
+
+// PATCH /api/trajectory/legacy — Lifter-only. Updates only the Lifter-owned
+// impact_goal free-text field; stages/milestones remain AI/Workers-team-
+// generated and read-only (see legacy_trajectories' own schema comment).
+trajectoryRouter.patch('/legacy', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireLifterOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+
+  const parsed = patchLegacyTrajectoryRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    await updateLegacyImpactGoal(ctx, parsed.data.impact_goal);
+  } catch (err) {
+    if (err instanceof LegacyTrajectoryNotFoundError) {
+      res.status(404).json({ error: 'legacy_trajectory_not_found' });
+      return;
+    }
+    throw err;
+  }
+
   const body = await getLegacyTrajectory(ctx);
   res.json(body);
 });
