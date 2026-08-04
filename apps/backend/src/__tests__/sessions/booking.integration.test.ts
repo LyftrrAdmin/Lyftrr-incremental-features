@@ -120,14 +120,24 @@ d('session booking (integration)', () => {
     // that existed at that migration's run time, not rows inserted afterward), and
     // bookSession() 404s on anything not 'approved'. Reuse-if-exists (no unique
     // constraint here to ON CONFLICT against) so reruns against a persistent DB
-    // don't pile up duplicate offerings for the same lifter.
+    // don't pile up duplicate offerings for the same lifter — but a row created by
+    // an older version of this fixture (or moderated back to 'pending' by some
+    // other flow) must still be repaired on reuse (DRIFT-016), not just returned
+    // as-is.
     const findOrCreateOffering = async (
       lifterId: string, title: string, priceInr: number,
     ): Promise<string> => {
       const existing = await pool.query(
         `SELECT id FROM service_offerings WHERE lifter_id = $1 AND title = $2`, [lifterId, title],
       );
-      if (existing.rows[0]) return existing.rows[0].id as string;
+      if (existing.rows[0]) {
+        const id = existing.rows[0].id as string;
+        await pool.query(
+          `UPDATE service_offerings SET approval_status = 'approved', is_active = true WHERE id = $1`,
+          [id],
+        );
+        return id;
+      }
       return (await pool.query(
         `INSERT INTO service_offerings (lifter_id, title, category, duration_minutes, price_inr, description, delivery_format, approval_status)
          VALUES ($1,$2,'mock_interview',60,$3,'d','video_call','approved') RETURNING id`,

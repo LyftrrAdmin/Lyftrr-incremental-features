@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessionPayments,
@@ -695,4 +695,84 @@ export async function reReleaseReversedPayouts(lifterId: string): Promise<void> 
       });
     }
   }
+}
+
+// ── 9. Payout history + upcoming schedule ────────────────────────────────────
+
+export interface LifterPayoutHistoryRow {
+  id:              string;
+  amount_paise:    number;
+  mode:            string;
+  status:          string;
+  utr:             string | null;
+  failure_reason:  string | null;
+  created_at:      string;
+  session_topic:   string;
+  riser_name:      string;
+}
+
+export interface LifterUpcomingPayoutRow {
+  session_payment_id: string;
+  amount_paise:        number;
+  escrow_release_at:   string | null;
+  session_topic:       string;
+  riser_name:          string;
+}
+
+export interface LifterPayoutsResult {
+  history:  LifterPayoutHistoryRow[];
+  upcoming: LifterUpcomingPayoutRow[];
+}
+
+/**
+ * A Lifter's payout history (every RazorPayX payout attempt, queued through
+ * processed/failed/reversed) plus their upcoming schedule (escrow currently
+ * held, not yet released) — "when and how will I be paid."
+ */
+export async function getLifterPayouts(lifterId: string): Promise<LifterPayoutsResult> {
+  const db = getDb();
+
+  const historyRows = await db
+    .select({
+      id:             lifterPayouts.id,
+      amount_paise:   lifterPayouts.amount_paise,
+      mode:           lifterPayouts.mode,
+      status:         lifterPayouts.status,
+      utr:            lifterPayouts.utr,
+      failure_reason: lifterPayouts.failure_reason,
+      created_at:     lifterPayouts.created_at,
+      session_topic:  sessions.topic,
+      riser_name:     users.name,
+    })
+    .from(lifterPayouts)
+    .innerJoin(sessionPayments, eq(sessionPayments.id, lifterPayouts.session_payment_id))
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .where(eq(lifterPayouts.user_id, lifterId))
+    .orderBy(desc(lifterPayouts.created_at));
+
+  const upcomingRows = await db
+    .select({
+      session_payment_id: sessionPayments.id,
+      amount_paise:        sessionPayments.lifter_payout_paise,
+      escrow_release_at:   sessionPayments.escrow_release_at,
+      session_topic:       sessions.topic,
+      riser_name:          users.name,
+    })
+    .from(sessionPayments)
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .where(and(eq(sessionPayments.lifter_id, lifterId), eq(sessionPayments.status, 'in_escrow')))
+    .orderBy(sessionPayments.escrow_release_at);
+
+  return {
+    history: historyRows.map((r) => ({
+      ...r,
+      created_at: r.created_at.toISOString(),
+    })),
+    upcoming: upcomingRows.map((r) => ({
+      ...r,
+      escrow_release_at: r.escrow_release_at?.toISOString() ?? null,
+    })),
+  };
 }

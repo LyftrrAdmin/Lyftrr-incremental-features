@@ -137,9 +137,9 @@ function UpcomingSessionsWidget({ sessions }: { sessions: LifterDashboardSummary
 
 function RecentHistoryWidget({ sessions }: { sessions: LifterDashboardSummary['recent_completed_sessions'] }) {
   return (
-    // My Risers (P4-WEB-04.1) doesn't exist yet on this branch — links to the
-    // completed-sessions history page instead, which satisfies the same
-    // "see recent history" intent with a page that actually exists today.
+    // Chronological session history — distinct from /dashboardlifter/risers
+    // (P4-WEB-04.1), which aggregates by Riser with trajectory progress
+    // instead of listing individual sessions.
     <Link href="/dashboardlifter/session-completed" className={`${WIDGET_CLASS} block transition-colors hover:bg-white/5`}>
       <div className="flex items-center justify-between">
         <h2 className="font-outfit text-lg font-semibold text-auth-text">Recent History</h2>

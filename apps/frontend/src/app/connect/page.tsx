@@ -11,6 +11,8 @@ import {
   type ExperienceBand,
   type LifterCard,
 } from '@/lib/connect';
+import { fetchCompatiblePeers, sendConnectRequest, type PeerCard as PeerCardData } from '@/lib/peer-connect';
+import { experienceLabel } from '@/lib/user-profile';
 
 type Tab = 'experts' | 'peers';
 
@@ -163,6 +165,75 @@ function ExpertCard({ lifter }: { lifter: LifterCard }) {
   );
 }
 
+function PeerCard({
+  peer,
+  onConnect,
+  connecting,
+  requested,
+}: {
+  peer: PeerCardData;
+  onConnect: (peerId: string) => void;
+  connecting: boolean;
+  requested: boolean;
+}) {
+  const initials = initialsFromName(peer.name);
+
+  return (
+    <article className="relative flex flex-col rounded-card border border-white/[0.06] bg-surface p-5">
+      <div className="mb-3 flex items-start justify-between gap-2">
+        <div className="flex items-center gap-3">
+          {peer.avatar_url ? (
+            <img src={peer.avatar_url} alt={peer.name} className="h-12 w-12 rounded-full object-cover" />
+          ) : (
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-gold/20 text-sm font-bold text-accent-gold"
+              aria-hidden
+            >
+              {initials}
+            </div>
+          )}
+          <div>
+            <p className="text-sm font-semibold text-text-primary">{peer.name}</p>
+            <p className="mt-0.5 text-xs text-text-secondary">{peer.current_role || '—'}</p>
+          </div>
+        </div>
+        {peer.match_score !== null && (
+          <Badge variant="cyan" className="!px-2.5 !py-1 shrink-0">
+            {Math.round(peer.match_score)}% Match
+          </Badge>
+        )}
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {peer.current_company && (
+          <span className="rounded-md bg-surface-2 px-2.5 py-1 text-xs text-text-secondary">
+            {peer.current_company}
+          </span>
+        )}
+        {peer.industry && (
+          <span className="rounded-md bg-surface-2 px-2.5 py-1 text-xs text-text-secondary">
+            {peer.industry}
+          </span>
+        )}
+        {peer.years_experience && (
+          <span className="rounded-md bg-surface-2 px-2.5 py-1 text-xs text-text-secondary">
+            {experienceLabel(peer.years_experience)}
+          </span>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onConnect(peer.peer_id)}
+        disabled={connecting || requested}
+        className="mt-auto inline-flex w-full items-center justify-center rounded-md !bg-accent-cyan px-3 py-1.5 text-sm font-medium !text-base transition-all hover:!opacity-90 disabled:cursor-default disabled:opacity-60"
+      >
+        {requested ? 'Request sent' : connecting ? 'Sending…' : 'Connect'}
+      </button>
+    </article>
+  );
+}
+
 export default function ConnectPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('experts');
@@ -182,6 +253,15 @@ export default function ConnectPage() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [peers, setPeers] = useState<PeerCardData[]>([]);
+  const [peersTotal, setPeersTotal] = useState(0);
+  const [peersPage, setPeersPage] = useState(1);
+  const [peersLoading, setPeersLoading] = useState(false);
+  const [peersLoadingMore, setPeersLoadingMore] = useState(false);
+  const [peersError, setPeersError] = useState<string | null>(null);
+  const [connectingPeerId, setConnectingPeerId] = useState<string | null>(null);
+  const [requestedPeerIds, setRequestedPeerIds] = useState<Set<string>>(new Set());
 
   // Debounce the search box so each keystroke doesn't fire a request.
   useEffect(() => {
@@ -242,6 +322,65 @@ export default function ConnectPage() {
       })
       .catch(() => {})
       .finally(() => setLoadingMore(false));
+  };
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || activeTab !== 'peers') return;
+    const ac = new AbortController();
+    void (async () => {
+      setPeersLoading(true);
+      setPeersError(null);
+      try {
+        const res = await fetchCompatiblePeers({ page: 1, limit: PAGE_SIZE }, ac.signal);
+        if (ac.signal.aborted) return;
+        setPeers(res.peers);
+        setPeersTotal(res.total);
+        setPeersPage(res.page);
+      } catch (err: unknown) {
+        if (ac.signal.aborted) return;
+        setPeersError(
+          err instanceof Error && err.message === 'riser_only'
+            ? 'Connect is for Risers. Visit your Lifter home instead.'
+            : 'Could not load peers.',
+        );
+      } finally {
+        if (!ac.signal.aborted) setPeersLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, activeTab]);
+
+  const loadMorePeers = () => {
+    const nextPage = peersPage + 1;
+    setPeersLoadingMore(true);
+    fetchCompatiblePeers({ page: nextPage, limit: PAGE_SIZE })
+      .then((res) => {
+        setPeers((prev) => [...prev, ...res.peers]);
+        setPeersTotal(res.total);
+        setPeersPage(res.page);
+      })
+      .catch(() => {})
+      .finally(() => setPeersLoadingMore(false));
+  };
+
+  const handleConnect = (peerId: string) => {
+    setConnectingPeerId(peerId);
+    sendConnectRequest(peerId)
+      .then(() => {
+        setRequestedPeerIds((prev) => new Set(prev).add(peerId));
+        setTimeout(() => {
+          setPeers((prev) => prev.filter((p) => p.peer_id !== peerId));
+          setRequestedPeerIds((prev) => {
+            const next = new Set(prev);
+            next.delete(peerId);
+            return next;
+          });
+        }, 1500);
+      })
+      .catch(() => {
+        setPeersError('Could not send connect request. Try again.');
+      })
+      .finally(() => setConnectingPeerId(null));
   };
 
   const displayedLifters = useMemo(() => {
@@ -446,13 +585,51 @@ export default function ConnectPage() {
             </>
           )}
         </>
-      ) : (
+      ) : peersLoading ? (
+        <div className="flex items-center justify-center py-16">
+          <p className="text-sm text-text-muted">Loading peers…</p>
+        </div>
+      ) : peersError ? (
+        <div className="flex items-center justify-center py-16">
+          <p className="text-sm text-text-secondary">{peersError}</p>
+        </div>
+      ) : peers.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-card border border-white/[0.06] bg-surface py-16">
-          <p className="text-sm font-medium text-text-primary">Peers coming soon</p>
+          <p className="text-sm font-medium text-text-primary">No peers found</p>
           <p className="mt-1 text-xs text-text-muted">
-            Connect with professionals at a similar career stage.
+            Connect with professionals at a similar career stage — check back as more Risers join.
           </p>
         </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-4">
+            {peers.map((peer) => (
+              <PeerCard
+                key={peer.peer_id}
+                peer={peer}
+                onConnect={handleConnect}
+                connecting={connectingPeerId === peer.peer_id}
+                requested={requestedPeerIds.has(peer.peer_id)}
+              />
+            ))}
+          </div>
+
+          {peers.length < peersTotal && (
+            <div className="mt-3 flex items-center justify-center gap-4">
+              <p className="text-sm text-text-muted">
+                Showing {peers.length} of {peersTotal} peers.
+              </p>
+              <button
+                type="button"
+                onClick={loadMorePeers}
+                disabled={peersLoadingMore}
+                className="-ml-2 text-sm font-medium text-accent-cyan transition-colors hover:underline disabled:opacity-50"
+              >
+                {peersLoadingMore ? 'Loading…' : 'Load More'}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

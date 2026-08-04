@@ -446,7 +446,19 @@ usersRouter.get('/:id/reputation', asyncRoute(async (req, res) => {
   res.status(200).json(reputationScoreResponseSchema.parse(result));
 }));
 
-// POST /api/users/:id/role
+// Merges a requested role onto the user's current one — additive only, never
+// drops an existing role (a Riser adding Lifter becomes 'both', not 'lifter').
+function mergeRole(current: 'riser' | 'lifter' | 'both', requested: 'riser' | 'lifter' | 'both'): 'riser' | 'lifter' | 'both' {
+  if (requested === 'both' || current === 'both' || current === requested) {
+    return requested === 'both' ? 'both' : current;
+  }
+  return 'both';
+}
+
+// POST /api/users/:id/role — add a role to the caller's existing account
+// (Dual Role: "add second role", not "replace my role"). Onboarding's initial
+// role selection uses POST /api/users/role instead, where overwrite semantics
+// are correct (a brand-new user has no prior role to preserve).
 usersRouter.post('/:id/role', async (req, res): Promise<void> => {
   try {
     const clerkUserId = await verifiedClerkUserId(req);
@@ -466,25 +478,42 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
-    const role = ROLE_MAP[rawRole as RoleInput];
+    const requestedRole = ROLE_MAP[rawRole as RoleInput];
 
     const db = getDb();
+    const [existing] = await db
+      .select({ id: schema.users.id, user_type: schema.users.user_type })
+      .from(schema.users)
+      .where(eq(schema.users.clerk_id, clerkUserId))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const newRole = mergeRole(existing.user_type, requestedRole);
+
+    if (newRole === existing.user_type) {
+      res.status(200).json({
+        success: true,
+        userId: existing.id,
+        userType: existing.user_type,
+      });
+      return;
+    }
+
     const updated = await db
       .update(schema.users)
       .set({
-        user_type: role,
+        user_type: newRole,
         updated_at: new Date(),
       })
-      .where(eq(schema.users.clerk_id, clerkUserId))
+      .where(eq(schema.users.id, existing.id))
       .returning({
         id: schema.users.id,
         user_type: schema.users.user_type,
       });
-
-    if (updated.length === 0) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
 
     res.status(200).json({
       success: true,

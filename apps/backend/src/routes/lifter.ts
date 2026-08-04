@@ -1,10 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { eq, desc, sum, and } from 'drizzle-orm';
+import { eq, sum, and } from 'drizzle-orm';
 import { ServiceOfferingInputSchema } from '@lyftrr/types';
 import { getDb } from '../db';
-import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
+import { users, profiles, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
-import { getLifterSessionRequests, getLifterDashboardSummary } from '../services/sessions.service';
+import { getLifterSessionRequests, getLifterDashboardSummary, getLifterRisers, getLifterEarnings } from '../services/sessions.service';
+import { z } from 'zod';
 import { sendValidationError } from '../lib/api-errors';
 import {
   createContact,
@@ -15,7 +16,7 @@ import {
   deactivateFundAccount,
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
-import { reReleaseReversedPayouts } from '../services/session-payment';
+import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
@@ -394,43 +395,23 @@ lifterRouter.get(
     const lifter = await resolveLifter(req, res);
     if (!lifter) return;
 
-    const db = getDb();
+    const result = await getLifterEarnings(lifter.id);
+    res.json(result);
+  }),
+);
 
-    const payments = await db
-      .select({
-        id: sessionPayments.id,
-        session_id: sessionPayments.session_id,
-        status: sessionPayments.status,
-        lifter_payout_paise: sessionPayments.lifter_payout_paise,
-        escrow_release_at: sessionPayments.escrow_release_at,
-        created_at: sessionPayments.created_at,
-      })
-      .from(sessionPayments)
-      .where(eq(sessionPayments.lifter_id, lifter.id))
-      .orderBy(desc(sessionPayments.created_at));
+// ── GET /api/lifter/payouts ───────────────────────────────────────────────────
+// Payout history (every RazorPayX payout attempt) + upcoming schedule (escrow
+// currently held, not yet released) — international (Wise/Payoneer) payout
+// rails are not yet built; see DRIFT-053 in the command-center drift log.
+lifterRouter.get(
+  '/payouts',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
 
-    // 'payout_reversed' is money still owed (a payout bounced), so it counts toward
-    // total earned and the pending/held bucket — not toward what's actually been paid.
-    const totalEarned = payments
-      .filter((p) => ['in_escrow', 'released', 'payout_reversed'].includes(p.status))
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
-
-    const inEscrow = payments
-      .filter((p) => p.status === 'in_escrow' || p.status === 'payout_reversed')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
-
-    const released = payments
-      .filter((p) => p.status === 'released')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
-
-    res.json({
-      summary: {
-        total_earned_paise: totalEarned,
-        in_escrow_paise: inEscrow,
-        released_paise: released,
-      },
-      sessions: payments,
-    });
+    const result = await getLifterPayouts(lifter.id);
+    res.json(result);
   }),
 );
 
@@ -511,6 +492,34 @@ lifterRouter.patch(
       .returning();
 
     res.json({ offering: updated });
+  }),
+);
+
+const listRisersQuerySchema = z.object({
+  page:  z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+// ── GET /api/lifter/risers ───────────────────────────────────────────────────
+// Every Riser this Lifter has completed at least one session with, most recent
+// session first — the "who have I mentored, and how are they doing" view.
+// Milestone completion is each Riser's live current progress, not a delta
+// captured at the moment of their first session (no baseline snapshot exists
+// anywhere in this schema).
+lifterRouter.get(
+  '/risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const queryParse = listRisersQuerySchema.safeParse(req.query);
+    if (!queryParse.success) {
+      sendValidationError(res, 'invalid_query', queryParse.error.flatten());
+      return;
+    }
+
+    const result = await getLifterRisers(lifter.id, queryParse.data);
+    res.json(result);
   }),
 );
 

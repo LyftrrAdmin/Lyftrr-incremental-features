@@ -1,6 +1,11 @@
 /**
  * Fetch-based SSE reader that supports Authorization headers.
  * Native EventSource doesn't allow custom headers — this is the workaround.
+ *
+ * Cancellation via `signal` is the intended way callers stop listening (e.g.
+ * on unmount) — that's an expected, successful outcome, not a failure, so an
+ * `AbortError` from either the underlying `fetch()` or the stream reader is
+ * swallowed here rather than left to reject as an unhandled rejection.
  */
 export function fetchSse(
   url: string,
@@ -33,5 +38,9 @@ export function fetchSse(
     }
 
     return pump();
+  }).catch((err) => {
+    if (err instanceof DOMException && err.name === 'AbortError') return;
+    if (signal.aborted) return;
+    throw err;
   });
 }

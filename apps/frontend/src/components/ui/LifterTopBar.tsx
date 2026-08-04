@@ -6,11 +6,13 @@ import { useUser } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
+import { NotificationBell } from './NotificationBell';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
   { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
   { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
+  { label: 'My Risers', href: '/dashboardlifter/risers' },
   { label: 'Profile & Settings', href: '/dashboardlifter/profile-settings' },
   { label: 'Payments', href: '/dashboardlifter/payments' },
 ] as const;
@@ -57,6 +59,7 @@ export function LifterTopBar() {
 
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="lifter" />}
+          <NotificationBell />
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>

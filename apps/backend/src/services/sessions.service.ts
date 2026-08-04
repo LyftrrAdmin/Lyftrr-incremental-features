@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or, sql, sum } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
@@ -9,6 +9,8 @@ import {
   verificationStatus,
   auditLogs,
   userSettings,
+  careerTrajectories,
+  trajectoryMilestones,
 } from '../db/schema';
 import type { SessionAgendaItem } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
@@ -35,6 +37,7 @@ import { scoredMatchForLifter } from './lifter-match.service';
 import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
 import { dispatchNotification } from './notification-dispatch.service';
+import { aggregateTrajectoryStats } from './trajectory-stats';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -501,6 +504,220 @@ export async function getLifterDashboardSummary(lifterId: string): Promise<Lifte
     pending_request_count: pendingCount[0]?.n ?? 0,
     upcoming_sessions: upcoming,
     recent_completed_sessions: recentCompleted,
+  };
+}
+
+export interface LifterRiserSummary {
+  riser_id:         string;
+  name:             string;
+  avatar_url:       string | null;
+  current_role:     string | null;
+  current_company:  string | null;
+  session_count:    number;
+  first_session_at: string;
+  last_session_at:  string;
+  /** Current trajectory-milestone completion — the Riser's live progress, not a
+   * delta captured at the moment of the first session (no such snapshot exists
+   * anywhere in the schema; see P4-BE-04.1's report comments). Null if the Riser
+   * has no generated trajectory yet. */
+  milestones_done:  number | null;
+  milestones_total: number | null;
+}
+
+export interface ListLifterRisersResult {
+  risers:     LifterRiserSummary[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
+/**
+ * Every Riser this Lifter has completed at least one session with, ordered by
+ * most recent session first, paginated. Each Riser's trajectory-milestone
+ * completion is read live (current state), not tracked as a delta since their
+ * first session — no baseline snapshot is captured anywhere in this schema,
+ * and adding one is a bigger change than this story's own scope.
+ */
+export async function getLifterRisers(
+  lifterId: string,
+  params: { page: number; limit: number },
+): Promise<ListLifterRisersResult> {
+  const db = getDb();
+  const { page, limit } = params;
+  const offset = (page - 1) * limit;
+
+  const grouped = db
+    .select({
+      riserId:        sessions.riser_id,
+      sessionCount:   count().as('session_count'),
+      firstSessionAt: sql<string>`min(${sessions.scheduled_at})`.as('first_session_at'),
+      lastSessionAt:  sql<string>`max(${sessions.scheduled_at})`.as('last_session_at'),
+    })
+    .from(sessions)
+    .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
+    .groupBy(sessions.riser_id)
+    .as('grouped');
+
+  const [{ total }] = await db.select({ total: count() }).from(grouped);
+
+  const rows = await db
+    .select({
+      riserId:         grouped.riserId,
+      sessionCount:    grouped.sessionCount,
+      firstSessionAt:  grouped.firstSessionAt,
+      lastSessionAt:   grouped.lastSessionAt,
+      name:            users.name,
+      avatarUrl:       users.avatar_url,
+      currentRole:     profiles.current_role,
+      currentCompany:  profiles.current_company,
+    })
+    .from(grouped)
+    .innerJoin(users, eq(users.id, grouped.riserId))
+    .leftJoin(profiles, eq(profiles.user_id, grouped.riserId))
+    .orderBy(desc(grouped.lastSessionAt))
+    .limit(limit)
+    .offset(offset);
+
+  const riserIds = rows.map((r) => r.riserId);
+  const milestoneRows = riserIds.length
+    ? await db
+        .select({
+          userId: careerTrajectories.user_id,
+          status: trajectoryMilestones.status,
+        })
+        .from(careerTrajectories)
+        .innerJoin(trajectoryMilestones, eq(trajectoryMilestones.trajectory_id, careerTrajectories.id))
+        .where(inArray(careerTrajectories.user_id, riserIds))
+    : [];
+
+  const milestonesByRiser = new Map<string, { status: string }[]>();
+  for (const row of milestoneRows) {
+    const list = milestonesByRiser.get(row.userId) ?? [];
+    list.push({ status: row.status });
+    milestonesByRiser.set(row.userId, list);
+  }
+
+  const risers: LifterRiserSummary[] = rows.map((r) => {
+    const milestones = milestonesByRiser.get(r.riserId);
+    const stats = milestones ? aggregateTrajectoryStats({ milestones, skills: [] }) : null;
+    return {
+      riser_id:         r.riserId,
+      name:             r.name,
+      avatar_url:       r.avatarUrl,
+      current_role:     r.currentRole,
+      current_company:  r.currentCompany,
+      session_count:    r.sessionCount,
+      // min()/max() over a subquery come back from the driver as plain strings,
+      // not Date instances (unlike a direct column select) — normalize explicitly.
+      first_session_at: new Date(r.firstSessionAt).toISOString(),
+      last_session_at:  new Date(r.lastSessionAt).toISOString(),
+      milestones_done:  stats?.milestonesDone ?? null,
+      milestones_total: stats?.totalMilestones ?? null,
+    };
+  });
+
+  return { risers, total, page, limit, totalPages: Math.ceil(total / limit) };
+}
+
+export interface LifterEarningsSessionRow {
+  id:                  string;
+  session_id:          string;
+  status:              string;
+  amount_paise:        number;
+  platform_fee_paise:  number;
+  lifter_payout_paise: number;
+  escrow_release_at:   string | null;
+  created_at:          string;
+  session_topic:       string;
+  riser_id:            string;
+  riser_name:          string;
+  riser_avatar_url:    string | null;
+}
+
+export interface LifterEarningsResult {
+  summary: {
+    total_earned_paise:         number;
+    in_escrow_paise:            number;
+    released_paise:             number;
+    current_month_earned_paise: number;
+  };
+  sessions: LifterEarningsSessionRow[];
+}
+
+// A payment counts toward earnings once escrow is funded — 'payout_reversed' is
+// money still owed (a payout bounced and will be retried), so it stays in the
+// earned/held buckets rather than dropping out.
+const EARNED_PAYMENT_STATUSES = ['in_escrow', 'released', 'payout_reversed'];
+
+/**
+ * Earnings overview for a Lifter: cumulative + current-month totals (gross,
+ * platform commission, net payout), plus a per-session breakdown with the
+ * paying Riser's identity attached.
+ */
+export async function getLifterEarnings(lifterId: string): Promise<LifterEarningsResult> {
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      id:                 sessionPayments.id,
+      session_id:         sessionPayments.session_id,
+      status:             sessionPayments.status,
+      amount_paise:       sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
+      escrow_release_at:  sessionPayments.escrow_release_at,
+      created_at:         sessionPayments.created_at,
+      session_topic:      sessions.topic,
+      riser_id:           users.id,
+      riser_name:         users.name,
+      riser_avatar_url:   users.avatar_url,
+    })
+    .from(sessionPayments)
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .where(eq(sessionPayments.lifter_id, lifterId))
+    .orderBy(desc(sessionPayments.created_at));
+
+  const totalEarned = rows
+    .filter((p) => EARNED_PAYMENT_STATUSES.includes(p.status))
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const inEscrow = rows
+    .filter((p) => p.status === 'in_escrow' || p.status === 'payout_reversed')
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const released = rows
+    .filter((p) => p.status === 'released')
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const currentMonthEarned = rows
+    .filter((p) => EARNED_PAYMENT_STATUSES.includes(p.status) && p.created_at >= monthStart)
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  return {
+    summary: {
+      total_earned_paise:         totalEarned,
+      in_escrow_paise:            inEscrow,
+      released_paise:             released,
+      current_month_earned_paise: currentMonthEarned,
+    },
+    sessions: rows.map((r) => ({
+      id:                  r.id,
+      session_id:          r.session_id,
+      status:              r.status,
+      amount_paise:        r.amount_paise,
+      platform_fee_paise:  r.platform_fee_paise,
+      lifter_payout_paise: r.lifter_payout_paise,
+      escrow_release_at:   r.escrow_release_at?.toISOString() ?? null,
+      created_at:          r.created_at.toISOString(),
+      session_topic:       r.session_topic,
+      riser_id:            r.riser_id,
+      riser_name:          r.riser_name,
+      riser_avatar_url:    r.riser_avatar_url,
+    })),
   };
 }
 

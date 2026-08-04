@@ -3,6 +3,7 @@ import express from 'express';
 import supertest from 'supertest';
 
 const mockDb = {
+  select: vi.fn(),
   update: vi.fn(),
 };
 
@@ -30,6 +31,16 @@ function buildApp() {
   return app;
 }
 
+function selectReturning(rows: unknown[]) {
+  return {
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue(rows),
+      }),
+    }),
+  };
+}
+
 function updateReturning(rows: unknown[]) {
   return {
     set: vi.fn().mockReturnValue({
@@ -45,36 +56,41 @@ describe('POST /api/users/:id/role', () => {
     vi.clearAllMocks();
   });
 
-  it('updates role to riser and returns 200', async () => {
+  it('adds a second role additively — riser + LIFTER becomes both', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u1' });
-    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-1', user_type: 'riser' }]));
+    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-1', user_type: 'riser' }]));
+    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-1', user_type: 'both' }]));
 
     const app = buildApp();
     const res = await supertest(app)
       .post('/api/users/clerk_u1/role')
       .set('authorization', 'Bearer test-token')
-      .send({ role: 'RISER' });
+      .send({ role: 'LIFTER' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, userId: 'uuid-1', userType: 'riser' });
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-1', userType: 'both' });
+    expect(mockDb.update).toHaveBeenCalledTimes(1);
   });
 
-  it('updates role to lifter and returns 200', async () => {
+  it('adds a second role additively — lifter + RISER becomes both', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u2' });
-    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-2', user_type: 'lifter' }]));
+    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-2', user_type: 'lifter' }]));
+    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-2', user_type: 'both' }]));
 
     const app = buildApp();
     const res = await supertest(app)
       .post('/api/users/clerk_u2/role')
       .set('authorization', 'Bearer test-token')
-      .send({ role: 'LIFTER' });
+      .send({ role: 'RISER' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, userId: 'uuid-2', userType: 'lifter' });
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-2', userType: 'both' });
+    expect(mockDb.update).toHaveBeenCalledTimes(1);
   });
 
-  it('updates role to both and returns 200', async () => {
+  it('requesting BOTH directly sets both regardless of current role', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u3' });
+    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-3', user_type: 'riser' }]));
     mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-3', user_type: 'both' }]));
 
     const app = buildApp();
@@ -85,6 +101,36 @@ describe('POST /api/users/:id/role', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ success: true, userId: 'uuid-3', userType: 'both' });
+  });
+
+  it('is a no-op when the caller already has the requested role — does not call update', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_u4' });
+    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-4', user_type: 'riser' }]));
+
+    const app = buildApp();
+    const res = await supertest(app)
+      .post('/api/users/clerk_u4/role')
+      .set('authorization', 'Bearer test-token')
+      .send({ role: 'RISER' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-4', userType: 'riser' });
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('never downgrades — a "both" user requesting a single role stays both and does not call update', async () => {
+    mockVerifyToken.mockResolvedValue({ sub: 'clerk_u5' });
+    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-5', user_type: 'both' }]));
+
+    const app = buildApp();
+    const res = await supertest(app)
+      .post('/api/users/clerk_u5/role')
+      .set('authorization', 'Bearer test-token')
+      .send({ role: 'LIFTER' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-5', userType: 'both' });
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
   it('returns 400 for invalid role', async () => {
@@ -98,12 +144,13 @@ describe('POST /api/users/:id/role', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ success: false, error: 'invalid_role' });
+    expect(mockDb.select).not.toHaveBeenCalled();
     expect(mockDb.update).not.toHaveBeenCalled();
   });
 
   it('returns 404 when user does not exist in DB', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_missing' });
-    mockDb.update.mockReturnValueOnce(updateReturning([]));
+    mockDb.select.mockReturnValueOnce(selectReturning([]));
 
     const app = buildApp();
     const res = await supertest(app)
@@ -149,6 +196,7 @@ describe('POST /api/users/:id/role', () => {
 
     expect(res.status).toBe(403);
     expect(res.body).toMatchObject({ success: false, error: 'forbidden' });
+    expect(mockDb.select).not.toHaveBeenCalled();
     expect(mockDb.update).not.toHaveBeenCalled();
   });
 });

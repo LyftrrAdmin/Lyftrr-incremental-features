@@ -1,0 +1,66 @@
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+
+export interface LifterEarningsSummary {
+  total_earned_paise:         number;
+  in_escrow_paise:            number;
+  released_paise:             number;
+  current_month_earned_paise: number;
+}
+
+export interface LifterEarningsSession {
+  id:                  string;
+  session_id:          string;
+  status:              string;
+  amount_paise:        number;
+  platform_fee_paise:  number;
+  lifter_payout_paise: number;
+  escrow_release_at:   string | null;
+  created_at:          string;
+  session_topic:       string;
+  riser_id:            string;
+  riser_name:          string;
+  riser_avatar_url:    string | null;
+}
+
+export interface LifterEarnings {
+  summary:  LifterEarningsSummary;
+  sessions: LifterEarningsSession[];
+}
+
+export interface LifterPayoutHistoryRow {
+  id:              string;
+  amount_paise:    number;
+  mode:            string;
+  status:          string;
+  utr:             string | null;
+  failure_reason:  string | null;
+  created_at:      string;
+  session_topic:   string;
+  riser_name:      string;
+}
+
+export interface LifterUpcomingPayoutRow {
+  session_payment_id: string;
+  amount_paise:        number;
+  escrow_release_at:   string | null;
+  session_topic:       string;
+  riser_name:          string;
+}
+
+export interface LifterPayouts {
+  history:  LifterPayoutHistoryRow[];
+  upcoming: LifterUpcomingPayoutRow[];
+}
+
+export async function fetchLifterEarnings(signal?: AbortSignal): Promise<LifterEarnings> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/earnings`, { signal });
+  if (!res.ok) throw new Error(`lifter_earnings_${res.status}`);
+  return res.json() as Promise<LifterEarnings>;
+}
+
+export async function fetchLifterPayouts(signal?: AbortSignal): Promise<LifterPayouts> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/payouts`, { signal });
+  if (!res.ok) throw new Error(`lifter_payouts_${res.status}`);
+  return res.json() as Promise<LifterPayouts>;
+}
