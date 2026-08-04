@@ -29,6 +29,18 @@ export const NOTIFICATION_TYPES = {
     category: 'systemAlerts' as NotificationCategory,
     title:    'Payout reversed',
   },
+  peer_connect_request_received: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'New connect request',
+  },
+  peer_connect_request_accepted: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Connect request accepted',
+  },
+  peer_message_received: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'New message',
+  },
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;

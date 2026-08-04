@@ -7,6 +7,7 @@ export * from './auth';
 export * from './verification';
 
 export * from './match-weights';
+export * from './peer-match-weights';
 
 export * from './session-value';
 

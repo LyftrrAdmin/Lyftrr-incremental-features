@@ -337,6 +337,13 @@
       "when": 1783700000000,
       "tag": "0044_notification_infrastructure",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1783800000000,
+      "tag": "0045_peer_connect_and_messages",
+      "breakpoints": true
     }
   ]
 }

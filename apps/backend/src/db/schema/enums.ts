@@ -19,6 +19,14 @@ export const notificationCategoryEnum = pgEnum('notification_category', [
 
 export const pushPlatformEnum = pgEnum('push_platform', ['ios', 'android']);
 
+// A connect request is symmetric once accepted — the same row becomes the
+// conversation both peers message through (see peer_messages.connection_id).
+export const peerConnectStatusEnum = pgEnum('peer_connect_status', [
+  'pending',
+  'accepted',
+  'declined',
+]);
+
 export const experienceBandEnum = pgEnum('experience_band', [
   '0-2',
   '3-5',

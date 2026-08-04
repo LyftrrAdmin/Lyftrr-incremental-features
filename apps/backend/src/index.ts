@@ -45,6 +45,8 @@ import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
 import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
+import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
+import { getPeerMatchCacheQueue } from './workers/peer-match-cache.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -56,6 +58,7 @@ import { supportTicketsRouter } from './routes/support-tickets';
 import { referralsRouter } from './routes/referrals';
 import { trajectoryRouter } from './routes/trajectory';
 import { notificationsRouter } from './routes/notifications';
+import { peerConnectRouter } from './routes/peer-connect';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
@@ -151,6 +154,7 @@ app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/notifications', notificationsRouter);
+app.use('/api/peer-connect', peerConnectRouter);
 app.use('/api/skills', skillsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
@@ -276,6 +280,16 @@ async function bootstrap() {
   }
 
   try {
+    startPeerMatchCacheWorker();
+    console.log('[lyftrr-api] peer match cache worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] peer match cache worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     startLifterMatchCacheWorker();
     console.log('[lyftrr-api] lifter match cache worker started');
   } catch (err) {
@@ -320,6 +334,7 @@ async function bootstrap() {
         new BullMQAdapter(getRoleResolutionQueue()),
         new BullMQAdapter(getBaselineAnchorQueue()),
         new BullMQAdapter(getNotificationDispatchQueue()),
+        new BullMQAdapter(getPeerMatchCacheQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

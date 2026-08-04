@@ -39,3 +39,5 @@ export * from './referrals';
 export * from './lifter-match-index';
 export * from './role-level-skills';
 export * from './device-push-tokens';
+export * from './peer-connect-requests';
+export * from './peer-messages';
