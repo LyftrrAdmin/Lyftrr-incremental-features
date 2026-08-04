@@ -47,14 +47,14 @@ resource "google_project_iam_member" "vertex_users" {
 
 # Uploads bucket — API only (avatar/profile uploads)
 resource "google_storage_bucket_iam_member" "api_uploads" {
-  bucket = var.uploads_bucket
+  bucket = google_storage_bucket.uploads.name
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${google_service_account.api.email}"
 }
 
 # Private attachments bucket (support-ticket evidence etc.) — served via signed URLs.
 resource "google_storage_bucket_iam_member" "api_private_bucket" {
-  bucket = var.private_bucket
+  bucket = google_storage_bucket.private.name
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${google_service_account.api.email}"
 }
