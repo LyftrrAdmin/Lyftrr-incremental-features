@@ -36,7 +36,7 @@ export async function authenticateTrajectoryRequest(
         .where(eq(users.id, testUid))
         .limit(1);
       if (!row) return null;
-      return toAuthContext(row);
+      return toAuthContextIfActive(row);
     }
   }
 
@@ -64,6 +64,17 @@ export async function authenticateTrajectoryRequest(
     .limit(1);
   if (!row) return null;
 
+  return toAuthContextIfActive(row);
+}
+
+// Suspended accounts are rejected here — the single choke point every
+// non-admin route resolves its caller through — rather than in each of the
+// ~12 call sites individually. Treated identically to "not authenticated"
+// (null) rather than a distinct signal: this is a login/action gate only, it
+// does not cascade to existing sessions/payments/disputes, and it deliberately
+// does not carry a "why" back to callers that never asked for that today.
+function toAuthContextIfActive(row: typeof users.$inferSelect): TrajectoryAuthContext | null {
+  if (row.account_status === 'suspended') return null;
   return toAuthContext(row);
 }
 

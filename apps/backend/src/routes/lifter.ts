@@ -4,7 +4,7 @@ import { ServiceOfferingInputSchema } from '@lyftrr/types';
 import { getDb } from '../db';
 import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
-import { getLifterSessionRequests } from '../services/sessions.service';
+import { getLifterSessionRequests, getLifterDashboardSummary } from '../services/sessions.service';
 import { sendValidationError } from '../lib/api-errors';
 import {
   createContact,
@@ -156,6 +156,7 @@ lifterRouter.get(
     }
 
     res.json({
+      user_id: lifter.id,
       name: profile?.name ?? lifter.name,
       email: profile?.email ?? null,
       avatar_url: profile?.avatar_url ?? null,
@@ -510,5 +511,21 @@ lifterRouter.patch(
       .returning();
 
     res.json({ offering: updated });
+  }),
+);
+
+// ── GET /api/lifter/dashboard ────────────────────────────────────────────────
+// Single-call summary for the Lifter Dashboard: impact metrics (Lives Impacted,
+// Value Created, Return Rate, Avg Rating), pending request count, next 3
+// upcoming sessions, 5 most recent completed sessions — no client-side
+// aggregation required.
+lifterRouter.get(
+  '/dashboard',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const summary = await getLifterDashboardSummary(lifter.id);
+    res.json(summary);
   }),
 );

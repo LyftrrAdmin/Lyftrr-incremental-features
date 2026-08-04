@@ -9,11 +9,11 @@ import {
   profiles,
   auditLogs,
   users,
-  inAppNotifications,
 } from '../db/schema';
 import { getRazorpay } from '../lib/razorpay';
 import { createPayout, getFundAccounts } from '../lib/razorpayx';
 import { uploadPrivateObject, getSignedReadUrl, isPrivateGcsConfigured } from '../lib/gcs';
+import { dispatchNotification } from './notification-dispatch.service';
 import {
   scheduleEscrowRelease,
   cancelEscrowRelease,
@@ -237,8 +237,8 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
 
   if (!profile?.razorpayx_contact_id) {
     // Notify the lifter — the accept guard should have prevented this, but handle it defensively.
-    await db.insert(inAppNotifications).values({
-      user_id: sp.lifter_id,
+    await dispatchNotification({
+      userId: sp.lifter_id,
       type: 'fund_account_required',
       payload: {
         session_payment_id: sessionPaymentId,
@@ -266,8 +266,8 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
   const activeFa = activeAccounts[0];
 
   if (!activeFa) {
-    await db.insert(inAppNotifications).values({
-      user_id: sp.lifter_id,
+    await dispatchNotification({
+      userId: sp.lifter_id,
       type: 'fund_account_required',
       payload: {
         session_payment_id: sessionPaymentId,
@@ -649,8 +649,8 @@ export async function updatePayoutStatus(
 
     // Only notify/audit if we actually flipped it (guards against duplicate webhooks).
     if (sp) {
-      await db.insert(inAppNotifications).values({
-        user_id: lp.user_id,
+      await dispatchNotification({
+        userId: lp.user_id,
         type: 'payout_reversed',
         payload: {
           session_payment_id: lp.session_payment_id,

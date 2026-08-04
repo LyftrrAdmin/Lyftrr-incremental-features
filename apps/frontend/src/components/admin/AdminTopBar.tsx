@@ -11,6 +11,7 @@ import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 const NAV_LINKS = [
   // { label: 'Plans', href: '/admin/plans' },
   { label: 'Verification', href: '/admin/verification' },
+  { label: 'Accounts', href: '/admin/users' },
   // { label: 'Promo Codes', href: '/admin/promo-codes' },
   { label: 'Skills', href: '/admin/skills' },
   { label: 'Support Tickets', href: '/admin/support-tickets' },

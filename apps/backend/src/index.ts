@@ -14,6 +14,7 @@ import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
 import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
+import { adminUsersRouter } from './routes/admin/users';
 import { adminTaxonomyRouter } from './routes/admin/taxonomy';
 import { adminOfferingsRouter } from './routes/admin/offerings';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
@@ -42,6 +43,8 @@ import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
+import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
+import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -52,6 +55,7 @@ import { usersRouter } from './routes/users';
 import { supportTicketsRouter } from './routes/support-tickets';
 import { referralsRouter } from './routes/referrals';
 import { trajectoryRouter } from './routes/trajectory';
+import { notificationsRouter } from './routes/notifications';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
@@ -135,6 +139,7 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
+app.use('/api/admin/users', adminUsersRouter);
 app.use('/api/admin/taxonomy', adminTaxonomyRouter);
 app.use('/api/admin/offerings', adminOfferingsRouter);
 app.use('/api/auth/callback', callbackRouter);
@@ -145,6 +150,7 @@ app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
+app.use('/api/notifications', notificationsRouter);
 app.use('/api/skills', skillsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
@@ -260,6 +266,16 @@ async function bootstrap() {
   }
 
   try {
+    startNotificationDispatchWorker();
+    console.log('[lyftrr-api] notification dispatch worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] notification dispatch worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
     startLifterMatchCacheWorker();
     console.log('[lyftrr-api] lifter match cache worker started');
   } catch (err) {
@@ -303,6 +319,7 @@ async function bootstrap() {
         new BullMQAdapter(getLifterMatchCacheQueue()),
         new BullMQAdapter(getRoleResolutionQueue()),
         new BullMQAdapter(getBaselineAnchorQueue()),
+        new BullMQAdapter(getNotificationDispatchQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

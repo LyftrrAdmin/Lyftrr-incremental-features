@@ -5,13 +5,13 @@ import { getDb } from '../db';
 import { getRedisClient } from '../lib/redis';
 import {
   careerTrajectories,
-  inAppNotifications,
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
   trajectorySkills,
   trajectoryStages,
 } from '../db/schema';
+import { dispatchNotification } from './notification-dispatch.service';
 import { formatGenerationId, formatTrajectoryId } from '../lib/trajectory-ids';
 import {
   effortLevelSchema,
@@ -778,10 +778,10 @@ export async function processTrajectoryJob(
             updated_at: new Date(),
           })
           .where(eq(careerTrajectories.id, data.trajectoryId));
-        await db.insert(inAppNotifications).values({
-          user_id: data.userId,
+        await dispatchNotification({
+          userId: data.userId,
           type: 'trajectory_updated',
-          payload: { changes },
+          payload: { message: 'Your career trajectory was updated.', changes },
         });
       } else {
         await db

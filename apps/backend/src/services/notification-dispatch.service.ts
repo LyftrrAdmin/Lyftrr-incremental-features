@@ -1,0 +1,87 @@
+import { getDb } from '../db';
+import { inAppNotifications } from '../db/schema';
+import { shouldDeliverNotification } from './user-settings.service';
+import { publishNotification } from './notification-redis';
+import { getNotificationDispatchQueue } from '../workers/notification-dispatch.queue';
+import type { NotificationCategory } from '../contracts/user-settings';
+
+/**
+ * Every notification type the platform can send, mapped to the channel-
+ * preference category it's checked against (`user_settings.notification_prefs`)
+ * and the title used for push/email. Adding a new notification type means
+ * adding one entry here — never a raw `db.insert(inAppNotifications)` at the
+ * call site (see dispatchNotification below).
+ */
+export const NOTIFICATION_TYPES = {
+  trajectory_updated: {
+    category: 'trajectoryUpdates' as NotificationCategory,
+    title:    'Your trajectory was updated',
+  },
+  session_request_expired: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Session request expired',
+  },
+  fund_account_required: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Action needed: add a payout account',
+  },
+  payout_reversed: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Payout reversed',
+  },
+} as const;
+
+export type NotificationType = keyof typeof NOTIFICATION_TYPES;
+
+export interface DispatchNotificationInput {
+  userId:  string;
+  type:    NotificationType;
+  /** Structured data for the notification centre / in-app client. Must include
+   * a human-readable `message: string` — it's reused as the push/email body. */
+  payload: Record<string, unknown> & { message: string };
+}
+
+/**
+ * Single entry point for every outbound notification — in-app (DB row + SSE
+ * publish, synchronous so the centre and any open SSE connection see it
+ * immediately) and push/email (queued, best-effort, never blocks the caller).
+ * Each channel is gated by the user's own `notification_prefs` for the type's
+ * category; a user who disabled a channel simply never gets dispatched on it.
+ */
+export async function dispatchNotification(input: DispatchNotificationInput): Promise<void> {
+  const { userId, type, payload } = input;
+  const { category, title } = NOTIFICATION_TYPES[type];
+  const db = getDb();
+
+  const [inAppEnabled, pushEnabled, emailEnabled] = await Promise.all([
+    shouldDeliverNotification(userId, category, 'inApp'),
+    shouldDeliverNotification(userId, category, 'push'),
+    shouldDeliverNotification(userId, category, 'email'),
+  ]);
+
+  if (inAppEnabled) {
+    const [row] = await db
+      .insert(inAppNotifications)
+      .values({ user_id: userId, type, category, payload })
+      .returning();
+    if (row) {
+      await publishNotification(userId, {
+        id:         row.id,
+        type:       row.type,
+        category:   row.category,
+        payload:    row.payload,
+        created_at: row.created_at.toISOString(),
+      });
+    }
+  }
+
+  if (pushEnabled || emailEnabled) {
+    const queue = getNotificationDispatchQueue();
+    await queue.add('dispatch', {
+      userId,
+      title,
+      message:  payload.message,
+      channels: { push: pushEnabled, email: emailEnabled },
+    });
+  }
+}

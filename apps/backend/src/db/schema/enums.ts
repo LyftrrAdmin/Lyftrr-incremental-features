@@ -2,6 +2,23 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
+// 'suspended' blocks all authenticated actions going forward (see
+// authenticateTrajectoryRequest) — it does not cascade to existing sessions,
+// payments, or disputes, which are left untouched by design.
+export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended']);
+
+// Mirrors user_settings.notification_prefs' 4 categories (contracts/user-settings.ts
+// NOTIFICATION_CATEGORIES) — every dispatched notification is tagged with the same
+// category its channel preferences are checked against.
+export const notificationCategoryEnum = pgEnum('notification_category', [
+  'sessionReminders',
+  'trajectoryUpdates',
+  'communityActivity',
+  'systemAlerts',
+]);
+
+export const pushPlatformEnum = pgEnum('push_platform', ['ios', 'android']);
+
 export const experienceBandEnum = pgEnum('experience_band', [
   '0-2',
   '3-5',
@@ -93,6 +110,8 @@ export const auditActionEnum = pgEnum('audit_action', [
   'USER_CREATED',
   'USER_UPDATED',
   'USER_DELETED',
+  'USER_SUSPENDED',
+  'USER_RESTORED',
   'VERIFICATION_SUBMITTED',
   'VERIFICATION_UNDER_REVIEW',
   'VERIFICATION_APPROVED',

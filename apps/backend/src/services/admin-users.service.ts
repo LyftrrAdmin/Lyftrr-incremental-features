@@ -1,0 +1,248 @@
+import { and, count, desc, eq, ilike, or, SQL } from 'drizzle-orm';
+import { getDb } from '../db';
+import { users, profiles, auditLogs } from '../db/schema';
+
+export class UserNotFoundError extends Error {
+  constructor() { super('user_not_found'); }
+}
+
+export class CannotModerateSelfError extends Error {
+  constructor() { super('cannot_moderate_self'); }
+}
+
+export class CannotSuspendAdminError extends Error {
+  constructor() { super('cannot_suspend_admin'); }
+}
+
+export class UserAlreadySuspendedError extends Error {
+  constructor() { super('already_suspended'); }
+}
+
+export class UserNotSuspendedError extends Error {
+  constructor() { super('not_suspended'); }
+}
+
+export interface AdminUserSearchParams {
+  search?:        string;
+  userType?:      'riser' | 'lifter' | 'both';
+  accountStatus?: 'active' | 'suspended';
+  page:           number;
+  limit:          number;
+}
+
+// snake_case on the wire, matching the rest of this API (e.g. routes/lifter.ts,
+// routes/admin/lifters.ts) — not the camelCase you'd get from a naive passthrough.
+export interface AdminUserSummary {
+  id:                string;
+  name:              string;
+  email:             string;
+  phone:             string | null;
+  avatar_url:        string | null;
+  user_type:         string;
+  plan:              string;
+  is_admin:          boolean;
+  account_status:    string;
+  suspended_at:      string | null;
+  suspended_reason:  string | null;
+  suspended_by:      string | null;
+  created_at:        string;
+}
+
+export interface AdminUserSearchResult {
+  users:      AdminUserSummary[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
+function toSummary(row: {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  avatar_url: string | null;
+  user_type: string;
+  plan: string;
+  is_admin: boolean;
+  account_status: string;
+  suspended_at: Date | null;
+  suspended_reason: string | null;
+  suspended_by: string | null;
+  created_at: Date;
+}): AdminUserSummary {
+  return {
+    id:               row.id,
+    name:             row.name,
+    email:            row.email,
+    phone:            row.phone,
+    avatar_url:       row.avatar_url,
+    user_type:        row.user_type,
+    plan:             row.plan,
+    is_admin:         row.is_admin,
+    account_status:   row.account_status,
+    suspended_at:     row.suspended_at?.toISOString() ?? null,
+    suspended_reason: row.suspended_reason,
+    suspended_by:     row.suspended_by,
+    created_at:       row.created_at.toISOString(),
+  };
+}
+
+/** Searches all platform accounts (Risers, Lifters, both) by name/email/phone. */
+export async function searchAdminUsers(params: AdminUserSearchParams): Promise<AdminUserSearchResult> {
+  const { search, userType, accountStatus, page, limit } = params;
+  const db = getDb();
+  const offset = (page - 1) * limit;
+
+  const typeWhere:   SQL | undefined = userType ? eq(users.user_type, userType) : undefined;
+  const statusWhere: SQL | undefined = accountStatus ? eq(users.account_status, accountStatus) : undefined;
+  const searchWhere: SQL | undefined = search
+    ? or(
+        ilike(users.name, `%${search}%`),
+        ilike(users.email, `%${search}%`),
+        ilike(profiles.phone, `%${search}%`),
+      )
+    : undefined;
+
+  const finalWhere = and(typeWhere, statusWhere, searchWhere);
+
+  const [countResult, rows] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.user_id, users.id))
+      .where(finalWhere),
+    db
+      .select({
+        id:               users.id,
+        name:             users.name,
+        email:            users.email,
+        phone:            profiles.phone,
+        avatar_url:       users.avatar_url,
+        user_type:        users.user_type,
+        plan:             users.plan,
+        is_admin:         users.is_admin,
+        account_status:   users.account_status,
+        suspended_at:     users.suspended_at,
+        suspended_reason: users.suspended_reason,
+        suspended_by:     users.suspended_by,
+        created_at:       users.created_at,
+      })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.user_id, users.id))
+      .where(finalWhere)
+      .orderBy(desc(users.created_at))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const total = countResult[0]?.total ?? 0;
+
+  return {
+    users:      rows.map(toSummary),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+}
+
+async function loadUserRow(userId: string) {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      id:               users.id,
+      name:             users.name,
+      email:            users.email,
+      phone:            profiles.phone,
+      avatar_url:       users.avatar_url,
+      user_type:        users.user_type,
+      plan:             users.plan,
+      is_admin:         users.is_admin,
+      account_status:   users.account_status,
+      suspended_at:     users.suspended_at,
+      suspended_reason: users.suspended_reason,
+      suspended_by:     users.suspended_by,
+      created_at:       users.created_at,
+    })
+    .from(users)
+    .leftJoin(profiles, eq(profiles.user_id, users.id))
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Suspends an account — a login/action gate only (enforced centrally in
+ * authenticateTrajectoryRequest); it never cascades to existing sessions,
+ * payments, or disputes, which are left untouched by design.
+ */
+export async function suspendUser(
+  adminUserId: string,
+  targetUserId: string,
+  reason: string,
+): Promise<AdminUserSummary> {
+  if (adminUserId === targetUserId) throw new CannotModerateSelfError();
+
+  const db = getDb();
+  const existing = await loadUserRow(targetUserId);
+  if (!existing) throw new UserNotFoundError();
+  // Staff accounts are moderated out-of-band (Clerk/DB directly), not through
+  // this support-facing endpoint — prevents an ops admin from locking out
+  // another admin (including accidentally, via a same-name search match).
+  if (existing.is_admin) throw new CannotSuspendAdminError();
+  if (existing.account_status === 'suspended') throw new UserAlreadySuspendedError();
+
+  const suspendedAt = new Date();
+  const [row] = await db
+    .update(users)
+    .set({
+      account_status:   'suspended',
+      suspended_at:     suspendedAt,
+      suspended_reason: reason,
+      suspended_by:     adminUserId,
+      updated_at:       suspendedAt,
+    })
+    .where(eq(users.id, targetUserId))
+    .returning();
+
+  await db.insert(auditLogs).values({
+    actor_user_id: adminUserId,
+    action:        'USER_SUSPENDED',
+    entity_type:   'users',
+    entity_id:     targetUserId,
+    metadata:      { reason },
+  });
+
+  return toSummary({ ...row, phone: existing.phone });
+}
+
+/** Restores a suspended account back to active. */
+export async function restoreUser(adminUserId: string, targetUserId: string): Promise<AdminUserSummary> {
+  const db = getDb();
+  const existing = await loadUserRow(targetUserId);
+  if (!existing) throw new UserNotFoundError();
+  if (existing.account_status !== 'suspended') throw new UserNotSuspendedError();
+
+  const [row] = await db
+    .update(users)
+    .set({
+      account_status:   'active',
+      suspended_at:     null,
+      suspended_reason: null,
+      suspended_by:     null,
+      updated_at:       new Date(),
+    })
+    .where(eq(users.id, targetUserId))
+    .returning();
+
+  await db.insert(auditLogs).values({
+    actor_user_id: adminUserId,
+    action:        'USER_RESTORED',
+    entity_type:   'users',
+    entity_id:     targetUserId,
+    metadata:      { previous_reason: existing.suspended_reason },
+  });
+
+  return toSummary({ ...row, phone: existing.phone });
+}

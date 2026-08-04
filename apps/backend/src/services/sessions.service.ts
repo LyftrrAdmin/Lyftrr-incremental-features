@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or, sum } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
@@ -32,8 +32,9 @@ import { checkReferralConversion } from './referral.service';
 import { terminateSessionRoomIfActive } from './video.service';
 import { refreshReputationScore } from './reputation.service';
 import { scoredMatchForLifter } from './lifter-match.service';
+import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
-import { inAppNotifications } from '../db/schema';
+import { dispatchNotification } from './notification-dispatch.service';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -402,6 +403,105 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
       };
     }),
   );
+}
+
+const UPCOMING_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
+
+export interface LifterDashboardSessionSummary {
+  session_id: string;
+  riser_name: string;
+  topic: string;
+  scheduled_at: string | null;
+}
+
+export interface LifterDashboardSummary {
+  impact: {
+    /** Distinct Risers with at least one COMPLETED session with this Lifter. */
+    lives_impacted: number;
+    /** Gross session value (what Risers paid) across every COMPLETED session — not
+     * the Lifter's net payout (that's `/api/lifter/earnings`'s job). */
+    value_created_paise: number;
+    /** % of Risers (among those with >=1 completed session) who rebooked (>=2). 0 if lives_impacted is 0. */
+    return_rate_pct: number;
+    /** Riser-authored feedback average (1-5), null if no feedback yet. */
+    avg_rating: number | null;
+  };
+  pending_request_count: number;
+  upcoming_sessions: LifterDashboardSessionSummary[];
+  recent_completed_sessions: LifterDashboardSessionSummary[];
+}
+
+async function loadSessionSummaries(
+  lifterId: string,
+  statuses: readonly SessionStatus[],
+  order: 'asc' | 'desc',
+  limit: number,
+): Promise<LifterDashboardSessionSummary[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: sessions.id,
+      topic: sessions.topic,
+      scheduled_at: sessions.scheduled_at,
+      riser_name: users.name,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.riser_id))
+    .where(and(eq(sessions.lifter_id, lifterId), inArray(sessions.status, statuses)))
+    .orderBy(order === 'asc' ? asc(sessions.scheduled_at) : desc(sessions.scheduled_at))
+    .limit(limit);
+
+  return rows.map((r) => ({
+    session_id: r.id,
+    riser_name: r.riser_name,
+    topic: r.topic,
+    scheduled_at: r.scheduled_at ? r.scheduled_at.toISOString() : null,
+  }));
+}
+
+/**
+ * Single-call summary for the Lifter Dashboard: impact metrics, pending request
+ * count, next 3 upcoming sessions, 5 most recent completed sessions.
+ */
+export async function getLifterDashboardSummary(lifterId: string): Promise<LifterDashboardSummary> {
+  const db = getDb();
+
+  const [riserCompletionCounts, valueCreatedRow, avgRating, pendingCount, upcoming, recentCompleted] =
+    await Promise.all([
+      db
+        .select({ riserId: sessions.riser_id, completedCount: count() })
+        .from(sessions)
+        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
+        .groupBy(sessions.riser_id),
+      db
+        .select({ total: sum(sessionPayments.amount_paise) })
+        .from(sessionPayments)
+        .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED'))),
+      loadAverageRating(lifterId, 'lifter'),
+      db
+        .select({ n: count() })
+        .from(sessions)
+        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING'))),
+      loadSessionSummaries(lifterId, UPCOMING_SESSION_STATUSES, 'asc', 3),
+      loadSessionSummaries(lifterId, ['COMPLETED'], 'desc', 5),
+    ]);
+
+  const livesImpacted = riserCompletionCounts.length;
+  const returningRisers = riserCompletionCounts.filter((r) => r.completedCount >= 2).length;
+  const returnRatePct = livesImpacted > 0 ? Math.round((returningRisers / livesImpacted) * 100) : 0;
+
+  return {
+    impact: {
+      lives_impacted: livesImpacted,
+      value_created_paise: Number(valueCreatedRow[0]?.total ?? 0),
+      return_rate_pct: returnRatePct,
+      avg_rating: avgRating,
+    },
+    pending_request_count: pendingCount[0]?.n ?? 0,
+    upcoming_sessions: upcoming,
+    recent_completed_sessions: recentCompleted,
+  };
 }
 
 /** A single session the caller participates in (riser or lifter). 404 / 403 otherwise. */
@@ -906,8 +1006,8 @@ export async function runSessionResponseExpirySweep(now = new Date()): Promise<R
       });
 
       const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
-      await db.insert(inAppNotifications).values({
-        user_id: row.riser_id,
+      await dispatchNotification({
+        userId: row.riser_id,
         type: 'session_request_expired',
         payload: {
           session_id: row.id,

@@ -57,6 +57,22 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  /** Postmark server token for transactional email. Omit to disable email sending
+   * (callers must handle the "not configured" case, e.g. an admin decision still
+   * completes — the email is best-effort, not a precondition for the decision). */
+  POSTMARK_SERVER_TOKEN: z.string().optional(),
+  POSTMARK_FROM_EMAIL: z.string().email().default('notifications@lyftrr.ai'),
+  /** APNs (Apple Push Notification service) — token-based auth key ("Auth Key .p8"),
+   * generated at developer.apple.com -> Certificates, IDs & Profiles -> Keys. All four
+   * must be set for push to send; omit any of them to leave push disabled (dispatch
+   * still records the in-app notification, push is simply skipped and logged). */
+  APNS_TEAM_ID: z.string().optional(),
+  APNS_KEY_ID: z.string().optional(),
+  /** Absolute path to the downloaded AuthKey_<APNS_KEY_ID>.p8 file. */
+  APNS_SIGNING_KEY_PATH: z.string().optional(),
+  /** iOS app bundle id — the APNs "topic" pushes are sent under. */
+  APNS_BUNDLE_ID: z.string().optional(),
+  APNS_ENVIRONMENT: z.enum(['development', 'production']).default('development'),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;
