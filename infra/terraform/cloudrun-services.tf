@@ -87,7 +87,7 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
+    ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -145,7 +145,7 @@ resource "google_cloud_run_v2_service" "worker" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
+    ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -175,7 +175,7 @@ resource "google_cloud_run_v2_service" "frontend" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
+    ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 }
 
@@ -250,7 +250,7 @@ resource "google_cloud_run_v2_service" "ai" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
+    ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -280,9 +280,9 @@ resource "google_cloud_run_v2_service" "ai_celery" {
 
     containers {
       image = var.bootstrap_image
-      # Celery has no HTTP listener of its own; healthcheck shim comes with the
-      # real image. Command overridden here; entrypoint skips migrations.
-      command = ["sh", "-c", "celery -A app.celery_app worker --loglevel=info --concurrency=2"]
+      # Celery has no HTTP listener; Cloud Run requires one, so a stdlib
+      # http.server rides along on $PORT purely as a liveness responder.
+      command = ["sh", "-c", "python -m http.server $${PORT:-8080} & exec celery -A app.celery_app worker --loglevel=info --concurrency=2"]
 
       resources {
         limits = { cpu = "1", memory = "1Gi" }
@@ -309,7 +309,7 @@ resource "google_cloud_run_v2_service" "ai_celery" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
+    ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
