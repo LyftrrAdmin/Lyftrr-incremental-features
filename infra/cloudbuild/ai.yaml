@@ -1,0 +1,18 @@
+# Manual/CI image build for the AI service (context = repo root).
+# gcloud builds submit --config infra/cloudbuild/ai.yaml --substitutions=_TAG=<tag> .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - apps/AI/Dockerfile
+      - -t
+      - asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr/ai:${_TAG}
+      - .
+images:
+  - asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr/ai:${_TAG}
+timeout: 1800s
+options:
+  machineType: E2_HIGHCPU_8
+substitutions:
+  _TAG: manual

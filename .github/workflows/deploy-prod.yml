@@ -1,10 +1,10 @@
-# Production deploy: main branch → GCP Cloud Run (asia-south1, project lyftrr-492808).
-# The develop → Hostinger pipeline (deploy-develop.yml) is untouched.
+﻿# Production deploy: main branch â†’ GCP Cloud Run (asia-south1, project lyftrr-492808).
+# The develop â†’ Hostinger pipeline (deploy-develop.yml) is untouched.
 #
 # INERT UNTIL READY: this workflow no-ops unless the repository VARIABLE
-# PROD_DEPLOY_ENABLED is set to "true" (Settings → Secrets and variables →
-# Actions → Variables). Flip it only AFTER `terraform apply` has provisioned
-# the infra (infra/terraform/) — otherwise there is nothing to deploy to.
+# PROD_DEPLOY_ENABLED is set to "true" (Settings â†’ Secrets and variables â†’
+# Actions â†’ Variables). Flip it only AFTER `terraform apply` has provisioned
+# the infra (infra/terraform/) â€” otherwise there is nothing to deploy to.
 #
 # Required repo VARIABLES (all outputs of terraform apply / dashboard values):
 #   PROD_DEPLOY_ENABLED           "true" to arm this pipeline
@@ -13,9 +13,9 @@
 #   PROD_NEXT_PUBLIC_API_URL      https://api.lyftrr.ai
 #   PROD_NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY   pk_live_...
 #   PROD_NEXT_PUBLIC_RAZORPAY_KEY_ID         rzp_live_... key id (public)
-# No SA keys anywhere — auth is keyless via Workload Identity Federation.
+# No SA keys anywhere â€” auth is keyless via Workload Identity Federation.
 
-name: Deploy production (main → Cloud Run)
+name: Deploy production (main â†’ Cloud Run)
 
 on:
   push:
