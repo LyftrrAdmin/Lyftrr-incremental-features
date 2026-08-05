@@ -9,7 +9,9 @@ locals {
   secrets = {
     "lyftrr-database-url"       = [google_service_account.api.email, google_service_account.worker.email, google_service_account.ai.email]
     "lyftrr-redis-url"          = [google_service_account.api.email, google_service_account.worker.email, google_service_account.ai.email]
-    "clerk-secret-key"          = [google_service_account.api.email]
+    # worker SA included: migrate/cleanup jobs run as worker and config.ts
+    # requires Clerk keys at load time.
+    "clerk-secret-key"          = [google_service_account.api.email, google_service_account.worker.email]
     "clerk-webhook-secret"      = [google_service_account.api.email]
     "razorpay-key-secret"       = [google_service_account.api.email, google_service_account.worker.email]
     "razorpay-webhook-secret"   = [google_service_account.api.email]

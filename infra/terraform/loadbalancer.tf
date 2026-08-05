@@ -37,8 +37,8 @@ resource "google_compute_backend_service" "api" {
   name                  = "lyftrr-be-api"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
-  # SSE: without this the LB kills streams at its 30s default.
-  timeout_sec = 3600
+  # No timeout_sec: not supported (nor enforced) with serverless NEGs — SSE
+  # stream lifetime is governed by the Cloud Run service timeout (3600s).
   backend {
     group = google_compute_region_network_endpoint_group.api.id
   }

@@ -1,4 +1,4 @@
-# Five Cloud Run services. Terraform owns service CONFIG; CI owns the IMAGE
+﻿# Five Cloud Run services. Terraform owns service CONFIG; CI owns the IMAGE
 # (every service has lifecycle.ignore_changes on the container image so
 # `gcloud run deploy` revisions never show up as drift).
 # First apply uses var.bootstrap_image until CI pushes real builds.
@@ -23,7 +23,7 @@ resource "google_cloud_run_v2_service" "api" {
 
   template {
     service_account = google_service_account.api.email
-    # SSE streams: raise from the 300s default (frontend keeps streams ≤10 min idle).
+    # SSE streams: raise from the 300s default (frontend keeps streams â‰¤10 min idle).
     timeout = "3600s"
 
     scaling {
@@ -81,13 +81,13 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
-      # Remaining secret env (Clerk/Razorpay/100ms/…) is attached by the deploy
+      # Remaining secret env (Clerk/Razorpay/100ms/â€¦) is attached by the deploy
       # pipeline via --set-secrets so key rotation never needs a terraform run.
     }
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version]
+    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -121,7 +121,7 @@ resource "google_cloud_run_v2_service" "worker" {
 
       resources {
         limits = { cpu = "1", memory = "512Mi" }
-        # CPU always allocated — BullMQ polls Redis with no inbound requests.
+        # CPU always allocated â€” BullMQ polls Redis with no inbound requests.
         cpu_idle = false
       }
 
@@ -145,7 +145,7 @@ resource "google_cloud_run_v2_service" "worker" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version]
+    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -170,12 +170,12 @@ resource "google_cloud_run_v2_service" "frontend" {
       resources {
         limits = { cpu = "1", memory = "512Mi" }
       }
-      # NEXT_PUBLIC_* are baked at build time by CI — no runtime env needed here.
+      # NEXT_PUBLIC_* are baked at build time by CI â€” no runtime env needed here.
     }
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version]
+    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
   }
 }
 
@@ -250,7 +250,7 @@ resource "google_cloud_run_v2_service" "ai" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version]
+    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
@@ -309,7 +309,7 @@ resource "google_cloud_run_v2_service" "ai_celery" {
   }
 
   lifecycle {
-    ignore_changes = [template[0].containers[0].image, client, client_version]
+    ignore_changes = [template[0].containers[0].image, client, client_version, scaling]
   }
 
   depends_on = [google_secret_manager_secret_version.database_url]
