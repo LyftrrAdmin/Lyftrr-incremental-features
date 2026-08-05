@@ -68,10 +68,23 @@ resource "google_compute_url_map" "lyftrr" {
 }
 
 # Managed certs provision only after DNS records point at the LB IP (15min–24h).
+# Certs are immutable + attached to the proxy, so a domain change must create
+# the new cert first (unique suffix) and detach/destroy the old one after.
+resource "random_id" "cert_suffix" {
+  byte_length = 3
+  keepers = {
+    domains = "${var.app_domain},${var.api_domain}"
+  }
+}
+
 resource "google_compute_managed_ssl_certificate" "lyftrr" {
-  name = "lyftrr-cert"
+  name = "lyftrr-cert-${random_id.cert_suffix.hex}"
   managed {
     domains = [var.app_domain, var.api_domain]
+  }
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
