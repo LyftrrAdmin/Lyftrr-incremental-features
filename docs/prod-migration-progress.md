@@ -44,7 +44,7 @@
 | # | Item | Depends on | Status |
 |---|------|-----------|--------|
 | C0 | gcloud auth + billing verified; state bucket `lyftrr-terraform-state` created; `terraform init`+`validate` green; prod GCS buckets added to TF (2026-08-04, PRD-04/05) | B1 ✅ | ✅ |
-| C1 | `terraform apply` (VPC, Cloud SQL, Redis, registry, SAs, WIF, secrets, buckets) — plan review first, apply on explicit go | C0 | 🔨 next |
+| C1 | `terraform apply` — **DONE 2026-08-05**: all 106 resources live, plan converges to "No changes". LB IP `34.98.122.155`, SQL private `10.57.0.3`, Redis `10.57.37.211`. frontend/api/ai services READY on bootstrap image; worker/celery pending real image (expected until C4). Budget ₹26,500 w/ 80%/100% alerts. 12 secrets hold PLACEHOLDER versions → C2 | C0 | ✅ |
 | C2 | Populate secret values in Secret Manager (test/free-tier keys for now; swap to live keys when B2–B8 land) | C1 | ⬜ |
 | C3 | Merge `plan_for_prod` → `develop`; observe on Hostinger ≥2 days | A1–A9 | ⬜ |
 | C4 | First `develop` → `main` merge → prod pipeline builds + deploys | C1, C3 | ⬜ |
@@ -67,3 +67,4 @@
 | 2026-07-30 | **Architecture + budget APPROVED.** Phase C unlocked. Vendor paid tiers deferred: prod goes up on test/free-tier keys first (no real payments until Razorpay/RazorpayX go live); vendor wave becomes post-launch |
 | 2026-08-03 | develop merged into plan_for_prod (~70 sprint-5 commits). Prod re-alignment: 5 new workers gated + added to worker-main (7 total), lifter-match triggers into migrate.ts, GCS_PRIVATE_BUCKET IAM+signBlob in TF, 2 new rate-limit categories carried to Redis limiter. Tests 8/8 |
 | 2026-08-04 | Execution started: gcloud auth (ADC) + billing verified on lyftrr-492808; state bucket created; TF owns prod uploads/private buckets; init+validate green. NEXT: terraform plan review → apply only on explicit user go |
+| 2026-08-05 | **terraform apply COMPLETE (106/106, C1 ✅).** Fixes en route: +3 IAM roles to ameen (SA admin, WIF pool admin, servicenetworking admin); SQL create timed out in TF but succeeded → imported; 12 placeholder secret versions (Cloud Run refuses revisions on empty secrets); worker SA needs clerk-secret-key (jobs); serverless-NEG backend rejects timeout_sec (SSE relies on Cloud Run 3600s); scaling normalization ignored. Budget ₹26,500 (80%/100%). Dev untouched throughout |
