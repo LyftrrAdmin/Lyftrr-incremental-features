@@ -29,7 +29,8 @@ COPY apps/AI/sample_trajectories.json ./sample_trajectories.json
 COPY infra/sql ./migrations/sql
 
 COPY apps/AI/docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+# Normalize line endings defensively — a CRLF checkout corrupts the shebang.
+RUN sed -i 's/\r$//' /docker-entrypoint.sh && chmod +x /docker-entrypoint.sh
 
 EXPOSE 8000
 ENTRYPOINT ["/docker-entrypoint.sh"]

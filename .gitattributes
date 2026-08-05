@@ -1,0 +1,6 @@
+# Shell scripts must stay LF — CRLF breaks the shebang inside Linux containers
+# (bit us on apps/AI/docker-entrypoint.sh when building images from a Windows checkout).
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
