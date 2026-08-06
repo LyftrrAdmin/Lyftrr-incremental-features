@@ -71,3 +71,7 @@ vitest.config.*.timestamp*
 infra/terraform/.terraform/
 *.tfstate
 *.tfstate.*
+
+# Terraform plan files (point-in-time binaries)
+*.tfplan
+infra/terraform/tfplan*
