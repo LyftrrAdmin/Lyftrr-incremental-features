@@ -47,7 +47,7 @@ export const navConfig: NavConfig = {
     { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect',          roles: VALID_ROLES },
     { id: 'messages', icon: 'MessageCircle', label: 'Messages', href: '/messages', roles: ['riser', 'both'] },
     { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },
-    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings',         roles: VALID_ROLES },
+    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings-subscription', roles: VALID_ROLES },
   ],
   bottomNav: [
     { id: 'home-m',    icon: 'Home',     label: 'Home',    href: '/dashboard',        roles: VALID_ROLES },

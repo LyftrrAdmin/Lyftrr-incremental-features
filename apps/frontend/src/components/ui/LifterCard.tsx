@@ -38,7 +38,7 @@ export function LifterCard({
   lifter,
   className = 'w-full',
   viewProfileHref = '/connect-lifter',
-  bookSessionHref = '/settings',
+  bookSessionHref = '/settings-subscription',
 }: {
   lifter: LifterData;
   className?: string;

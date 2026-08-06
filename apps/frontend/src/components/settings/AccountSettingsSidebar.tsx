@@ -12,7 +12,12 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
-  { label: 'Add a Role', href: '/settings-add-role' },
+  // 'Add a Role' (/settings-add-role) added in sprint-7 (commit d130ad2) alongside the
+  // dual-role backend work (POST /api/users/:id/role merges roles additively) — real,
+  // working feature, but it never went through a Figma design pass. Hidden from nav for
+  // now pending a design decision; the route itself is untouched and still reachable
+  // directly if needed.
+  // { label: 'Add a Role', href: '/settings-add-role' },
 ] as const;
 
 /** This sidebar is reachable by both roles at the same URL — "My Sessions" is the

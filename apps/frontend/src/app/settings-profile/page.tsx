@@ -13,12 +13,14 @@ import {
   prettifySkillKey,
   userTypeLabel,
   fetchUserProfile,
+  resetMyAccount,
   type UserProfile,
 } from '@/lib/user-profile';
 import { fetchRoadmap, type RoadmapData } from '@/lib/roadmap';
 import { fetchSessions } from '@/lib/sessions';
 import { formatInrLakhs } from '@/lib/dashboard';
 import { initialsFromName } from '@/lib/connect';
+import { config } from '@/config';
 
 function Tag({ label, size = 'md' }: { label: string; size?: 'md' | 'sm' }) {
   const sizeClass = size === 'md' ? 'h-[30px] px-4 text-sm' : 'h-[25px] px-3 text-xs';
@@ -65,6 +67,23 @@ export default function SettingsProfilePage() {
   const [sessionCount, setSessionCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+
+  async function handleReset() {
+    setResetting(true);
+    setResetError(null);
+    try {
+      await resetMyAccount();
+      // Hard navigation so Clerk re-fetches the session token with onboardingComplete cleared.
+      window.location.replace('/onboarding');
+    } catch {
+      setResetError('Reset failed. Please try again.');
+      setResetting(false);
+      setConfirmReset(false);
+    }
+  }
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -275,6 +294,61 @@ export default function SettingsProfilePage() {
                   <MetricCard key={metric.title} {...metric} />
                 ))}
               </div>
+
+              <section className="rounded-[24px] border border-accent-red/30 bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]">
+                <div className="mb-1 flex items-center gap-2">
+                  <h3 className="font-outfit text-lg font-semibold text-accent-red lg:text-2xl">Danger zone</h3>
+                  {config.NODE_ENV !== 'production' && (
+                    <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 font-outfit text-[10px] font-bold uppercase tracking-wide text-yellow-400">
+                      Dev only
+                    </span>
+                  )}
+                </div>
+                <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
+                  Resets all your career data — trajectories, profile, preferences, and consents. Your
+                  login and email are preserved. This cannot be undone.
+                </p>
+
+                {resetError && (
+                  <p className="mt-3 font-outfit text-sm text-accent-red" role="alert">
+                    {resetError}
+                  </p>
+                )}
+
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="mt-4 rounded-[10px] border border-accent-red/50 px-4 py-2 font-outfit text-sm font-medium text-accent-red transition-colors hover:bg-accent-red/10"
+                  >
+                    Reset account
+                  </button>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    <p className="font-outfit text-sm font-medium text-accent-red">
+                      Are you sure? All career data will be permanently deleted.
+                    </p>
+                    <div className="flex gap-3">
+                      <button
+                        type="button"
+                        disabled={resetting}
+                        onClick={() => void handleReset()}
+                        className="rounded-[10px] bg-accent-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                      >
+                        {resetting ? 'Resetting…' : 'Yes, reset my account'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resetting}
+                        onClick={() => setConfirmReset(false)}
+                        className="rounded-[10px] border border-dash-panel-border px-4 py-2 font-outfit text-sm text-dash-text-body-muted transition-colors hover:text-auth-text disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </div>
