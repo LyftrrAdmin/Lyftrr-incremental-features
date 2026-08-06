@@ -690,7 +690,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -718,7 +718,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
