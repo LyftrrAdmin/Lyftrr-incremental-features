@@ -17,6 +17,8 @@ const limiters = {
   'support-tickets': new RateLimiterMemory({ points: 5, duration: 60 }),
   /** Referral link clicks — public, no auth, generous (legitimate viral sharing bursts). */
   'referral-click': new RateLimiterMemory({ points: 30, duration: 60 }),
+  /** Gamification reads (XP/badges) — authenticated, generous (polled on dashboard load). */
+  gamification: new RateLimiterMemory({ points: 60, duration: 60 }),
 } as const;
 
 export type RateLimitCategory = keyof typeof limiters;

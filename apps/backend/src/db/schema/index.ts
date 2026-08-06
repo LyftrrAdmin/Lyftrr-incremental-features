@@ -43,3 +43,5 @@ export * from './role-level-skills';
 export * from './device-push-tokens';
 export * from './peer-connect-requests';
 export * from './peer-messages';
+export * from './badges';
+export * from './gamification-events';

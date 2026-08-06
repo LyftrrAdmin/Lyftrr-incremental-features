@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { formatInr } from '@/lib/roi';
+import { recordMilestoneOrStageEvent, type CelebrationType } from '@/lib/gamification-event';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -114,6 +115,7 @@ function StageDetailsContent() {
   const [progressDelta, setProgressDelta] = useState<number | null>(null);
   const [valueLabel, setValueLabel] = useState<string | null>(null);
   const [completedMilestoneName, setCompletedMilestoneName] = useState<string | null>(null);
+  const [celebrationType, setCelebrationType] = useState<CelebrationType>('milestone_confetti');
   const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -214,7 +216,7 @@ function StageDetailsContent() {
     setSubmitting(true);
     const before = roadmap?.summary.progressPct ?? 0;
     try {
-      await patchMilestoneStatus(activeMilestone.id, 'done', evidence);
+      const patchResult = await patchMilestoneStatus(activeMilestone.id, 'done', evidence);
       const fresh = await fetchRoadmap();
       setRoadmap(fresh);
       const after = fresh.summary.progressPct;
@@ -223,6 +225,15 @@ function StageDetailsContent() {
         activeMilestone.careerValueInr > 0 ? formatInr(activeMilestone.careerValueInr) : null,
       );
       setCompletedMilestoneName(activeMilestone.name);
+
+      // Best-effort — celebration/badge feedback must never block the
+      // milestone completion that was just successfully saved above.
+      const eventType = patchResult.stageCompleted ? 'stage_complete' : 'milestone_complete';
+      const gamificationResult = await recordMilestoneOrStageEvent(eventType, activeMilestone.id);
+      const fallbackCelebration: CelebrationType =
+        eventType === 'stage_complete' ? 'stage_celebration' : 'milestone_confetti';
+      setCelebrationType(gamificationResult?.celebration_type ?? fallbackCelebration);
+
       setCompleteOpen(false);
       setCompletedOpen(true);
       setActiveMilestone(null);
@@ -291,6 +302,7 @@ function StageDetailsContent() {
         progressDeltaPct={progressDelta}
         valueUnlockedLabel={valueLabel}
         milestoneName={completedMilestoneName}
+        celebrationType={celebrationType}
       />
 
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
@@ -462,6 +474,8 @@ function StageDetailsContent() {
                 const detail = actionsByMilestoneId.get(milestone.id);
                 const activities = detail?.activities ?? [];
                 const actions = detail?.recommendedActions ?? [];
+                const rewardValueLabel =
+                  milestone.careerValueInr > 0 ? formatInr(milestone.careerValueInr) : null;
 
                 return (
                   <div key={milestone.id} className="relative z-[1] flex gap-4 pb-10 last:pb-0">
@@ -619,14 +633,13 @@ function StageDetailsContent() {
                                     <p className="font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-muted-alt">
                                       Complete all actions to finish this milestone
                                     </p>
-                                    <div className="flex h-6 items-center gap-[11px]">
-                                      <p className="font-outfit text-[16px] font-normal leading-5 tracking-normal text-brand-green">
-                                        + 150 XP
-                                      </p>
-                                      <p className="font-outfit text-[16px] font-normal leading-5 tracking-normal text-brand-green">
-                                        + 5% Progress
-                                      </p>
-                                    </div>
+                                    {rewardValueLabel && (
+                                      <div className="flex h-6 items-center gap-[11px]">
+                                        <p className="font-outfit text-[16px] font-normal leading-5 tracking-normal text-brand-green">
+                                          + {rewardValueLabel}
+                                        </p>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                                 <button
