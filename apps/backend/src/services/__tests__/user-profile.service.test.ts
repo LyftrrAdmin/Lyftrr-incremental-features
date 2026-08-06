@@ -115,6 +115,7 @@ describe('getUserProfile', () => {
       industry: 'Technology',
       function: 'Product Management',
       targetRole: 'Senior Product Manager',
+      targetTimeline: null,
       careerAmbition: 'Lead a team of PMs',
       certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
       resolvedCurrentLevelId: null,
@@ -308,7 +309,7 @@ describe('getAllowedPatchKeys', () => {
     expect(getAllowedPatchKeys('riser')).toEqual(
       new Set([
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
-        'yearsExperience', 'industry', 'skills', 'function', 'targetRole', 'careerAmbition',
+        'yearsExperience', 'industry', 'skills', 'function', 'targetRole', 'targetTimeline', 'careerAmbition',
       ]),
     );
     expect(getAllowedPatchKeys('lifter')).toEqual(

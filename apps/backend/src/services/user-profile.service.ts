@@ -33,6 +33,7 @@ const RISER_PATCH_KEYS = [
   'skills',
   'function',
   'targetRole',
+  'targetTimeline',
   'careerAmbition',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
@@ -104,6 +105,7 @@ function mapToResponse(
     industry: profile?.industry ?? null,
     function: profile?.professional_function ?? null,
     targetRole: profile?.target_role ?? null,
+    targetTimeline: profile?.target_timeline ?? null,
     careerAmbition: profile?.career_ambition ?? null,
     certifications: profile?.certifications ?? [],
     resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
@@ -202,6 +204,8 @@ export async function patchUserProfile(
     profileUpdates.professional_function = patch.function;
   if (patch.targetRole !== undefined)
     profileUpdates.target_role = patch.targetRole;
+  if (patch.targetTimeline !== undefined)
+    profileUpdates.target_timeline = patch.targetTimeline;
   if (patch.careerAmbition !== undefined) {
     profileUpdates.career_ambition = patch.careerAmbition;
   }

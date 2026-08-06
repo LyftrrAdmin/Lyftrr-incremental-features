@@ -22,6 +22,9 @@ import {
   getPathsResponse,
   getRefinementStatusDto,
   dismissTrajectoryUpdate,
+  resolveRealityCheck,
+  RealityCheckNotFoundError,
+  RealityCheckNoSuggestionError,
   patchMilestone,
   patchSkill,
   postGenerate,
@@ -39,6 +42,7 @@ import {
   patchMilestoneRequestSchema,
   refineTrajectoryRequestSchema,
   skillStatusSchema,
+  resolveRealityCheckRequestSchema,
 } from '../contracts/trajectory';
 import {
   CooldownActiveError,
@@ -280,6 +284,45 @@ trajectoryRouter.patch('/dismiss-update', async (req, res) => {
   }
   await dismissTrajectoryUpdate(ctx);
   res.status(204).send();
+});
+
+trajectoryRouter.patch('/reality-check/resolve', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = resolveRealityCheckRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+  try {
+    const result = await resolveRealityCheck(
+      ctx.userId,
+      parsed.data.generationId,
+      parsed.data.choice,
+    );
+    if (result.regenerating) {
+      res.status(200).json({ generationId: result.generationId, regenerating: true });
+      return;
+    }
+    res.status(204).send();
+  } catch (e) {
+    if (e instanceof RealityCheckNotFoundError) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if (e instanceof RealityCheckNoSuggestionError) {
+      res.status(422).json({ error: 'no_suggestion_available' });
+      return;
+    }
+    if (e instanceof GenerationInProgressError) {
+      res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    throw e;
+  }
 });
 
 trajectoryRouter.post('/refine', async (req, res) => {

@@ -24,6 +24,7 @@ export const userProfileResponseSchema = z.object({
   industry: z.string().nullable(),
   function: z.string().nullable(),
   targetRole: z.string().nullable(),
+  targetTimeline: z.string().nullable(),
   careerAmbition: z.string().nullable(),
   certifications: z.array(certificationEntrySchema),
   resolvedCurrentLevelId: z.string().nullable().optional(),
@@ -66,6 +67,7 @@ export const patchUserProfileRequestSchema = z
     industry: z.string().max(100).nullable().optional(),
     function: z.string().max(100).nullable().optional(),
     targetRole: z.string().max(200).nullable().optional(),
+    targetTimeline: z.string().max(100).nullable().optional(),
     careerAmbition: z.string().max(500).nullable().optional(),
     certifications: z.array(certificationEntrySchema).optional(),
   })

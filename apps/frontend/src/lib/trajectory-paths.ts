@@ -23,11 +23,41 @@ export interface TrajectoryPathOption {
   isSelected: boolean;
 }
 
+// Mirrors apps/backend/src/contracts/trajectory.ts's realityCheckSchema — a
+// property of the whole generation batch (not any single path), surfaced by
+// AI PR #120 (apps/AI/, not yet merged as of this writing).
+export interface RealityCheckSuggestedTarget {
+  title: string;
+  timelineLabel: string;
+  catalogTrajectoryId?: string | null;
+  rationale: string;
+}
+
+export interface RealityCheck {
+  aspirationRealismScore: number;
+  requiresRealityCheck: boolean;
+  edgeScenario?: string | null;
+  headline: string;
+  goalSummary: string;
+  selectedTimelineLabel: string;
+  typicalTimelineLabel: string;
+  typicalTimelineCaption: string;
+  achievedInTimelinePctLabel: string;
+  achievedInTimelineCaption: string;
+  realisticNearestStep: string;
+  realisticNearestStepCaption: string;
+  suggestedNearTermTargets: RealityCheckSuggestedTarget[];
+}
+
+export type RealityCheckChoice = 'nearer_goal' | 'recommended_path' | 'keep_original';
+
 export type TrajectoryPathsStatus = 'loading' | 'ready' | 'error';
 
 export interface TrajectoryPathGenerationResult {
   status: TrajectoryPathsStatus;
   paths: TrajectoryPathOption[];
+  realityCheck: RealityCheck | null;
+  realityCheckAcknowledgedAt: string | null;
   error: string | null;
 }
 
@@ -42,6 +72,8 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
   const { userId, getToken } = useAuth();
   const [status, setStatus] = useState<TrajectoryPathsStatus>('loading');
   const [paths, setPaths] = useState<TrajectoryPathOption[]>([]);
+  const [realityCheck, setRealityCheck] = useState<RealityCheck | null>(null);
+  const [realityCheckAcknowledgedAt, setRealityCheckAcknowledgedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pathsShownRef = useRef(false);
 
@@ -60,11 +92,17 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       pollCtrl.abort();
     }, 60_000);
 
-    function showPaths(rawPaths: TrajectoryPathOption[]) {
+    function showPaths(
+      rawPaths: TrajectoryPathOption[],
+      rawRealityCheck: RealityCheck | null = null,
+      acknowledgedAt: string | null = null,
+    ) {
       if (pathsShownRef.current) return;
       pathsShownRef.current = true;
       pollCtrl.abort();
       setPaths(rawPaths);
+      setRealityCheck(rawRealityCheck);
+      setRealityCheckAcknowledgedAt(acknowledgedAt);
       setStatus('ready');
       clearTimeout(timeoutTimer);
     }
@@ -77,7 +115,10 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         return;
       }
       if (msg['type'] === 'paths_ready') {
-        showPaths((msg['paths'] as TrajectoryPathOption[]) ?? []);
+        showPaths(
+          (msg['paths'] as TrajectoryPathOption[]) ?? [],
+          (msg['realityCheck'] as RealityCheck | undefined) ?? null,
+        );
       }
       // 'queued'/'progress'/'retrying' only matter for a status message UI —
       // callers here just show their own loading state, no per-message text.
@@ -142,7 +183,13 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       const snapshot = await pollTrajectoryPaths(token, generationId, {
         signal: pollCtrl.signal,
       });
-      if (snapshot) showPaths(snapshot.paths as TrajectoryPathOption[]);
+      if (snapshot) {
+        showPaths(
+          snapshot.paths as TrajectoryPathOption[],
+          (snapshot.realityCheck as RealityCheck | undefined) ?? null,
+          snapshot.realityCheckAcknowledgedAt ?? null,
+        );
+      }
     })();
 
     return () => {
@@ -152,5 +199,5 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
     };
   }, [userId, getToken]);
 
-  return { status, paths, error };
+  return { status, paths, realityCheck, realityCheckAcknowledgedAt, error };
 }

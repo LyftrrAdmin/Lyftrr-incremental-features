@@ -269,6 +269,11 @@
   --color-dash-radio-outline:      #7D7D7D;
   --color-dash-text-light-gray:    #BABABA;
   --color-dash-btn-text-bright:    #FDFFFF;
+
+  /* Reality Check + Trajectory Generation modals (your-trajectory-matches) */
+  --color-dash-modal-row-bg:      #1C262B;
+  --color-dash-stat-card-bg:      #1A2029;
+  --color-dash-pill-bg:           #2A363C;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */

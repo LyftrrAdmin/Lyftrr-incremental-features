@@ -18,6 +18,7 @@ export * from './plan-selections';
 export * from './subscriptions';
 export * from './career-trajectories';
 export * from './trajectory-path-options';
+export * from './trajectory-reality-checks';
 export * from './trajectory-stages';
 export * from './trajectory-milestones';
 export * from './trajectory-activities';

@@ -17,6 +17,8 @@ import {
   effortLevelSchema,
   milestoneStatusSchema,
   skillStatusSchema,
+  realityCheckSchema,
+  type RealityCheck,
 } from '../contracts/trajectory';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
 import {
@@ -31,6 +33,7 @@ import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
   buildPathOptionsForSse,
   loadProfileSnapshot,
+  upsertRealityCheck,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
@@ -107,14 +110,34 @@ function normalizeAiPaths(
   return out.map((p, i) => ({ ...p, isBestMatch: i === bestIdx }));
 }
 
+/**
+ * AI PR #120 (apps/AI/, not yet merged) adds `realityCheck` alongside `paths`.
+ * Validated via the shared contract rather than hand-picked fields, since this
+ * is a rich nested object, not a flat per-item whitelist like normalizeAiPaths.
+ * Absent/malformed -> null (no reality check surfaced), never a hard failure —
+ * this is a supplementary signal, not required for paths to work.
+ */
+export function normalizeRealityCheck(raw: unknown): RealityCheck | null {
+  const parsed = realityCheckSchema.safeParse(
+    (raw as { realityCheck?: unknown } | null)?.realityCheck,
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+interface FetchedPaths {
+  paths: AiPathInput[];
+  realityCheck: RealityCheck | null;
+}
+
 async function fetchPathsFromAi(
   profile: TrajectoryJobPayload['profileSnapshot'],
   correlationId?: string,
-): Promise<AiPathInput[]> {
+): Promise<FetchedPaths> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
   if (!base || !key) {
-    return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+    // Stub mode has no real AI assessment to ground a reality check in.
+    return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
   }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
@@ -132,16 +155,16 @@ async function fetchPathsFromAi(
     });
     if (!res.ok) {
       log.warn({ event: 'trajectory.ai.paths_http_error', status: res.status });
-      return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+      return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
     }
-    const json = (await res.json()) as { paths?: unknown };
+    const json = (await res.json()) as { paths?: unknown; realityCheck?: unknown };
     const normalized = normalizeAiPaths(json, profile);
     if (!normalized.length)
-      return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
-    return normalized;
+      return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
+    return { paths: normalized, realityCheck: normalizeRealityCheck(json) };
   } catch (e) {
     log.warn({ event: 'trajectory.ai.paths_fetch_error', err: String(e) });
-    return normalizeAiPaths({ paths: stubPaths(profile) }, profile);
+    return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
   } finally {
     clearTimeout(t);
   }
@@ -666,7 +689,7 @@ export async function processTrajectoryJob(
       const freshSnapshot = await loadProfileSnapshot(data.userId);
       data.profileSnapshot = { ...data.profileSnapshot, ...freshSnapshot };
 
-      const pathPayloads = await fetchPathsFromAi(
+      const { paths: pathPayloads, realityCheck } = await fetchPathsFromAi(
         data.profileSnapshot,
         data.correlationId,
       );
@@ -716,11 +739,16 @@ export async function processTrajectoryJob(
         genIdStr,
       );
 
+      if (realityCheck) {
+        await upsertRealityCheck(data.userId, data.generationUuid, realityCheck);
+      }
+
       await publishTrajectoryGen(data.userId, {
         type: 'paths_ready',
         jobId: data.publicJobId,
         generationId: genIdStr,
         paths: pathsForSse,
+        realityCheck,
       });
 
       await db
