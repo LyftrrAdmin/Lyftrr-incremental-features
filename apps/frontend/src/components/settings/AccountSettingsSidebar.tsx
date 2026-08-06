@@ -8,7 +8,7 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'Profile', href: '/settings-profile' },
   { label: 'Subscription', href: '/settings-subscription' },
   { label: 'My Sessions', href: '/sessions-upcoming' },
-  { label: 'Payment Methods', href: '/settings-payment-methods' },
+  { label: 'Payouts', href: '/settings-payment-methods' },
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
@@ -73,10 +73,10 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
   const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
   const isRiserOnly = user?.publicMetadata?.userType === 'riser';
 
-  // Payment Methods is now the Lifter payout-account manager — Risers have no saved-card
-  // feature anywhere in this app (Razorpay checkout takes card details per-transaction),
-  // so there's nothing real to show them here. My Sessions is Lifter/both-only too.
-  const RISER_HIDDEN_LABELS = new Set(['Payment Methods', 'My Sessions']);
+  // Payouts is the Lifter payout-account manager — Risers have no saved-card feature
+  // anywhere in this app (Razorpay checkout takes card details per-transaction), so
+  // there's nothing real to show them here. My Sessions is Lifter/both-only too.
+  const RISER_HIDDEN_LABELS = new Set(['Payouts', 'My Sessions']);
   const visibleNav = isRiserOnly
     ? ACCOUNT_SETTINGS_NAV.filter((navItem) => !RISER_HIDDEN_LABELS.has(navItem.label))
     : ACCOUNT_SETTINGS_NAV;
