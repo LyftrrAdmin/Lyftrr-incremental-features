@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { formatInr } from '@/lib/roi';
 
 export type ExperienceBand = '0-2' | '3-5' | '6-10' | '10-15' | '15+';
 export type UserType = 'riser' | 'lifter' | 'both';
@@ -27,6 +28,8 @@ export interface UserProfile {
   targetRole: string | null;
   careerAmbition: string | null;
   certifications: CertificationEntry[];
+  totalSessions: number;
+  roiPublicInr: number | null;
 }
 
 export type PatchUserProfile = {
@@ -132,8 +135,8 @@ export function profileToForm(api: UserProfile): ProfileForm {
     careerGoal: api.careerAmbition ?? '',
     careerStage: experienceLabel(api.yearsExperience),
     levelLabel: userTypeLabel(api.userType),
-    roiPublic: '—',
-    sessions: 0,
+    roiPublic: api.roiPublicInr != null ? formatInr(api.roiPublicInr) : '—',
+    sessions: api.totalSessions,
     avatarUrl: api.photoUrl,
   };
 }
