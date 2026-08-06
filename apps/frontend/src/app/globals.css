@@ -274,6 +274,9 @@
   --color-dash-modal-row-bg:      #1C262B;
   --color-dash-stat-card-bg:      #1A2029;
   --color-dash-pill-bg:           #2A363C;
+
+  /* Lifter dashboard */
+  --color-dash-connections-text:  #8C8C8C;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */
@@ -295,6 +298,13 @@
 
 .dash-insight-gradient-bg {
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
+}
+
+/* Skills in Demand bar track (dashboardlifter) — a faint brand-tinted track,
+   not a plain gray bar; rgba() can't live in @theme inline, so this is a
+   literal utility class per the design-system convention. */
+.dash-skill-track-gradient-bg {
+  background: linear-gradient(90deg, rgba(11, 155, 193, 0.1) 1.1%, rgba(22, 243, 162, 0.1) 101.2%);
 }
 
 .dash-ai-badge-gradient-bg {

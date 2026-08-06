@@ -12,6 +12,8 @@ const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
   { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
   { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
+  { label: 'Connect', href: '/connect-lifter' },
+  { label: 'Feeds', href: '/feeds-all' },
   { label: 'My Risers', href: '/dashboardlifter/risers' },
   { label: 'Profile & Settings', href: '/dashboardlifter/profile-settings' },
   { label: 'Payments', href: '/dashboardlifter/payments' },

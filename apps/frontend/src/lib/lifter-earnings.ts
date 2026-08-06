@@ -23,9 +23,15 @@ export interface LifterEarningsSession {
   riser_avatar_url:    string | null;
 }
 
+export interface LifterEarningsMonthlySnapshot {
+  month:               string;
+  total_earned_paise:  number;
+}
+
 export interface LifterEarnings {
-  summary:  LifterEarningsSummary;
-  sessions: LifterEarningsSession[];
+  summary:          LifterEarningsSummary;
+  monthly_snapshot: LifterEarningsMonthlySnapshot[];
+  sessions:         LifterEarningsSession[];
 }
 
 export interface LifterPayoutHistoryRow {

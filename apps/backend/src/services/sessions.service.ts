@@ -430,6 +430,10 @@ export interface LifterDashboardSummary {
     avg_rating: number | null;
   };
   pending_request_count: number;
+  /** Non-cancelled sessions (any status) scheduled within the current calendar month. */
+  sessions_this_month: number;
+  /** Distinct Risers with a non-cancelled session scheduled within the current calendar month. */
+  active_risers_this_month: number;
   upcoming_sessions: LifterDashboardSessionSummary[];
   recent_completed_sessions: LifterDashboardSessionSummary[];
 }
@@ -469,30 +473,54 @@ async function loadSessionSummaries(
 export async function getLifterDashboardSummary(lifterId: string): Promise<LifterDashboardSummary> {
   const db = getDb();
 
-  const [riserCompletionCounts, valueCreatedRow, avgRating, pendingCount, upcoming, recentCompleted] =
-    await Promise.all([
-      db
-        .select({ riserId: sessions.riser_id, completedCount: count() })
-        .from(sessions)
-        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
-        .groupBy(sessions.riser_id),
-      db
-        .select({ total: sum(sessionPayments.amount_paise) })
-        .from(sessionPayments)
-        .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
-        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED'))),
-      loadAverageRating(lifterId, 'lifter'),
-      db
-        .select({ n: count() })
-        .from(sessions)
-        .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING'))),
-      loadSessionSummaries(lifterId, UPCOMING_SESSION_STATUSES, 'asc', 3),
-      loadSessionSummaries(lifterId, ['COMPLETED'], 'desc', 5),
-    ]);
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+  const [
+    riserCompletionCounts,
+    valueCreatedRow,
+    avgRating,
+    pendingCount,
+    monthlyActivity,
+    upcoming,
+    recentCompleted,
+  ] = await Promise.all([
+    db
+      .select({ riserId: sessions.riser_id, completedCount: count() })
+      .from(sessions)
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
+      .groupBy(sessions.riser_id),
+    db
+      .select({ total: sum(sessionPayments.amount_paise) })
+      .from(sessionPayments)
+      .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED'))),
+    loadAverageRating(lifterId, 'lifter'),
+    db
+      .select({ n: count() })
+      .from(sessions)
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING'))),
+    db
+      .select({ n: count(), riserId: sessions.riser_id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.lifter_id, lifterId),
+          ne(sessions.status, 'CANCELLED'),
+          gte(sessions.scheduled_at, startOfMonth),
+          lt(sessions.scheduled_at, startOfNextMonth),
+        ),
+      )
+      .groupBy(sessions.riser_id),
+    loadSessionSummaries(lifterId, UPCOMING_SESSION_STATUSES, 'asc', 4),
+    loadSessionSummaries(lifterId, ['COMPLETED'], 'desc', 5),
+  ]);
 
   const livesImpacted = riserCompletionCounts.length;
   const returningRisers = riserCompletionCounts.filter((r) => r.completedCount >= 2).length;
   const returnRatePct = livesImpacted > 0 ? Math.round((returningRisers / livesImpacted) * 100) : 0;
+  const sessionsThisMonth = monthlyActivity.reduce((sum2, r) => sum2 + r.n, 0);
 
   return {
     impact: {
@@ -502,6 +530,8 @@ export async function getLifterDashboardSummary(lifterId: string): Promise<Lifte
       avg_rating: avgRating,
     },
     pending_request_count: pendingCount[0]?.n ?? 0,
+    sessions_this_month: sessionsThisMonth,
+    active_risers_this_month: monthlyActivity.length,
     upcoming_sessions: upcoming,
     recent_completed_sessions: recentCompleted,
   };
@@ -635,6 +665,11 @@ export interface LifterEarningsSessionRow {
   riser_avatar_url:    string | null;
 }
 
+export interface LifterEarningsMonthlySnapshot {
+  month: string;
+  total_earned_paise: number;
+}
+
 export interface LifterEarningsResult {
   summary: {
     total_earned_paise:         number;
@@ -642,7 +677,40 @@ export interface LifterEarningsResult {
     released_paise:             number;
     current_month_earned_paise: number;
   };
+  monthly_snapshot: LifterEarningsMonthlySnapshot[];
   sessions: LifterEarningsSessionRow[];
+}
+
+const SNAPSHOT_MONTH_LABELS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/** Last `months` calendar months (oldest first, ending with the current month),
+ * zero-filled — built from rows already fetched by the caller rather than a
+ * second query. */
+function buildMonthlySnapshot(
+  rows: { status: string; created_at: Date; lifter_payout_paise: number }[],
+  now: Date,
+  months = 6,
+): LifterEarningsMonthlySnapshot[] {
+  const buckets: LifterEarningsMonthlySnapshot[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const bucketStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const bucketEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const total = rows
+      .filter(
+        (p) =>
+          EARNED_PAYMENT_STATUSES.includes(p.status) &&
+          p.created_at >= bucketStart &&
+          p.created_at < bucketEnd,
+      )
+      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+    buckets.push({
+      month: SNAPSHOT_MONTH_LABELS[bucketStart.getMonth()]!,
+      total_earned_paise: total,
+    });
+  }
+  return buckets;
 }
 
 // A payment counts toward earnings once escrow is funded — 'payout_reversed' is
@@ -704,6 +772,7 @@ export async function getLifterEarnings(lifterId: string): Promise<LifterEarning
       released_paise:             released,
       current_month_earned_paise: currentMonthEarned,
     },
+    monthly_snapshot: buildMonthlySnapshot(rows, now),
     sessions: rows.map((r) => ({
       id:                  r.id,
       session_id:          r.session_id,

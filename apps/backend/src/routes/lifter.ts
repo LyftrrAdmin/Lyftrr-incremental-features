@@ -5,6 +5,8 @@ import { getDb } from '../db';
 import { users, profiles, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import { getLifterSessionRequests, getLifterDashboardSummary, getLifterRisers, getLifterEarnings } from '../services/sessions.service';
+import { getSkillsInDemand } from '../services/skills-demand.service';
+import { getRecommendedRisersForLifter } from '../services/riser-match.service';
 import { z } from 'zod';
 import { sendValidationError } from '../lib/api-errors';
 import {
@@ -525,9 +527,9 @@ lifterRouter.get(
 
 // ── GET /api/lifter/dashboard ────────────────────────────────────────────────
 // Single-call summary for the Lifter Dashboard: impact metrics (Lives Impacted,
-// Value Created, Return Rate, Avg Rating), pending request count, next 3
-// upcoming sessions, 5 most recent completed sessions — no client-side
-// aggregation required.
+// Value Created, Return Rate, Avg Rating), pending request count, this-month
+// session/riser activity, next 4 upcoming sessions, 5 most recent completed
+// sessions — no client-side aggregation required.
 lifterRouter.get(
   '/dashboard',
   asyncRoute(async (req, res) => {
@@ -536,5 +538,36 @@ lifterRouter.get(
 
     const summary = await getLifterDashboardSummary(lifter.id);
     res.json(summary);
+  }),
+);
+
+// ── GET /api/lifter/skills-in-demand ─────────────────────────────────────────
+// Platform-wide (not per-lifter) top skills by Connect search volume over the
+// trailing 30 days. Requires the Lifter role for consistency with every other
+// route here, but the data itself isn't scoped to the caller.
+lifterRouter.get(
+  '/skills-in-demand',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const skillsInDemand = await getSkillsInDemand(limit);
+    res.json({ skills: skillsInDemand });
+  }),
+);
+
+// ── GET /api/lifter/recommended-risers ───────────────────────────────────────
+// Reverse-direction discovery feed: candidate Risers scored against this
+// Lifter's own skills/journey fit, excluding Risers already sessioned with.
+lifterRouter.get(
+  '/recommended-risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const risers = await getRecommendedRisersForLifter(lifter.id, limit);
+    res.json({ risers });
   }),
 );

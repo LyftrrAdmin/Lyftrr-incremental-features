@@ -105,6 +105,15 @@ d('lifter earnings (integration)', () => {
     expect(refunded?.status).toBe('refunded');
   });
 
+  it('returns a 6-entry monthly_snapshot, bucketing earned amounts by the payment\'s created_at month', async () => {
+    const result = await getLifterEarnings(lifterId);
+    expect(result.monthly_snapshot).toHaveLength(6);
+    const currentMonthBucket = result.monthly_snapshot[5]!;
+    const twoMonthsAgoBucket = result.monthly_snapshot[3]!;
+    expect(currentMonthBucket.total_earned_paise).toBe(85000);
+    expect(twoMonthsAgoBucket.total_earned_paise).toBe(60000);
+  });
+
   it('returns zeroed summary and an empty session list for a lifter with no payments', async () => {
     const result = await getLifterEarnings('00000000-0000-0000-0000-000000000000');
     expect(result.sessions).toEqual([]);

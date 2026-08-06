@@ -66,6 +66,8 @@ export interface LifterDashboardSummary {
     avg_rating: number | null;
   };
   pending_request_count: number;
+  sessions_this_month: number;
+  active_risers_this_month: number;
   upcoming_sessions: LifterDashboardSessionSummary[];
   recent_completed_sessions: LifterDashboardSessionSummary[];
 }
