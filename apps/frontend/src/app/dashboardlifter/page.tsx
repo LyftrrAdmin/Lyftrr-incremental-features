@@ -14,7 +14,6 @@ import {
   fetchLifterDashboard,
   type LifterMe,
   type LifterDashboardSummary,
-  type OfferingApprovalStatus,
   type VerificationState,
 } from '@/lib/lifter-me';
 import { fetchLifterEarnings, type LifterEarnings } from '@/lib/lifter-earnings';
@@ -84,16 +83,6 @@ const STATUS_BADGE_STYLE: Record<VerificationState, string> = {
   approved: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
   rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
 };
-
-const OFFERING_STATUS_STYLE: Record<OfferingApprovalStatus, string> = {
-  pending: 'bg-dash-badge-gold/15 text-dash-badge-gold border-dash-badge-gold/30',
-  approved: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
-  rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
-};
-
-function formatEnumLabel(value: string): string {
-  return value.replace(/_/g, ' ');
-}
 
 function PlayIcon() {
   return (
@@ -307,6 +296,8 @@ export default function DashboardLifterPage() {
   // instead of leaving them on a dead-end with a raw backend error code.
   useRedirectAwayIfWrongRole(error === 'lifter_only', getPostAuthRedirectForUser(user));
 
+  const isApproved = data?.verification.status === 'approved';
+
   return (
     <div className="min-h-screen bg-dash-header-bg">
       <LifterTopBar />
@@ -328,158 +319,136 @@ export default function DashboardLifterPage() {
                 {greetingForNow()}, {data.name.split(' ')[0]} <span aria-hidden>👋</span>
               </h1>
               <p className="mt-1 font-outfit text-[18px] text-dash-text-faint">
-                {summary
+                {isApproved && summary
                   ? `You are helping ${summary.active_risers_this_month} riser${summary.active_risers_this_month === 1 ? '' : 's'} grow this month`
                   : 'Welcome back'}
               </p>
             </div>
 
-            {!summaryLoading && summary && (
-              <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard icon={<PlayIcon />} label="Session this month" value={String(summary.sessions_this_month)} />
-                <StatCard icon={<PeopleIcon />} label="Active Risers" value={String(summary.active_risers_this_month)} />
-                <StatCard
-                  icon={<WalletIcon />}
-                  label="Earning this month"
-                  value={earnings ? formatInr(earnings.summary.current_month_earned_paise) : '—'}
-                />
-                <StatCard
-                  icon={<StarIcon />}
-                  label="Average ratings"
-                  value={summary.impact.avg_rating !== null ? summary.impact.avg_rating.toFixed(1) : '—'}
-                />
-              </div>
-            )}
-
-            {/* Application status */}
-            <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-outfit text-lg font-semibold text-auth-text">
-                  {STATUS_COPY[data.verification.status].heading}
-                </h2>
-                <span className={`shrink-0 rounded border px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${STATUS_BADGE_STYLE[data.verification.status]}`}>
-                  {STATUS_COPY[data.verification.status].badge}
-                </span>
-              </div>
-              <p className="mt-2 font-urbanist text-sm leading-relaxed text-dash-text-body">
-                {STATUS_COPY[data.verification.status].body}
-              </p>
-
-              {data.verification.feedback && (
-                <div className="mt-4 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3.5">
-                  <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
-                    Feedback from our team
-                  </p>
-                  <p className="mt-1.5 font-urbanist text-sm leading-relaxed text-dash-text-body">
-                    {data.verification.feedback}
-                  </p>
-                </div>
-              )}
-
-              {data.verification.status === 'changes_requested' && (
-                <Link
-                  href="/onboarding/lifter/step-1"
-                  className="brand-gradient-bg mt-4 inline-flex items-center gap-2 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                >
-                  Update your application
-                </Link>
-              )}
-            </section>
-
-            {!summaryLoading && summary && (
-              <div className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <UpcomingSessionsPanel sessions={summary.upcoming_sessions} />
-                {skillsInDemand && <SkillsInDemandPanel skills={skillsInDemand} />}
-              </div>
-            )}
-
-            {earnings && earnings.monthly_snapshot.length > 0 && (
-              <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-outfit text-2xl font-semibold text-auth-text">Earning Snapshot</h2>
-                  <span className="flex items-center gap-1.5 rounded-full bg-dash-input-bg px-4 py-2 font-outfit text-sm text-dash-text-role">
-                    Last 6 Months
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
-                      <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
+            {/* Application status — the live signal of where a Lifter's verification stands.
+                Once approved this has served its purpose and would just be stale clutter on
+                every future visit, so it only renders while verification is still in flight. */}
+            {!isApproved && (
+              <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text">
+                    {STATUS_COPY[data.verification.status].heading}
+                  </h2>
+                  <span className={`shrink-0 rounded border px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${STATUS_BADGE_STYLE[data.verification.status]}`}>
+                    {STATUS_COPY[data.verification.status].badge}
                   </span>
                 </div>
-                <div className="mt-4">
-                  <EarningsAreaChart
-                    data={earnings.monthly_snapshot.map((m) => ({
-                      month: m.month,
-                      totalEarnedInr: Math.round(m.total_earned_paise / 100),
-                    }))}
-                  />
-                </div>
-              </section>
-            )}
+                <p className="mt-2 font-urbanist text-sm leading-relaxed text-dash-text-body">
+                  {STATUS_COPY[data.verification.status].body}
+                </p>
 
-            {recommendedRisers && recommendedRisers.length > 0 && (
-              <section className="mb-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-outfit text-2xl font-semibold text-auth-text">Recommended Risers</h2>
-                    <p className="mt-2 font-outfit text-[16px] text-dash-text-quiet">
-                      Connect with risers whose goals match your expertise
+                {data.verification.feedback && (
+                  <div className="mt-4 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3.5">
+                    <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
+                      Feedback from our team
+                    </p>
+                    <p className="mt-1.5 font-urbanist text-sm leading-relaxed text-dash-text-body">
+                      {data.verification.feedback}
                     </p>
                   </div>
-                  <Link href="/dashboardlifter/risers" className="font-outfit text-[20px] font-medium text-dash-link-teal">
-                    View All →
+                )}
+
+                {data.verification.status === 'changes_requested' && (
+                  <Link
+                    href="/onboarding/lifter/step-1"
+                    className="brand-gradient-bg mt-4 inline-flex items-center gap-2 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    Update your application
                   </Link>
-                </div>
-                <div className="mt-4 flex gap-4 overflow-x-auto pb-2">
-                  {recommendedRisers.map((riser) => (
-                    <RecommendedRiserCard
-                      key={riser.riser_id}
-                      riser={riser}
-                      className="w-[280px] shrink-0 sm:w-[300px] lg:w-[321px]"
-                      viewProfileHref={`/dashboardlifter/risers`}
-                      onConnect={() => void handleConnect(riser.riser_id)}
-                      connectionState={
-                        connectedRiserIds.has(riser.riser_id)
-                          ? 'connected'
-                          : connectingRiserId === riser.riser_id
-                            ? 'connecting'
-                            : 'idle'
-                      }
-                    />
-                  ))}
-                </div>
+                )}
               </section>
             )}
 
-            {/* Session offerings */}
-            {data.service_offerings.length > 0 && (
-              <section>
-                <h2 className="mb-3 font-outfit text-lg font-semibold text-auth-text">Your Session Offerings</h2>
-                <div className="flex flex-col gap-3">
-                  {data.service_offerings.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-[20px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-5 py-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-outfit text-[16px] font-semibold text-auth-text">{o.title}</p>
-                        <span className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${OFFERING_STATUS_STYLE[o.approval_status]}`}>
-                          {o.approval_status}
-                        </span>
-                      </div>
-                      <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
-                        ₹{o.price_inr} · {o.duration_minutes} min · {formatEnumLabel(o.category)} · {formatEnumLabel(o.delivery_format)}
-                      </p>
-                      {o.approval_status === 'pending' && (
-                        <p className="mt-2 font-urbanist text-xs text-dash-text-faint">
-                          Awaiting admin review — Risers won&apos;t see this offering until it&apos;s approved.
-                        </p>
-                      )}
-                      {o.approval_status === 'rejected' && o.rejection_reason && (
-                        <p className="mt-2 font-urbanist text-xs text-dash-badge-red">Reason: {o.rejection_reason}</p>
-                      )}
+            {/* The sections below all depend on an approved, Connect-visible profile —
+                sessions, earnings, and ratings are structurally zero before that, and
+                encouraging Riser outreach (Recommended Risers) pre-approval is premature. */}
+            {isApproved && (
+              <>
+                {!summaryLoading && summary && (
+                  <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatCard icon={<PlayIcon />} label="Session this month" value={String(summary.sessions_this_month)} />
+                    <StatCard icon={<PeopleIcon />} label="Active Risers" value={String(summary.active_risers_this_month)} />
+                    <StatCard
+                      icon={<WalletIcon />}
+                      label="Earning this month"
+                      value={earnings ? formatInr(earnings.summary.current_month_earned_paise) : '—'}
+                    />
+                    <StatCard
+                      icon={<StarIcon />}
+                      label="Average ratings"
+                      value={summary.impact.avg_rating !== null ? summary.impact.avg_rating.toFixed(1) : '—'}
+                    />
+                  </div>
+                )}
+
+                {!summaryLoading && summary && (
+                  <div className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <UpcomingSessionsPanel sessions={summary.upcoming_sessions} />
+                    {skillsInDemand && <SkillsInDemandPanel skills={skillsInDemand} />}
+                  </div>
+                )}
+
+                {earnings && earnings.monthly_snapshot.length > 0 && (
+                  <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-outfit text-2xl font-semibold text-auth-text">Earning Snapshot</h2>
+                      <span className="flex items-center gap-1.5 rounded-full bg-dash-input-bg px-4 py-2 font-outfit text-sm text-dash-text-role">
+                        Last 6 Months
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
+                          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </section>
+                    <div className="mt-4">
+                      <EarningsAreaChart
+                        data={earnings.monthly_snapshot.map((m) => ({
+                          month: m.month,
+                          totalEarnedInr: Math.round(m.total_earned_paise / 100),
+                        }))}
+                      />
+                    </div>
+                  </section>
+                )}
+
+                {recommendedRisers && recommendedRisers.length > 0 && (
+                  <section className="mb-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="font-outfit text-2xl font-semibold text-auth-text">Recommended Risers</h2>
+                        <p className="mt-2 font-outfit text-[16px] text-dash-text-quiet">
+                          Connect with risers whose goals match your expertise
+                        </p>
+                      </div>
+                      <Link href="/dashboardlifter/risers" className="font-outfit text-[20px] font-medium text-dash-link-teal">
+                        View All →
+                      </Link>
+                    </div>
+                    <div className="mt-4 flex gap-4 overflow-x-auto pb-2">
+                      {recommendedRisers.map((riser) => (
+                        <RecommendedRiserCard
+                          key={riser.riser_id}
+                          riser={riser}
+                          className="w-[280px] shrink-0 sm:w-[300px] lg:w-[321px]"
+                          viewProfileHref={`/dashboardlifter/risers`}
+                          onConnect={() => void handleConnect(riser.riser_id)}
+                          connectionState={
+                            connectedRiserIds.has(riser.riser_id)
+                              ? 'connected'
+                              : connectingRiserId === riser.riser_id
+                                ? 'connecting'
+                                : 'idle'
+                          }
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
           </>
         )}

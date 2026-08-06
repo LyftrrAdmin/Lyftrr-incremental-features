@@ -8,10 +8,13 @@ export interface LifterEarningsSummary {
   current_month_earned_paise: number;
 }
 
+export type LifterEarningsDisplayStatus = 'in_escrow' | 'pending' | 'completed' | 'failed';
+
 export interface LifterEarningsSession {
   id:                  string;
   session_id:          string;
   status:              string;
+  display_status:      LifterEarningsDisplayStatus;
   amount_paise:        number;
   platform_fee_paise:  number;
   lifter_payout_paise: number;
@@ -55,6 +58,10 @@ export interface LifterUpcomingPayoutRow {
 }
 
 export interface LifterPayouts {
+  summary: {
+    pending_payout_paise: number;
+    paid_out_paise:       number;
+  };
   history:  LifterPayoutHistoryRow[];
   upcoming: LifterUpcomingPayoutRow[];
 }

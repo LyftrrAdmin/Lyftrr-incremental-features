@@ -720,9 +720,17 @@ export interface LifterUpcomingPayoutRow {
 }
 
 export interface LifterPayoutsResult {
+  summary: {
+    /** RazorPayX payout created but not yet in a terminal state (queued/processing). */
+    pending_payout_paise: number;
+    /** RazorPayX payout that actually completed (status='processed'). */
+    paid_out_paise: number;
+  };
   history:  LifterPayoutHistoryRow[];
   upcoming: LifterUpcomingPayoutRow[];
 }
+
+const PENDING_PAYOUT_STATUSES = ['queued', 'processing'];
 
 /**
  * A Lifter's payout history (every RazorPayX payout attempt, queued through
@@ -765,7 +773,18 @@ export async function getLifterPayouts(lifterId: string): Promise<LifterPayoutsR
     .where(and(eq(sessionPayments.lifter_id, lifterId), eq(sessionPayments.status, 'in_escrow')))
     .orderBy(sessionPayments.escrow_release_at);
 
+  const pendingPayoutPaise = historyRows
+    .filter((r) => PENDING_PAYOUT_STATUSES.includes(r.status))
+    .reduce((acc, r) => acc + r.amount_paise, 0);
+  const paidOutPaise = historyRows
+    .filter((r) => r.status === 'processed')
+    .reduce((acc, r) => acc + r.amount_paise, 0);
+
   return {
+    summary: {
+      pending_payout_paise: pendingPayoutPaise,
+      paid_out_paise: paidOutPaise,
+    },
     history: historyRows.map((r) => ({
       ...r,
       created_at: r.created_at.toISOString(),

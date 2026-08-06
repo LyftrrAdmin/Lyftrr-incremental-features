@@ -277,6 +277,13 @@
 
   /* Lifter dashboard */
   --color-dash-connections-text:  #8C8C8C;
+
+  /* Earnings (dashboardlifter/payments) */
+  --color-dash-earnings-icon-muted: #6A7282;
+  --color-dash-earnings-table-header-bg: #1E252F;
+  --color-dash-earnings-banner-bg:  #152D36;
+  --color-dash-earnings-caption:    #AAAAAA;
+  --color-dash-earnings-escrow-text: #51A2FF;
 }
 
 /* ─── Gradient utilities ─────────────────────────────────────────────────────── */

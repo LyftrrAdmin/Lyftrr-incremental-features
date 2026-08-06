@@ -11,6 +11,8 @@ let releasedSessionId = '';
 let inEscrowSessionId = '';
 let releasedPaymentId = '';
 let payoutId = '';
+let pendingSessionId = '';
+let pendingPaymentId = '';
 
 d('lifter payouts (integration)', () => {
   beforeAll(async () => {
@@ -57,6 +59,18 @@ d('lifter payouts (integration)', () => {
        VALUES ($1,$2,'fa_test_123','pout_test_123',68000,'UPI','processed','UTR123') RETURNING id`,
       [lifterId, releasedPaymentId],
     )).rows[0].id as string;
+
+    pendingSessionId = await mkSession('Portfolio Review');
+    pendingPaymentId = (await pool.query(
+      `INSERT INTO session_payments (session_id, riser_id, lifter_id, razorpay_order_id, amount_paise, platform_fee_paise, lifter_payout_paise, status)
+       VALUES ($1,$2,$3,'order_payouts_3',50000,7500,42500,'released') RETURNING id`,
+      [pendingSessionId, riserId, lifterId],
+    )).rows[0].id as string;
+    await pool.query(
+      `INSERT INTO lifter_payouts (user_id, session_payment_id, razorpayx_fund_account_id, razorpayx_payout_id, amount_paise, mode, status)
+       VALUES ($1,$2,'fa_test_123','pout_test_456',42500,'UPI','queued')`,
+      [lifterId, pendingPaymentId],
+    );
   });
 
   afterAll(async () => {
@@ -70,8 +84,8 @@ d('lifter payouts (integration)', () => {
 
   it('lists payout history from lifter_payouts, most recent first, with session + Riser context', async () => {
     const result = await getLifterPayouts(lifterId);
-    expect(result.history).toHaveLength(1);
-    const row = result.history[0];
+    expect(result.history).toHaveLength(2);
+    const row = result.history.find((r) => r.id === payoutId);
     expect(row?.id).toBe(payoutId);
     expect(row?.amount_paise).toBe(68000);
     expect(row?.status).toBe('processed');
@@ -98,5 +112,16 @@ d('lifter payouts (integration)', () => {
     const result = await getLifterPayouts('00000000-0000-0000-0000-000000000000');
     expect(result.history).toEqual([]);
     expect(result.upcoming).toEqual([]);
+  });
+
+  it('sums paid_out_paise from processed payouts and pending_payout_paise from queued/processing ones', async () => {
+    const result = await getLifterPayouts(lifterId);
+    expect(result.summary.paid_out_paise).toBe(68000);
+    expect(result.summary.pending_payout_paise).toBe(42500);
+  });
+
+  it('returns a zeroed summary for a lifter with no payments', async () => {
+    const result = await getLifterPayouts('00000000-0000-0000-0000-000000000000');
+    expect(result.summary).toEqual({ pending_payout_paise: 0, paid_out_paise: 0 });
   });
 });

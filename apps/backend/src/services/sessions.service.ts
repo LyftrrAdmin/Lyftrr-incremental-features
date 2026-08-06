@@ -3,6 +3,7 @@ import { getDb } from '../db';
 import {
   sessions,
   sessionPayments,
+  lifterPayouts,
   serviceOfferings,
   users,
   profiles,
@@ -650,10 +651,16 @@ export async function getLifterRisers(
   return { risers, total, page, limit, totalPages: Math.ceil(total / limit) };
 }
 
+export type LifterEarningsDisplayStatus = 'in_escrow' | 'pending' | 'completed' | 'failed';
+
 export interface LifterEarningsSessionRow {
   id:                  string;
   session_id:          string;
   status:              string;
+  /** Consolidated status for the Earnings table/filter tabs — folds in the
+   * joined lifter_payouts row's own status (RazorPayX payout lifecycle),
+   * not just session_payments' coarser escrow-level status. */
+  display_status:      LifterEarningsDisplayStatus;
   amount_paise:        number;
   platform_fee_paise:  number;
   lifter_payout_paise: number;
@@ -663,6 +670,22 @@ export interface LifterEarningsSessionRow {
   riser_id:            string;
   riser_name:          string;
   riser_avatar_url:    string | null;
+}
+
+/** payoutStatus wins when present (it's the more granular, ground-truth RazorPayX
+ * lifecycle); session_payments' own status is the fallback before a payout row
+ * exists at all yet. */
+function computeDisplayStatus(
+  sessionPaymentStatus: string,
+  payoutStatus: string | null,
+): LifterEarningsDisplayStatus {
+  if (payoutStatus === 'processed') return 'completed';
+  if (payoutStatus === 'queued' || payoutStatus === 'processing') return 'pending';
+  if (payoutStatus === 'failed' || payoutStatus === 'reversed') return 'failed';
+
+  if (sessionPaymentStatus === 'in_escrow') return 'in_escrow';
+  if (sessionPaymentStatus === 'released' || sessionPaymentStatus === 'payout_reversed') return 'pending';
+  return 'failed';
 }
 
 export interface LifterEarningsMonthlySnapshot {
@@ -731,6 +754,7 @@ export async function getLifterEarnings(lifterId: string): Promise<LifterEarning
       id:                 sessionPayments.id,
       session_id:         sessionPayments.session_id,
       status:             sessionPayments.status,
+      payout_status:      lifterPayouts.status,
       amount_paise:       sessionPayments.amount_paise,
       platform_fee_paise: sessionPayments.platform_fee_paise,
       lifter_payout_paise: sessionPayments.lifter_payout_paise,
@@ -744,6 +768,7 @@ export async function getLifterEarnings(lifterId: string): Promise<LifterEarning
     .from(sessionPayments)
     .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
     .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
     .where(eq(sessionPayments.lifter_id, lifterId))
     .orderBy(desc(sessionPayments.created_at));
 
@@ -777,6 +802,7 @@ export async function getLifterEarnings(lifterId: string): Promise<LifterEarning
       id:                  r.id,
       session_id:          r.session_id,
       status:              r.status,
+      display_status:      computeDisplayStatus(r.status, r.payout_status),
       amount_paise:        r.amount_paise,
       platform_fee_paise:  r.platform_fee_paise,
       lifter_payout_paise: r.lifter_payout_paise,

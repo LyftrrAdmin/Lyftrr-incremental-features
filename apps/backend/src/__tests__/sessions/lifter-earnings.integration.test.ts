@@ -10,6 +10,7 @@ let riserId = '';
 let inEscrowSessionId = '';
 let releasedSessionId = '';
 let refundedSessionId = '';
+let paidOutSessionId = '';
 
 d('lifter earnings (integration)', () => {
   beforeAll(async () => {
@@ -60,10 +61,25 @@ d('lifter earnings (integration)', () => {
        VALUES ($1,$2,$3,'order_earnings_3',50000,7500,42500,'refunded', now())`,
       [refundedSessionId, riserId, lifterId],
     );
+
+    // Released AND with a completed RazorPayX payout — display_status should
+    // read 'completed' from the joined payout row, not just 'released'.
+    paidOutSessionId = await mkSession('Career Coaching', 3);
+    const paidOutPaymentId = (await pool.query(
+      `INSERT INTO session_payments (session_id, riser_id, lifter_id, razorpay_order_id, amount_paise, platform_fee_paise, lifter_payout_paise, status, created_at)
+       VALUES ($1,$2,$3,'order_earnings_4',60000,9000,51000,'released', now()) RETURNING id`,
+      [paidOutSessionId, riserId, lifterId],
+    )).rows[0].id as string;
+    await pool.query(
+      `INSERT INTO lifter_payouts (user_id, session_payment_id, razorpayx_fund_account_id, razorpayx_payout_id, amount_paise, mode, status)
+       VALUES ($1,$2,'fa_test_earnings','pout_test_earnings',51000,'UPI','processed')`,
+      [lifterId, paidOutPaymentId],
+    );
   });
 
   afterAll(async () => {
     if (pool) {
+      await pool.query(`DELETE FROM lifter_payouts WHERE user_id = $1`, [lifterId]);
       await pool.query(`DELETE FROM session_payments WHERE lifter_id = $1`, [lifterId]);
       await pool.query(`DELETE FROM sessions WHERE lifter_id = $1`, [lifterId]);
       await pool.end();
@@ -72,20 +88,20 @@ d('lifter earnings (integration)', () => {
 
   it('sums total_earned_paise across in_escrow + released, excluding refunded', async () => {
     const result = await getLifterEarnings(lifterId);
-    expect(result.summary.total_earned_paise).toBe(85000 + 60000);
+    expect(result.summary.total_earned_paise).toBe(85000 + 60000 + 51000);
   });
 
   it('splits in_escrow_paise and released_paise correctly', async () => {
     const result = await getLifterEarnings(lifterId);
     expect(result.summary.in_escrow_paise).toBe(85000);
-    expect(result.summary.released_paise).toBe(60000);
+    expect(result.summary.released_paise).toBe(60000 + 51000);
   });
 
   it('scopes current_month_earned_paise to payments created this calendar month', async () => {
     const result = await getLifterEarnings(lifterId);
-    // Only the in-escrow payment was created this month — the released one is
-    // backdated two months, and the refunded one isn't an "earned" status.
-    expect(result.summary.current_month_earned_paise).toBe(85000);
+    // In-escrow + the paid-out session were both created this month — the
+    // other released one is backdated two months, and refunded isn't "earned".
+    expect(result.summary.current_month_earned_paise).toBe(85000 + 51000);
   });
 
   it('includes gross amount, platform fee, and the paying Riser identity per session', async () => {
@@ -110,8 +126,17 @@ d('lifter earnings (integration)', () => {
     expect(result.monthly_snapshot).toHaveLength(6);
     const currentMonthBucket = result.monthly_snapshot[5]!;
     const twoMonthsAgoBucket = result.monthly_snapshot[3]!;
-    expect(currentMonthBucket.total_earned_paise).toBe(85000);
+    expect(currentMonthBucket.total_earned_paise).toBe(85000 + 51000);
     expect(twoMonthsAgoBucket.total_earned_paise).toBe(60000);
+  });
+
+  it('sets display_status from the joined lifter_payouts row when one exists, else falls back to session_payments status', async () => {
+    const result = await getLifterEarnings(lifterId);
+    const byId = (id: string) => result.sessions.find((s) => s.session_id === id);
+    expect(byId(inEscrowSessionId)?.display_status).toBe('in_escrow');
+    expect(byId(releasedSessionId)?.display_status).toBe('pending');
+    expect(byId(refundedSessionId)?.display_status).toBe('failed');
+    expect(byId(paidOutSessionId)?.display_status).toBe('completed');
   });
 
   it('returns zeroed summary and an empty session list for a lifter with no payments', async () => {
