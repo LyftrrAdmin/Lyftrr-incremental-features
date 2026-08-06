@@ -93,6 +93,7 @@ describe('GET /api/users/me/settings', () => {
     expect(res.body.notificationPrefs.communityActivity).toEqual({
       push: false,
       inApp: true,
+      email: false,
     });
     expect(mockGetUserSettings).toHaveBeenCalledWith(USER_UUID);
   });
@@ -157,7 +158,7 @@ describe('PATCH /api/users/me/settings', () => {
       ...sampleSettings,
       notificationPrefs: {
         ...DEFAULT_NOTIFICATION_PREFS,
-        sessionReminders: { push: false, inApp: true },
+        sessionReminders: { ...DEFAULT_NOTIFICATION_PREFS.sessionReminders, push: false },
       },
       privacySettings: {
         ...DEFAULT_PRIVACY_SETTINGS,

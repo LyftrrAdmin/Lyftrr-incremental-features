@@ -12,6 +12,7 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
+  { label: 'Add a Role', href: '/settings-add-role' },
 ] as const;
 
 /** This sidebar is reachable by both roles at the same URL — "My Sessions" is the

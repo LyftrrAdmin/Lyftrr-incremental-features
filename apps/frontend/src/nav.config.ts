@@ -45,6 +45,7 @@ export const navConfig: NavConfig = {
     { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: RISE_HOME_URL,    roles: ['riser', 'both'] },
     { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/dashboardlifter',  roles: ['lifter', 'both'] },
     { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect',          roles: VALID_ROLES },
+    { id: 'messages', icon: 'MessageCircle', label: 'Messages', href: '/messages', roles: ['riser', 'both'] },
     { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },
     { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings',         roles: VALID_ROLES },
   ],

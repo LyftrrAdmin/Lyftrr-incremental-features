@@ -1,6 +1,19 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { getAvailability, saveAvailability, upsertLifterCapacity } from '../../services/availability.service';
+import { getAvailability, saveAvailability, upsertLifterCapacity, AvailabilityConflictError } from '../../services/availability.service';
 import { getDb } from '../../db';
+
+// Next occurrence of a UTC weekday at least `minDaysAhead` out — used for the
+// conflict-check tests below, which need a genuinely future date (unlike the
+// fixed 2026-07-* dates elsewhere in this file, which are fine for windows/
+// open-slot math but must not be reused for "is this session still upcoming"
+// checks now that real time has moved past them).
+function nextUtcDateStrForWeekday(targetUtcDay: number, minDaysAhead: number): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + minDaysAhead);
+  while (d.getUTCDay() !== targetUtcDay) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 
 // End-to-end against a real PostgreSQL instance. Skips unless DATABASE_URL is set.
 // Run with: DATABASE_URL=postgres://postgres:password@localhost:5433/lyftrr_test_avail NODE_ENV=test
@@ -112,5 +125,72 @@ d('availability service (integration)', () => {
     const result = await getAvailability(lifterId);
     expect(result!.windows).toHaveLength(1);
     expect(result!.windows[0]).toMatchObject({ day_of_week: 'friday', start_time: '08:00', end_time: '09:00' });
+  });
+
+  it('blocks a write that would strand a future confirmed session outside the new availability (409)', async () => {
+    // Give the lifter a plain UTC timezone for this test so wall-clock minutes = UTC.
+    await upsertLifterCapacity(getDb(), lifterId, 'UTC', 4);
+    await saveAvailability(lifterId, {
+      windows: [{ day_of_week: 'monday', start_time: '09:00', end_time: '12:00' }],
+      exceptions: [],
+    });
+
+    const futureMonday = nextUtcDateStrForWeekday(1, 14); // Monday, 2+ weeks out
+    const { rows } = await pool.query(
+      `INSERT INTO sessions (riser_id, lifter_id, offering_id, status, topic, scheduled_at)
+       VALUES ($1,$2,$3,'ACCEPTED','Conflict Check',$4) RETURNING id`,
+      [riserId, lifterId, offeringId, `${futureMonday} 10:00:00`],
+    );
+    const conflictingSessionId = rows[0].id as string;
+
+    // New availability drops Monday entirely — the booked 10:00-11:00 Monday
+    // session above would be stranded with no matching window.
+    await expect(
+      saveAvailability(lifterId, {
+        windows: [{ day_of_week: 'tuesday', start_time: '09:00', end_time: '12:00' }],
+        exceptions: [],
+      }),
+    ).rejects.toBeInstanceOf(AvailabilityConflictError);
+
+    try {
+      await saveAvailability(lifterId, {
+        windows: [{ day_of_week: 'tuesday', start_time: '09:00', end_time: '12:00' }],
+        exceptions: [],
+      });
+    } catch (err) {
+      expect(err).toBeInstanceOf(AvailabilityConflictError);
+      const conflicts = (err as AvailabilityConflictError).conflicts;
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]!.session_id).toBe(conflictingSessionId);
+      expect(conflicts[0]!.topic).toBe('Conflict Check');
+    }
+
+    // The write must NOT have happened — Monday availability is still there.
+    const afterAttempt = await getAvailability(lifterId);
+    expect(afterAttempt!.windows.some((w) => w.day_of_week === 'monday')).toBe(true);
+
+    await pool.query(`DELETE FROM sessions WHERE id = $1`, [conflictingSessionId]);
+  });
+
+  it('allows a write that still covers a future confirmed session', async () => {
+    await upsertLifterCapacity(getDb(), lifterId, 'UTC', 4);
+    const futureMonday = nextUtcDateStrForWeekday(1, 14);
+    const { rows } = await pool.query(
+      `INSERT INTO sessions (riser_id, lifter_id, offering_id, status, topic, scheduled_at)
+       VALUES ($1,$2,$3,'ACCEPTED','Still Covered',$4) RETURNING id`,
+      [riserId, lifterId, offeringId, `${futureMonday} 10:00:00`],
+    );
+    const sessionId = rows[0].id as string;
+
+    // Widening the Monday window (still 09:00-12:00 covers the 10:00-11:00 booking)
+    // must succeed — no conflict.
+    await expect(
+      saveAvailability(lifterId, {
+        windows: [{ day_of_week: 'monday', start_time: '08:00', end_time: '13:00' }],
+        exceptions: [],
+      }),
+    ).resolves.toBeUndefined();
+
+    await pool.query(`DELETE FROM sessions WHERE id = $1`, [sessionId]);
   });
 });

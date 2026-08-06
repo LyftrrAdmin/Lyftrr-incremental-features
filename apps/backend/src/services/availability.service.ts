@@ -18,7 +18,10 @@ import type {
 import { DAYS_OF_WEEK } from '../contracts/availability';
 
 // Sessions whose scheduled time is reserved and must be subtracted from open slots.
-const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
+// PENDING_RISER_CONFIRMATION is included — the original scheduled_at slot stays
+// held while a proposed reschedule awaits the Riser's decision (matches the
+// sessions table's own partial unique index for the same reasoning).
+const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
 const DEFAULT_RANGE_DAYS = 28;
 const MAX_RANGE_DAYS = 90;
 // Legacy sessions without an offering have no known duration; reserve a default hour.
@@ -318,11 +321,117 @@ export async function getAvailability(
 
 // ─── Writes ─────────────────────────────────────────────────────────────────
 
-/** Full declarative replace of a Lifter's recurring windows and exceptions. */
+export interface AvailabilityConflict {
+  session_id: string;
+  scheduled_at: string;
+  topic: string;
+}
+
+export class AvailabilityConflictError extends Error {
+  constructor(public conflicts: AvailabilityConflict[]) {
+    super('availability_conflict');
+  }
+}
+
+function isIntervalCovered(iv: Interval, cover: Interval[]): boolean {
+  return cover.some((c) => iv.start >= c.start && iv.end <= c.end);
+}
+
+/**
+ * Finds any ACTIVE (still-reserved) session whose slot would fall outside the
+ * *proposed* windows/exceptions — i.e. writing this input would silently strand
+ * a confirmed booking with no matching availability. Read-only; saveAvailability
+ * calls this before writing anything and blocks the write (409) if non-empty.
+ */
+async function findAvailabilityConflicts(
+  lifterId: string,
+  input: { windows: AvailabilityWindowInput[]; exceptions: AvailabilityExceptionInput[] },
+): Promise<AvailabilityConflict[]> {
+  const db = getDb();
+  const [settings] = await db
+    .select({ timezone: userSettings.timezone })
+    .from(userSettings)
+    .where(eq(userSettings.user_id, lifterId))
+    .limit(1);
+  const timeZone = settings?.timezone ?? 'Asia/Kolkata';
+
+  const bookedRows = await db
+    .select({
+      id: sessions.id,
+      topic: sessions.topic,
+      scheduledAt: sessions.scheduled_at,
+      duration: serviceOfferings.duration_minutes,
+    })
+    .from(sessions)
+    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
+    .where(
+      and(
+        eq(sessions.lifter_id, lifterId),
+        inArray(sessions.status, [...ACTIVE_SESSION_STATUSES]),
+        gte(sessions.scheduled_at, new Date()),
+      ),
+    );
+  if (bookedRows.length === 0) return [];
+
+  const windowsByDay: Partial<Record<(typeof DAYS_OF_WEEK)[number], Interval[]>> = {};
+  for (const w of input.windows) {
+    (windowsByDay[w.day_of_week] ??= []).push({
+      start: timeToMinutes(w.start_time),
+      end: timeToMinutes(w.end_time),
+    });
+  }
+  const exceptionsByDate: Record<string, DateException> = {};
+  for (const e of input.exceptions) {
+    const entry = (exceptionsByDate[e.date] ??= {
+      fullDayBlackout: false, blackoutIntervals: [], extraIntervals: [],
+    });
+    const hasRange = e.start_time != null && e.end_time != null;
+    if (e.type === 'blackout') {
+      if (!hasRange) entry.fullDayBlackout = true;
+      else entry.blackoutIntervals.push({ start: timeToMinutes(e.start_time!), end: timeToMinutes(e.end_time!) });
+    } else if (hasRange) {
+      entry.extraIntervals.push({ start: timeToMinutes(e.start_time!), end: timeToMinutes(e.end_time!) });
+    }
+  }
+
+  const conflicts: AvailabilityConflict[] = [];
+  for (const row of bookedRows) {
+    if (!row.scheduledAt) continue;
+    const { date, minutes } = zonedDateAndMinutes(row.scheduledAt, timeZone);
+    const dur = row.duration ?? FALLBACK_SESSION_MINUTES;
+    const sessionInterval: Interval = { start: minutes, end: minutes + dur };
+
+    const exc = exceptionsByDate[date];
+    let covered = false;
+    if (!exc?.fullDayBlackout) {
+      let intervals = mergeIntervals([...(windowsByDay[weekdayName(date)] ?? []), ...(exc?.extraIntervals ?? [])]);
+      if (exc?.blackoutIntervals.length) intervals = subtractIntervals(intervals, exc.blackoutIntervals);
+      covered = isIntervalCovered(sessionInterval, intervals);
+    }
+
+    if (!covered) {
+      conflicts.push({
+        session_id: row.id,
+        scheduled_at: row.scheduledAt.toISOString(),
+        topic: row.topic,
+      });
+    }
+  }
+  return conflicts;
+}
+
+/**
+ * Full declarative replace of a Lifter's recurring windows and exceptions.
+ * Blocks (throws AvailabilityConflictError, no write happens) if the new input
+ * would strand any already-confirmed session outside the new availability.
+ */
 export async function saveAvailability(
   lifterId: string,
   input: { windows: AvailabilityWindowInput[]; exceptions: AvailabilityExceptionInput[] },
 ): Promise<void> {
+  const conflicts = await findAvailabilityConflicts(lifterId, input);
+  if (conflicts.length > 0) throw new AvailabilityConflictError(conflicts);
+
   const db = getDb();
   await db.transaction(async (tx) => {
     await tx.delete(availabilityWindows).where(eq(availabilityWindows.lifter_id, lifterId));

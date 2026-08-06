@@ -1,9 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { eq, desc } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { getDb } from '../../db';
-import { sessionDisputes, sessionPayments, users } from '../../db/schema';
+import { sessionDisputes, sessionPayments, sessions, users } from '../../db/schema';
 import { requireAdminUser } from '../../lib/require-admin';
 import { resolveDispute } from '../../services/session-payment';
+
+// Self-joins to resolve who's involved — sessionPayments only stores ids.
+const risers = alias(users, 'disputes_risers');
+const lifters = alias(users, 'disputes_lifters');
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -39,9 +44,15 @@ adminDisputesRouter.get(
         session_id: sessionPayments.session_id,
         payment_status: sessionPayments.status,
         evidence_key: sessionDisputes.evidence_key,
+        session_topic: sessions.topic,
+        riser_name: risers.name,
+        lifter_name: lifters.name,
       })
       .from(sessionDisputes)
       .innerJoin(sessionPayments, eq(sessionPayments.id, sessionDisputes.session_payment_id))
+      .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+      .innerJoin(risers, eq(risers.id, sessionPayments.riser_id))
+      .innerJoin(lifters, eq(lifters.id, sessionPayments.lifter_id))
       .orderBy(desc(sessionDisputes.created_at));
 
     const filtered = (statusFilter ? rows.filter((r) => r.status === statusFilter) : rows).map(

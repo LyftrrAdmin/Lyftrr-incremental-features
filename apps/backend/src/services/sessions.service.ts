@@ -1,14 +1,17 @@
-import { and, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lt, ne, or, sql, sum } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessions,
   sessionPayments,
+  lifterPayouts,
   serviceOfferings,
   users,
   profiles,
   verificationStatus,
   auditLogs,
   userSettings,
+  careerTrajectories,
+  trajectoryMilestones,
 } from '../db/schema';
 import type { SessionAgendaItem } from '../db/schema';
 import { buildLifterTitle, computeBookable } from './connect-lifters.service';
@@ -27,10 +30,15 @@ import type {
   ListSessionsQuery,
   ListSessionsResponse,
 } from '../contracts/sessions';
-import { createSessionOrder } from './session-payment';
+import { createSessionOrder, refundSessionPayment } from './session-payment';
 import { checkReferralConversion } from './referral.service';
 import { terminateSessionRoomIfActive } from './video.service';
 import { refreshReputationScore } from './reputation.service';
+import { scoredMatchForLifter } from './lifter-match.service';
+import { loadAverageRating } from './reputation.service';
+import { config } from '../config';
+import { dispatchNotification } from './notification-dispatch.service';
+import { aggregateTrajectoryStats } from './trajectory-stats';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -78,6 +86,8 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     topic:        row.topic,
     topic_notes:  row.topic_notes ?? null,
     scheduled_at: row.scheduled_at ? row.scheduled_at.toISOString() : null,
+    response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
+    proposed_alternative_at: row.proposed_alternative_at ? row.proposed_alternative_at.toISOString() : null,
     video_room_id: row.video_room_id ?? null,
     started_at:   row.started_at ? row.started_at.toISOString() : null,
     ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
@@ -153,7 +163,15 @@ async function assertUnderWeeklyCap(lifterId: string, proposedTime: Date): Promi
 
 async function writeAudit(
   actorUserId: string,
-  action: 'SESSION_CREATED' | 'SESSION_ACCEPTED' | 'SESSION_COMPLETED' | 'SESSION_CANCELLED',
+  action:
+    | 'SESSION_CREATED'
+    | 'SESSION_ACCEPTED'
+    | 'SESSION_COMPLETED'
+    | 'SESSION_CANCELLED'
+    | 'SESSION_RESCHEDULE_PROPOSED'
+    | 'SESSION_RESCHEDULE_CONFIRMED'
+    | 'SESSION_RESCHEDULE_REJECTED'
+    | 'SESSION_EXPIRED',
   sessionId: string,
   metadata: Record<string, unknown>,
 ): Promise<void> {
@@ -321,6 +339,483 @@ export async function listSessions(
   };
 }
 
+export interface LifterSessionRequest {
+  session_id: string;
+  riser: {
+    user_id: string;
+    name: string;
+    avatar_url: string | null;
+    title: string;
+  };
+  topic: string;
+  topic_notes: string | null;
+  requested_time: string | null;
+  response_deadline: string | null;
+  match: { score: number; explanation: string } | null;
+}
+
+/**
+ * A Lifter's own PENDING session requests, each with a Riser profile snapshot
+ * and a live AI match score/reasoning — lets the Lifter decide without opening
+ * every request individually. Ordered by response_deadline ascending (most
+ * urgent first); an empty array (not a 404) when there are none. The match
+ * score is computed live via the existing Expert Matching signals rather than a
+ * stored historical snapshot from booking time (no such snapshot is captured
+ * anywhere today) — a live "how well does this Riser fit you" score serves the
+ * same "decide with full information" intent.
+ */
+export async function getLifterSessionRequests(lifterId: string): Promise<LifterSessionRequest[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: sessions.id,
+      riser_id: sessions.riser_id,
+      topic: sessions.topic,
+      topic_notes: sessions.topic_notes,
+      scheduled_at: sessions.scheduled_at,
+      response_deadline: sessions.response_deadline,
+      riser_name: users.name,
+      riser_avatar_url: users.avatar_url,
+      riser_role: profiles.current_role,
+      riser_company: profiles.current_company,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.riser_id))
+    .leftJoin(profiles, eq(profiles.user_id, sessions.riser_id))
+    .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING')))
+    .orderBy(asc(sessions.response_deadline));
+
+  return Promise.all(
+    rows.map(async (row) => {
+      // Riser has no stated skills / no profile yet → no meaningful score to
+      // show rather than a fabricated one; the UI treats `match: null` as
+      // "not enough data" instead of hiding the request.
+      const match = await scoredMatchForLifter(row.riser_id, lifterId, []);
+      return {
+        session_id: row.id,
+        riser: {
+          user_id: row.riser_id,
+          name: row.riser_name,
+          avatar_url: row.riser_avatar_url,
+          title: buildLifterTitle(row.riser_role, row.riser_company),
+        },
+        topic: row.topic,
+        topic_notes: row.topic_notes,
+        requested_time: row.scheduled_at ? row.scheduled_at.toISOString() : null,
+        response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
+        match,
+      };
+    }),
+  );
+}
+
+const UPCOMING_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
+
+export interface LifterDashboardSessionSummary {
+  session_id: string;
+  riser_name: string;
+  topic: string;
+  scheduled_at: string | null;
+}
+
+export interface LifterDashboardSummary {
+  impact: {
+    /** Distinct Risers with at least one COMPLETED session with this Lifter. */
+    lives_impacted: number;
+    /** Gross session value (what Risers paid) across every COMPLETED session — not
+     * the Lifter's net payout (that's `/api/lifter/earnings`'s job). */
+    value_created_paise: number;
+    /** % of Risers (among those with >=1 completed session) who rebooked (>=2). 0 if lives_impacted is 0. */
+    return_rate_pct: number;
+    /** Riser-authored feedback average (1-5), null if no feedback yet. */
+    avg_rating: number | null;
+  };
+  pending_request_count: number;
+  /** Non-cancelled sessions (any status) scheduled within the current calendar month. */
+  sessions_this_month: number;
+  /** Distinct Risers with a non-cancelled session scheduled within the current calendar month. */
+  active_risers_this_month: number;
+  upcoming_sessions: LifterDashboardSessionSummary[];
+  recent_completed_sessions: LifterDashboardSessionSummary[];
+}
+
+async function loadSessionSummaries(
+  lifterId: string,
+  statuses: readonly SessionStatus[],
+  order: 'asc' | 'desc',
+  limit: number,
+): Promise<LifterDashboardSessionSummary[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: sessions.id,
+      topic: sessions.topic,
+      scheduled_at: sessions.scheduled_at,
+      riser_name: users.name,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.riser_id))
+    .where(and(eq(sessions.lifter_id, lifterId), inArray(sessions.status, statuses)))
+    .orderBy(order === 'asc' ? asc(sessions.scheduled_at) : desc(sessions.scheduled_at))
+    .limit(limit);
+
+  return rows.map((r) => ({
+    session_id: r.id,
+    riser_name: r.riser_name,
+    topic: r.topic,
+    scheduled_at: r.scheduled_at ? r.scheduled_at.toISOString() : null,
+  }));
+}
+
+/**
+ * Single-call summary for the Lifter Dashboard: impact metrics, pending request
+ * count, next 3 upcoming sessions, 5 most recent completed sessions.
+ */
+export async function getLifterDashboardSummary(lifterId: string): Promise<LifterDashboardSummary> {
+  const db = getDb();
+
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+  const [
+    riserCompletionCounts,
+    valueCreatedRow,
+    avgRating,
+    pendingCount,
+    monthlyActivity,
+    upcoming,
+    recentCompleted,
+  ] = await Promise.all([
+    db
+      .select({ riserId: sessions.riser_id, completedCount: count() })
+      .from(sessions)
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
+      .groupBy(sessions.riser_id),
+    db
+      .select({ total: sum(sessionPayments.amount_paise) })
+      .from(sessionPayments)
+      .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED'))),
+    loadAverageRating(lifterId, 'lifter'),
+    db
+      .select({ n: count() })
+      .from(sessions)
+      .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING'))),
+    db
+      .select({ n: count(), riserId: sessions.riser_id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.lifter_id, lifterId),
+          ne(sessions.status, 'CANCELLED'),
+          gte(sessions.scheduled_at, startOfMonth),
+          lt(sessions.scheduled_at, startOfNextMonth),
+        ),
+      )
+      .groupBy(sessions.riser_id),
+    loadSessionSummaries(lifterId, UPCOMING_SESSION_STATUSES, 'asc', 4),
+    loadSessionSummaries(lifterId, ['COMPLETED'], 'desc', 5),
+  ]);
+
+  const livesImpacted = riserCompletionCounts.length;
+  const returningRisers = riserCompletionCounts.filter((r) => r.completedCount >= 2).length;
+  const returnRatePct = livesImpacted > 0 ? Math.round((returningRisers / livesImpacted) * 100) : 0;
+  const sessionsThisMonth = monthlyActivity.reduce((sum2, r) => sum2 + r.n, 0);
+
+  return {
+    impact: {
+      lives_impacted: livesImpacted,
+      value_created_paise: Number(valueCreatedRow[0]?.total ?? 0),
+      return_rate_pct: returnRatePct,
+      avg_rating: avgRating,
+    },
+    pending_request_count: pendingCount[0]?.n ?? 0,
+    sessions_this_month: sessionsThisMonth,
+    active_risers_this_month: monthlyActivity.length,
+    upcoming_sessions: upcoming,
+    recent_completed_sessions: recentCompleted,
+  };
+}
+
+export interface LifterRiserSummary {
+  riser_id:         string;
+  name:             string;
+  avatar_url:       string | null;
+  current_role:     string | null;
+  current_company:  string | null;
+  session_count:    number;
+  first_session_at: string;
+  last_session_at:  string;
+  /** Current trajectory-milestone completion — the Riser's live progress, not a
+   * delta captured at the moment of the first session (no such snapshot exists
+   * anywhere in the schema; see P4-BE-04.1's report comments). Null if the Riser
+   * has no generated trajectory yet. */
+  milestones_done:  number | null;
+  milestones_total: number | null;
+}
+
+export interface ListLifterRisersResult {
+  risers:     LifterRiserSummary[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
+/**
+ * Every Riser this Lifter has completed at least one session with, ordered by
+ * most recent session first, paginated. Each Riser's trajectory-milestone
+ * completion is read live (current state), not tracked as a delta since their
+ * first session — no baseline snapshot is captured anywhere in this schema,
+ * and adding one is a bigger change than this story's own scope.
+ */
+export async function getLifterRisers(
+  lifterId: string,
+  params: { page: number; limit: number },
+): Promise<ListLifterRisersResult> {
+  const db = getDb();
+  const { page, limit } = params;
+  const offset = (page - 1) * limit;
+
+  const grouped = db
+    .select({
+      riserId:        sessions.riser_id,
+      sessionCount:   count().as('session_count'),
+      firstSessionAt: sql<string>`min(${sessions.scheduled_at})`.as('first_session_at'),
+      lastSessionAt:  sql<string>`max(${sessions.scheduled_at})`.as('last_session_at'),
+    })
+    .from(sessions)
+    .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'COMPLETED')))
+    .groupBy(sessions.riser_id)
+    .as('grouped');
+
+  const [{ total }] = await db.select({ total: count() }).from(grouped);
+
+  const rows = await db
+    .select({
+      riserId:         grouped.riserId,
+      sessionCount:    grouped.sessionCount,
+      firstSessionAt:  grouped.firstSessionAt,
+      lastSessionAt:   grouped.lastSessionAt,
+      name:            users.name,
+      avatarUrl:       users.avatar_url,
+      currentRole:     profiles.current_role,
+      currentCompany:  profiles.current_company,
+    })
+    .from(grouped)
+    .innerJoin(users, eq(users.id, grouped.riserId))
+    .leftJoin(profiles, eq(profiles.user_id, grouped.riserId))
+    .orderBy(desc(grouped.lastSessionAt))
+    .limit(limit)
+    .offset(offset);
+
+  const riserIds = rows.map((r) => r.riserId);
+  const milestoneRows = riserIds.length
+    ? await db
+        .select({
+          userId: careerTrajectories.user_id,
+          status: trajectoryMilestones.status,
+        })
+        .from(careerTrajectories)
+        .innerJoin(trajectoryMilestones, eq(trajectoryMilestones.trajectory_id, careerTrajectories.id))
+        .where(inArray(careerTrajectories.user_id, riserIds))
+    : [];
+
+  const milestonesByRiser = new Map<string, { status: string }[]>();
+  for (const row of milestoneRows) {
+    const list = milestonesByRiser.get(row.userId) ?? [];
+    list.push({ status: row.status });
+    milestonesByRiser.set(row.userId, list);
+  }
+
+  const risers: LifterRiserSummary[] = rows.map((r) => {
+    const milestones = milestonesByRiser.get(r.riserId);
+    const stats = milestones ? aggregateTrajectoryStats({ milestones, skills: [] }) : null;
+    return {
+      riser_id:         r.riserId,
+      name:             r.name,
+      avatar_url:       r.avatarUrl,
+      current_role:     r.currentRole,
+      current_company:  r.currentCompany,
+      session_count:    r.sessionCount,
+      // min()/max() over a subquery come back from the driver as plain strings,
+      // not Date instances (unlike a direct column select) — normalize explicitly.
+      first_session_at: new Date(r.firstSessionAt).toISOString(),
+      last_session_at:  new Date(r.lastSessionAt).toISOString(),
+      milestones_done:  stats?.milestonesDone ?? null,
+      milestones_total: stats?.totalMilestones ?? null,
+    };
+  });
+
+  return { risers, total, page, limit, totalPages: Math.ceil(total / limit) };
+}
+
+export type LifterEarningsDisplayStatus = 'in_escrow' | 'pending' | 'completed' | 'failed';
+
+export interface LifterEarningsSessionRow {
+  id:                  string;
+  session_id:          string;
+  status:              string;
+  /** Consolidated status for the Earnings table/filter tabs — folds in the
+   * joined lifter_payouts row's own status (RazorPayX payout lifecycle),
+   * not just session_payments' coarser escrow-level status. */
+  display_status:      LifterEarningsDisplayStatus;
+  amount_paise:        number;
+  platform_fee_paise:  number;
+  lifter_payout_paise: number;
+  escrow_release_at:   string | null;
+  created_at:          string;
+  session_topic:       string;
+  riser_id:            string;
+  riser_name:          string;
+  riser_avatar_url:    string | null;
+}
+
+/** payoutStatus wins when present (it's the more granular, ground-truth RazorPayX
+ * lifecycle); session_payments' own status is the fallback before a payout row
+ * exists at all yet. */
+function computeDisplayStatus(
+  sessionPaymentStatus: string,
+  payoutStatus: string | null,
+): LifterEarningsDisplayStatus {
+  if (payoutStatus === 'processed') return 'completed';
+  if (payoutStatus === 'queued' || payoutStatus === 'processing') return 'pending';
+  if (payoutStatus === 'failed' || payoutStatus === 'reversed') return 'failed';
+
+  if (sessionPaymentStatus === 'in_escrow') return 'in_escrow';
+  if (sessionPaymentStatus === 'released' || sessionPaymentStatus === 'payout_reversed') return 'pending';
+  return 'failed';
+}
+
+export interface LifterEarningsMonthlySnapshot {
+  month: string;
+  total_earned_paise: number;
+}
+
+export interface LifterEarningsResult {
+  summary: {
+    total_earned_paise:         number;
+    in_escrow_paise:            number;
+    released_paise:             number;
+    current_month_earned_paise: number;
+  };
+  monthly_snapshot: LifterEarningsMonthlySnapshot[];
+  sessions: LifterEarningsSessionRow[];
+}
+
+const SNAPSHOT_MONTH_LABELS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/** Last `months` calendar months (oldest first, ending with the current month),
+ * zero-filled — built from rows already fetched by the caller rather than a
+ * second query. */
+function buildMonthlySnapshot(
+  rows: { status: string; created_at: Date; lifter_payout_paise: number }[],
+  now: Date,
+  months = 6,
+): LifterEarningsMonthlySnapshot[] {
+  const buckets: LifterEarningsMonthlySnapshot[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const bucketStart = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const bucketEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const total = rows
+      .filter(
+        (p) =>
+          EARNED_PAYMENT_STATUSES.includes(p.status) &&
+          p.created_at >= bucketStart &&
+          p.created_at < bucketEnd,
+      )
+      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+    buckets.push({
+      month: SNAPSHOT_MONTH_LABELS[bucketStart.getMonth()]!,
+      total_earned_paise: total,
+    });
+  }
+  return buckets;
+}
+
+// A payment counts toward earnings once escrow is funded — 'payout_reversed' is
+// money still owed (a payout bounced and will be retried), so it stays in the
+// earned/held buckets rather than dropping out.
+const EARNED_PAYMENT_STATUSES = ['in_escrow', 'released', 'payout_reversed'];
+
+/**
+ * Earnings overview for a Lifter: cumulative + current-month totals (gross,
+ * platform commission, net payout), plus a per-session breakdown with the
+ * paying Riser's identity attached.
+ */
+export async function getLifterEarnings(lifterId: string): Promise<LifterEarningsResult> {
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      id:                 sessionPayments.id,
+      session_id:         sessionPayments.session_id,
+      status:             sessionPayments.status,
+      payout_status:      lifterPayouts.status,
+      amount_paise:       sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
+      escrow_release_at:  sessionPayments.escrow_release_at,
+      created_at:         sessionPayments.created_at,
+      session_topic:      sessions.topic,
+      riser_id:           users.id,
+      riser_name:         users.name,
+      riser_avatar_url:   users.avatar_url,
+    })
+    .from(sessionPayments)
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
+    .where(eq(sessionPayments.lifter_id, lifterId))
+    .orderBy(desc(sessionPayments.created_at));
+
+  const totalEarned = rows
+    .filter((p) => EARNED_PAYMENT_STATUSES.includes(p.status))
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const inEscrow = rows
+    .filter((p) => p.status === 'in_escrow' || p.status === 'payout_reversed')
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const released = rows
+    .filter((p) => p.status === 'released')
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const currentMonthEarned = rows
+    .filter((p) => EARNED_PAYMENT_STATUSES.includes(p.status) && p.created_at >= monthStart)
+    .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+
+  return {
+    summary: {
+      total_earned_paise:         totalEarned,
+      in_escrow_paise:            inEscrow,
+      released_paise:             released,
+      current_month_earned_paise: currentMonthEarned,
+    },
+    monthly_snapshot: buildMonthlySnapshot(rows, now),
+    sessions: rows.map((r) => ({
+      id:                  r.id,
+      session_id:          r.session_id,
+      status:              r.status,
+      display_status:      computeDisplayStatus(r.status, r.payout_status),
+      amount_paise:        r.amount_paise,
+      platform_fee_paise:  r.platform_fee_paise,
+      lifter_payout_paise: r.lifter_payout_paise,
+      escrow_release_at:   r.escrow_release_at?.toISOString() ?? null,
+      created_at:          r.created_at.toISOString(),
+      session_topic:       r.session_topic,
+      riser_id:            r.riser_id,
+      riser_name:          r.riser_name,
+      riser_avatar_url:    r.riser_avatar_url,
+    })),
+  };
+}
+
 /** A single session the caller participates in (riser or lifter). 404 / 403 otherwise. */
 export async function getSessionForUser(
   ctx: TrajectoryAuthContext,
@@ -420,6 +915,7 @@ export async function bookSession(
         topic:        offering.title,
         topic_notes:  input.topic_notes ?? null,
         scheduled_at: proposedTime,
+        response_deadline: new Date(Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000),
       })
       .returning();
   } catch (err) {
@@ -483,7 +979,12 @@ export async function transitionSession(
   try {
     [updated] = await db
       .update(sessions)
-      .set({ status: rule.to })
+      .set({
+        status: rule.to,
+        // Leaving PENDING by any path means the Lifter has effectively responded
+        // (or the Riser withdrew) — the response-window deadline no longer applies.
+        ...(row.status === 'PENDING' ? { response_deadline: null } : {}),
+      })
       .where(eq(sessions.id, sessionId))
       .returning();
   } catch (err) {
@@ -583,14 +1084,23 @@ export async function declineSession(
   sessionId: string,
 ): Promise<{ session: SessionView; alternatives: AlternativeLifter[] }> {
   const row = await loadSessionForActor(sessionId, ctx, 'lifter');
-  if (!['PENDING', 'ACCEPTED', 'SCHEDULED'].includes(row.status)) {
+  if (!['PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RISER_CONFIRMATION'].includes(row.status)) {
     throw new InvalidTransitionError(`cannot decline from ${row.status}`);
   }
+
+  // Move the money FIRST, same principle as resolveDispute: if the refund fails,
+  // the session must NOT already be marked CANCELLED — otherwise the error
+  // bubbles up as a 500 while the Riser's payment is stranded 'paid' with no
+  // refund and no way to retry through this same path (decline already "happened").
+  // Declining happens before the session ever runs, so any captured payment is
+  // still pre-escrow ('paid', not yet 'in_escrow') — refund it directly rather
+  // than through the dispute-resolution refund path (that one requires 'in_escrow').
+  await refundSessionPayment(sessionId, ctx.userId, 'session_declined');
 
   const db = getDb();
   const [updated] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId, response_deadline: null, proposed_alternative_at: null })
     .where(eq(sessions.id, sessionId))
     .returning();
 
@@ -650,8 +1160,14 @@ export async function findAlternativeLifters(
   }));
 }
 
-// ─── Reschedule (lifter) → new validated time, re-confirmed ───────────────────
+// ─── Reschedule (lifter proposes) → Riser confirms/rejects ────────────────────
 
+/**
+ * Lifter proposes an alternative time for a pending/accepted request. Unlike a
+ * direct accept, this does NOT confirm the session — it moves to
+ * PENDING_RISER_CONFIRMATION and waits for the Riser's explicit accept/reject
+ * (respondToReschedule) before the new time is actually committed.
+ */
 export async function rescheduleSession(
   ctx: TrajectoryAuthContext,
   sessionId: string,
@@ -675,11 +1191,75 @@ export async function rescheduleSession(
   // Exclude this session from the open-slot check so it can move (incl. overlap of its own old slot).
   await assertSlotBookable(row.lifter_id, proposedTime, offering?.duration ?? 60, sessionId);
 
+  const [updated] = await db
+    .update(sessions)
+    .set({ status: 'PENDING_RISER_CONFIRMATION', proposed_alternative_at: proposedTime, response_deadline: null })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
+  await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_PROPOSED', sessionId, {
+    action: 'reschedule',
+    original_scheduled_at: row.scheduled_at?.toISOString() ?? null,
+    proposed_alternative_at: proposedTime.toISOString(),
+  });
+  return toSessionView(updated!);
+}
+
+/**
+ * Riser accepts or rejects the Lifter's proposed alternative time.
+ * - accept: re-validates the slot is still open (time may have passed since the
+ *   Lifter proposed it), commits proposed_alternative_at into scheduled_at, and
+ *   confirms the session (ACCEPTED).
+ * - reject: cancels the session, refunds the pre-escrow payment, and returns
+ *   alternative Lifters — same recovery path as a direct decline.
+ */
+export async function respondToReschedule(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+  action: 'accept' | 'reject',
+): Promise<{ session: SessionView; alternatives: AlternativeLifter[] }> {
+  const db = getDb();
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  if (!row) throw new SessionNotFoundError();
+  if (row.riser_id !== ctx.userId) throw new SessionForbiddenError();
+  if (row.status !== 'PENDING_RISER_CONFIRMATION') {
+    throw new InvalidTransitionError(`cannot respond to reschedule from ${row.status}`);
+  }
+
+  if (action === 'reject') {
+    await refundSessionPayment(sessionId, ctx.userId, 'reschedule_rejected');
+    const [updated] = await db
+      .update(sessions)
+      .set({ status: 'CANCELLED', cancelled_by: ctx.userId, proposed_alternative_at: null })
+      .where(eq(sessions.id, sessionId))
+      .returning();
+    await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_REJECTED', sessionId, {
+      rejected_alternative_at: row.proposed_alternative_at?.toISOString() ?? null,
+    });
+    const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
+    return { session: toSessionView(updated!), alternatives };
+  }
+
+  const proposedTime = row.proposed_alternative_at;
+  if (!proposedTime) throw new InvalidTransitionError('no proposed alternative time to accept');
+
+  const [offering] = row.offering_id
+    ? await db
+        .select({ duration: serviceOfferings.duration_minutes })
+        .from(serviceOfferings)
+        .where(eq(serviceOfferings.id, row.offering_id))
+        .limit(1)
+    : [{ duration: 60 }];
+
+  // Re-validate: time may have passed since the Lifter proposed it, so re-check
+  // the slot is still open rather than trusting the state from propose-time.
+  await assertSlotBookable(row.lifter_id, proposedTime, offering?.duration ?? 60, sessionId);
+
   let updated: typeof sessions.$inferSelect;
   try {
     [updated] = await db
       .update(sessions)
-      .set({ status: 'ACCEPTED', scheduled_at: proposedTime })
+      .set({ status: 'ACCEPTED', scheduled_at: proposedTime, proposed_alternative_at: null })
       .where(eq(sessions.id, sessionId))
       .returning();
   } catch (err) {
@@ -687,6 +1267,76 @@ export async function rescheduleSession(
     throw err;
   }
 
-  await writeAudit(ctx.userId, 'SESSION_ACCEPTED', sessionId, { action: 'reschedule', scheduled_at: proposedTime.toISOString() });
-  return toSessionView(updated);
+  await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_CONFIRMED', sessionId, {
+    scheduled_at: proposedTime.toISOString(),
+  });
+  return { session: toSessionView(updated!), alternatives: [] };
+}
+
+// ─── Response-window expiry (auto-decline unanswered requests) ────────────────
+
+export interface ResponseExpirySweepResult {
+  scanned: number;
+  expired: number;
+}
+
+/**
+ * Finds PENDING sessions whose response_deadline has passed — the Lifter never
+ * accepted/declined/proposed an alternative — and auto-expires them: refunds
+ * the pre-escrow payment, notifies the Riser with alternative Lifters, and
+ * marks the session EXPIRED (system-driven, not a Lifter/Riser decision, so no
+ * cancelled_by actor). Idempotent — only ever matches sessions still PENDING
+ * with a still-past deadline, so a session this sweep already settled can't be
+ * processed twice.
+ */
+export async function runSessionResponseExpirySweep(now = new Date()): Promise<ResponseExpirySweepResult> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.status, 'PENDING'), lt(sessions.response_deadline, now)));
+
+  let expired = 0;
+  for (const row of rows) {
+    try {
+      // Money first, same principle as declineSession/resolveDispute: if the
+      // refund fails, leave the session PENDING (still past-deadline, so the
+      // next sweep tick retries it) rather than marking it EXPIRED with the
+      // Riser's payment stranded and no path back to this handler.
+      await refundSessionPayment(row.id, null, 'session_expired');
+
+      const [updated] = await db
+        .update(sessions)
+        .set({ status: 'EXPIRED', response_deadline: null })
+        .where(and(eq(sessions.id, row.id), eq(sessions.status, 'PENDING')))
+        .returning({ id: sessions.id });
+      if (!updated) continue; // lost a race with a concurrent Lifter response
+
+      await writeAudit(row.riser_id, 'SESSION_EXPIRED', row.id, {
+        reason: 'no_lifter_response_within_window',
+        response_deadline: row.response_deadline?.toISOString() ?? null,
+      });
+
+      const alternatives = await findAlternativeLifters(row.lifter_id, row.offering_id);
+      await dispatchNotification({
+        userId: row.riser_id,
+        type: 'session_request_expired',
+        payload: {
+          session_id: row.id,
+          message: "Your session request expired because the Lifter didn't respond in time. Here are some alternatives.",
+          alternatives,
+        },
+      });
+
+      expired++;
+    } catch (err) {
+      // One session's refund/notify failure must not block the rest of the sweep.
+      console.error('[sessions.service] response-expiry sweep failed for session', {
+        sessionId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return { scanned: rows.length, expired };
 }

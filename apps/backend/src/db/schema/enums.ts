@@ -2,6 +2,31 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
+// 'suspended' blocks all authenticated actions going forward (see
+// authenticateTrajectoryRequest) — it does not cascade to existing sessions,
+// payments, or disputes, which are left untouched by design.
+export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended']);
+
+// Mirrors user_settings.notification_prefs' 4 categories (contracts/user-settings.ts
+// NOTIFICATION_CATEGORIES) — every dispatched notification is tagged with the same
+// category its channel preferences are checked against.
+export const notificationCategoryEnum = pgEnum('notification_category', [
+  'sessionReminders',
+  'trajectoryUpdates',
+  'communityActivity',
+  'systemAlerts',
+]);
+
+export const pushPlatformEnum = pgEnum('push_platform', ['ios', 'android']);
+
+// A connect request is symmetric once accepted — the same row becomes the
+// conversation both peers message through (see peer_messages.connection_id).
+export const peerConnectStatusEnum = pgEnum('peer_connect_status', [
+  'pending',
+  'accepted',
+  'declined',
+]);
+
 export const experienceBandEnum = pgEnum('experience_band', [
   '0-2',
   '3-5',
@@ -19,6 +44,9 @@ export const sessionStatusEnum = pgEnum('session_status', [
   'CANCELLED',
   'EXPIRED',
   'NO_SHOW',
+  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
+  // accept/reject of that specific new time before it becomes ACCEPTED.
+  'PENDING_RISER_CONFIRMATION',
 ]);
 
 export const consentPurposeEnum = pgEnum('consent_purpose', [
@@ -90,6 +118,8 @@ export const auditActionEnum = pgEnum('audit_action', [
   'USER_CREATED',
   'USER_UPDATED',
   'USER_DELETED',
+  'USER_SUSPENDED',
+  'USER_RESTORED',
   'VERIFICATION_SUBMITTED',
   'VERIFICATION_UNDER_REVIEW',
   'VERIFICATION_APPROVED',
@@ -133,6 +163,12 @@ export const auditActionEnum = pgEnum('audit_action', [
   'REFERRAL_CONVERTED',
   'REFERRAL_REWARD_GRANTED',
   'REFERRAL_REWARD_APPLIED',
+  // P4-BE-01.1: session request response flow
+  'SESSION_RESCHEDULE_PROPOSED',
+  'SESSION_RESCHEDULE_CONFIRMED',
+  'SESSION_RESCHEDULE_REJECTED',
+  'SESSION_EXPIRED',
+  'SESSION_PAYMENT_REFUNDED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [

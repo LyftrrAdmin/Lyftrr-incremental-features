@@ -11,7 +11,7 @@ import {
   getAvailabilityQuerySchema,
   availabilityResponseSchema,
 } from '../contracts/availability';
-import { getAvailability, saveAvailability } from '../services/availability.service';
+import { getAvailability, saveAvailability, AvailabilityConflictError } from '../services/availability.service';
 import { getLifterPublicFeedback } from '../services/feedback.service';
 import { lifterReviewsQuerySchema, lifterReviewsResponseSchema } from '../contracts/feedback';
 
@@ -122,10 +122,18 @@ liftersRouter.put('/:id/availability', async (req, res) => {
     return;
   }
 
-  await saveAvailability(idParse.data, {
-    windows: bodyParse.data.windows,
-    exceptions: bodyParse.data.exceptions,
-  });
+  try {
+    await saveAvailability(idParse.data, {
+      windows: bodyParse.data.windows,
+      exceptions: bodyParse.data.exceptions,
+    });
+  } catch (err) {
+    if (err instanceof AvailabilityConflictError) {
+      res.status(409).json({ error: 'availability_conflict', conflicts: err.conflicts });
+      return;
+    }
+    throw err;
+  }
 
   const result = await getAvailability(idParse.data);
 

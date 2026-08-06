@@ -141,10 +141,12 @@ describe('patchUserSettings', () => {
     expect(result.notificationPrefs.sessionReminders).toEqual({
       push: false,
       inApp: true,
+      email: true,
     });
     expect(result.notificationPrefs.systemAlerts).toEqual({
       push: true,
       inApp: true,
+      email: true,
     });
     expect(update).toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();

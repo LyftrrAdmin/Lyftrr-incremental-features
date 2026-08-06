@@ -57,10 +57,74 @@ export const trajectoryPathOptionSchema = z.object({
   isSelected: z.boolean(),
 });
 
+// Mirrors AI PR #120's `realityCheck` object on POST /internal/trajectory/generate-paths
+// (apps/AI/ — not yet merged; see _command-center's plan doc for context). A property of
+// the whole generation batch, not any single path — the AI service decides whether the
+// user's stated goal/timeline is realistic vs catalog data; we only render its verdict.
+export const realityCheckEdgeScenarioSchema = z.enum([
+  'unrealistic_timeline',
+  'unrealistic_domain_switch',
+  'reverse_transition',
+  'declining_ai_disrupted_field',
+  'conflicting_goals',
+  'non_standard_target_role',
+  'skills_without_credentials',
+]);
+
+export const realityCheckSuggestedTargetSchema = z.object({
+  title: z.string(),
+  timelineLabel: z.string(),
+  catalogTrajectoryId: z.string().nullable().optional(),
+  rationale: z.string(),
+});
+
+export const realityCheckSignalsSchema = z.object({
+  levelDistance: z.number().int(),
+  movement: z.string(),
+  statedTimelineMonths: z.number().int().nullable().optional(),
+  catalogTypicalMonthsMin: z.number().int().nullable().optional(),
+  catalogTypicalMonthsMax: z.number().int().nullable().optional(),
+  domainSwitch: z.boolean(),
+});
+
+export const realityCheckSchema = z.object({
+  aspirationRealismScore: z.number().int().min(0).max(100),
+  requiresRealityCheck: z.boolean(),
+  edgeScenario: realityCheckEdgeScenarioSchema.nullable().optional(),
+  headline: z.string(),
+  goalSummary: z.string(),
+  selectedTimelineLabel: z.string(),
+  typicalTimelineLabel: z.string(),
+  typicalTimelineCaption: z.string(),
+  achievedInTimelinePctLabel: z.string(),
+  achievedInTimelineCaption: z.string(),
+  realisticNearestStep: z.string(),
+  realisticNearestStepCaption: z.string(),
+  suggestedNearTermTargets: z.array(realityCheckSuggestedTargetSchema).max(3).default([]),
+  signals: realityCheckSignalsSchema,
+});
+export type RealityCheck = z.infer<typeof realityCheckSchema>;
+
+export const realityCheckChoiceSchema = z.enum([
+  'nearer_goal',
+  'recommended_path',
+  'keep_original',
+]);
+
+export const resolveRealityCheckRequestSchema = z
+  .object({
+    generationId: z.string().min(1),
+    choice: realityCheckChoiceSchema,
+  })
+  .strict();
+
 export const trajectoryPathsResponseSchema = z.object({
   generationId: z.string().nullable(),
   status: z.enum(['generating', 'ready', 'failed']),
   paths: z.array(trajectoryPathOptionSchema),
+  realityCheck: realityCheckSchema.nullable().optional(),
+  /** Our own tracking (not part of the AI payload) — null/absent means not yet acknowledged. */
+  realityCheckAcknowledgedAt: z.string().nullable().optional(),
 });
 
 export const generateTrajectoryResponseSchema = z.object({
@@ -142,6 +206,7 @@ const sseGenPathsReady = z.object({
   jobId: z.string(),
   generationId: z.string(),
   paths: z.array(trajectoryPathOptionSchema),
+  realityCheck: realityCheckSchema.nullable().optional(),
 });
 
 const sseGenComplete = z.object({

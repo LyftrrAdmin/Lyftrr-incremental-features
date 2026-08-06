@@ -1,0 +1,36 @@
+'use client';
+
+// Shown while paths are generating (first-ever generation, or the fresh
+// regeneration triggered by resolving a Reality Check with "Nearer Goal,
+// Faster"). Purely presentational — the caller decides when to mount/unmount
+// it based on useTrajectoryPathGeneration()'s status.
+export function TrajectoryGenerationModal() {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[4px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="trajectory-generation-modal-title"
+    >
+      <div className="flex w-full max-w-[438px] flex-col items-center gap-2 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-8 py-10 text-center shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]">
+        <div className="mb-2 flex h-[70px] w-[70px] items-center justify-center rounded-full bg-dash-modal-row-bg">
+          <svg
+            className="h-9 w-9 animate-spin text-brand-green"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden
+          >
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
+        </div>
+        <h2 id="trajectory-generation-modal-title" className="font-outfit text-[18px] font-semibold text-dash-text-heading">
+          Trajectory Generation
+        </h2>
+        <p className="font-outfit text-[14px] font-light text-dash-filter-label">
+          Matching profile against 200+ curated career paths...
+        </p>
+      </div>
+    </div>
+  );
+}

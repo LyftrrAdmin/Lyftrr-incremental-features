@@ -55,6 +55,13 @@ describe('ServiceOfferingInputSchema', () => {
   it('rejects negative price_inr', () => {
     expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: -1 })).toThrow();
   });
+
+  // BUG-ONB-LIFTER-01 AC-8: the platform floor is Rs 500 — anything below that
+  // (including 0, which used to pass) must be rejected server-side.
+  it('rejects price_inr under 500', () => {
+    expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: 499 })).toThrow();
+    expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: 0 })).toThrow();
+  });
 });
 
 describe('ServiceOfferingsPayloadSchema', () => {

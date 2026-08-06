@@ -9,7 +9,10 @@ export type SessionStatus =
   | 'COMPLETED'
   | 'CANCELLED'
   | 'EXPIRED'
-  | 'NO_SHOW';
+  | 'NO_SHOW'
+  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
+  // accept/reject of that specific new time before it becomes ACCEPTED.
+  | 'PENDING_RISER_CONFIRMATION';
 
 export interface SessionView {
   id: string;
@@ -20,6 +23,12 @@ export interface SessionView {
   topic: string;
   topic_notes: string | null;
   scheduled_at: string | null;
+  /** Set while status is PENDING; the Lifter must respond before this instant
+   * or the session auto-expires. Null once the Lifter has responded. */
+  response_deadline: string | null;
+  /** The Lifter's proposed new time while status is PENDING_RISER_CONFIRMATION —
+   * distinct from scheduled_at (the original requested time). */
+  proposed_alternative_at: string | null;
   video_room_id: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -257,6 +266,78 @@ export async function cancelSession(id: string, signal?: AbortSignal): Promise<S
   );
   if (!res.ok) await throwApiError(res, `cancel_${res.status}`);
   return res.json() as Promise<SessionView>;
+}
+
+/** Lifter proposes an alternative time for a pending/accepted request. Moves the
+ * session to PENDING_RISER_CONFIRMATION — it does NOT confirm until the Riser
+ * accepts via respond-to-reschedule. */
+export async function rescheduleSession(
+  id: string,
+  proposedTime: string,
+  signal?: AbortSignal,
+): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/reschedule`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ proposed_time: proposedTime }),
+      signal,
+    },
+  );
+  if (!res.ok) await throwApiError(res, `reschedule_${res.status}`);
+  return res.json() as Promise<SessionView>;
+}
+
+/** Riser accepts or rejects the Lifter's proposed alternative time. */
+export async function respondToReschedule(
+  id: string,
+  action: 'accept' | 'reject',
+  signal?: AbortSignal,
+): Promise<DeclineSessionResponse> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/respond-to-reschedule`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+      signal,
+    },
+  );
+  if (!res.ok) await throwApiError(res, `respond_to_reschedule_${res.status}`);
+  return res.json() as Promise<DeclineSessionResponse>;
+}
+
+export interface LifterSessionRequestRiser {
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  title: string;
+}
+
+export interface LifterSessionRequestMatch {
+  score: number;
+  explanation: string;
+}
+
+export interface LifterSessionRequest {
+  session_id: string;
+  riser: LifterSessionRequestRiser;
+  topic: string;
+  topic_notes: string | null;
+  requested_time: string | null;
+  response_deadline: string | null;
+  match: LifterSessionRequestMatch | null;
+}
+
+/** The caller's (Lifter's) own pending session requests, with a Riser snapshot
+ * and live AI match score/reasoning — backs the Session Requests screen. */
+export async function fetchLifterSessionRequests(
+  signal?: AbortSignal,
+): Promise<{ requests: LifterSessionRequest[] }> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/session-requests`, { signal });
+  if (!res.ok) await throwApiError(res, `session_requests_${res.status}`);
+  return res.json() as Promise<{ requests: LifterSessionRequest[] }>;
 }
 
 /** sessionStorage handoff from book-session → booking-confirmed (display-only fallback). */

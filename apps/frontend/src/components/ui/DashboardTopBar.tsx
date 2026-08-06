@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
+import { NotificationBell } from './NotificationBell';
 import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
@@ -108,15 +109,7 @@ export function DashboardTopBar() {
 
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="riser" />}
-          <button
-            type="button"
-            aria-label="Notifications"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated text-text-primary transition-colors hover:bg-surface"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-4 w-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-          </button>
+          <NotificationBell />
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>

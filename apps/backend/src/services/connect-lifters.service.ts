@@ -23,6 +23,7 @@ import { getResolvedLevelFromMeta } from './role-resolution.utils';
 import { computeJourneyFit, scoreLifterWithinTier, ratingAvgToScore100 } from './lifter-match.utils';
 import { getRedisClient } from '../lib/redis';
 import { scheduleLifterMatchCacheBuild } from '../workers/lifter-match-cache.queue';
+import { recordSkillSearchEvents } from './skills-demand.service';
 
 const LIFTER_TYPES = or(
   eq(users.user_type, 'lifter'),
@@ -251,6 +252,13 @@ export async function getLifters(
           .filter(Boolean),
       ),
     ];
+    if (neededSkills.length > 0) {
+      // Fire-and-forget — a demand-tracking write must never slow down or fail
+      // a Connect search. Powers the Lifter dashboard's "Skills in Demand" panel.
+      void recordSkillSearchEvents(neededSkills).catch((err) => {
+        console.error('[connect-lifters] failed to record skill search events', err);
+      });
+    }
   }
 
   let lifters: LifterCard[];

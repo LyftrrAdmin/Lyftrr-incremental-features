@@ -26,6 +26,7 @@ import { businessLogger } from '../lib/business-log';
 import {
   bookSessionRequestSchema,
   rescheduleRequestSchema,
+  respondToRescheduleRequestSchema,
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   sessionViewSchema,
@@ -43,6 +44,7 @@ import {
   transitionSession,
   declineSession,
   rescheduleSession,
+  respondToReschedule,
   updateSessionSummary,
   updateSessionAgenda,
   TierForbiddenError,
@@ -279,6 +281,35 @@ sessionsRouter.post('/:id/reschedule', async (req, res) => {
     const session = await rescheduleSession(ctx, id, parsed.data);
     businessLogger(req)?.info({ event: 'session.rescheduled', userId: ctx.userId, sessionId: id });
     res.status(200).json(sessionViewSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// POST /api/sessions/:id/respond-to-reschedule — Riser accepts or rejects the
+// Lifter's proposed alternative time (set via /reschedule). Rejecting refunds
+// the pre-escrow payment and returns alternative Lifters, same as /decline.
+sessionsRouter.post('/:id/respond-to-reschedule', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  const parsed = respondToRescheduleRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    const result = await respondToReschedule(ctx, id, parsed.data.action);
+    businessLogger(req)?.info({
+      event: 'session.respond_to_reschedule',
+      userId: ctx.userId,
+      sessionId: id,
+      action: parsed.data.action,
+    });
+    res.status(200).json(declineResponseSchema.parse(result));
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }

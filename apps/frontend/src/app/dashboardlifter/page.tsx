@@ -1,27 +1,51 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
+import { useEffect, useState } from 'react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
+import { StatCard } from '@/components/ui/StatCard';
+import { EarningsAreaChart } from '@/components/ui/EarningsAreaChart';
+import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { useUser } from '@/lib/clerk-react';
 import { getPostAuthRedirectForUser } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchLifterMe,
+  fetchLifterDashboard,
   type LifterMe,
-  type OfferingApprovalStatus,
+  type LifterDashboardSummary,
   type VerificationState,
 } from '@/lib/lifter-me';
-import { acceptSession, declineSession, fetchSessions, type SessionDetail } from '@/lib/sessions';
+import { fetchLifterEarnings, type LifterEarnings } from '@/lib/lifter-earnings';
+import {
+  fetchSkillsInDemand,
+  fetchRecommendedRisers,
+  type SkillInDemand,
+  type RecommendedRiser,
+} from '@/lib/lifter-dashboard-extras';
+import { sendConnectRequest } from '@/lib/peer-connect';
 
 function formatRequestedFor(iso: string | null): string {
   if (!iso) return '—';
-  const date = new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  const time = new Date(iso)
-    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
-    .toUpperCase();
-  return `${date}, ${time}`;
+  const date = new Date(iso);
+  const now = new Date();
+  const dayDiff = Math.round(
+    (new Date(date.toDateString()).getTime() - new Date(now.toDateString()).getTime()) / 86_400_000,
+  );
+  const dayLabel = dayDiff === 0 ? 'Today' : dayDiff === 1 ? 'Tomorrow' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  const time = date.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  return `${dayLabel} . ${time}`;
+}
+
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good Morning';
+  if (hour < 17) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
+function formatInr(paise: number): string {
+  return `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 }
 
 const STATUS_COPY: Record<VerificationState, { badge: string; heading: string; body: string }> = {
@@ -60,14 +84,124 @@ const STATUS_BADGE_STYLE: Record<VerificationState, string> = {
   rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
 };
 
-const OFFERING_STATUS_STYLE: Record<OfferingApprovalStatus, string> = {
-  pending: 'bg-dash-badge-gold/15 text-dash-badge-gold border-dash-badge-gold/30',
-  approved: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
-  rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
-};
+function PlayIcon() {
+  return (
+    <svg className="h-[22px] w-[22px] text-white" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M6 4l14 8-14 8V4Z" fill="currentColor" />
+    </svg>
+  );
+}
 
-function formatEnumLabel(value: string): string {
-  return value.replace(/_/g, ' ');
+function PeopleIcon() {
+  return (
+    <svg className="h-[22px] w-[22px] text-white" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="17" cy="9" r="2.3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M15.5 13.3c2.3.4 4 2.4 4.5 5.7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function WalletIcon() {
+  return (
+    <svg className="h-[22px] w-[22px] text-white" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="3" y="6" width="18" height="13" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M3 10h18" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="16" cy="14" r="1.3" fill="currentColor" />
+    </svg>
+  );
+}
+
+function StarIcon() {
+  return (
+    <svg className="h-[22px] w-[22px] text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 2.5l2.96 6.01 6.64.96-4.8 4.68 1.13 6.61L12 17.6l-5.93 3.16 1.13-6.61-4.8-4.68 6.64-.96L12 2.5z" />
+    </svg>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg className="h-4 w-4 text-dash-text-faint" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function UpcomingSessionsPanel({ sessions }: { sessions: LifterDashboardSummary['upcoming_sessions'] }) {
+  return (
+    <div className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+      <div className="flex items-center justify-between">
+        <h2 className="font-outfit text-2xl font-semibold text-auth-text">Upcoming Sessions</h2>
+        <Link href="/dashboardlifter/sessions-upcoming" className="font-outfit text-[20px] font-medium text-dash-link-teal">
+          View All →
+        </Link>
+      </div>
+      {sessions.length === 0 ? (
+        <p className="mt-3 font-urbanist text-sm text-dash-text-quiet">Nothing scheduled yet.</p>
+      ) : (
+        <ul className="mt-4 flex flex-col gap-2.5">
+          {sessions.map((s) => (
+            <li key={s.session_id}>
+              <Link
+                href="/dashboardlifter/sessions-upcoming"
+                className="flex items-center gap-3 rounded-[14px] px-2 py-2 transition-colors hover:bg-white/5"
+              >
+                <span className="flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full bg-dash-icon-bg">
+                  <PlayIcon />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-outfit text-[20px] font-medium text-auth-text">{s.topic}</span>
+                    <span className="rounded-md bg-dash-match-badge-bg px-2 py-0.5 font-outfit text-sm text-dash-match-pct-text">
+                      {formatRequestedFor(s.scheduled_at)}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block truncate font-outfit text-sm text-dash-text-role">{s.riser_name}</span>
+                </span>
+                <ChevronIcon />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SkillsInDemandPanel({ skills }: { skills: SkillInDemand[] }) {
+  return (
+    <div className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+      <h2 className="flex items-center gap-2 font-outfit text-2xl font-semibold text-auth-text">
+        <span aria-hidden>⚡</span> Skills in Demand
+      </h2>
+      {skills.length === 0 ? (
+        <p className="mt-3 font-urbanist text-sm text-dash-text-quiet">
+          Not enough search activity yet to show trends.
+        </p>
+      ) : (
+        <div className="mt-4 flex flex-col gap-6">
+          {skills.map((skill) => (
+            <div key={skill.skill_key}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-outfit text-[20px] font-medium text-auth-text">{skill.label}</span>
+                <span className="whitespace-nowrap font-outfit text-sm text-dash-text-role">
+                  {skill.search_count} search{skill.search_count === 1 ? '' : 'es'}
+                </span>
+              </div>
+              <div className="dash-skill-track-gradient-bg mt-2 h-[6px] w-full overflow-hidden rounded-full">
+                <div
+                  className="brand-gradient-bg h-full rounded-full"
+                  style={{ width: `${Math.round((skill.search_count / Math.max(...skills.map((s) => s.search_count), 1)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function DashboardLifterPage() {
@@ -76,24 +210,14 @@ export default function DashboardLifterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [pendingSessions, setPendingSessions] = useState<SessionDetail[]>([]);
-  const [pendingLoading, setPendingLoading] = useState(true);
-  const [actioningId, setActioningId] = useState<string | null>(null);
-  const [actionErrors, setActionErrors] = useState<Record<string, { text: string; showPaymentsLink: boolean }>>({});
-  const [confirmTarget, setConfirmTarget] = useState<{ session: SessionDetail; action: 'accept' | 'decline' } | null>(null);
+  const [summary, setSummary] = useState<LifterDashboardSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
 
-  const loadPending = useCallback(async (signal?: AbortSignal) => {
-    setPendingLoading(true);
-    try {
-      const { sessions } = await fetchSessions({ role: 'lifter', status: ['PENDING'], limit: 20 }, signal);
-      if (signal?.aborted) return;
-      setPendingSessions(sessions);
-    } catch {
-      // Non-fatal — the rest of the dashboard still renders without the pending list.
-    } finally {
-      if (!signal?.aborted) setPendingLoading(false);
-    }
-  }, []);
+  const [earnings, setEarnings] = useState<LifterEarnings | null>(null);
+  const [skillsInDemand, setSkillsInDemand] = useState<SkillInDemand[] | null>(null);
+  const [recommendedRisers, setRecommendedRisers] = useState<RecommendedRiser[] | null>(null);
+  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
+  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const ac = new AbortController();
@@ -114,68 +238,70 @@ export default function DashboardLifterPage() {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
-    void loadPending(ac.signal);
+    void (async () => {
+      setSummaryLoading(true);
+      try {
+        const result = await fetchLifterDashboard(ac.signal);
+        if (!ac.signal.aborted) setSummary(result);
+      } catch {
+        // Non-fatal — stat cards/panels just stay hidden below.
+      } finally {
+        if (!ac.signal.aborted) setSummaryLoading(false);
+      }
+    })();
+    void (async () => {
+      try {
+        const result = await fetchLifterEarnings(ac.signal);
+        if (!ac.signal.aborted) setEarnings(result);
+      } catch {
+        // Non-fatal — the Earning Snapshot section just stays hidden.
+      }
+    })();
+    void (async () => {
+      try {
+        const result = await fetchSkillsInDemand(4, ac.signal);
+        if (!ac.signal.aborted) setSkillsInDemand(result);
+      } catch {
+        // Non-fatal — the Skills in Demand panel just stays hidden.
+      }
+    })();
+    void (async () => {
+      try {
+        const result = await fetchRecommendedRisers(4, ac.signal);
+        if (!ac.signal.aborted) setRecommendedRisers(result);
+      } catch {
+        // Non-fatal — the Recommended Risers carousel just stays hidden.
+      }
+    })();
     return () => ac.abort();
-  }, [loadPending]);
+  }, []);
+
+  async function handleConnect(riserId: string) {
+    if (connectingRiserId) return;
+    setConnectingRiserId(riserId);
+    try {
+      await sendConnectRequest(riserId);
+      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
+    } catch {
+      // Best-effort — the button just stays actionable so the Lifter can retry.
+      // (Peer-connect requests currently require a Riser/Both-type caller — a
+      // Lifter-only account will see this fail; flagged separately.)
+    } finally {
+      setConnectingRiserId(null);
+    }
+  }
 
   // A non-Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real home
   // instead of leaving them on a dead-end with a raw backend error code.
   useRedirectAwayIfWrongRole(error === 'lifter_only', getPostAuthRedirectForUser(user));
 
-  async function handleAccept(id: string): Promise<boolean> {
-    setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
-    try {
-      await acceptSession(id);
-      setPendingSessions((prev) => prev.filter((s) => s.id !== id));
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'accept_failed';
-      setActionErrors((prev) => ({
-        ...prev,
-        [id]:
-          message === 'fund_account_required'
-            ? { text: 'Add a bank account or UPI ID before accepting sessions.', showPaymentsLink: true }
-            : message === 'payment_required'
-              ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly.", showPaymentsLink: false }
-              : { text: 'Could not accept this request. Try again.', showPaymentsLink: false },
-      }));
-      return false;
-    } finally {
-      setActioningId(null);
-    }
-  }
-
-  async function handleDecline(id: string): Promise<boolean> {
-    setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
-    try {
-      await declineSession(id);
-      setPendingSessions((prev) => prev.filter((s) => s.id !== id));
-      return true;
-    } catch {
-      setActionErrors((prev) => ({
-        ...prev,
-        [id]: { text: 'Could not decline this request. Try again.', showPaymentsLink: false },
-      }));
-      return false;
-    } finally {
-      setActioningId(null);
-    }
-  }
-
-  async function confirmPendingAction() {
-    if (!confirmTarget) return;
-    const { session, action } = confirmTarget;
-    const succeeded = action === 'accept' ? await handleAccept(session.id) : await handleDecline(session.id);
-    if (succeeded) setConfirmTarget(null);
-  }
+  const isApproved = data?.verification.status === 'approved';
 
   return (
-    <>
+    <div className="min-h-screen bg-dash-header-bg">
       <LifterTopBar />
-      <main className="mx-auto max-w-[1000px] px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
         {loading ? (
           <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
         ) : error === 'lifter_only' ? (
@@ -189,267 +315,144 @@ export default function DashboardLifterPage() {
         ) : (
           <>
             <div className="mb-6">
-              <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">
-                Welcome back, {data.name.split(' ')[0]}
+              <h1 className="font-outfit text-[30px] font-semibold text-dash-text-dim">
+                {greetingForNow()}, {data.name.split(' ')[0]} <span aria-hidden>👋</span>
               </h1>
-              {(data.current_role || data.current_company) && (
-                <p className="mt-1 font-outfit text-sm text-dash-text-faint lg:text-[16px]">
-                  {[data.current_role, data.current_company].filter(Boolean).join(' · ')}
-                </p>
-              )}
+              <p className="mt-1 font-outfit text-[18px] text-dash-text-faint">
+                {isApproved && summary
+                  ? `You are helping ${summary.active_risers_this_month} riser${summary.active_risers_this_month === 1 ? '' : 's'} grow this month`
+                  : 'Welcome back'}
+              </p>
             </div>
 
-            {/* Application status */}
-            <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-outfit text-lg font-semibold text-auth-text">
-                  {STATUS_COPY[data.verification.status].heading}
-                </h2>
-                <span className={`shrink-0 rounded border px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${STATUS_BADGE_STYLE[data.verification.status]}`}>
-                  {STATUS_COPY[data.verification.status].badge}
-                </span>
-              </div>
-              <p className="mt-2 font-urbanist text-sm leading-relaxed text-dash-text-body">
-                {STATUS_COPY[data.verification.status].body}
-              </p>
-
-              {data.verification.feedback && (
-                <div className="mt-4 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3.5">
-                  <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
-                    Feedback from our team
-                  </p>
-                  <p className="mt-1.5 font-urbanist text-sm leading-relaxed text-dash-text-body">
-                    {data.verification.feedback}
-                  </p>
-                </div>
-              )}
-
-              {data.verification.status === 'changes_requested' && (
-                <Link
-                  href="/onboarding/lifter/step-1"
-                  className="brand-gradient-bg mt-4 inline-flex items-center gap-2 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
-                >
-                  Update your application
-                </Link>
-              )}
-            </section>
-
-            {/* Pending session requests */}
-            {!pendingLoading && pendingSessions.length > 0 && (
-              <section className="mb-6">
-                <h2 className="mb-3 font-outfit text-lg font-semibold text-auth-text">
-                  Pending Requests
-                  <span className="ml-2 font-urbanist text-sm font-normal text-dash-text-quiet">
-                    {pendingSessions.length} awaiting your response
+            {/* Application status — the live signal of where a Lifter's verification stands.
+                Once approved this has served its purpose and would just be stale clutter on
+                every future visit, so it only renders while verification is still in flight. */}
+            {!isApproved && (
+              <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-outfit text-lg font-semibold text-auth-text">
+                    {STATUS_COPY[data.verification.status].heading}
+                  </h2>
+                  <span className={`shrink-0 rounded border px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${STATUS_BADGE_STYLE[data.verification.status]}`}>
+                    {STATUS_COPY[data.verification.status].badge}
                   </span>
-                </h2>
-                <div className="flex flex-col gap-3">
-                  {pendingSessions.map((s) => {
-                    const isUnpaid = s.payment_status === 'created';
-                    return (
-                      <div
-                        key={s.id}
-                        className="rounded-[20px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-5 py-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <p className="font-outfit text-[16px] font-semibold text-auth-text">{s.other_party.name}</p>
-                            <p className="mt-0.5 font-outfit text-xs text-dash-text-quiet">{s.topic}</p>
-                            <p className="mt-1 font-urbanist text-sm text-dash-text-faint">
-                              Requested for {formatRequestedFor(s.scheduled_at)}
-                            </p>
-                            {s.topic_notes && (
-                              <p className="mt-1.5 font-urbanist text-sm text-dash-text-body">{s.topic_notes}</p>
-                            )}
-                            {isUnpaid && (
-                              <p className="mt-1.5 font-urbanist text-xs text-dash-badge-gold">
-                                Payment processing — you&apos;ll be able to accept once it&apos;s confirmed.
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmTarget({ session: s, action: 'accept' })}
-                              disabled={actioningId === s.id || isUnpaid}
-                              title={isUnpaid ? 'Waiting for payment to be confirmed' : undefined}
-                              className="brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                            >
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmTarget({ session: s, action: 'decline' })}
-                              disabled={actioningId === s.id}
-                              className="rounded-[10px] border-[0.5px] border-dash-badge-red px-4 py-2 font-outfit text-sm font-semibold text-dash-badge-red transition-colors hover:bg-dash-badge-red/10 disabled:opacity-50"
-                            >
-                              Decline
-                            </button>
-                          </div>
-                        </div>
-                        {actionErrors[s.id]?.text && (
-                          <p className="mt-2 font-urbanist text-xs text-dash-badge-red">
-                            {actionErrors[s.id].text}
-                            {actionErrors[s.id].showPaymentsLink && (
-                              <>
-                                {' '}
-                                <Link href="/dashboardlifter/payments" className="underline hover:text-dash-badge-red/80">
-                                  Set it up →
-                                </Link>
-                              </>
-                            )}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
                 </div>
+                <p className="mt-2 font-urbanist text-sm leading-relaxed text-dash-text-body">
+                  {STATUS_COPY[data.verification.status].body}
+                </p>
+
+                {data.verification.feedback && (
+                  <div className="mt-4 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3.5">
+                    <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
+                      Feedback from our team
+                    </p>
+                    <p className="mt-1.5 font-urbanist text-sm leading-relaxed text-dash-text-body">
+                      {data.verification.feedback}
+                    </p>
+                  </div>
+                )}
+
+                {data.verification.status === 'changes_requested' && (
+                  <Link
+                    href="/onboarding/lifter/step-1"
+                    className="brand-gradient-bg mt-4 inline-flex items-center gap-2 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    Update your application
+                  </Link>
+                )}
               </section>
             )}
 
-            {/* Session offerings */}
-            {data.service_offerings.length > 0 && (
-              <section>
-                <h2 className="mb-3 font-outfit text-lg font-semibold text-auth-text">Your Session Offerings</h2>
-                <div className="flex flex-col gap-3">
-                  {data.service_offerings.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-[20px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-5 py-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-outfit text-[16px] font-semibold text-auth-text">{o.title}</p>
-                        <span className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${OFFERING_STATUS_STYLE[o.approval_status]}`}>
-                          {o.approval_status}
-                        </span>
-                      </div>
-                      <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
-                        ₹{o.price_inr} · {o.duration_minutes} min · {formatEnumLabel(o.category)} · {formatEnumLabel(o.delivery_format)}
-                      </p>
-                      {o.approval_status === 'pending' && (
-                        <p className="mt-2 font-urbanist text-xs text-dash-text-faint">
-                          Awaiting admin review — Risers won&apos;t see this offering until it&apos;s approved.
-                        </p>
-                      )}
-                      {o.approval_status === 'rejected' && o.rejection_reason && (
-                        <p className="mt-2 font-urbanist text-xs text-dash-badge-red">Reason: {o.rejection_reason}</p>
-                      )}
+            {/* The sections below all depend on an approved, Connect-visible profile —
+                sessions, earnings, and ratings are structurally zero before that, and
+                encouraging Riser outreach (Recommended Risers) pre-approval is premature. */}
+            {isApproved && (
+              <>
+                {!summaryLoading && summary && (
+                  <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatCard icon={<PlayIcon />} label="Session this month" value={String(summary.sessions_this_month)} />
+                    <StatCard icon={<PeopleIcon />} label="Active Risers" value={String(summary.active_risers_this_month)} />
+                    <StatCard
+                      icon={<WalletIcon />}
+                      label="Earning this month"
+                      value={earnings ? formatInr(earnings.summary.current_month_earned_paise) : '—'}
+                    />
+                    <StatCard
+                      icon={<StarIcon />}
+                      label="Average ratings"
+                      value={summary.impact.avg_rating !== null ? summary.impact.avg_rating.toFixed(1) : '—'}
+                    />
+                  </div>
+                )}
+
+                {!summaryLoading && summary && (
+                  <div className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <UpcomingSessionsPanel sessions={summary.upcoming_sessions} />
+                    {skillsInDemand && <SkillsInDemandPanel skills={skillsInDemand} />}
+                  </div>
+                )}
+
+                {earnings && earnings.monthly_snapshot.length > 0 && (
+                  <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-outfit text-2xl font-semibold text-auth-text">Earning Snapshot</h2>
+                      <span className="flex items-center gap-1.5 rounded-full bg-dash-input-bg px-4 py-2 font-outfit text-sm text-dash-text-role">
+                        Last 6 Months
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
+                          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </section>
+                    <div className="mt-4">
+                      <EarningsAreaChart
+                        data={earnings.monthly_snapshot.map((m) => ({
+                          month: m.month,
+                          totalEarnedInr: Math.round(m.total_earned_paise / 100),
+                        }))}
+                      />
+                    </div>
+                  </section>
+                )}
+
+                {recommendedRisers && recommendedRisers.length > 0 && (
+                  <section className="mb-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="font-outfit text-2xl font-semibold text-auth-text">Recommended Risers</h2>
+                        <p className="mt-2 font-outfit text-[16px] text-dash-text-quiet">
+                          Connect with risers whose goals match your expertise
+                        </p>
+                      </div>
+                      <Link href="/dashboardlifter/risers" className="font-outfit text-[20px] font-medium text-dash-link-teal">
+                        View All →
+                      </Link>
+                    </div>
+                    <div className="mt-4 flex gap-4 overflow-x-auto pb-2">
+                      {recommendedRisers.map((riser) => (
+                        <RecommendedRiserCard
+                          key={riser.riser_id}
+                          riser={riser}
+                          className="w-[280px] shrink-0 sm:w-[300px] lg:w-[321px]"
+                          viewProfileHref={`/dashboardlifter/risers`}
+                          onConnect={() => void handleConnect(riser.riser_id)}
+                          connectionState={
+                            connectedRiserIds.has(riser.riser_id)
+                              ? 'connected'
+                              : connectingRiserId === riser.riser_id
+                                ? 'connecting'
+                                : 'idle'
+                          }
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
           </>
         )}
       </main>
-
-      <Transition show={!!confirmTarget} as="div">
-        <Dialog onClose={() => actioningId === null && setConfirmTarget(null)} className="relative z-50">
-          <TransitionChild
-            enter="transition ease-out duration-200"
-            enterFrom="opacity-0"
-            enterTo="opacity-100"
-            leave="transition ease-in duration-150"
-            leaveFrom="opacity-100"
-            leaveTo="opacity-0"
-          >
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
-          </TransitionChild>
-
-          <div className="fixed inset-0 flex items-center justify-center p-4">
-            <TransitionChild
-              enter="transition ease-out duration-200"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="transition ease-in duration-150"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
-            >
-              <DialogPanel className="w-full max-w-md rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
-                {confirmTarget && (
-                  <>
-                    <DialogTitle className="font-outfit text-xl font-semibold text-auth-text">
-                      {confirmTarget.action === 'accept' ? 'Accept this session request?' : 'Decline this session request?'}
-                    </DialogTitle>
-
-                    <dl className="mt-4 flex flex-col gap-2.5 rounded-[16px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-4 py-3.5">
-                      <div>
-                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Riser</dt>
-                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">{confirmTarget.session.other_party.name}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Offering</dt>
-                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">{confirmTarget.session.topic}</dd>
-                      </div>
-                      <div>
-                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">When</dt>
-                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">
-                          {formatRequestedFor(confirmTarget.session.scheduled_at)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
-                          What the Riser hopes to get out of this
-                        </dt>
-                        <dd className="mt-0.5 font-urbanist text-sm text-dash-text-body">
-                          {confirmTarget.session.topic_notes || 'No expectations shared.'}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-text-body">
-                      {confirmTarget.action === 'accept'
-                        ? "You're agreeing to host this session."
-                        : "This will cancel the request and the Riser will be shown other Lifters as alternatives. This can't be undone."}
-                    </p>
-                    {actionErrors[confirmTarget.session.id]?.text && (
-                      <p className="mt-3 font-urbanist text-xs text-dash-badge-red">
-                        {actionErrors[confirmTarget.session.id].text}
-                        {actionErrors[confirmTarget.session.id].showPaymentsLink && (
-                          <>
-                            {' '}
-                            <Link href="/dashboardlifter/payments" className="underline hover:text-dash-badge-red/80">
-                              Set it up →
-                            </Link>
-                          </>
-                        )}
-                      </p>
-                    )}
-                    <div className="mt-6 flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmTarget(null)}
-                        disabled={actioningId !== null}
-                        className="rounded-[10px] border-[0.5px] border-dash-card-border px-4 py-2 font-outfit text-sm font-semibold text-dash-text-quiet transition-colors hover:bg-white/5 disabled:opacity-50"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void confirmPendingAction()}
-                        disabled={actioningId !== null}
-                        className={
-                          confirmTarget.action === 'accept'
-                            ? 'brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50'
-                            : 'rounded-[10px] bg-dash-badge-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50'
-                        }
-                      >
-                        {actioningId === confirmTarget.session.id
-                          ? confirmTarget.action === 'accept'
-                            ? 'Accepting…'
-                            : 'Declining…'
-                          : confirmTarget.action === 'accept'
-                            ? 'Accept'
-                            : 'Decline'}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </DialogPanel>
-            </TransitionChild>
-          </div>
-        </Dialog>
-      </Transition>
-    </>
+    </div>
   );
 }

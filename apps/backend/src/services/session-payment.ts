@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
   sessionPayments,
@@ -9,11 +9,11 @@ import {
   profiles,
   auditLogs,
   users,
-  inAppNotifications,
 } from '../db/schema';
 import { getRazorpay } from '../lib/razorpay';
 import { createPayout, getFundAccounts } from '../lib/razorpayx';
 import { uploadPrivateObject, getSignedReadUrl, isPrivateGcsConfigured } from '../lib/gcs';
+import { dispatchNotification } from './notification-dispatch.service';
 import {
   scheduleEscrowRelease,
   cancelEscrowRelease,
@@ -237,8 +237,8 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
 
   if (!profile?.razorpayx_contact_id) {
     // Notify the lifter — the accept guard should have prevented this, but handle it defensively.
-    await db.insert(inAppNotifications).values({
-      user_id: sp.lifter_id,
+    await dispatchNotification({
+      userId: sp.lifter_id,
       type: 'fund_account_required',
       payload: {
         session_payment_id: sessionPaymentId,
@@ -266,8 +266,8 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
   const activeFa = activeAccounts[0];
 
   if (!activeFa) {
-    await db.insert(inAppNotifications).values({
-      user_id: sp.lifter_id,
+    await dispatchNotification({
+      userId: sp.lifter_id,
       type: 'fund_account_required',
       payload: {
         session_payment_id: sessionPaymentId,
@@ -459,6 +459,58 @@ export async function getDisputeEvidenceUrl(
   return getSignedReadUrl(dispute.evidence_key, DISPUTE_EVIDENCE_URL_TTL_MS);
 }
 
+// ── 5b. Refund a pre-escrow session payment (decline / reschedule-reject / expiry) ──
+// Unlike resolveDispute's refund branch (which requires 'in_escrow'), this covers
+// a session that never happened at all — the payment was captured ('paid') but
+// escrow hadn't started yet (that only begins at COMPLETED). Session declines,
+// rejected reschedules, and response-window expiries all route through here.
+
+export async function refundSessionPayment(
+  sessionId: string,
+  actorId: string | null,
+  reason: string,
+): Promise<void> {
+  const db = getDb();
+  const [sp] = await db
+    .select()
+    .from(sessionPayments)
+    .where(eq(sessionPayments.session_id, sessionId))
+    .limit(1);
+
+  if (!sp) return; // legacy session with no payment row — nothing to refund
+  if (sp.status === 'created') return; // Riser never completed checkout — nothing was captured
+
+  if (sp.status !== 'paid') {
+    // Only a pre-escrow capture is refundable through this path. in_escrow/disputed
+    // refunds go through resolveDispute; released/refunded/payout_reversed means
+    // money has already moved past the point this path is designed to handle.
+    throw new Error(
+      `refundSessionPayment: session_payment ${sp.id} is '${sp.status}', not 'paid' — cannot refund via this path`,
+    );
+  }
+  if (!sp.razorpay_payment_id) {
+    throw new Error(`refundSessionPayment: session_payment ${sp.id} has no razorpay_payment_id to refund`);
+  }
+
+  const razorpay = getRazorpay();
+  await razorpay.payments.refund(sp.razorpay_payment_id, {
+    amount: sp.amount_paise,
+    notes: { reason, session_id: sessionId },
+  });
+
+  await db
+    .update(sessionPayments)
+    .set({ status: 'refunded', updated_at: new Date() })
+    .where(eq(sessionPayments.id, sp.id));
+
+  await audit('SESSION_PAYMENT_REFUNDED', 'session_payment', sp.id, actorId, {
+    from_status: 'paid',
+    to_status: 'refunded',
+    reason,
+    session_id: sessionId,
+  });
+}
+
 // ── 6. Resolve dispute (admin only) ─────────────────────────────────────────
 
 export async function resolveDispute(
@@ -597,8 +649,8 @@ export async function updatePayoutStatus(
 
     // Only notify/audit if we actually flipped it (guards against duplicate webhooks).
     if (sp) {
-      await db.insert(inAppNotifications).values({
-        user_id: lp.user_id,
+      await dispatchNotification({
+        userId: lp.user_id,
         type: 'payout_reversed',
         payload: {
           session_payment_id: lp.session_payment_id,
@@ -643,4 +695,103 @@ export async function reReleaseReversedPayouts(lifterId: string): Promise<void> 
       });
     }
   }
+}
+
+// ── 9. Payout history + upcoming schedule ────────────────────────────────────
+
+export interface LifterPayoutHistoryRow {
+  id:              string;
+  amount_paise:    number;
+  mode:            string;
+  status:          string;
+  utr:             string | null;
+  failure_reason:  string | null;
+  created_at:      string;
+  session_topic:   string;
+  riser_name:      string;
+}
+
+export interface LifterUpcomingPayoutRow {
+  session_payment_id: string;
+  amount_paise:        number;
+  escrow_release_at:   string | null;
+  session_topic:       string;
+  riser_name:          string;
+}
+
+export interface LifterPayoutsResult {
+  summary: {
+    /** RazorPayX payout created but not yet in a terminal state (queued/processing). */
+    pending_payout_paise: number;
+    /** RazorPayX payout that actually completed (status='processed'). */
+    paid_out_paise: number;
+  };
+  history:  LifterPayoutHistoryRow[];
+  upcoming: LifterUpcomingPayoutRow[];
+}
+
+const PENDING_PAYOUT_STATUSES = ['queued', 'processing'];
+
+/**
+ * A Lifter's payout history (every RazorPayX payout attempt, queued through
+ * processed/failed/reversed) plus their upcoming schedule (escrow currently
+ * held, not yet released) — "when and how will I be paid."
+ */
+export async function getLifterPayouts(lifterId: string): Promise<LifterPayoutsResult> {
+  const db = getDb();
+
+  const historyRows = await db
+    .select({
+      id:             lifterPayouts.id,
+      amount_paise:   lifterPayouts.amount_paise,
+      mode:           lifterPayouts.mode,
+      status:         lifterPayouts.status,
+      utr:            lifterPayouts.utr,
+      failure_reason: lifterPayouts.failure_reason,
+      created_at:     lifterPayouts.created_at,
+      session_topic:  sessions.topic,
+      riser_name:     users.name,
+    })
+    .from(lifterPayouts)
+    .innerJoin(sessionPayments, eq(sessionPayments.id, lifterPayouts.session_payment_id))
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .where(eq(lifterPayouts.user_id, lifterId))
+    .orderBy(desc(lifterPayouts.created_at));
+
+  const upcomingRows = await db
+    .select({
+      session_payment_id: sessionPayments.id,
+      amount_paise:        sessionPayments.lifter_payout_paise,
+      escrow_release_at:   sessionPayments.escrow_release_at,
+      session_topic:       sessions.topic,
+      riser_name:          users.name,
+    })
+    .from(sessionPayments)
+    .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+    .innerJoin(users, eq(users.id, sessionPayments.riser_id))
+    .where(and(eq(sessionPayments.lifter_id, lifterId), eq(sessionPayments.status, 'in_escrow')))
+    .orderBy(sessionPayments.escrow_release_at);
+
+  const pendingPayoutPaise = historyRows
+    .filter((r) => PENDING_PAYOUT_STATUSES.includes(r.status))
+    .reduce((acc, r) => acc + r.amount_paise, 0);
+  const paidOutPaise = historyRows
+    .filter((r) => r.status === 'processed')
+    .reduce((acc, r) => acc + r.amount_paise, 0);
+
+  return {
+    summary: {
+      pending_payout_paise: pendingPayoutPaise,
+      paid_out_paise: paidOutPaise,
+    },
+    history: historyRows.map((r) => ({
+      ...r,
+      created_at: r.created_at.toISOString(),
+    })),
+    upcoming: upcomingRows.map((r) => ({
+      ...r,
+      escrow_release_at: r.escrow_release_at?.toISOString() ?? null,
+    })),
+  };
 }

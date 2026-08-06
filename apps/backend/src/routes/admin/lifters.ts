@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, ilike, inArray, or, SQL } from 'drizzle-orm';
 import { getDb } from '../../db';
 import {
@@ -12,11 +13,22 @@ import {
   auditLogs,
 } from '../../db/schema';
 import { requireAdminUser } from '../../lib/require-admin';
-import { VERIFICATION_DECISIONS, VERIFICATION_ACTIVE_STATES } from '@lyftrr/constants';
+import { VERIFICATION_ACTIVE_STATES } from '@lyftrr/constants';
+import {
+  recordVerificationDecision,
+  LifterNotFoundError,
+  VerificationAlreadyReviewedError,
+  VerificationClaimedByAnotherReviewerError,
+} from '../../services/verification.service';
 
 export const adminLiftersRouter = Router();
 
 const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
+
+// Self-join to resolve the claiming/reviewing admin's identity for the UI
+// (e.g. "currently under review by ops@lyftrr.ai") — verification_status only
+// stores their user id.
+const reviewers = alias(users, 'reviewers');
 
 // A NULL verification_status.status means the Lifter selected the role (users.user_type
 // set by POST /api/users/role) but never actually submitted the onboarding wizard —
@@ -103,11 +115,14 @@ adminLiftersRouter.get('/', async (req, res) => {
           status:           verificationStatus.status,
           score:            verificationStatus.score,
           feedback:         verificationStatus.feedback,
+          reviewed_by:      verificationStatus.reviewed_by,
+          reviewed_by_email: reviewers.email,
           reviewed_at:      verificationStatus.reviewed_at,
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
         .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .leftJoin(reviewers, eq(reviewers.id, verificationStatus.reviewed_by))
         .where(finalWhere)
         .orderBy(desc(users.created_at))
         .limit(limit)
@@ -297,11 +312,13 @@ adminLiftersRouter.get('/:id', async (req, res) => {
           vs_score:         verificationStatus.score,
           vs_feedback:      verificationStatus.feedback,
           vs_reviewed_by:   verificationStatus.reviewed_by,
+          vs_reviewed_by_email: reviewers.email,
           vs_reviewed_at:   verificationStatus.reviewed_at,
         })
         .from(users)
         .leftJoin(profiles, eq(profiles.user_id, users.id))
         .leftJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
+        .leftJoin(reviewers, eq(reviewers.id, verificationStatus.reviewed_by))
         .where(and(eq(users.id, lifterId), LIFTER_TYPES))
         .limit(1),
 
@@ -361,18 +378,19 @@ adminLiftersRouter.get('/:id', async (req, res) => {
       return;
     }
 
-    const { vs_status, vs_score, vs_feedback, vs_reviewed_by, vs_reviewed_at, ...rest } = profile;
+    const { vs_status, vs_score, vs_feedback, vs_reviewed_by, vs_reviewed_by_email, vs_reviewed_at, ...rest } = profile;
 
     res.json({
       ...rest,
       linkedin_verified: Boolean(profile.linkedin_url),
       created_at: profile.created_at?.toISOString() ?? null,
       verification: {
-        status:      vs_status ?? 'pending',
-        score:       vs_score ?? null,
-        feedback:    vs_feedback ?? null,
-        reviewed_by: vs_reviewed_by ?? null,
-        reviewed_at: vs_reviewed_at?.toISOString() ?? null,
+        status:            vs_status ?? 'pending',
+        score:             vs_score ?? null,
+        feedback:          vs_feedback ?? null,
+        reviewed_by:       vs_reviewed_by ?? null,
+        reviewed_by_email: vs_reviewed_by_email ?? null,
+        reviewed_at:       vs_reviewed_at?.toISOString() ?? null,
       },
       service_offerings: offeringRows,
       // Reconstruct the legacy {days_of_week, timezone, max_sessions_per_week}
@@ -411,6 +429,14 @@ const verifyBodySchema = z
 adminLiftersRouter.post('/:id/verify', async (req, res) => {
   const admin = await requireAdminUser(req, res);
   if (!admin) return;
+  // Claiming/deciding needs a real backing user id to attribute the audit log
+  // entry and the claim-lock to — an admin recognized only via Clerk metadata
+  // with no matching users row can't meaningfully claim or be compared against.
+  if (!admin.userId) {
+    res.status(403).json({ error: 'admin_user_not_found' });
+    return;
+  }
+  const adminUserId = admin.userId;
 
   const idParse = z.string().uuid().safeParse(req.params.id);
   if (!idParse.success) {
@@ -429,77 +455,31 @@ adminLiftersRouter.post('/:id/verify', async (req, res) => {
     return;
   }
   const { decision, score, feedback } = bodyParse.data;
-  const { status, action } = VERIFICATION_DECISIONS[decision];
 
   try {
-    const db = getDb();
+    const result = await recordVerificationDecision({ adminUserId, lifterId, decision, score, feedback });
 
-    const [lifter] = await db
-      .select({ id: users.id, currentStatus: verificationStatus.status })
-      .from(users)
-      .innerJoin(verificationStatus, eq(verificationStatus.user_id, users.id))
-      .where(and(eq(users.id, lifterId), LIFTER_TYPES))
-      .limit(1);
-
-    if (!lifter) {
+    res.json({
+      lifter_id:   result.lifterId,
+      status:      result.status,
+      score:       result.score,
+      feedback:    result.feedback,
+      reviewed_by: result.reviewedBy,
+      reviewed_at: result.reviewedAt?.toISOString() ?? null,
+    });
+  } catch (err) {
+    if (err instanceof LifterNotFoundError) {
       res.status(404).json({ error: 'lifter_not_found' });
       return;
     }
-
-    const previousStatus = lifter.currentStatus;
-
-    if (!VERIFICATION_ACTIVE_STATES.includes(previousStatus as typeof VERIFICATION_ACTIVE_STATES[number])) {
-      res.status(409).json({ error: 'already_reviewed', status: previousStatus });
+    if (err instanceof VerificationAlreadyReviewedError) {
+      res.status(409).json({ error: 'already_reviewed', status: err.status });
       return;
     }
-
-    const reviewedAt = new Date();
-
-    const [row] = await db
-      .insert(verificationStatus)
-      .values({
-        user_id:     lifterId,
-        status,
-        score:       score ?? null,
-        feedback:    feedback ?? null,
-        reviewed_by: admin.userId,
-        reviewed_at: reviewedAt,
-      })
-      .onConflictDoUpdate({
-        target: verificationStatus.user_id,
-        set: {
-          status,
-          score:       score ?? null,
-          feedback:    feedback ?? null,
-          reviewed_by: admin.userId,
-          reviewed_at: reviewedAt,
-        },
-        setWhere: inArray(verificationStatus.status, [...VERIFICATION_ACTIVE_STATES]),
-      })
-      .returning();
-
-    if (!row) {
-      res.status(409).json({ error: 'already_reviewed', status: previousStatus });
+    if (err instanceof VerificationClaimedByAnotherReviewerError) {
+      res.status(409).json({ error: 'claimed_by_another_reviewer', status: err.status });
       return;
     }
-
-    await db.insert(auditLogs).values({
-      actor_user_id: admin.userId,
-      action,
-      entity_type:   'verification_status',
-      entity_id:     lifterId,
-      metadata:      { previous_status: previousStatus, new_status: status },
-    });
-
-    res.json({
-      lifter_id:   lifterId,
-      status:      row.status,
-      score:       row.score,
-      feedback:    row.feedback,
-      reviewed_by: row.reviewed_by,
-      reviewed_at: row.reviewed_at?.toISOString() ?? null,
-    });
-  } catch {
     res.status(500).json({ error: 'internal_error' });
   }
 });

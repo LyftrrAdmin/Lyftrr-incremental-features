@@ -6,12 +6,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 
-type VerificationState = 'pending' | 'changes_requested' | 'approved' | 'rejected';
-type Decision = 'approve' | 'request_changes' | 'reject';
+type VerificationState = 'pending' | 'under_review' | 'changes_requested' | 'approved' | 'rejected';
+type Decision = 'start_review' | 'approve' | 'request_changes' | 'reject';
 
-// pending/changes_requested are re-decidable (VERIFICATION_ACTIVE_STATES on the backend);
-// approved/rejected are terminal.
-const ACTIVE_STATES: VerificationState[] = ['pending', 'changes_requested'];
+// pending/under_review/changes_requested are re-decidable (VERIFICATION_ACTIVE_STATES on
+// the backend); approved/rejected are terminal.
+const ACTIVE_STATES: VerificationState[] = ['pending', 'under_review', 'changes_requested'];
 
 // Which application's detail panel is open, carried in the URL so a refresh, a shared
 // link, or a background list refetch (which can reorder/shrink the page underneath)
@@ -60,6 +60,8 @@ interface LifterApplication {
   status: VerificationState;
   score: number | null;
   feedback: string | null;
+  reviewed_by: string | null;
+  reviewed_by_email: string | null;
   reviewed_at: string | null;
 }
 
@@ -89,6 +91,8 @@ interface LifterDetailResponse {
     status: VerificationState;
     score: number | null;
     feedback: string | null;
+    reviewed_by: string | null;
+    reviewed_by_email: string | null;
     reviewed_at: string | null;
   };
 }
@@ -115,6 +119,8 @@ function mapDetailResponse(d: LifterDetailResponse): LifterApplication {
     status: d.verification.status,
     score: d.verification.score,
     feedback: d.verification.feedback,
+    reviewed_by: d.verification.reviewed_by,
+    reviewed_by_email: d.verification.reviewed_by_email,
     reviewed_at: d.verification.reviewed_at,
   };
 }
@@ -139,6 +145,7 @@ function formatEnumLabel(value: string): string {
 
 const TABS: { label: string; value: VerificationState }[] = [
   { label: 'Pending', value: 'pending' },
+  { label: 'In Review', value: 'under_review' },
   { label: 'Needs Changes', value: 'changes_requested' },
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
@@ -146,6 +153,7 @@ const TABS: { label: string; value: VerificationState }[] = [
 
 const STATUS_LABEL: Record<VerificationState, string> = {
   pending: 'pending',
+  under_review: 'in review',
   changes_requested: 'needs changes',
   approved: 'approved',
   rejected: 'rejected',
@@ -153,6 +161,7 @@ const STATUS_LABEL: Record<VerificationState, string> = {
 
 const STATUS_STYLE: Record<VerificationState, string> = {
   pending: 'bg-dash-badge-gold/15 text-dash-badge-gold border-dash-badge-gold/30',
+  under_review: 'bg-dash-tag-purple-bg text-dash-tag-purple-text border-dash-tag-purple-text/30',
   changes_requested: 'bg-dash-tag-blue-bg text-dash-tag-blue-text border-dash-tag-blue-text/30',
   approved: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
   rejected: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
@@ -887,6 +896,25 @@ function ApplicationDetail({
         </div>
       )}
 
+      {(app.score !== null || app.reviewed_by_email) && (
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          {app.score !== null && (
+            <div className="rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3">
+              <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Score</p>
+              <p className="mt-1 font-outfit text-sm font-semibold text-auth-text">{app.score}/100</p>
+            </div>
+          )}
+          {app.reviewed_by_email && (app.status === 'under_review' || app.status === 'changes_requested') && (
+            <div className="rounded-[16px] border-[0.5px] border-dash-tag-purple-text/30 bg-dash-tag-purple-bg px-4 py-3">
+              <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-tag-purple-text">
+                Claimed by
+              </p>
+              <p className="mt-1 font-outfit text-sm font-semibold text-dash-tag-purple-text">{app.reviewed_by_email}</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {app.feedback && (
         <div className="mt-3.5 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3">
           <p className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
@@ -901,6 +929,17 @@ function ApplicationDetail({
       {isActive ? (
         <div className="mt-4">
           <div className="flex flex-wrap gap-2">
+            {app.status === 'pending' && (
+              <button
+                type="button"
+                onClick={() => onDecide('start_review')}
+                disabled={busy}
+                title="Marks this application as claimed by you, without deciding yet"
+                className="rounded-[10px] border border-dash-tag-purple-text/50 px-4 py-2 font-outfit text-sm font-semibold text-dash-tag-purple-text transition-colors hover:bg-dash-tag-purple-bg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {busy ? 'Working…' : 'Start Review'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onDecide('approve')}

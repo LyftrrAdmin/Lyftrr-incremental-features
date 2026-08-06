@@ -1,8 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { eq, desc, sum } from 'drizzle-orm';
+import { eq, sum, and } from 'drizzle-orm';
+import { ServiceOfferingInputSchema } from '@lyftrr/types';
 import { getDb } from '../db';
-import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
+import { users, profiles, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { getLifterSessionRequests, getLifterDashboardSummary, getLifterRisers, getLifterEarnings } from '../services/sessions.service';
+import { getSkillsInDemand } from '../services/skills-demand.service';
+import { getRecommendedRisersForLifter } from '../services/riser-match.service';
+import { z } from 'zod';
+import { sendValidationError } from '../lib/api-errors';
 import {
   createContact,
   createFundAccount,
@@ -12,7 +18,7 @@ import {
   deactivateFundAccount,
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
-import { reReleaseReversedPayouts } from '../services/session-payment';
+import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
@@ -153,6 +159,7 @@ lifterRouter.get(
     }
 
     res.json({
+      user_id: lifter.id,
       name: profile?.name ?? lifter.name,
       email: profile?.email ?? null,
       avatar_url: profile?.avatar_url ?? null,
@@ -390,42 +397,177 @@ lifterRouter.get(
     const lifter = await resolveLifter(req, res);
     if (!lifter) return;
 
+    const result = await getLifterEarnings(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/payouts ───────────────────────────────────────────────────
+// Payout history (every RazorPayX payout attempt) + upcoming schedule (escrow
+// currently held, not yet released) — international (Wise/Payoneer) payout
+// rails are not yet built; see DRIFT-053 in the command-center drift log.
+lifterRouter.get(
+  '/payouts',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const result = await getLifterPayouts(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/session-requests ─────────────────────────────────────────
+// The caller's own pending session requests, each with a Riser profile snapshot
+// and a live AI match score/reasoning — lets the Lifter decide without opening
+// every request individually. Ordered by response_deadline ascending (most
+// urgent first); an empty array (not 404) when there are none. Match score is
+// computed live via the existing Expert Matching signals (lifter-match.service)
+// rather than a stored historical snapshot from booking time — no such snapshot
+// is captured anywhere today, and a live "how well does this Riser fit you"
+// score serves the same "decide with full information" intent.
+lifterRouter.get(
+  '/session-requests',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const requests = await getLifterSessionRequests(lifter.id);
+    res.json({ requests });
+  }),
+);
+
+const patchOfferingRequestSchema = ServiceOfferingInputSchema.partial().strict();
+
+// ── PATCH /api/lifter/offerings/:id ──────────────────────────────────────────
+// Post-onboarding editing for a single service offering (price/session value,
+// delivery format, title, category, description) — onboarding's re-submit-all
+// flow is the only way this existed before. Any change re-enters admin review
+// (approval_status -> 'pending', clearing the prior review) — matches this
+// table's own schema comment: "A brand-new or edited offering starts 'pending'
+// and stays invisible to Risers until admin-reviewed." price_inr is bounded via
+// the same shared ServiceOfferingInputSchema onboarding uses (closes
+// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, not the real Rs 500 floor).
+lifterRouter.patch(
+  '/offerings/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = patchOfferingRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      sendValidationError(res, 'empty_update');
+      return;
+    }
+
     const db = getDb();
+    const [existing] = await db
+      .select({ id: serviceOfferings.id, lifter_id: serviceOfferings.lifter_id })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, req.params['id'] as string))
+      .limit(1);
 
-    const payments = await db
-      .select({
-        id: sessionPayments.id,
-        session_id: sessionPayments.session_id,
-        status: sessionPayments.status,
-        lifter_payout_paise: sessionPayments.lifter_payout_paise,
-        escrow_release_at: sessionPayments.escrow_release_at,
-        created_at: sessionPayments.created_at,
+    if (!existing) {
+      res.status(404).json({ error: 'offering_not_found' });
+      return;
+    }
+    if (existing.lifter_id !== lifter.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const [updated] = await db
+      .update(serviceOfferings)
+      .set({
+        ...parsed.data,
+        approval_status: 'pending',
+        reviewed_by: null,
+        reviewed_at: null,
+        rejection_reason: null,
+        updated_at: new Date(),
       })
-      .from(sessionPayments)
-      .where(eq(sessionPayments.lifter_id, lifter.id))
-      .orderBy(desc(sessionPayments.created_at));
+      .where(and(eq(serviceOfferings.id, existing.id), eq(serviceOfferings.lifter_id, lifter.id)))
+      .returning();
 
-    // 'payout_reversed' is money still owed (a payout bounced), so it counts toward
-    // total earned and the pending/held bucket — not toward what's actually been paid.
-    const totalEarned = payments
-      .filter((p) => ['in_escrow', 'released', 'payout_reversed'].includes(p.status))
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+    res.json({ offering: updated });
+  }),
+);
 
-    const inEscrow = payments
-      .filter((p) => p.status === 'in_escrow' || p.status === 'payout_reversed')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+const listRisersQuerySchema = z.object({
+  page:  z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
 
-    const released = payments
-      .filter((p) => p.status === 'released')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+// ── GET /api/lifter/risers ───────────────────────────────────────────────────
+// Every Riser this Lifter has completed at least one session with, most recent
+// session first — the "who have I mentored, and how are they doing" view.
+// Milestone completion is each Riser's live current progress, not a delta
+// captured at the moment of their first session (no baseline snapshot exists
+// anywhere in this schema).
+lifterRouter.get(
+  '/risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
 
-    res.json({
-      summary: {
-        total_earned_paise: totalEarned,
-        in_escrow_paise: inEscrow,
-        released_paise: released,
-      },
-      sessions: payments,
-    });
+    const queryParse = listRisersQuerySchema.safeParse(req.query);
+    if (!queryParse.success) {
+      sendValidationError(res, 'invalid_query', queryParse.error.flatten());
+      return;
+    }
+
+    const result = await getLifterRisers(lifter.id, queryParse.data);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/dashboard ────────────────────────────────────────────────
+// Single-call summary for the Lifter Dashboard: impact metrics (Lives Impacted,
+// Value Created, Return Rate, Avg Rating), pending request count, this-month
+// session/riser activity, next 4 upcoming sessions, 5 most recent completed
+// sessions — no client-side aggregation required.
+lifterRouter.get(
+  '/dashboard',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const summary = await getLifterDashboardSummary(lifter.id);
+    res.json(summary);
+  }),
+);
+
+// ── GET /api/lifter/skills-in-demand ─────────────────────────────────────────
+// Platform-wide (not per-lifter) top skills by Connect search volume over the
+// trailing 30 days. Requires the Lifter role for consistency with every other
+// route here, but the data itself isn't scoped to the caller.
+lifterRouter.get(
+  '/skills-in-demand',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const skillsInDemand = await getSkillsInDemand(limit);
+    res.json({ skills: skillsInDemand });
+  }),
+);
+
+// ── GET /api/lifter/recommended-risers ───────────────────────────────────────
+// Reverse-direction discovery feed: candidate Risers scored against this
+// Lifter's own skills/journey fit, excluding Risers already sessioned with.
+lifterRouter.get(
+  '/recommended-risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const risers = await getRecommendedRisersForLifter(lifter.id, limit);
+    res.json({ risers });
   }),
 );

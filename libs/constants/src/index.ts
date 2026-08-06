@@ -7,6 +7,9 @@ export * from './auth';
 export * from './verification';
 
 export * from './match-weights';
+export * from './peer-match-weights';
+
+export * from './session-value';
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 
@@ -107,6 +110,7 @@ export const SESSION_STATUSES = [
   'CANCELLED',
   'EXPIRED',
   'NO_SHOW',
+  'PENDING_RISER_CONFIRMATION',
 ] as const;
 export type SessionStatusValue = (typeof SESSION_STATUSES)[number];
 

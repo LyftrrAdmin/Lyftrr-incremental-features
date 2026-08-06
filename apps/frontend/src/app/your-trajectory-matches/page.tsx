@@ -1,11 +1,18 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
+import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import {
   useTrajectoryPathGeneration,
   type TrajectoryPathOption,
+  type RealityCheckChoice,
 } from '@/lib/trajectory-paths';
+import { authedFetch } from '@/lib/authed-fetch';
+import { config } from '@/config';
 
 type SourceBadge = 'curated' | 'ai';
 
@@ -137,8 +144,79 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
   );
 }
 
+function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
+  const router = useRouter();
+  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error } =
+    useTrajectoryPathGeneration();
+  const [dismissedGenerationId, setDismissedGenerationId] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
+
+  const generationId = paths[0]?.generationId ?? null;
+  const showRealityCheck =
+    !!realityCheck?.requiresRealityCheck &&
+    !realityCheckAcknowledgedAt &&
+    dismissedGenerationId !== generationId;
+
+  async function handleResolveRealityCheck(choice: RealityCheckChoice) {
+    if (!generationId || resolving) return;
+    setResolving(true);
+    try {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/reality-check/resolve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generationId, choice }),
+      });
+      const data = (await res.json().catch(() => null)) as { regenerating?: boolean } | null;
+      setDismissedGenerationId(generationId);
+      if (data?.regenerating) {
+        onRegenerate();
+      }
+    } catch {
+      // Best-effort — leave the modal open so the user can retry.
+    } finally {
+      setResolving(false);
+    }
+  }
+
+  function handleCancelRealityCheck() {
+    // Client-only dismissal — no persistence, so it reappears on next load/SSE event.
+    setDismissedGenerationId(generationId);
+  }
+
+  return (
+    <main className="pb-16 pt-10">
+      {status === 'loading' && <TrajectoryGenerationModal />}
+
+      {status === 'error' && (
+        <p className="py-16 text-center text-sm text-dash-text-faint">
+          {error ?? 'Could not load your trajectory matches.'}
+        </p>
+      )}
+
+      {status === 'ready' && (
+        <>
+          {showRealityCheck && realityCheck && (
+            <RealityCheckModal
+              realityCheck={realityCheck}
+              resolving={resolving}
+              onResolve={handleResolveRealityCheck}
+              onCancel={handleCancelRealityCheck}
+              onEditAspirations={() => router.push('/settings-profile/edit')}
+            />
+          )}
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {paths.map((path, index) => (
+              <TrajectoryCard key={path.id} path={path} index={index} />
+            ))}
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+
 export default function YourTrajectoryMatchesPage() {
-  const { status, paths, error } = useTrajectoryPathGeneration();
+  const [generationKey, setGenerationKey] = useState(0);
 
   return (
     <div className="relative min-h-[993px] bg-dash-header-bg">
@@ -160,27 +238,13 @@ export default function YourTrajectoryMatchesPage() {
           </p>
         </header>
 
-        <main className="pb-16 pt-10">
-          {status === 'loading' && (
-            <p className="py-16 text-center text-sm text-dash-text-faint">
-              Finding your best-fit trajectories…
-            </p>
-          )}
-
-          {status === 'error' && (
-            <p className="py-16 text-center text-sm text-dash-text-faint">
-              {error ?? 'Could not load your trajectory matches.'}
-            </p>
-          )}
-
-          {status === 'ready' && (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {paths.map((path, index) => (
-                <TrajectoryCard key={path.id} path={path} index={index} />
-              ))}
-            </div>
-          )}
-        </main>
+        {/* Keying on generationKey forces a full remount of the hook-driven
+            subtree — a fresh useTrajectoryPathGeneration() run — when
+            "Nearer Goal, Faster" triggers a real regeneration server-side. */}
+        <TrajectoryMatchesContent
+          key={generationKey}
+          onRegenerate={() => setGenerationKey((k) => k + 1)}
+        />
       </div>
     </div>
   );
