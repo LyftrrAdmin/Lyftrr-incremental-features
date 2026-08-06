@@ -96,6 +96,13 @@ const sampleProfile = {
       delivery_format:  'video_call',
     },
   ],
+  match: {
+    score: 78,
+    covered_skills: ['sql', 'data_pm'],
+    needed_count: 3,
+    journey_fit: 0.6,
+    lifter_current_title: 'Senior Product Manager',
+  },
 };
 
 const sampleResponse = {

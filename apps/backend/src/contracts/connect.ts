@@ -126,6 +126,17 @@ export const lifterProfileSchema = z.object({
   // the admin-configured minimum session count, never a fabricated number.
   reputation_score: z.number().int().min(0).max(100).nullable(),
   reputation_status: z.enum(['insufficient_data', 'scored']),
+  // Skill/journey match detail for the viewing Riser — null when the Riser has
+  // no stated skills, or this Lifter covers none of them (no real signal).
+  match: z
+    .object({
+      score: z.number().int().min(0).max(100),
+      covered_skills: z.array(z.string()),
+      needed_count: z.number().int().nonnegative(),
+      journey_fit: z.number(),
+      lifter_current_title: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 export type LifterProfile = z.infer<typeof lifterProfileSchema>;

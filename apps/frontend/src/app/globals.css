@@ -88,6 +88,8 @@
   --color-dash-section-bg:   #151C24;
   --color-dash-panel-bg:     #12171E;
   --color-dash-panel-border: #5B5B5B;
+  /* lifter/[lifterId] hero info panel — 0.5px border, per Figma "Group 1597881478" */
+  --color-dash-hero-panel-border: #757373;
   --color-dash-icon-bg:      #4C5F6D;
   --color-dash-track-bg:     #262E3A;
   --color-dash-text-strong:  #CFCFCF;
