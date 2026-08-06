@@ -1394,6 +1394,10 @@ export async function patchMilestone(
     status,
     stageCompletionPct: stagePct,
     trajectoryProgressPct: trajPct,
+    // Lets the caller decide which gamification event_type to fire (milestone
+    // vs. the stage this milestone belongs to) without a second round trip —
+    // true only when this specific update was the one that finished the stage.
+    stageCompleted: status === 'done' && stagePct === 100,
     updatedAt: new Date().toISOString(),
   };
 }

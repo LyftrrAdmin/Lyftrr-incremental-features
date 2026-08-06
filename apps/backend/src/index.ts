@@ -47,6 +47,7 @@ import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
 import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
+import { gamificationRouter } from './routes/gamification';
 import { getPeerMatchCacheQueue } from './workers/peer-match-cache.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
@@ -171,6 +172,7 @@ app.use('/api/admin/referral-reward-tiers', adminReferralRewardTiersRouter);
 app.use('/api/admin/referrals', adminReferralsRouter);
 app.use('/api/referrals', referralsRouter);
 app.use('/api/admin/reputation-config', adminReputationConfigRouter);
+app.use('/api/gamification', gamificationRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.

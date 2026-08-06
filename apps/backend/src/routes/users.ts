@@ -40,6 +40,7 @@ import {
 } from '../lib/require-user-reset';
 import { computeReputationScore } from '../services/reputation.service';
 import { reliabilityRoleSchema, reputationScoreResponseSchema } from '../contracts/reputation';
+import { getUserBadges } from '../services/badge.service';
 import {
   resetUserData,
   resolveUserByIdentifier,
@@ -444,6 +445,33 @@ usersRouter.get('/:id/reputation', asyncRoute(async (req, res) => {
   const userId = req.params['id'] as string;
   const result = await computeReputationScore(userId, roleParse.data);
   res.status(200).json(reputationScoreResponseSchema.parse(result));
+}));
+
+// GET /api/users/me/badges — convenience self-view, same shape as /:id/badges
+// below (registered first so it isn't shadowed by the :id param route).
+usersRouter.get('/me/badges', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const result = await getUserBadges(ctx.userId);
+  res.status(200).json(result);
+}));
+
+// GET /api/users/:id/badges — public: any authenticated user may view any
+// profile's earned badges (no private badges in P2, per the sprint-5 AC).
+usersRouter.get('/:id/badges', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = req.params['id'] as string;
+  const db = getDb();
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const result = await getUserBadges(userId);
+  res.status(200).json(result);
 }));
 
 // Merges a requested role onto the user's current one — additive only, never
