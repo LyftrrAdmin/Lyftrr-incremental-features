@@ -813,7 +813,10 @@ async def _try_llm_catalog_fallback(
         return []
 
 
-async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
+async def _build_path_cards_with_merged(
+    profile: ProfileFields,
+) -> Tuple[List[Dict[str, Any]], List[TrajectorySearchItem]]:
+    """Build path cards and return the catalog items used for grounding."""
     settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
     try:
@@ -876,7 +879,7 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
                 reason="unknown_target_llm_failed",
                 target_role=(profile.target_role or "").strip(),
             )
-            return stub_paths_from_profile(profile)
+            return stub_paths_from_profile(profile), []
         try:
             slice_paths = await paths_from_catalog_slice(
                 profile, limit=max(MAX_PATH_CARDS, 2)
@@ -891,14 +894,14 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
                 "bff.paths.catalog_slice_fallback",
                 path_count=len(slice_paths),
             )
-            return slice_paths
+            return slice_paths, []
         emit_json(
             log,
             logging.INFO,
             "bff.paths.stub_fallback",
             reason="empty_retrieval_and_catalog",
         )
-        return stub_paths_from_profile(profile)
+        return stub_paths_from_profile(profile), []
     top = merged[:MAX_PATH_CARDS]
     best_tid = str(top[0][0].trajectory_id)
     out: List[Dict[str, Any]] = []
@@ -920,7 +923,23 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
         path_count=len(out),
         from_catalog=True,
     )
-    return out
+    return out, [item for item, _ in top]
+
+
+async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
+    paths, _ = await _build_path_cards_with_merged(profile)
+    return paths
+
+
+async def generate_paths_payload_for_profile(
+    profile: ProfileFields,
+) -> Dict[str, Any]:
+    """Path cards plus Gap 4/13 ``realityCheck`` (shared retrieval grounding)."""
+    from .aspiration_realism import assess_aspiration_realism
+
+    paths, merged_items = await _build_path_cards_with_merged(profile)
+    reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
+    return {"paths": paths, "realityCheck": reality_check}
 
 
 def _inr_median_to_career_value(salary_block: Any) -> int:
