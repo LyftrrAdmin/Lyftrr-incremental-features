@@ -105,6 +105,84 @@ export const realityCheckSchema = z.object({
 });
 export type RealityCheck = z.infer<typeof realityCheckSchema>;
 
+// ── Trajectory summary (AI PR — /internal/trajectory/summary) ────────────────
+// Validated the same way as realityCheck above: the AI service is a separate
+// team's code, so its response gets safeParse'd before we trust it — a
+// malformed/unexpected shape degrades to "summary unavailable", never to
+// fabricated content.
+
+export const trajectorySummaryHeaderSchema = z.object({
+  title: z.string(),
+  subtitle: z.string().default(''),
+  transitionType: z.string().default(''),
+  trackLabel: z.string().default(''),
+  stageCount: z.number().int().min(0).default(0),
+  typicalTimelineLabel: z.string(),
+  difficulty: z.string().default(''),
+  provenance: z.string().default('curated'),
+});
+
+export const trajectorySummaryCareerOutlookNodeSchema = z.object({
+  kind: z.enum(['current', 'stage']),
+  label: z.string(),
+  roleTitle: z.string(),
+  timelineLabel: z.string().nullable().optional(),
+  milestoneCount: z.number().int().nullable().optional(),
+  salaryLpaLabel: z.string().nullable().optional(),
+});
+
+export const trajectorySummaryCareerOutlookSchema = z.object({
+  caption: z.string(),
+  nodes: z.array(trajectorySummaryCareerOutlookNodeSchema).default([]),
+});
+
+export const trajectorySummaryCommitmentSchema = z.object({
+  learningInvestmentLabel: z.string(),
+  learningInvestmentCaption: z.string(),
+  learningInvestmentSource: z.string().default('heuristic'),
+  averageTimelineLabel: z.string(),
+  averageTimelineCaption: z.string(),
+  weeklyEffortLabel: z.string(),
+  weeklyEffortCaption: z.string(),
+  weeklyEffortSource: z.string().default('heuristic'),
+  successRateLabel: z.string(),
+  successRateCaption: z.string(),
+  footerNote: z.string(),
+});
+
+export const trajectorySummarySkillSchema = z.object({
+  name: z.string(),
+  category: z.string().default(''),
+});
+
+export const trajectorySummaryAiImpactSchema = z.object({
+  level: z.string(),
+  summary: z.string(),
+  detail: z.string().default(''),
+});
+
+export const trajectorySummaryThingsToKnowSchema = z.object({
+  bullets: z.array(z.string()).default([]),
+  aiImpact: trajectorySummaryAiImpactSchema,
+});
+
+export const trajectorySummaryDecisionPointSchema = z.object({
+  afterStage: z.number().int().min(1),
+  badge: z.string().default('Coming Later'),
+  summary: z.string().default(''),
+});
+
+export const trajectorySummarySchema = z.object({
+  catalogTrajectoryId: z.string(),
+  header: trajectorySummaryHeaderSchema,
+  careerOutlook: trajectorySummaryCareerOutlookSchema,
+  commitment: trajectorySummaryCommitmentSchema,
+  skillsYouWillBuild: z.array(trajectorySummarySkillSchema).default([]),
+  thingsToKnow: trajectorySummaryThingsToKnowSchema,
+  decisionPoints: z.array(trajectorySummaryDecisionPointSchema).default([]),
+});
+export type TrajectorySummary = z.infer<typeof trajectorySummarySchema>;
+
 export const realityCheckChoiceSchema = z.enum([
   'nearer_goal',
   'recommended_path',

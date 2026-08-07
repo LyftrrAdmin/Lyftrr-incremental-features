@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
@@ -8,7 +8,9 @@ import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import {
   useTrajectoryPathGeneration,
+  fetchTrajectorySummary,
   type TrajectoryPathOption,
+  type TrajectorySummary,
   type RealityCheckChoice,
 } from '@/lib/trajectory-paths';
 import { authedFetch } from '@/lib/authed-fetch';
@@ -67,6 +69,19 @@ function StatCell({ label, value }: { label: string; value: string }) {
 function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: number }) {
   const source = sourceFor(path);
   const optionLabel = OPTION_LETTERS[index] ?? `Option ${index + 1}`;
+  const [summary, setSummary] = useState<TrajectorySummary | null>(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchTrajectorySummary(path.id, ctrl.signal)
+      .then((result) => {
+        if (!ctrl.signal.aborted) setSummary(result.summary);
+      })
+      .catch(() => {
+        /* honest fallback below already handles a null summary */
+      });
+    return () => ctrl.abort();
+  }, [path.id]);
 
   return (
     <article
@@ -114,22 +129,24 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       )}
 
       <div className="mt-auto flex flex-col gap-[31px]">
-        <div
-          className="mock-ribbon flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
-          style={{
-            backgroundImage:
-              'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
-            backgroundOrigin: 'border-box',
-            backgroundClip: 'padding-box, border-box',
-          }}
-        >
-          <p className="flex h-[33px] items-center text-center font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text whitespace-nowrap">
-            AI Impact: Low
-          </p>
-          <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-            This is role resilient. AI tools to adopt are listed inside.
-          </p>
-        </div>
+        {summary && (
+          <div
+            className="flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+            style={{
+              backgroundImage:
+                'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+              backgroundOrigin: 'border-box',
+              backgroundClip: 'padding-box, border-box',
+            }}
+          >
+            <p className="flex h-[33px] items-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
+              AI Impact: {summary.thingsToKnow.aiImpact.level}
+            </p>
+            <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+              {summary.thingsToKnow.aiImpact.summary}
+            </p>
+          </div>
+        )}
 
         <Link
           href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
