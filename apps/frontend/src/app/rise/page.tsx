@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { fetchLifters } from '@/lib/connect';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -22,33 +24,22 @@ import {
 type MetricIconKind = 'chart' | 'clock' | 'target' | 'calendar';
 type StageUiStatus = 'in_progress' | 'upcoming' | 'locked' | 'completed';
 
-/** Static Figma fallbacks when API fields are empty */
-const STATIC_MISSIONS = [
-  {
-    title: 'Mentor 2 Junior Developers',
-    subtitle: 'Build leadership by guiding others',
-    meta: '2 hrs | Product Strategy',
-    icon: '/images/mission-mentor-icon.png',
-    iconSize: 19.23,
-  },
-  {
-    title: 'Complete TypeScript Deepdive',
-    subtitle: 'Level up your technical depth',
-    meta: '1 hr | Data Analysis',
-    icon: '/images/mission-code-icon.png',
-    iconSize: 19.33,
-  },
-] as const;
-
-const STATIC_CAREER_STEPS = [
-  { label: 'Current Role', role: 'Senior SWE', salary: '28 LPA', timing: null as string | null },
-  { label: 'Stage 1', role: 'Lead SWE', salary: '34-38 LPA', timing: '8-10 months' },
-  { label: 'Stage 2', role: 'Principal SWE', salary: '45-52 LPA', timing: '12-20 months' },
-  { label: 'Target', role: 'Staff Engineer', salary: '55-65 LPA', timing: '36-48 months' },
-] as const;
-
-const STATIC_STAGE_INSIGHT =
-  'We skipped “Learn Git Basics”- your skillset shows proficiency level 3';
+/** Real per-milestone AI rationale for the active stage's next open milestone
+ * — same field `stage-details` already renders correctly in its "Why this
+ * matters" box. Returns null (hide the tile) rather than any fallback text
+ * when there's nothing real to show yet. */
+function stageInsightRationale(stage: RoadmapStage, trajectory: TrajectoryPayload | null): string | null {
+  if (!trajectory) return null;
+  const trajStage =
+    trajectory.stages.find((s) => s.id === stage.id) ??
+    trajectory.stages.find((s) => s.number === stage.number) ??
+    null;
+  if (!trajStage) return null;
+  const nextMilestone = stage.milestones.find((m) => m.status !== 'done');
+  if (!nextMilestone) return null;
+  const detail = trajStage.milestones.find((m) => m.id === nextMilestone.id);
+  return detail?.rationale?.trim() || null;
+}
 
 function MetricIcon({ icon }: { icon: MetricIconKind }) {
   const src =
@@ -114,6 +105,7 @@ export default function RisePage() {
   const [trajectory, setTrajectory] = useState<TrajectoryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lifterCount, setLifterCount] = useState<number | null>(null);
 
   // A Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real
@@ -149,6 +141,20 @@ export default function RisePage() {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
+  // Real approved-lifter count (same query already backing /connect-lifter) —
+  // independent of the roadmap/trajectory load above, since it's non-critical
+  // and shouldn't fail or block the rest of the page.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    fetchLifters({ page: 1, limit: 1 }, ac.signal)
+      .then((res) => {
+        if (!ac.signal.aborted) setLifterCount(res.total);
+      })
+      .catch(() => {});
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 
@@ -349,6 +355,7 @@ export default function RisePage() {
                 {stages.map((stage, index) => {
                   const ui = stageUiStatus(stage, stages);
                   const label = stageStatusLabel(stage, stages);
+                  const insightRationale = stageInsightRationale(stage, trajectory);
                   return (
                     <li
                       key={stage.id}
@@ -416,7 +423,7 @@ export default function RisePage() {
                             : ''}
                         </p>
 
-                        {stage.status === 'active' ? (
+                        {stage.status === 'active' && insightRationale ? (
                           <div className="relative mt-4 min-h-[103px] w-full rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg p-4 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
                             <div className="flex items-center gap-2">
                               <span
@@ -441,7 +448,7 @@ export default function RisePage() {
                               </span>
                             </div>
                             <p className="mt-[9px] w-[297px] max-w-full font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
-                              {STATIC_STAGE_INSIGHT}
+                              {insightRationale}
                             </p>
                             <Link
                               href={`/stage-details?stageId=${encodeURIComponent(stage.id)}`}
@@ -518,71 +525,63 @@ export default function RisePage() {
                 Refreshes on Monday
               </p>
               <div className="mt-5 flex flex-col gap-4">
-                {(missions.length > 0
-                  ? missions.map((m, i) => ({
+                {missions.length > 0 ? (
+                  missions
+                    .map((m, i) => ({
                       key: `${m.action}-${i}`,
                       title: m.action,
                       subtitle: `Stage ${m.stageNumber}: ${m.stageName}`,
-                      meta: null as string | null,
                       icon: missionIcon(i).src,
                       iconSize: missionIcon(i).size,
                     }))
-                  : STATIC_MISSIONS.map((m) => ({
-                      key: m.title,
-                      title: m.title,
-                      subtitle: m.subtitle,
-                      meta: m.meta,
-                      icon: m.icon,
-                      iconSize: m.iconSize,
-                    }))
-                ).map((mission, missionIndex) => (
-                  <Fragment key={mission.key}>
-                    {missionIndex > 0 && (
-                      <div
-                        className="w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider"
-                        aria-hidden
-                      />
-                    )}
-                    <div className="flex flex-col gap-3 rounded-[20px] px-4 py-4 sm:flex-row sm:items-start sm:gap-4">
-                      <div className="flex min-w-0 flex-1 items-start gap-4">
-                        <span className="-mt-[5px] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11.54px] bg-dash-icon-bg">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={mission.icon}
-                            alt=""
-                            style={{ width: mission.iconSize, height: mission.iconSize }}
+                    .map((mission, missionIndex) => (
+                      <Fragment key={mission.key}>
+                        {missionIndex > 0 && (
+                          <div
+                            className="w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider"
                             aria-hidden
                           />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="min-h-[29px] font-outfit text-[20px] font-semibold leading-5 tracking-normal text-dash-text-heading">
-                            {mission.title}
-                          </p>
-                          <p className="min-h-[24px] max-w-full font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
-                            {mission.subtitle}
-                          </p>
-                          {mission.meta ? (
-                            <p className="min-h-[24px] max-w-full">
-                              <span className="brand-gradient-text font-outfit text-[16px] font-medium leading-5 tracking-normal">
-                                {mission.meta}
-                              </span>
-                            </p>
-                          ) : null}
+                        )}
+                        <div className="flex flex-col gap-3 rounded-[20px] px-4 py-4 sm:flex-row sm:items-start sm:gap-4">
+                          <div className="flex min-w-0 flex-1 items-start gap-4">
+                            <span className="-mt-[5px] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[11.54px] bg-dash-icon-bg">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={mission.icon}
+                                alt=""
+                                style={{ width: mission.iconSize, height: mission.iconSize }}
+                                aria-hidden
+                              />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="min-h-[29px] font-outfit text-[20px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+                                {mission.title}
+                              </p>
+                              <p className="min-h-[24px] max-w-full font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body">
+                                {mission.subtitle}
+                              </p>
+                            </div>
+                          </div>
+                          <Link
+                            href={
+                              activeStage
+                                ? `/stage-details?stageId=${encodeURIComponent(activeStage.id)}`
+                                : '/stage-details'
+                            }
+                            className="flex h-[34px] w-[117px] shrink-0 items-center justify-center self-start rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90 sm:self-end"
+                          >
+                            View Details
+                          </Link>
                         </div>
-                      </div>
-                      <Link
-                        href={
-                          activeStage
-                            ? `/stage-details?stageId=${encodeURIComponent(activeStage.id)}`
-                            : '/stage-details'
-                        }
-                        className="flex h-[34px] w-[117px] shrink-0 items-center justify-center self-start rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90 sm:self-end"
-                      >
-                        View Details
-                      </Link>
-                    </div>
-                  </Fragment>
-                ))}
+                      </Fragment>
+                    ))
+                ) : trajectory?.isGated ? (
+                  <UpgradePrompt message="Your personalized weekly missions unlock on the Rise plan." />
+                ) : (
+                  <p className="font-outfit text-[14px] text-dash-text-quiet">
+                    Still building your personalized missions — check back shortly.
+                  </p>
+                )}
               </div>
             </section>
 
@@ -603,7 +602,7 @@ export default function RisePage() {
                 />
                 <p className="flex h-[29px] w-[170px] max-w-full items-center">
                   <span className="brand-gradient-text font-outfit text-[16px] font-semibold leading-5 tracking-normal">
-                    600+ lifters
+                    {lifterCount != null ? `${lifterCount} ${lifterCount === 1 ? 'lifter' : 'lifters'}` : '—'}
                   </span>
                 </p>
                 <Link
@@ -619,94 +618,87 @@ export default function RisePage() {
               <h2 className="flex min-h-5 w-[417px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-dash-text-heading">
                 Career Outlook &amp; Earning Value Unlocked
               </h2>
-              <ol className="relative mt-[43px] min-h-[355px] w-full max-w-[587.5px]">
-                {(yearByYear.length > 0
-                  ? yearByYear.map((step, index) => ({
+              {yearByYear.length > 0 ? (
+                <ol className="relative mt-[43px] min-h-[355px] w-full max-w-[587.5px]">
+                  {yearByYear
+                    .map((step, index) => ({
                       key: `${step.label}-${index}`,
                       label: step.label,
-                      role: '',
                       salary:
                         typeof step.salaryLpa === 'number'
                           ? `${step.salaryLpa} LPA`
                           : String(step.salaryLpa),
                       timing: step.growthPct ? `${step.growthPct}%` : null,
                     }))
-                  : STATIC_CAREER_STEPS.map((step) => ({
-                      key: step.label,
-                      label: step.label,
-                      role: step.role,
-                      salary: step.salary,
-                      timing: step.timing,
-                    }))
-                ).map((step, index, list) => (
-                  <li key={step.key} className="relative flex gap-4 pb-[46px] last:pb-0">
-                    {index < list.length - 1 && (
-                      <span
-                        className="pointer-events-none absolute left-[27.5px] top-[61px] h-[34px] w-[2px]"
-                        aria-hidden
-                      >
-                        <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
-                          <line
-                            x1="1"
-                            y1="0"
-                            x2="1"
-                            y2="34"
-                            stroke="#707374"
-                            strokeWidth="2"
-                            strokeDasharray="3 3"
-                          />
-                        </svg>
-                      </span>
-                    )}
-                    <span
-                      className="relative z-10 flex h-[54.43px] w-[57.41px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-bg"
-                      aria-hidden
-                    >
-                      <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
-                        <defs>
-                          <linearGradient
-                            id={`career-step-ring-${index}`}
-                            x1="0"
-                            y1="13"
-                            x2="26"
-                            y2="13"
-                            gradientUnits="userSpaceOnUse"
+                    .map((step, index, list) => (
+                      <li key={step.key} className="relative flex gap-4 pb-[46px] last:pb-0">
+                        {index < list.length - 1 && (
+                          <span
+                            className="pointer-events-none absolute left-[27.5px] top-[61px] h-[34px] w-[2px]"
+                            aria-hidden
                           >
-                            <stop offset="1.1%" stopColor="#0B9BC1" />
-                            <stop offset="101.2%" stopColor="#16F3A2" />
-                          </linearGradient>
-                        </defs>
-                        <circle
-                          cx="13"
-                          cy="13"
-                          r="10.5"
-                          fill="none"
-                          stroke={`url(#career-step-ring-${index})`}
-                          strokeWidth="5"
-                        />
-                      </svg>
-                    </span>
-                    <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-                      <div>
-                        <p className="flex h-[22px] max-w-full items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-dash-text-heading">
-                          {step.label}
-                          {step.timing ? ` (${step.timing})` : ''}
-                        </p>
-                        {step.role ? (
-                          <p className="mt-[11px] flex h-[19px] max-w-full items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
-                            {step.role}
-                          </p>
-                        ) : null}
-                      </div>
-                      <p className="flex h-[22px] shrink-0 items-center">
-                        <span className="brand-gradient-text font-outfit text-[18px] font-medium leading-5 tracking-normal">
-                          {step.salary}
+                            <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
+                              <line
+                                x1="1"
+                                y1="0"
+                                x2="1"
+                                y2="34"
+                                stroke="#707374"
+                                strokeWidth="2"
+                                strokeDasharray="3 3"
+                              />
+                            </svg>
+                          </span>
+                        )}
+                        <span
+                          className="relative z-10 flex h-[54.43px] w-[57.41px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-bg"
+                          aria-hidden
+                        >
+                          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+                            <defs>
+                              <linearGradient
+                                id={`career-step-ring-${index}`}
+                                x1="0"
+                                y1="13"
+                                x2="26"
+                                y2="13"
+                                gradientUnits="userSpaceOnUse"
+                              >
+                                <stop offset="1.1%" stopColor="#0B9BC1" />
+                                <stop offset="101.2%" stopColor="#16F3A2" />
+                              </linearGradient>
+                            </defs>
+                            <circle
+                              cx="13"
+                              cy="13"
+                              r="10.5"
+                              fill="none"
+                              stroke={`url(#career-step-ring-${index})`}
+                              strokeWidth="5"
+                            />
+                          </svg>
                         </span>
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+                        <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+                          <p className="flex h-[22px] max-w-full items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-dash-text-heading">
+                            {step.label}
+                            {step.timing ? ` (${step.timing})` : ''}
+                          </p>
+                          <p className="flex h-[22px] shrink-0 items-center">
+                            <span className="brand-gradient-text font-outfit text-[18px] font-medium leading-5 tracking-normal">
+                              {step.salary}
+                            </span>
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                </ol>
+              ) : trajectory?.isGated ? (
+                <UpgradePrompt message="Your year-by-year earning outlook unlocks on the Rise plan." />
+              ) : (
+                <p className="mt-6 font-outfit text-[14px] text-dash-text-quiet">
+                  Your year-by-year earning outlook will appear here once your roadmap finishes generating.
+                </p>
+              )}
             </section>
           </div>
         </div>

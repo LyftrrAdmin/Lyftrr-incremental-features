@@ -8,6 +8,7 @@ import {
   type MilestoneCompletionInput,
 } from '@/components/ui/CompleteMilestoneModal';
 import { MilestoneCompletedModal } from '@/components/ui/MilestoneCompletedModal';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 import { useAuth } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
@@ -81,17 +82,6 @@ function milestoneStatusLabel(
 }
 
 const SKILL_COLORS = ['#16F3A2', '#A78BFA', '#E8C547', '#0B9BC1'];
-
-function UpgradePrompt({ message }: { message: string }) {
-  return (
-    <div className="mt-4 space-y-2">
-      <p className="font-outfit text-[14px] text-dash-text-description">{message}</p>
-      <Link href="/settings-subscription" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
-        Upgrade to Rise →
-      </Link>
-    </div>
-  );
-}
 
 function StageDetailsContent() {
   const { isLoaded, isSignedIn } = useAuth();
@@ -422,25 +412,7 @@ function StageDetailsContent() {
                       </p>
                     </div>
                   </div>
-                ) : (
-                  <div className="mt-6 flex min-h-[44px] w-full max-w-[634px] items-center gap-3 rounded-[15px] bg-dash-info-box-bg py-1 pl-[19px] pr-4">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/images/why-matters-icon.png"
-                      alt=""
-                      className="h-[29.31px] w-[29.31px] shrink-0"
-                      aria-hidden
-                    />
-                    <div className="min-w-0">
-                      <p className="font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-heading">
-                        Why this matters
-                      </p>
-                      <p className="font-outfit text-[12px] font-light leading-5 tracking-normal text-dash-text-muted-alt">
-                        RFCs show ownership &amp; influence technical direction- key for Staff Level
-                      </p>
-                    </div>
-                  </div>
-                )}
+                ) : null}
               </>
             ) : (
               <p className="mt-6 font-outfit text-[16px] text-dash-text-quiet">
@@ -769,45 +741,6 @@ function StageDetailsContent() {
                 </p>
                 <p className="flex h-[22px] items-center justify-end text-right font-outfit text-[15px] font-medium leading-5 tracking-normal text-brand-green">
                   2 hours
-                </p>
-              </div>
-            </section>
-
-            <section className="box-border min-h-[234px] w-full rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-[36px] py-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]">
-              <div
-                className="inline-flex h-[36px] w-[150px] items-center justify-center gap-1.5 rounded-[100px] border border-transparent"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(#1A1A28, #1A1A28), linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%)',
-                  backgroundOrigin: 'border-box',
-                  backgroundClip: 'padding-box, border-box',
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/ai-insights-sparkle-purple.png"
-                  alt=""
-                  className="h-[21px] w-[21px] shrink-0"
-                  aria-hidden
-                />
-                <span className="flex h-[34px] items-center font-outfit text-[16px] font-semibold leading-5 tracking-normal text-dash-insight-purple">
-                  AI Insights
-                </span>
-              </div>
-              <p className="mt-[25px] min-h-[59px] w-[579px] max-w-full font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-insight-body">
-                Based on your services company background, we have skipped heavy RFC rituals. You
-                will start with a lightweight one pager approach &amp; scale as you grow.
-              </p>
-              <div
-                className="ml-[-32px] mt-[16px] w-[calc(100%+68px)] border-t-[0.67px] border-dash-card-divider"
-                aria-hidden
-              />
-              <div className="mt-[24px] flex items-center justify-between gap-4">
-                <p className="flex h-[22px] w-[243px] max-w-full items-center font-outfit text-[15px] font-normal leading-5 tracking-normal text-dash-text-role">
-                  Time Saved
-                </p>
-                <p className="flex h-[22px] items-center justify-end text-right font-outfit text-[15px] font-medium leading-5 tracking-normal text-brand-green">
-                  3 weeks
                 </p>
               </div>
             </section>
