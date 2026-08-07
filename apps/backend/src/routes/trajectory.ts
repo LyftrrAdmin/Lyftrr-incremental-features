@@ -51,6 +51,7 @@ import {
   TrajectoryNotReadyForRefineError,
 } from '../services/trajectory-refinement';
 import { patchActivityStatus } from '../services/trajectory-activity-rollup';
+import { getTrajectorySummaryForPath, PathNotFoundError } from '../services/trajectory-summary.service';
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
@@ -243,6 +244,29 @@ trajectoryRouter.post('/paths/:pathId/select', async (req, res) => {
     }
     if ((e as Error).message === 'no_trajectory') {
       res.status(404).json({ error: 'no_trajectory' });
+      return;
+    }
+    throw e;
+  }
+});
+
+// ── GET /paths/:pathId/summary ────────────────────────────────────────────
+// Deterministic (no-LLM), AI-service-backed detail panel for one path —
+// career outlook, commitment, skills to build, things to know, decision
+// points. `summary: null` (with a `reason`) for a generated/stub path with no
+// catalog document, or if the AI service is unreachable — never fabricated.
+trajectoryRouter.get('/paths/:pathId/summary', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  try {
+    const result = await getTrajectorySummaryForPath(ctx.userId, req.params['pathId'] ?? '');
+    res.json(result);
+  } catch (e) {
+    if (e instanceof PathNotFoundError) {
+      res.status(404).json({ error: 'not_found' });
       return;
     }
     throw e;

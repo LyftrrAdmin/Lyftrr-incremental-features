@@ -7,37 +7,11 @@ import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import type { TrajectoryPathOption } from '@/lib/trajectory-paths';
-
-const SKILLS = [
-  'Advance System Design',
-  'Scalable Architecture & Patterns',
-  'Large Scale Ownership',
-  'Hiring & Mentoring',
-  'Cross Functional Leadership',
-  'AI First Engineering Mindset',
-] as const;
-
-const THINGS_TO_KNOW = [
-  'Growth slows after Stage 2 without ownership of large, cross team initiatives',
-  'Promotions depend on impact, visibility and building strong stakeholder relationships',
-  'Requires strong communication & mentoring skills, not just technical ability',
-  'Market demand may fluctuate with AI automation, but architecture & leadership roles remain high demand',
-] as const;
-
-const STAGES = [
-  { title: 'Current Role', subtitle: 'Where you are today', salary: '' },
-  { title: 'Stage 1 | Own a domain', subtitle: 'Lead role | 12-18 months | 2 milestones', salary: '' },
-  { title: 'Stage 2 | Expand influence across teams', subtitle: 'Principal role | 12-24 months | 3 milestones', salary: '' },
-  { title: 'Stage 3 | Secure the target role', subtitle: '6-12 months | 3 milestones', salary: '' },
-] as const;
-
-const COMMITMENTS = [
-  { value: '5–10K', label: 'Learning Investment', detail: 'Courses, certifications, resources' },
-  { value: '36–48 months', label: 'Average Timeline', detail: 'to reach target role' },
-  { value: '6–8 hrs a week', label: 'Weekly Effort', detail: 'focused & consistent time' },
-  { value: '82% within timeline', label: 'Success Rate', detail: 'People who reach the target' },
-] as const;
+import {
+  fetchTrajectorySummary,
+  type TrajectoryPathOption,
+  type TrajectorySummary,
+} from '@/lib/trajectory-paths';
 
 const NEXT_STEPS = [
   { title: '2 min skill check', subtitle: 'Quick assessment of your strengths', icon: 'notes' as const },
@@ -251,6 +225,7 @@ function TrajectoryDetailContent() {
   const [allPaths, setAllPaths] = useState<TrajectoryPathOption[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [proceeding, setProceeding] = useState(false);
+  const [summary, setSummary] = useState<TrajectorySummary | null>(null);
 
   useEffect(() => {
     if (!pathId) {
@@ -260,11 +235,12 @@ function TrajectoryDetailContent() {
     const ac = new AbortController();
     void (async () => {
       try {
-        const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, {
-          signal: ac.signal,
-        });
-        if (!res.ok) throw new Error(`paths_${res.status}`);
-        const data = (await res.json()) as { paths?: TrajectoryPathOption[] };
+        const [pathsRes, summaryResult] = await Promise.all([
+          authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, { signal: ac.signal }),
+          fetchTrajectorySummary(pathId, ac.signal).catch(() => ({ summary: null })),
+        ]);
+        if (!pathsRes.ok) throw new Error(`paths_${pathsRes.status}`);
+        const data = (await pathsRes.json()) as { paths?: TrajectoryPathOption[] };
         const paths = data.paths ?? [];
         if (ac.signal.aborted) return;
         setAllPaths(paths);
@@ -274,6 +250,7 @@ function TrajectoryDetailContent() {
           return;
         }
         setPath(found);
+        setSummary(summaryResult.summary);
         setLoadState('ready');
       } catch {
         if (ac.signal.aborted) return;
@@ -355,9 +332,10 @@ function TrajectoryDetailContent() {
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <p className="font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
-                Vertical Growth | Same Track | 3 Stages | Typically {path.timelineLabel}
+                {summary
+                  ? `${summary.header.trackLabel} | ${summary.header.stageCount} Stages | Typically ${summary.header.typicalTimelineLabel}`
+                  : `Typically ${path.timelineLabel}`}
               </p>
-              <span className="mock-tag">Mock</span>
             </div>
           </div>
 
@@ -416,9 +394,11 @@ function TrajectoryDetailContent() {
                         {EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}
                       </p>
                     </div>
-                    <div className="mock-ribbon">
+                    <div>
                       <p className="font-outfit text-[14px] text-dash-text-role">Stages</p>
-                      <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">3</p>
+                      <p className="mt-1 font-outfit text-[16px] font-light text-auth-text">
+                        {summary ? summary.header.stageCount : '—'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -434,51 +414,65 @@ function TrajectoryDetailContent() {
                   </div>
                 )}
 
-                <div className="mt-6 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+                {summary && summary.careerOutlook.nodes.length > 0 && (
+                  <>
+                    <div className="mt-6 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
-                <div className="mock-ribbon mt-6">
-                  <h2 className="flex h-5 w-full max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                    Career Outlook &amp; Earning Value Unlocked
-                  </h2>
-                  <p className="flex h-5 w-full max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-                    Illustrative — a typical progression for this direction
-                  </p>
-                  <ol className="mt-[34px] flex w-full flex-col gap-[34px]">
-                    {STAGES.map((stage, index) => {
-                      const isLast = index === STAGES.length - 1;
-                      return (
-                        <li key={stage.title} className="relative flex items-start gap-[14px]">
-                          <div className="relative flex w-[54.43px] shrink-0 flex-col items-center self-stretch">
-                            <TimelineNode id={`timeline-node-${index}`} />
-                            {!isLast && (
-                              <span className="absolute left-1/2 top-[54.43px] z-0 h-[34px] w-[2px] -translate-x-1/2" aria-hidden>
-                                <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
-                                  <line x1="1" y1="0" x2="1" y2="34" stroke="#707374" strokeWidth="2" strokeDasharray="3 3" />
-                                </svg>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex min-w-0 flex-1 items-start justify-between gap-4 pt-[14px]">
-                            <div className="min-w-0">
-                              <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-white">
-                                {stage.title}
-                              </p>
-                              <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
-                                {stage.subtitle}
-                              </p>
-                            </div>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
+                    <div className="mt-6">
+                      <h2 className="flex h-5 w-full max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                        Career Outlook &amp; Earning Value Unlocked
+                      </h2>
+                      <p className="flex h-5 w-full max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                        {summary.careerOutlook.caption}
+                      </p>
+                      <ol className="mt-[34px] flex w-full flex-col gap-[34px]">
+                        {summary.careerOutlook.nodes.map((node, index) => {
+                          const isLast = index === summary.careerOutlook.nodes.length - 1;
+                          const subtitle = [
+                            node.timelineLabel,
+                            node.milestoneCount ? `${node.milestoneCount} milestones` : null,
+                            node.salaryLpaLabel,
+                          ]
+                            .filter(Boolean)
+                            .join(' | ');
+                          return (
+                            <li key={`${node.label}-${index}`} className="relative flex items-start gap-[14px]">
+                              <div className="relative flex w-[54.43px] shrink-0 flex-col items-center self-stretch">
+                                <TimelineNode id={`timeline-node-${index}`} />
+                                {!isLast && (
+                                  <span className="absolute left-1/2 top-[54.43px] z-0 h-[34px] w-[2px] -translate-x-1/2" aria-hidden>
+                                    <svg width="2" height="34" viewBox="0 0 2 34" fill="none" className="block">
+                                      <line x1="1" y1="0" x2="1" y2="34" stroke="#707374" strokeWidth="2" strokeDasharray="3 3" />
+                                    </svg>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4 pt-[14px]">
+                                <div className="min-w-0">
+                                  <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-white">
+                                    {node.label} — {node.roleTitle}
+                                  </p>
+                                  {subtitle && (
+                                    <p className="mt-1 font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
+                                      {subtitle}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  </>
+                )}
               </div>
 
-              <section className="mock-ribbon relative flex h-[267px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[35px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              {summary && summary.decisionPoints.length > 0 && summary.decisionPoints.map((dp) => (
+              <section key={dp.afterStage} className="relative flex h-[267px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[35px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="flex h-5 w-[369px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
-                    Decision Point (Stage 2)
+                    Decision Point (Stage {dp.afterStage})
                   </h2>
                   <span
                     className="inline-flex h-9 w-[125px] shrink-0 items-center justify-center rounded-full border border-transparent"
@@ -490,7 +484,7 @@ function TrajectoryDetailContent() {
                     }}
                   >
                     <span className="flex h-[34px] w-[99px] items-center justify-center text-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-purple">
-                      Coming Later
+                      {dp.badge}
                     </span>
                   </span>
                 </div>
@@ -500,25 +494,33 @@ function TrajectoryDetailContent() {
                     <img src="/images/alt-route.png" alt="" width={32} height={32} className="h-8 w-8 object-contain" />
                   </span>
                   <p className="flex h-[53px] w-[432px] max-w-full items-center font-outfit text-[16px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-                    In Stage 2, you will be choosing your direction based on your strengths &amp; interests
+                    {dp.summary}
                   </p>
                 </div>
-
-                <div className="mt-4 h-0 w-[602px] max-w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
-
-                <p className="mt-3 flex h-[53px] w-[573px] max-w-full items-center font-outfit text-[14px] font-normal leading-[25px] tracking-normal text-dash-text-role">
-                  You can become a Technical Expert (Stay IC) or move into people leadership (Engineering Manager). We will help you decide when the time is right.
-                </p>
               </section>
+              ))}
             </div>
 
             <div className="flex min-w-0 w-full flex-col gap-6">
-              <section className="mock-ribbon relative flex h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              {!summary && (
+                <section className="flex h-[176px] w-full flex-col items-center justify-center rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-8 text-center">
+                  <p className="font-outfit text-[14px] text-dash-text-faint">
+                    A detailed outlook isn&apos;t available for this trajectory yet.
+                  </p>
+                </section>
+              )}
+              {summary && (
+              <section className="relative flex h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Commitment Required
                 </h2>
                 <div className="mt-4 grid min-h-0 grid-cols-1 gap-[19.5px] sm:grid-cols-2">
-                  {COMMITMENTS.map((item) => (
+                  {[
+                    { value: summary.commitment.learningInvestmentLabel, label: 'Learning Investment', detail: summary.commitment.learningInvestmentCaption },
+                    { value: summary.commitment.averageTimelineLabel, label: 'Average Timeline', detail: summary.commitment.averageTimelineCaption },
+                    { value: summary.commitment.weeklyEffortLabel, label: 'Weekly Effort', detail: summary.commitment.weeklyEffortCaption },
+                    { value: summary.commitment.successRateLabel, label: 'Success Rate', detail: summary.commitment.successRateCaption },
+                  ].map((item) => (
                     <div
                       key={item.label}
                       className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
@@ -548,32 +550,33 @@ function TrajectoryDetailContent() {
                   </svg>
                   <div className="flex min-w-0 flex-col justify-center">
                     <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-auth-text">
-                      Consistent small steps compound into big outcomes
-                    </p>
-                    <p className="flex h-6 w-[443.52px] max-w-full items-center whitespace-nowrap font-outfit text-[12px] font-light leading-5 tracking-normal text-dash-text-muted-alt">
-                      Stay consistent and this path is very achievable
+                      {summary.commitment.footerNote}
                     </p>
                   </div>
                 </div>
               </section>
+              )}
 
-              <section className="mock-ribbon relative flex h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              {summary && summary.skillsYouWillBuild.length > 0 && (
+              <section className="relative flex h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Skills you will build
                 </h2>
                 <div className="mt-[18px] flex flex-wrap gap-2">
-                  {SKILLS.map((skill) => (
-                    <SkillTag key={skill} label={skill} />
+                  {summary.skillsYouWillBuild.map((skill) => (
+                    <SkillTag key={skill.name} label={skill.name} />
                   ))}
                 </div>
               </section>
+              )}
 
-              <section className="mock-ribbon relative flex h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              {summary && (
+              <section className="relative flex h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Things to know
                 </h2>
                 <ul className="mt-4 space-y-3">
-                  {THINGS_TO_KNOW.map((item) => (
+                  {summary.thingsToKnow.bullets.map((item) => (
                     <li key={item} className="flex gap-2.5 font-outfit text-[14px] leading-relaxed text-dash-text-dim">
                       <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-dash-text-muted-alt" aria-hidden />
                       {item}
@@ -590,14 +593,15 @@ function TrajectoryDetailContent() {
                     backgroundClip: 'padding-box, border-box',
                   }}
                 >
-                  <p className="flex h-[33px] w-[106px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
-                    AI Impact: Low
+                  <p className="flex h-[33px] w-[106px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
+                    AI Impact: {summary.thingsToKnow.aiImpact.level}
                   </p>
                   <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-                    This is role resilient. AI tools to adopt are listed inside.
+                    {summary.thingsToKnow.aiImpact.summary}
                   </p>
                 </div>
               </section>
+              )}
             </div>
           </div>
 
