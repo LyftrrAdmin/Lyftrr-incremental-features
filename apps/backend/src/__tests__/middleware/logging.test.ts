@@ -71,4 +71,17 @@ describe('logging middleware', () => {
     const logOutput = logs.join('\n');
     expect(emailPattern.test(logOutput)).toBe(false);
   });
+
+  it('classifies requests for capacity analysis (nav/ai/chat/scheduling)', async () => {
+    const { classifyRequest } = await import('../../middleware/logging');
+    expect(classifyRequest('/api/trajectory/generate')).toBe('ai');
+    expect(classifyRequest('/api/baseline/questionnaire')).toBe('ai');
+    expect(classifyRequest('/api/sessions/123/reschedule')).toBe('scheduling');
+    expect(classifyRequest('/api/webhooks/razorpay')).toBe('webhook');
+    expect(classifyRequest('/api/payments/checkout')).toBe('payment');
+    expect(classifyRequest('/api/admin/skills')).toBe('admin');
+    expect(classifyRequest('/health')).toBe('health');
+    expect(classifyRequest('/api/dashboard')).toBe('nav');
+    expect(classifyRequest('/api/skills/search?q=x')).toBe('nav');
+  });
 });
