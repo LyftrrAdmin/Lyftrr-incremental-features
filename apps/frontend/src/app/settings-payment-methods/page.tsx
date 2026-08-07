@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -79,14 +81,6 @@ function PayoutIcon({ className }: { className?: string }) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className={className} aria-hidden>
       <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z" />
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v5m0 0l-2-2m2 2l2-2" />
-    </svg>
-  );
-}
-
-function CloseIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden>
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
@@ -173,12 +167,6 @@ export default function SettingsPaymentMethodsPage() {
     void loadAccounts(ac.signal);
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isRiserOnly, loadAccounts]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   // Debounced bank-name autofill while typing a well-formed IFSC.
   useEffect(() => {
@@ -696,51 +684,19 @@ export default function SettingsPaymentMethodsPage() {
       </main>
 
       {primaryTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-sm rounded-[20px] bg-dash-card-bg p-6 text-center">
-            <h3 className="font-outfit text-lg font-semibold text-white">
-              Make {primaryTarget.bank_name ?? primaryTarget.display} as Primary?
-            </h3>
-            <p className="mt-2 font-urbanist text-sm text-dash-text-faint">
-              Are you sure you want to change your primary payout method?
-            </p>
-            <div className="mt-5 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setPrimaryTarget(null)}
-                disabled={primarySubmitting}
-                className="rounded-[10px] border border-dash-panel-border px-6 py-2.5 font-outfit text-sm font-semibold text-auth-text transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmMakePrimary()}
-                disabled={primarySubmitting}
-                className="rounded-[10px] bg-dash-primary-btn-bg px-6 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                {primarySubmitting ? 'Saving…' : 'Make Primary'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Make ${primaryTarget.bank_name ?? primaryTarget.display} as Primary?`}
+          message="Are you sure you want to change your primary payout method?"
+          confirmLabel="Make Primary"
+          confirmingLabel="Saving…"
+          submitting={primarySubmitting}
+          onCancel={() => setPrimaryTarget(null)}
+          onConfirm={() => void confirmMakePrimary()}
+        />
       )}
 
       {toast && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="relative w-full max-w-sm rounded-[20px] bg-dash-card-bg p-8 text-center">
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss"
-              className="absolute right-4 top-4 text-dash-text-quiet transition-colors hover:text-auth-text"
-            >
-              <CloseIcon className="h-5 w-5" />
-            </button>
-            <h3 className="font-outfit text-lg font-semibold text-white">{toast.title}</h3>
-            <p className="mt-2 font-urbanist text-sm text-dash-text-faint">{toast.message}</p>
-          </div>
-        </div>
+        <SuccessDialog title={toast.title} message={toast.message} onDismiss={() => setToast(null)} />
       )}
     </div>
   );

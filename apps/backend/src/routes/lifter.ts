@@ -23,6 +23,8 @@ import type { CreateFundAccountParams } from '../lib/razorpayx';
 import { lookupIfsc } from '../lib/ifsc';
 import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
+import { getAvailability, saveAvailability, AvailabilityConflictError } from '../services/availability.service';
+import { putAvailabilityRequestSchema } from '../contracts/availability';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -725,6 +727,116 @@ lifterRouter.patch(
       .returning();
 
     res.json({ offering: updated });
+  }),
+);
+
+// ── POST /api/lifter/offerings ───────────────────────────────────────────────
+// Create a new service offering post-onboarding — the only way to add one
+// before this was onboarding's replace-the-whole-set flow. Starts 'pending'
+// (invisible to Risers until admin-reviewed) and 'is_active: true' (the
+// default — is_active only gates bookability of an already-approved offering,
+// it isn't a lifter-facing draft/publish toggle).
+lifterRouter.post(
+  '/offerings',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = ServiceOfferingInputSchema.strict().safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+
+    const db = getDb();
+    const [created] = await db
+      .insert(serviceOfferings)
+      .values({ ...parsed.data, lifter_id: lifter.id })
+      .returning();
+
+    res.status(201).json({ offering: created });
+  }),
+);
+
+// ── DELETE /api/lifter/offerings/:id ─────────────────────────────────────────
+// Real delete, not a soft "deactivate" — sessions.offering_id is
+// `onDelete: 'set null'` and session/payment history is stored independently
+// (session_payments.amount_paise, sessions.topic), so removing an offering
+// can never orphan or cascade-delete a past booking; it just nulls the link.
+lifterRouter.delete(
+  '/offerings/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const db = getDb();
+    const [existing] = await db
+      .select({ id: serviceOfferings.id, lifter_id: serviceOfferings.lifter_id })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, req.params['id'] as string))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ error: 'offering_not_found' });
+      return;
+    }
+    if (existing.lifter_id !== lifter.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    await db.delete(serviceOfferings).where(eq(serviceOfferings.id, existing.id));
+
+    res.status(204).send();
+  }),
+);
+
+// ── GET /api/lifter/availability ─────────────────────────────────────────────
+// Self-resolving wrapper around the real availability engine (`GET
+// /api/lifters/:id/availability`, used by the Riser booking calendar) — same
+// service function, just resolved from the caller's session instead of a
+// path param, matching every other self-service route in this file. Windows
+// are lifter-wide (apply to every offering), not per-offering.
+lifterRouter.get(
+  '/availability',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const result = await getAvailability(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── PUT /api/lifter/availability ─────────────────────────────────────────────
+// Full declarative replace of the caller's own recurring windows + one-off
+// exceptions — same `saveAvailability` used by `PUT /api/lifters/:id/availability`,
+// conflict-checked against any already-active session before writing (409 with
+// the conflicting sessions if the new schedule would strand one).
+lifterRouter.put(
+  '/availability',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = putAvailabilityRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+
+    try {
+      await saveAvailability(lifter.id, parsed.data);
+    } catch (err) {
+      if (err instanceof AvailabilityConflictError) {
+        res.status(409).json({ error: 'availability_conflict', conflicts: err.conflicts });
+        return;
+      }
+      throw err;
+    }
+
+    const result = await getAvailability(lifter.id);
+    res.json(result);
   }),
 );
 
