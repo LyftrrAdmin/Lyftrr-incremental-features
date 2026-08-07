@@ -7,7 +7,10 @@ import { useUser } from '@/lib/clerk-react';
 const ACCOUNT_SETTINGS_NAV = [
   { label: 'Profile', href: '/settings-profile' },
   { label: 'Subscription', href: '/settings-subscription' },
-  { label: 'My Sessions', href: '/sessions-upcoming' },
+  // Lifter's own Session Offerings manager (title/price/duration/format,
+  // availability) — not booking history, which lives under the top-nav
+  // "Sessions" link instead (`/dashboardlifter/sessions-upcoming`).
+  { label: 'My Sessions', href: '/settings-my-sessions' },
   { label: 'Payouts', href: '/settings-payment-methods' },
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings-support' },
@@ -19,11 +22,6 @@ const ACCOUNT_SETTINGS_NAV = [
   // directly if needed.
   // { label: 'Add a Role', href: '/settings-add-role' },
 ] as const;
-
-/** This sidebar is reachable by both roles at the same URL — "My Sessions" is the
- * one link that actually differs per role (Riser vs Lifter sessions are separate
- * routes), so it can't be a plain static href like the rest of the list. */
-const LIFTER_SESSIONS_HREF = '/dashboardlifter/sessions-upcoming';
 
 function isActive(pathname: string, href: string) {
   if (href === '/refer-and-earn') {
@@ -70,7 +68,6 @@ const NAV_ITEM_INACTIVE_TEXT_CLASS =
 export function AccountSettingsSidebar({ className }: { className?: string }) {
   const pathname = usePathname();
   const { user } = useUser();
-  const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
   const isRiserOnly = user?.publicMetadata?.userType === 'riser';
 
   // Payouts is the Lifter payout-account manager — Risers have no saved-card feature
@@ -88,19 +85,17 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
     >
       <nav className="flex flex-col gap-[10px] px-[19px] py-6">
         {visibleNav.map((navItem) => {
-          const href =
-            navItem.label === 'My Sessions' && isLifterOnly ? LIFTER_SESSIONS_HREF : navItem.href;
-          const active = isActive(pathname, href);
+          const active = isActive(pathname, navItem.href);
           if (active) {
             return (
-              <Link key={navItem.label} href={href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
+              <Link key={navItem.label} href={navItem.href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
                 <span className={NAV_ITEM_ACTIVE_TEXT_CLASS}>{navItem.label}</span>
               </Link>
             );
           }
 
           return (
-            <Link key={navItem.label} href={href} className={NAV_ITEM_INACTIVE_CLASS}>
+            <Link key={navItem.label} href={navItem.href} className={NAV_ITEM_INACTIVE_CLASS}>
               <span className={NAV_ITEM_INACTIVE_TEXT_CLASS}>{navItem.label}</span>
             </Link>
           );
