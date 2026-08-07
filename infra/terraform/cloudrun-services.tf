@@ -223,7 +223,10 @@ resource "google_cloud_run_v2_service" "ai" {
       }
       env {
         name  = "GOOGLE_CLOUD_LOCATION"
-        value = "us-central1"
+        # Vertex AI region — asia-south1 approved by client (Santosh, 2026-08-07):
+        # co-located with infra, lower latency, India data residency. Env is
+        # deploy-owned (lifecycle ignores it); this documents the intended value.
+        value = var.region
       }
       dynamic "env" {
         for_each = local.common_secret_env
