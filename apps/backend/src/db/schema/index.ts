@@ -33,6 +33,7 @@ export * from './in-app-notifications';
 export * from './promo-codes';
 export * from './user-settings';
 export * from './lifter-skills';
+export * from './lifter-fund-accounts';
 export * from './user-skills';
 export * from './taxonomy-editorial-queue';
 export * from './session-payments';

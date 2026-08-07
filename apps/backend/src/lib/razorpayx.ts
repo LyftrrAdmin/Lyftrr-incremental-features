@@ -156,6 +156,18 @@ export function deactivateFundAccount(fundAccountId: string): Promise<RazorpayXF
 }
 
 /**
+ * Reactivates a previously-deactivated fund account — used by "Make Primary" to
+ * switch a lifter's payout destination back to an account that isn't the current
+ * one. Same endpoint as deactivateFundAccount, just the other direction; RazorPayX's
+ * activate-or-deactivate API treats both as a plain toggle with no extra conditions.
+ */
+export function activateFundAccount(fundAccountId: string): Promise<RazorpayXFundAccount> {
+  return request<RazorpayXFundAccount>('PATCH', `/fund_accounts/${fundAccountId}`, {
+    active: true,
+  });
+}
+
+/**
  * Creates a payout. Pass `idempotencyKey` (RazorPayX `X-Payout-Idempotency`
  * header) so a retry of the same logical payout — e.g. a BullMQ job that fired
  * the payout but died before committing to our DB — returns the original payout
