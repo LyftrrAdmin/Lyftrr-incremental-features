@@ -15,6 +15,7 @@ import {
   type LifterProfile,
   type LifterReview,
 } from '@/lib/connect';
+import { experienceLabel } from '@/lib/user-profile';
 
 const DELIVERY_LABEL: Record<string, string> = {
   video_call: 'Video Meet',
@@ -30,160 +31,165 @@ const TAG_STYLES = [
   { text: 'text-dash-tag-blue-text', bg: 'bg-dash-tag-blue-bg' },
 ] as const;
 
-// ⚠️ Mock content below (match %, match reasons, career journey, insights) — the matching engine,
-// career-history data and insights/content platform have no backend yet. Kept to match the Figma
-// design until those ship; "{name}" placeholders are filled with the lifter's first name.
-const MOCK_MATCH_PCT = 94;
+function SkillMatchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+      <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+    </svg>
+  );
+}
 
-const MATCH_REASONS = [
-  {
-    title: 'Strong SQL Expertise',
-    description: 'You are building SQL skills, and {name} is an expert SQL instructor',
-    iconBg: 'bg-dash-badge-purple',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75}>
-        <ellipse cx="12" cy="5" rx="8" ry="3" />
-        <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
-        <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
-      </svg>
-    ),
-  },
-  {
-    title: 'Product Management Journey',
-    description: 'Successfully transitioned from engineering to product leadership',
-    iconBg: 'bg-brand-cyan',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75}>
-        <rect x="3" y="7" width="18" height="13" rx="2" />
-        <path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" />
-      </svg>
-    ),
-  },
-  {
-    title: 'Similar Career Path',
-    description: 'Your trajectory aligns with {name}\u2019s experience and career progression',
-    iconBg: 'bg-dash-badge-red',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v10M9 10h6M9 14h6" />
-      </svg>
-    ),
-  },
-  {
-    title: 'High Impact Sessions',
-    description: '92% of similar risers rated sessions with {name} as \u201chighly valuable\u201d',
-    iconBg: 'bg-dash-badge-gold',
-    icon: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75}>
-        <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="12" cy="12" r="9" />
-      </svg>
-    ),
-  },
-] as const;
+function JourneyFitIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2" />
+    </svg>
+  );
+}
 
-const CAREER_JOURNEY = [
-  {
-    title: 'Software Engineer',
-    period: '2014-2016',
-    description: 'Built scalable backend system & APIs',
-    icon: '/images/career-software-engineer-icon.png',
-    iconBg: null,
-  },
-  {
-    title: 'Data Analyst',
-    period: '2016-2017',
-    description: 'Discovered product through data and user insights',
-    icon: '/images/career-data-analyst-icon.png',
-    iconBg: '/images/career-data-analyst-icon-bg.png',
-  },
-  {
-    title: 'Associate PM',
-    period: '2017-2019',
-    description: 'Started shaping product roadmap and features',
-    icon: '/images/career-associate-pm-icon.png',
-    iconBg: '/images/career-associate-pm-icon-bg.png',
-  },
-  {
-    title: 'Product Manager',
-    period: '2019-2021',
-    description: 'Led end to end products impacting millions of users',
-    icon: '/images/career-product-manager-icon.png',
-    iconBg: '/images/career-product-manager-icon-bg.png',
-  },
-  {
-    title: 'Senior PM',
-    period: '2021-Present',
-    description: 'Leading cross functional teams to build innovative Google products',
-    icon: '/images/senior-pm-google-logo.png',
-    iconBg: null,
-  },
-] as const;
+function RatingIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v10M9 10h6M9 14h6" />
+    </svg>
+  );
+}
 
-const INSIGHTS = [
-  { title: '5 PM Interview mistakes (and how to avoid them)', readTime: '5 min read', likes: 100 },
-  { title: 'How I moved from Engineering to Product Management', readTime: '10 min read', likes: 100 },
-  { title: 'Roadmap to become a Senior PM in 2026', readTime: '5 min read', likes: 100 },
-] as const;
+function ReputationIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
+      <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="9" />
+    </svg>
+  );
+}
 
-function CareerJourneyStage({ stage }: { stage: (typeof CAREER_JOURNEY)[number] }) {
+interface MatchReasonCard {
+  key: string;
+  title: string;
+  description: string;
+  iconBg: string;
+  icon: React.ReactNode;
+}
+
+/**
+ * Up to 4 "why you are matched" cards, each built from a real scoring signal
+ * (skill overlap, career-journey fit, real rating, real reputation score) --
+ * only shown when that specific signal is actually strong, so the card count
+ * varies 0-4 by pair instead of always showing a fixed set.
+ */
+function buildMatchReasons(profile: LifterProfile, firstNameCap: string): MatchReasonCard[] {
+  const { match } = profile;
+  if (!match) return [];
+
+  const cards: MatchReasonCard[] = [];
+
+  if (match.covered_skills.length > 0) {
+    const skillNames = match.covered_skills.map(humanize).join(', ');
+    cards.push({
+      key: 'skills',
+      title: match.covered_skills.length > 1 ? 'Strong Skill Match' : 'Skill Match',
+      description: `You're building ${skillNames}, and ${firstNameCap} has real expertise there.`,
+      iconBg: 'bg-dash-badge-purple',
+      icon: <SkillMatchIcon />,
+    });
+  }
+
+  if (match.journey_fit >= 0.6) {
+    cards.push({
+      key: 'journey',
+      title: match.journey_fit >= 1.0 ? 'Reached Your Target Level' : 'Ahead on Your Track',
+      description: match.lifter_current_title
+        ? `${firstNameCap} has reached ${match.lifter_current_title}, right where you're headed.`
+        : `${firstNameCap}'s career path aligns with where you're headed.`,
+      iconBg: 'bg-brand-cyan',
+      icon: <JourneyFitIcon />,
+    });
+  }
+
+  if (profile.rating != null && profile.rating >= 4) {
+    cards.push({
+      key: 'rating',
+      title: 'Highly Rated',
+      description: `${profile.rating.toFixed(1)}/5 average rating across ${profile.session_count} session${profile.session_count === 1 ? '' : 's'}.`,
+      iconBg: 'bg-dash-badge-gold',
+      icon: <RatingIcon />,
+    });
+  }
+
+  if (
+    profile.reputation_status === 'scored' &&
+    profile.reputation_score != null &&
+    profile.reputation_score >= 80
+  ) {
+    cards.push({
+      key: 'reputation',
+      title: 'Trusted & Reliable',
+      description: `${profile.reputation_score}/100 reputation score, built from real session history.`,
+      iconBg: 'bg-dash-badge-red',
+      icon: <ReputationIcon />,
+    });
+  }
+
+  return cards;
+}
+
+/**
+ * Replaces the old fake 5-stage career timeline -- there is no structured work-history
+ * data anywhere in the schema (only a single current role/company + experience band),
+ * so this shows what's actually real instead of fabricating a multi-stage journey.
+ * Real multi-role history is logged as a follow-up (drift-log.md), not built here.
+ */
+function CurrentPositionCard({ profile }: { profile: LifterProfile }) {
   return (
     <div className="flex gap-4">
-      <div className="flex shrink-0 flex-col items-center">
-        <div className="relative flex h-[54px] w-[54px] items-center justify-center overflow-hidden rounded-full bg-dash-icon-circle-bg">
-          {stage.iconBg && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={stage.iconBg} alt="" className="absolute inset-0 h-full w-full object-contain" aria-hidden />
-          )}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={stage.icon} alt="" className="relative h-6 w-6 object-contain" aria-hidden />
-        </div>
-        <div className="mt-1 h-full w-px flex-1 border-l border-dashed border-white/30" aria-hidden />
+      <div className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-bg">
+        <JourneyFitIcon />
       </div>
-      <div className="pb-8">
-        <div className="flex items-center gap-3">
-          <p className="font-outfit text-lg font-medium text-auth-text">{stage.title}</p>
-          <span className="brand-gradient-text font-outfit text-sm font-medium">{stage.period}</span>
-        </div>
-        <p className="mt-1 font-outfit text-sm font-light text-dash-text-description">{stage.description}</p>
+      <div>
+        <p className="font-outfit text-lg font-medium text-auth-text">{profile.title}</p>
+        <p className="mt-1 font-outfit text-sm font-light text-dash-text-description">
+          {experienceLabel(profile.years_experience)}
+          {profile.industry ? ` · ${profile.industry}` : ''}
+        </p>
       </div>
     </div>
   );
 }
 
-function InsightCard({ insight }: { insight: (typeof INSIGHTS)[number] }) {
+/** Mirrors dashboardsubscriptionuser's CommunityUnlockCard blur-and-lock pattern --
+ * not plan-gated like that one (no tier unlocks this), since there's no content/
+ * insights platform behind it at all yet, for any plan. */
+function InsightsComingSoon() {
   return (
-    <article className="dash-mission-gradient-bg relative flex flex-col gap-3 rounded-[24px] border-[0.5px] border-dash-panel-border p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
-      <div className="flex items-start justify-between gap-4">
-        <p className="font-outfit text-lg font-medium leading-snug text-auth-text">{insight.title}</p>
-        <span className="flex shrink-0 items-center gap-1 font-outfit text-sm text-auth-text">
-          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-dash-heart-red" fill="currentColor" aria-hidden>
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-          </svg>
-          {insight.likes}
-        </span>
+    <div className="relative min-h-[220px] overflow-hidden rounded-[24px]">
+      <div aria-hidden className="pointer-events-none flex flex-col gap-4 blur-[6px]">
+        {[0, 1].map((i) => (
+          <div key={i} className="dash-mission-gradient-bg h-[88px] rounded-[24px] border-[0.5px] border-dash-panel-border" />
+        ))}
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="brand-gradient-text font-outfit text-sm font-medium">{insight.readTime}</span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Save insight"
-            className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-auth-btn transition-opacity hover:opacity-90"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/insight-bookmark-icon.png" alt="" className="h-[15px] w-3 object-contain brightness-0 invert" aria-hidden />
-          </button>
-          <button
-            type="button"
-            className="flex h-9 items-center justify-center rounded-xl bg-auth-btn px-4 font-outfit text-sm text-white transition-opacity hover:opacity-90"
-          >
-            Read Insight
-          </button>
+      <div className="absolute inset-0 flex items-center justify-center p-4">
+        <div className="flex w-full max-w-[320px] flex-col items-center rounded-[24px] bg-dash-card-bg p-6 text-center shadow-[0px_0px_15px_0px_rgba(132,132,132,0.10)]">
+          <div className="brand-gradient-bg flex h-10 w-10 items-center justify-center rounded-full">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5 text-white" aria-hidden>
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+              />
+            </svg>
+          </div>
+          <h3 className="mt-3 font-outfit text-lg font-semibold text-auth-text">Insights Coming Soon</h3>
+          <p className="mt-2 font-outfit text-sm font-light leading-6 text-dash-text-quiet">
+            Articles and posts from this Lifter will appear here once Feeds launches.
+          </p>
         </div>
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -452,6 +458,7 @@ export default function LifterProfilePage() {
   const visibleReviews = reviews.slice(0, 2);
   const firstName = profile.name.split(' ')[0] ?? profile.name;
   const firstNameCap = firstName ? firstName[0]!.toUpperCase() + firstName.slice(1) : firstName;
+  const matchReasons = buildMatchReasons(profile, firstNameCap);
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
@@ -492,24 +499,17 @@ export default function LifterProfilePage() {
               </div>
             )}
 
-            <div className="flex flex-1 flex-col gap-4 rounded-[24px] bg-[rgba(0,0,0,0.06)] p-5 lg:rounded-[40px] lg:p-6">
+            <div className="flex flex-1 flex-col gap-4 rounded-[24px] border-[0.5px] border-dash-hero-panel-border bg-[rgba(0,0,0,0.06)] p-5 lg:self-stretch lg:rounded-[40px] lg:p-6">
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                 <div>
                   <h2 className="font-outfit text-2xl font-medium capitalize text-white lg:text-[30px]">
                     {profile.name}
                   </h2>
                   <p className="mt-2 font-outfit text-sm capitalize text-dash-text-role">{profile.title}</p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {/* ⚠️ mock — matching engine not built */}
-                    <MatchBadge match={MOCK_MATCH_PCT} />
-                  </div>
-                  {profile.verified && (
-                    <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-dash-match-badge-bg px-3 py-1.5">
-                      <svg viewBox="0 0 20 20" className="h-4 w-4 text-brand-green" fill="currentColor" aria-hidden>
-                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.7-9.3a1 1 0 00-1.4-1.4L9 10.6 7.7 9.3a1 1 0 00-1.4 1.4l2 2a1 1 0 001.4 0l4-4z" clipRule="evenodd" />
-                      </svg>
-                      <span className="font-outfit text-sm text-text-secondary">Verified Lifter</span>
-                    </span>
+                  {profile.match && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <MatchBadge match={profile.match.score} />
+                    </div>
                   )}
                 </div>
 
@@ -522,51 +522,52 @@ export default function LifterProfilePage() {
                 </span>
               </div>
 
-              {availabilityLines.length > 0 && (
-                <div className="font-outfit text-sm leading-relaxed text-dash-text-quiet">
-                  <p>Availability:</p>
-                  {availabilityLines.map((line) => (
-                    <p key={line} className="text-white">
-                      {line}
-                    </p>
-                  ))}
-                </div>
-              )}
+              <div className="mt-auto flex flex-col gap-4 sm:flex-row sm:items-center">
+                {availabilityLines.length > 0 && (
+                  <div className="font-outfit text-sm leading-relaxed text-dash-text-quiet">
+                    <p>Availability:</p>
+                    {availabilityLines.map((line) => (
+                      <p key={line} className="text-white">
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                )}
 
-              <Link
-                href={`/book-session?lifter=${profile.lifter_id}`}
-                className="flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90 sm:w-[181px]"
-              >
-                Book Session
-              </Link>
+                <Link
+                  href={`/book-session?lifter=${profile.lifter_id}`}
+                  className="flex h-[44px] w-full shrink-0 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90 sm:ml-auto sm:w-[181px]"
+                >
+                  Book Session
+                </Link>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Why you are matched — ⚠️ mock reasons, matching engine not built */}
-        <section className="mt-10">
-          <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Why you are matched</h2>
-          <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
-            Here&apos;s why {firstNameCap} is a great match for your journey
-          </p>
+        {matchReasons.length > 0 && (
+          <section className="mt-10">
+            <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Why you are matched</h2>
+            <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
+              Here&apos;s why {firstNameCap} is a great match for your journey
+            </p>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {MATCH_REASONS.map((reason) => (
-              <article
-                key={reason.title}
-                className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]"
-              >
-                <div className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${reason.iconBg}`}>
-                  {reason.icon}
-                </div>
-                <h3 className="mt-6 font-outfit text-lg font-medium text-auth-text">{reason.title}</h3>
-                <p className="mt-2 font-outfit text-sm text-text-muted">
-                  {reason.description.replaceAll('{name}', firstNameCap)}
-                </p>
-              </article>
-            ))}
-          </div>
-        </section>
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {matchReasons.map((reason) => (
+                <article
+                  key={reason.key}
+                  className="rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]"
+                >
+                  <div className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${reason.iconBg}`}>
+                    {reason.icon}
+                  </div>
+                  <h3 className="mt-6 font-outfit text-lg font-medium text-auth-text">{reason.title}</h3>
+                  <p className="mt-2 font-outfit text-sm text-text-muted">{reason.description}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* About + Success stories */}
         <section className="-mx-4 mt-10 grid grid-cols-1 gap-6 bg-dash-section-bg px-4 py-10 sm:-mx-6 sm:px-6 lg:-mx-8 lg:grid-cols-[1fr_1fr] lg:px-8 2xl:-mx-10 2xl:px-10">
@@ -662,19 +663,16 @@ export default function LifterProfilePage() {
           </section>
         )}
 
-        {/* Career journey + Latest insights — ⚠️ mock content, no career-history or insights backend yet */}
         <section className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div
             className="rounded-[40px] border border-white/10 bg-dash-card-bg bg-cover bg-center p-6 sm:p-8"
             style={{ backgroundImage: 'url(/images/career-journey-grid.png)' }}
           >
             <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">
-              {firstNameCap}&apos;s Career Journey
+              {firstNameCap}&apos;s Current Position
             </h2>
-            <div className="mt-6 flex flex-col">
-              {CAREER_JOURNEY.map((stage) => (
-                <CareerJourneyStage key={stage.title} stage={stage} />
-              ))}
+            <div className="mt-6">
+              <CurrentPositionCard profile={profile} />
             </div>
           </div>
 
@@ -682,10 +680,8 @@ export default function LifterProfilePage() {
             <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">
               Latest Insights from {firstNameCap}
             </h2>
-            <div className="mt-6 flex flex-col gap-6">
-              {INSIGHTS.map((insight) => (
-                <InsightCard key={insight.title} insight={insight} />
-              ))}
+            <div className="mt-6">
+              <InsightsComingSoon />
             </div>
           </div>
         </section>

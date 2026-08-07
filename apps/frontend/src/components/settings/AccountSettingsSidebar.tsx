@@ -8,11 +8,16 @@ const ACCOUNT_SETTINGS_NAV = [
   { label: 'Profile', href: '/settings-profile' },
   { label: 'Subscription', href: '/settings-subscription' },
   { label: 'My Sessions', href: '/sessions-upcoming' },
-  { label: 'Payment Methods', href: '/settings-payment-methods' },
+  { label: 'Payouts', href: '/settings-payment-methods' },
   { label: 'Notifications', href: '/settings-notifications-settings' },
   { label: 'Support', href: '/settings-support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
-  { label: 'Add a Role', href: '/settings-add-role' },
+  // 'Add a Role' (/settings-add-role) added in sprint-7 (commit d130ad2) alongside the
+  // dual-role backend work (POST /api/users/:id/role merges roles additively) — real,
+  // working feature, but it never went through a Figma design pass. Hidden from nav for
+  // now pending a design decision; the route itself is untouched and still reachable
+  // directly if needed.
+  // { label: 'Add a Role', href: '/settings-add-role' },
 ] as const;
 
 /** This sidebar is reachable by both roles at the same URL — "My Sessions" is the
@@ -66,6 +71,15 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
   const pathname = usePathname();
   const { user } = useUser();
   const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
+  const isRiserOnly = user?.publicMetadata?.userType === 'riser';
+
+  // Payouts is the Lifter payout-account manager — Risers have no saved-card feature
+  // anywhere in this app (Razorpay checkout takes card details per-transaction), so
+  // there's nothing real to show them here. My Sessions is Lifter/both-only too.
+  const RISER_HIDDEN_LABELS = new Set(['Payouts', 'My Sessions']);
+  const visibleNav = isRiserOnly
+    ? ACCOUNT_SETTINGS_NAV.filter((navItem) => !RISER_HIDDEN_LABELS.has(navItem.label))
+    : ACCOUNT_SETTINGS_NAV;
 
   return (
     <aside
@@ -73,7 +87,7 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
       aria-label="Account settings"
     >
       <nav className="flex flex-col gap-[10px] px-[19px] py-6">
-        {ACCOUNT_SETTINGS_NAV.map((navItem) => {
+        {visibleNav.map((navItem) => {
           const href =
             navItem.label === 'My Sessions' && isLifterOnly ? LIFTER_SESSIONS_HREF : navItem.href;
           const active = isActive(pathname, href);

@@ -59,7 +59,7 @@ function UpgradePrompt({ message }: { message: string }) {
     <div className="space-y-2">
       <p className="text-sm text-text-secondary">{message}</p>
       <Link
-        href="/settings"
+        href="/settings-subscription"
         className="inline-block text-xs font-medium text-accent-cyan hover:underline"
       >
         Upgrade plan →

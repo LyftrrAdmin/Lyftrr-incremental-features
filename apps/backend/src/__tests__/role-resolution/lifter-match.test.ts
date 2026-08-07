@@ -11,6 +11,7 @@ import {
 function selectChain(rows: unknown[]) {
   const chain: Record<string, unknown> = {
     from: vi.fn(() => chain),
+    innerJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     limit: vi.fn(() => chain),
     then: (resolve: (v: unknown[]) => void) => resolve(rows),
@@ -39,7 +40,11 @@ vi.mock('../../lib/redis', () => ({
 
 // Imported after the mocks above so buildRiserMatchCache picks up the mocked
 // getDb/getRedisClient, not the real implementations.
-import { buildRiserMatchCache, riserMatchCacheKey } from '../../services/lifter-match.service';
+import {
+  buildRiserMatchCache,
+  matchDetailForLifter,
+  riserMatchCacheKey,
+} from '../../services/lifter-match.service';
 import {
   RISER_MATCH_CACHE_MAX_ENTRIES,
   RISER_MATCH_CACHE_TTL_SECONDS,
@@ -152,5 +157,63 @@ describe('buildRiserMatchCache', () => {
     expect(mockZadd).not.toHaveBeenCalled();
     expect(mockExpire).not.toHaveBeenCalled();
     expect(mockDel).toHaveBeenCalledWith(riserMatchCacheKey(RISER_ID));
+  });
+});
+
+describe('matchDetailForLifter', () => {
+  const RISER_ID = 'riser-1';
+  const LIFTER_ID = 'lifter-1';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns null when the Riser has no profile row', async () => {
+    mockGetDb.mockReturnValue(makeDb([[]]));
+    expect(await matchDetailForLifter(RISER_ID, LIFTER_ID)).toBeNull();
+  });
+
+  it('returns null when the Riser has no stated skills', async () => {
+    mockGetDb.mockReturnValue(makeDb([[{ meta: null, skills: [] }]]));
+    expect(await matchDetailForLifter(RISER_ID, LIFTER_ID)).toBeNull();
+  });
+
+  it('returns null when this Lifter covers none of the needed skills', async () => {
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [{ meta: null, skills: ['sql', 'data_analysis'] }], // riser profile
+        [], // no matching lifter_skills rows for this lifter
+      ]),
+    );
+    expect(await matchDetailForLifter(RISER_ID, LIFTER_ID)).toBeNull();
+  });
+
+  it('returns real score/coveredSkills/journeyFit/title when there is overlap', async () => {
+    const riserCurrent = leg('product_ic_eng.sde_2', 'product_ic_eng', 2);
+    const riserTarget = leg('product_ic_eng.sde_3', 'product_ic_eng', 3);
+    const lifterLeg = leg('product_ic_eng.sde_3', 'product_ic_eng', 3);
+    mockGetDb.mockReturnValue(
+      makeDb([
+        [{ meta: { current: riserCurrent, target: riserTarget }, skills: ['sql', 'data_analysis'] }],
+        [
+          {
+            skillKey: 'sql',
+            meta: { current: lifterLeg },
+            ratingAvg: '4.5',
+            reliabilityScore: 90,
+          },
+        ],
+      ]),
+    );
+
+    const detail = await matchDetailForLifter(RISER_ID, LIFTER_ID);
+
+    expect(detail).not.toBeNull();
+    expect(detail!.coveredSkills).toEqual(['sql']);
+    expect(detail!.neededCount).toBe(2);
+    expect(detail!.journeyFit).toBe(1.0); // lifter reached the riser's target level
+    expect(detail!.lifterCurrentTitle).toBe('product_ic_eng.sde_3');
+    expect(detail!.score).toBeGreaterThan(0);
+    expect(detail!.score).toBeLessThanOrEqual(100);
   });
 });

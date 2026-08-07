@@ -86,7 +86,7 @@ function UpgradePrompt({ message }: { message: string }) {
   return (
     <div className="mt-4 space-y-2">
       <p className="font-outfit text-[14px] text-dash-text-description">{message}</p>
-      <Link href="/settings" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
+      <Link href="/settings-subscription" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
         Upgrade to Rise →
       </Link>
     </div>

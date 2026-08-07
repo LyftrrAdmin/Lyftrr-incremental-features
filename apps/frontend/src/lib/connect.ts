@@ -42,6 +42,14 @@ export interface LifterCertification {
   year?: number;
 }
 
+export interface LifterMatchDetail {
+  score: number;
+  covered_skills: string[];
+  needed_count: number;
+  journey_fit: number;
+  lifter_current_title: string | null;
+}
+
 export interface LifterProfile {
   lifter_id: string;
   name: string;
@@ -54,12 +62,16 @@ export interface LifterProfile {
   expertise_tags: string[];
   key_achievements: string | null;
   certifications: LifterCertification[];
-  verified: boolean;
   session_count: number;
   rating: number | null;
   review_count: number;
+  /** Composite reliability + feedback score (0-100); null until enough sessions. */
+  reputation_score: number | null;
+  reputation_status: 'insufficient_data' | 'scored';
   bookable: boolean;
   offerings: LifterOffering[];
+  /** Skill/journey match for the viewing Riser; null when there's no real signal. */
+  match: LifterMatchDetail | null;
 }
 
 export interface LiftersQuery {

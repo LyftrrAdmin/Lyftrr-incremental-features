@@ -29,6 +29,10 @@ export const userProfileResponseSchema = z.object({
   certifications: z.array(certificationEntrySchema),
   resolvedCurrentLevelId: z.string().nullable().optional(),
   resolvedTargetLevelId: z.string().nullable().optional(),
+  totalSessions: z.number().int().nonnegative(),
+  // Career-value-unlocked total shown on the public profile card. Riser/both
+  // only — null for a lifter-only user (ROI has no meaning on that side).
+  roiPublicInr: z.number().int().nonnegative().nullable(),
   roleResolution: z
     .object({
       current: z
