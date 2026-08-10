@@ -34,6 +34,7 @@ import {
   patchUserSettings,
   UserSettingsNotFoundError,
 } from '../services/user-settings.service';
+import { ensureUserFromClerk } from '../services/user-provisioning.service';
 import {
   requireAdminUserReset,
   requireSelfUserReset,
@@ -571,17 +572,32 @@ usersRouter.post('/role', async (req: Request, res: Response): Promise<void> => 
     const role = ROLE_MAP[rawRole as RoleInput];
 
     const db = getDb();
-    const updated = await db
-      .update(schema.users)
-      .set({
-        user_type: role,
-        updated_at: new Date(),
-      })
-      .where(eq(schema.users.clerk_id, clerkUserId))
-      .returning({
-        id: schema.users.id,
-        user_type: schema.users.user_type,
-      });
+    const setRole = () =>
+      db
+        .update(schema.users)
+        .set({
+          user_type: role,
+          updated_at: new Date(),
+        })
+        .where(eq(schema.users.clerk_id, clerkUserId))
+        .returning({
+          id: schema.users.id,
+          user_type: schema.users.user_type,
+        });
+
+    let updated = await setRole();
+
+    if (updated.length === 0) {
+      // This is the caller's first authenticated write, made moments after email
+      // verification — the async Clerk webhook that provisions the `users` row can
+      // still be in flight, so a 404 here doesn't mean the account doesn't exist.
+      const ensured = await ensureUserFromClerk(clerkUserId);
+      if (!ensured) {
+        res.status(404).json({ success: false, error: 'user_not_found' });
+        return;
+      }
+      updated = await setRole();
+    }
 
     if (updated.length === 0) {
       res.status(404).json({ success: false, error: 'user_not_found' });

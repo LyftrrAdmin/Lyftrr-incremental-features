@@ -1,0 +1,213 @@
+import { eq } from 'drizzle-orm';
+import pino from 'pino';
+import { getDb, type DrizzleDB } from '../db';
+import * as schema from '../db/schema';
+import { generateUniqueReferralCode, attributeReferralSignup } from './referral.service';
+import { insertDefaultUserSettings } from './user-settings.service';
+
+const provisioningLog = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'user-provisioning' },
+});
+
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+
+export interface ClerkUserLike {
+  id: string;
+  email_addresses: { id: string; email_address: string }[];
+  primary_email_address_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  image_url: string | null;
+  unsafe_metadata?: Record<string, unknown>;
+}
+
+export function getPrimaryEmail(data: ClerkUserLike): string {
+  const emailAddresses = data.email_addresses ?? [];
+  const primary = emailAddresses.find(
+    (e) => e.id === data.primary_email_address_id,
+  );
+  return primary?.email_address ?? emailAddresses[0]?.email_address ?? '';
+}
+
+export function getFullName(data: ClerkUserLike): string {
+  return (
+    [data.first_name, data.last_name].filter(Boolean).join(' ') || 'New User'
+  );
+}
+
+/**
+ * Registration profile fields the register screen stashes in Clerk unsafeMetadata.
+ * unsafe_metadata is client-writable, so every field is re-validated here before
+ * it touches the DB; anything malformed is dropped, never rejected (the sign-up
+ * itself already succeeded — profile data is best-effort).
+ */
+export function extractRegistrationProfile(
+  meta: Record<string, unknown> | undefined,
+): Partial<typeof schema.profiles.$inferInsert> {
+  if (!meta) return {};
+  const profile: Partial<typeof schema.profiles.$inferInsert> = {};
+
+  if (typeof meta['phone'] === 'string' && /^\+?[0-9][0-9 -]{5,17}$/.test(meta['phone'].trim())) {
+    profile.phone = meta['phone'].trim();
+  }
+  if (
+    typeof meta['date_of_birth'] === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(meta['date_of_birth']) &&
+    !Number.isNaN(Date.parse(meta['date_of_birth']))
+  ) {
+    profile.date_of_birth = meta['date_of_birth'];
+  }
+  if (typeof meta['gender'] === 'string' && meta['gender'].length > 0 && meta['gender'].length <= 40) {
+    profile.gender = meta['gender'];
+  }
+  if (
+    Array.isArray(meta['languages']) &&
+    meta['languages'].every((l): l is string => typeof l === 'string' && l.length > 0 && l.length <= 40)
+  ) {
+    profile.languages = meta['languages'].slice(0, 20);
+  }
+  return profile;
+}
+
+/** The referral code the signup screen forwards via unsafeMetadata.ref (see RegisterPanel.tsx). */
+export function extractReferralCode(meta: Record<string, unknown> | undefined): string | null {
+  if (!meta) return null;
+  const ref = meta['ref'];
+  return typeof ref === 'string' && /^[A-Z0-9]{6,12}$/.test(ref) ? ref : null;
+}
+
+/** Attributes a signup to a referrer if it carried a valid referral code. Never
+ * throws — attribution failing must never affect the (already-succeeded) signup. */
+export async function tryAttributeReferral(
+  code: string | null,
+  newUserId: string,
+  newUserEmail: string,
+  correlationId: string | undefined,
+): Promise<void> {
+  if (!code) return;
+  try {
+    const result = await attributeReferralSignup({ code, referredUserId: newUserId, referredUserEmail: newUserEmail });
+    provisioningLog.info({ event: 'user_provisioning.referral_attribution', correlationId, internalUserId: newUserId, result });
+  } catch (err) {
+    provisioningLog.error({
+      event: 'user_provisioning.referral_attribution_failed',
+      correlationId,
+      internalUserId: newUserId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+export async function insertUserIfPossible(
+  database: DrizzleDB,
+  values: typeof schema.users.$inferInsert,
+): Promise<typeof schema.users.$inferSelect | null> {
+  const insertResult = database.insert(schema.users).values(values);
+  if (
+    insertResult &&
+    typeof (insertResult as { onConflictDoNothing?: unknown })
+      .onConflictDoNothing === 'function'
+  ) {
+    const [newUser] = await insertResult.onConflictDoNothing().returning();
+    return newUser ?? null;
+  }
+  await insertResult;
+  return null;
+}
+
+export async function insertAudit(
+  database: DrizzleDB,
+  values: Omit<typeof schema.auditLogs.$inferInsert, 'entity_id'> & {
+    entity_id?: string | null;
+  },
+): Promise<void> {
+  await database.insert(schema.auditLogs).values({
+    ...values,
+    entity_id: values.entity_id ?? ZERO_UUID,
+  });
+}
+
+/**
+ * Returns the `users` row for a verified Clerk id, creating it on the spot if
+ * the async `user.created`/`session.created` webhook hasn't landed yet. Onboarding's
+ * role-selection screen calls this right after email verification — often within
+ * the same second the account was created — well inside the window Clerk's webhook
+ * delivery can take, so relying on the webhook alone intermittently 404s a brand
+ * new signup on its very first authenticated write.
+ */
+export async function ensureUserFromClerk(
+  clerkUserId: string,
+  correlationId?: string,
+): Promise<typeof schema.users.$inferSelect | null> {
+  const database = getDb();
+  const [existing] = await database
+    .select()
+    .from(schema.users)
+    .where(eq(schema.users.clerk_id, clerkUserId))
+    .limit(1);
+  if (existing) return existing;
+
+  const { createClerkClient } = await import('@clerk/backend');
+  const clerk = createClerkClient({ secretKey: process.env['CLERK_SECRET_KEY'] });
+  const clerkUser = await clerk.users.getUser(clerkUserId);
+
+  const data: ClerkUserLike = {
+    id: clerkUser.id,
+    email_addresses: clerkUser.emailAddresses.map((e) => ({ id: e.id, email_address: e.emailAddress })),
+    primary_email_address_id: clerkUser.primaryEmailAddressId ?? '',
+    first_name: clerkUser.firstName,
+    last_name: clerkUser.lastName,
+    image_url: clerkUser.imageUrl,
+    unsafe_metadata: clerkUser.unsafeMetadata as Record<string, unknown>,
+  };
+
+  const email = getPrimaryEmail(data);
+  const name = getFullName(data);
+  const referralCode = await generateUniqueReferralCode(database);
+
+  const newUser = await insertUserIfPossible(database, {
+    clerk_id: clerkUserId,
+    email,
+    name,
+    avatar_url: data.image_url,
+    user_type: 'riser',
+    referral_code: referralCode,
+  });
+
+  if (newUser) {
+    provisioningLog.info({
+      event: 'user_provisioning.lazy_created',
+      correlationId,
+      clerkUserId,
+      internalUserId: newUser.id,
+    });
+    await insertDefaultUserSettings(newUser.id);
+
+    const registrationProfile = extractRegistrationProfile(data.unsafe_metadata);
+    if (Object.keys(registrationProfile).length > 0) {
+      await database
+        .insert(schema.profiles)
+        .values({ user_id: newUser.id, ...registrationProfile })
+        .onConflictDoNothing();
+    }
+
+    await tryAttributeReferral(extractReferralCode(data.unsafe_metadata), newUser.id, email, correlationId);
+    await insertAudit(database, {
+      actor_user_id: newUser.id,
+      action: 'USER_CREATED',
+      entity_type: 'user',
+      entity_id: newUser.id,
+      metadata: { clerk_id: clerkUserId, email, source: 'lazy_provision' },
+    });
+    return newUser;
+  }
+
+  // Lost the race to a concurrent webhook insert — read back the row it created.
+  const [created] = await database
+    .select()
+    .from(schema.users)
+    .where(eq(schema.users.clerk_id, clerkUserId))
+    .limit(1);
+  return created ?? null;
+}
