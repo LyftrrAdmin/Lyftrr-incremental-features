@@ -6,7 +6,17 @@ import { db } from '../../db';
 import * as schema from '../../db/schema';
 import { incomingRequestCorrelationId } from '../../lib/correlation-id';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
-import { generateUniqueReferralCode, attributeReferralSignup } from '../../services/referral.service';
+import { generateUniqueReferralCode } from '../../services/referral.service';
+import {
+  getPrimaryEmail,
+  getFullName,
+  extractRegistrationProfile,
+  extractReferralCode,
+  tryAttributeReferral,
+  insertUserIfPossible,
+  insertAudit,
+  type ClerkUserLike,
+} from '../../services/user-provisioning.service';
 
 export const clerkWebhookRouter = Router();
 
@@ -15,133 +25,11 @@ const webhookLog = pino({
   base: { component: 'clerk-webhook' },
 });
 
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
-
-interface ClerkEmailAddress {
-  id: string;
-  email_address: string;
-}
-
-interface ClerkUserPayload {
-  id: string;
-  email_addresses: ClerkEmailAddress[];
-  primary_email_address_id: string;
-  first_name: string | null;
-  last_name: string | null;
-  image_url: string | null;
-  // Client-writable sign-up metadata — registration profile fields from /auth/register
-  unsafe_metadata?: Record<string, unknown>;
-}
+type ClerkUserPayload = ClerkUserLike;
 
 interface ClerkSessionPayload {
   user_id: string;
   user?: ClerkUserPayload;
-}
-
-function getPrimaryEmail(data: ClerkUserPayload): string {
-  const emailAddresses = data.email_addresses ?? [];
-  const primary = emailAddresses.find(
-    (e) => e.id === data.primary_email_address_id,
-  );
-  return primary?.email_address ?? emailAddresses[0]?.email_address ?? '';
-}
-
-function getFullName(data: ClerkUserPayload): string {
-  return (
-    [data.first_name, data.last_name].filter(Boolean).join(' ') || 'New User'
-  );
-}
-
-/**
- * Registration profile fields the register screen stashes in Clerk unsafeMetadata.
- * unsafe_metadata is client-writable, so every field is re-validated here before
- * it touches the DB; anything malformed is dropped, never rejected (the sign-up
- * itself already succeeded — profile data is best-effort).
- */
-function extractRegistrationProfile(
-  meta: Record<string, unknown> | undefined,
-): Partial<typeof schema.profiles.$inferInsert> {
-  if (!meta) return {};
-  const profile: Partial<typeof schema.profiles.$inferInsert> = {};
-
-  if (typeof meta['phone'] === 'string' && /^\+?[0-9][0-9 -]{5,17}$/.test(meta['phone'].trim())) {
-    profile.phone = meta['phone'].trim();
-  }
-  if (
-    typeof meta['date_of_birth'] === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(meta['date_of_birth']) &&
-    !Number.isNaN(Date.parse(meta['date_of_birth']))
-  ) {
-    profile.date_of_birth = meta['date_of_birth'];
-  }
-  if (typeof meta['gender'] === 'string' && meta['gender'].length > 0 && meta['gender'].length <= 40) {
-    profile.gender = meta['gender'];
-  }
-  if (
-    Array.isArray(meta['languages']) &&
-    meta['languages'].every((l): l is string => typeof l === 'string' && l.length > 0 && l.length <= 40)
-  ) {
-    profile.languages = meta['languages'].slice(0, 20);
-  }
-  return profile;
-}
-
-/** The referral code the signup screen forwards via unsafeMetadata.ref (see RegisterPanel.tsx). */
-function extractReferralCode(meta: Record<string, unknown> | undefined): string | null {
-  if (!meta) return null;
-  const ref = meta['ref'];
-  return typeof ref === 'string' && /^[A-Z0-9]{6,12}$/.test(ref) ? ref : null;
-}
-
-/** Attributes a signup to a referrer if it carried a valid referral code. Never
- * throws — attribution failing must never affect the (already-succeeded) signup. */
-async function tryAttributeReferral(
-  code: string | null,
-  newUserId: string,
-  newUserEmail: string,
-  correlationId: string | undefined,
-): Promise<void> {
-  if (!code) return;
-  try {
-    const result = await attributeReferralSignup({ code, referredUserId: newUserId, referredUserEmail: newUserEmail });
-    webhookLog.info({ event: 'webhook.clerk.referral_attribution', correlationId, internalUserId: newUserId, result });
-  } catch (err) {
-    webhookLog.error({
-      event: 'webhook.clerk.referral_attribution_failed',
-      correlationId,
-      internalUserId: newUserId,
-      err: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
-async function insertUserIfPossible(
-  database: typeof db,
-  values: typeof schema.users.$inferInsert,
-): Promise<typeof schema.users.$inferSelect | null> {
-  const insertResult = database.insert(schema.users).values(values);
-  if (
-    insertResult &&
-    typeof (insertResult as { onConflictDoNothing?: unknown })
-      .onConflictDoNothing === 'function'
-  ) {
-    const [newUser] = await insertResult.onConflictDoNothing().returning();
-    return newUser ?? null;
-  }
-  await insertResult;
-  return null;
-}
-
-async function insertAudit(
-  database: typeof db,
-  values: Omit<typeof schema.auditLogs.$inferInsert, 'entity_id'> & {
-    entity_id?: string | null;
-  },
-): Promise<void> {
-  await database.insert(schema.auditLogs).values({
-    ...values,
-    entity_id: values.entity_id ?? ZERO_UUID,
-  });
 }
 
 clerkWebhookRouter.post('/', async (req, res) => {
