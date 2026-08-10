@@ -23,6 +23,10 @@ const LIMITS = {
   'support-tickets': { points: 5,  duration: 60 },
   /** Referral link clicks — public, no auth, generous (legitimate viral sharing bursts). */
   'referral-click':  { points: 30, duration: 60 },
+  /** Gamification reads (XP/badges) — authenticated, generous (polled on dashboard load). */
+  gamification:      { points: 60, duration: 60 },
+  /** IFSC bank-name autofill while typing the Add Payout Method form. */
+  'ifsc-lookup':     { points: 30, duration: 60 },
 } as const;
 
 export type RateLimitCategory = keyof typeof LIMITS;

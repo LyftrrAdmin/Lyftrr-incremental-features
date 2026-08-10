@@ -15,10 +15,10 @@ import { NOTIFICATION_CATEGORIES } from '../contracts/user-settings';
 export const ANONYMOUS_DISPLAY_NAME = 'Lyftrr Member';
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
-  sessionReminders:  { push: true, inApp: true },
-  trajectoryUpdates: { push: true, inApp: true },
-  communityActivity: { push: false, inApp: true },
-  systemAlerts:      { push: true, inApp: true },
+  sessionReminders:  { push: true, inApp: true, email: true },
+  trajectoryUpdates: { push: true, inApp: true, email: false },
+  communityActivity: { push: false, inApp: true, email: false },
+  systemAlerts:      { push: true, inApp: true, email: true },
 };
 
 export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
@@ -37,6 +37,7 @@ function mergeChannelPrefs(
   return {
     push:  patch.push  ?? current.push,
     inApp: patch.inApp ?? current.inApp,
+    email: patch.email ?? current.email,
   };
 }
 
@@ -66,9 +67,23 @@ function mergePrivacySettings(
   };
 }
 
+// Backfills the `email` channel (added after notification_prefs JSONB was first
+// written) for any row saved before it existed — without this, an old stored
+// row missing the key would fail userSettingsResponseSchema validation on read.
+export function withEmailChannelBackfilled(stored: NotificationPrefs | null): NotificationPrefs {
+  if (!stored) return DEFAULT_NOTIFICATION_PREFS;
+  const result = { ...stored };
+  for (const category of NOTIFICATION_CATEGORIES) {
+    if (typeof result[category]?.email !== 'boolean') {
+      result[category] = { ...result[category], email: DEFAULT_NOTIFICATION_PREFS[category].email };
+    }
+  }
+  return result;
+}
+
 function mapRowToResponse(row: UserSettingsRow | null): UserSettingsResponse {
   return {
-    notificationPrefs: row?.notification_prefs ?? DEFAULT_NOTIFICATION_PREFS,
+    notificationPrefs: withEmailChannelBackfilled(row?.notification_prefs ?? null),
     privacySettings: {
       profileVisibility:
         row?.profile_visibility ?? DEFAULT_PRIVACY_SETTINGS.profileVisibility,

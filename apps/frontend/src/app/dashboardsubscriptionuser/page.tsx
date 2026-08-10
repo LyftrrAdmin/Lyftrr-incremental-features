@@ -137,7 +137,7 @@ function UpgradeNote({ message }: { message: string }) {
   return (
     <div className="space-y-2">
       <p className="font-urbanist text-sm text-dash-text-quiet">{message}</p>
-      <Link href="/settings" className="brand-gradient-text inline-block font-outfit text-sm font-medium hover:opacity-80">
+      <Link href="/settings-subscription" className="brand-gradient-text inline-block font-outfit text-sm font-medium hover:opacity-80">
         Upgrade plan →
       </Link>
     </div>
@@ -237,7 +237,7 @@ function CommunityUnlockCard() {
         <span className="brand-gradient-text font-outfit text-[16px] font-semibold">2800+ active members</span>
       </div>
       <Link
-        href="/settings"
+        href="/settings-subscription"
         className="mt-7 w-full rounded-[10px] bg-auth-btn py-3.5 font-outfit text-[16px] font-medium text-white transition-opacity hover:opacity-95"
       >
         Upgrade to Unlock

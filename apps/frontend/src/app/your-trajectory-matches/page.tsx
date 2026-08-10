@@ -1,11 +1,20 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
+import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import {
   useTrajectoryPathGeneration,
+  fetchTrajectorySummary,
   type TrajectoryPathOption,
+  type TrajectorySummary,
+  type RealityCheckChoice,
 } from '@/lib/trajectory-paths';
+import { authedFetch } from '@/lib/authed-fetch';
+import { config } from '@/config';
 
 type SourceBadge = 'curated' | 'ai';
 
@@ -60,6 +69,19 @@ function StatCell({ label, value }: { label: string; value: string }) {
 function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: number }) {
   const source = sourceFor(path);
   const optionLabel = OPTION_LETTERS[index] ?? `Option ${index + 1}`;
+  const [summary, setSummary] = useState<TrajectorySummary | null>(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchTrajectorySummary(path.id, ctrl.signal)
+      .then((result) => {
+        if (!ctrl.signal.aborted) setSummary(result.summary);
+      })
+      .catch(() => {
+        /* honest fallback below already handles a null summary */
+      });
+    return () => ctrl.abort();
+  }, [path.id]);
 
   return (
     <article
@@ -107,22 +129,24 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       )}
 
       <div className="mt-auto flex flex-col gap-[31px]">
-        <div
-          className="mock-ribbon flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
-          style={{
-            backgroundImage:
-              'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
-            backgroundOrigin: 'border-box',
-            backgroundClip: 'padding-box, border-box',
-          }}
-        >
-          <p className="flex h-[33px] items-center text-center font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text whitespace-nowrap">
-            AI Impact: Low
-          </p>
-          <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
-            This is role resilient. AI tools to adopt are listed inside.
-          </p>
-        </div>
+        {summary && (
+          <div
+            className="flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+            style={{
+              backgroundImage:
+                'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+              backgroundOrigin: 'border-box',
+              backgroundClip: 'padding-box, border-box',
+            }}
+          >
+            <p className="flex h-[33px] items-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
+              AI Impact: {summary.thingsToKnow.aiImpact.level}
+            </p>
+            <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+              {summary.thingsToKnow.aiImpact.summary}
+            </p>
+          </div>
+        )}
 
         <Link
           href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
@@ -137,8 +161,79 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
   );
 }
 
+function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
+  const router = useRouter();
+  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error } =
+    useTrajectoryPathGeneration();
+  const [dismissedGenerationId, setDismissedGenerationId] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
+
+  const generationId = paths[0]?.generationId ?? null;
+  const showRealityCheck =
+    !!realityCheck?.requiresRealityCheck &&
+    !realityCheckAcknowledgedAt &&
+    dismissedGenerationId !== generationId;
+
+  async function handleResolveRealityCheck(choice: RealityCheckChoice) {
+    if (!generationId || resolving) return;
+    setResolving(true);
+    try {
+      const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/reality-check/resolve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generationId, choice }),
+      });
+      const data = (await res.json().catch(() => null)) as { regenerating?: boolean } | null;
+      setDismissedGenerationId(generationId);
+      if (data?.regenerating) {
+        onRegenerate();
+      }
+    } catch {
+      // Best-effort — leave the modal open so the user can retry.
+    } finally {
+      setResolving(false);
+    }
+  }
+
+  function handleCancelRealityCheck() {
+    // Client-only dismissal — no persistence, so it reappears on next load/SSE event.
+    setDismissedGenerationId(generationId);
+  }
+
+  return (
+    <main className="pb-16 pt-10">
+      {status === 'loading' && <TrajectoryGenerationModal />}
+
+      {status === 'error' && (
+        <p className="py-16 text-center text-sm text-dash-text-faint">
+          {error ?? 'Could not load your trajectory matches.'}
+        </p>
+      )}
+
+      {status === 'ready' && (
+        <>
+          {showRealityCheck && realityCheck && (
+            <RealityCheckModal
+              realityCheck={realityCheck}
+              resolving={resolving}
+              onResolve={handleResolveRealityCheck}
+              onCancel={handleCancelRealityCheck}
+              onEditAspirations={() => router.push('/settings-profile/edit')}
+            />
+          )}
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {paths.map((path, index) => (
+              <TrajectoryCard key={path.id} path={path} index={index} />
+            ))}
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+
 export default function YourTrajectoryMatchesPage() {
-  const { status, paths, error } = useTrajectoryPathGeneration();
+  const [generationKey, setGenerationKey] = useState(0);
 
   return (
     <div className="relative min-h-[993px] bg-dash-header-bg">
@@ -160,27 +255,13 @@ export default function YourTrajectoryMatchesPage() {
           </p>
         </header>
 
-        <main className="pb-16 pt-10">
-          {status === 'loading' && (
-            <p className="py-16 text-center text-sm text-dash-text-faint">
-              Finding your best-fit trajectories…
-            </p>
-          )}
-
-          {status === 'error' && (
-            <p className="py-16 text-center text-sm text-dash-text-faint">
-              {error ?? 'Could not load your trajectory matches.'}
-            </p>
-          )}
-
-          {status === 'ready' && (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {paths.map((path, index) => (
-                <TrajectoryCard key={path.id} path={path} index={index} />
-              ))}
-            </div>
-          )}
-        </main>
+        {/* Keying on generationKey forces a full remount of the hook-driven
+            subtree — a fresh useTrajectoryPathGeneration() run — when
+            "Nearer Goal, Faster" triggers a real regeneration server-side. */}
+        <TrajectoryMatchesContent
+          key={generationKey}
+          onRegenerate={() => setGenerationKey((k) => k + 1)}
+        />
       </div>
     </div>
   );

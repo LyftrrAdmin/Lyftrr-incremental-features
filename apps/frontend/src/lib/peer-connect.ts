@@ -1,0 +1,156 @@
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+import type { ExperienceBand } from '@/lib/connect';
+
+export interface PeerCard {
+  peer_id:          string;
+  name:             string;
+  avatar_url:       string | null;
+  current_role:     string | null;
+  current_company:  string | null;
+  industry:         string | null;
+  years_experience: ExperienceBand | null;
+  match_score:      number | null;
+}
+
+export interface PeersResponse {
+  peers:      PeerCard[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
+export interface ConnectRequestView {
+  id:           string;
+  status:       'pending' | 'accepted' | 'declined';
+  created_at:   string;
+  responded_at: string | null;
+  other_user: {
+    id:         string;
+    name:       string;
+    avatar_url: string | null;
+  };
+}
+
+export interface SendConnectRequestResult {
+  request:      ConnectRequestView;
+  autoAccepted: boolean;
+}
+
+export interface PeerMessage {
+  id:            string;
+  connection_id: string;
+  sender_id:     string;
+  content:       string;
+  sent_at:       string;
+}
+
+export interface PeerMessagesResponse {
+  messages:   PeerMessage[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
+const BASE = `${config.NEXT_PUBLIC_API_URL}/api/peer-connect`;
+
+export async function fetchCompatiblePeers(
+  query: { page?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<PeersResponse> {
+  const params = new URLSearchParams();
+  params.set('page', String(query.page ?? 1));
+  params.set('limit', String(query.limit ?? 20));
+  const res = await authedFetch(`${BASE}/peers?${params.toString()}`, { signal });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('riser_only');
+  if (!res.ok) throw new Error(`peers_${res.status}`);
+  return res.json() as Promise<PeersResponse>;
+}
+
+export async function sendConnectRequest(
+  recipientId: string,
+  signal?: AbortSignal,
+): Promise<SendConnectRequestResult> {
+  const res = await authedFetch(`${BASE}/requests`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipient_id: recipientId }),
+    signal,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(j.error ?? `connect_request_${res.status}`);
+  }
+  return res.json() as Promise<SendConnectRequestResult>;
+}
+
+export async function fetchConnectRequests(
+  direction: 'incoming' | 'outgoing',
+  signal?: AbortSignal,
+): Promise<{ requests: ConnectRequestView[] }> {
+  const res = await authedFetch(`${BASE}/requests?direction=${direction}`, { signal });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) throw new Error(`connect_requests_${res.status}`);
+  return res.json() as Promise<{ requests: ConnectRequestView[] }>;
+}
+
+export async function respondToConnectRequest(
+  id: string,
+  decision: 'accept' | 'decline',
+  signal?: AbortSignal,
+): Promise<ConnectRequestView> {
+  const res = await authedFetch(`${BASE}/requests/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ decision }),
+    signal,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) throw new Error(`connect_request_respond_${res.status}`);
+  return res.json() as Promise<ConnectRequestView>;
+}
+
+export async function fetchConnections(signal?: AbortSignal): Promise<{ connections: ConnectRequestView[] }> {
+  const res = await authedFetch(`${BASE}/connections`, { signal });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) throw new Error(`connections_${res.status}`);
+  return res.json() as Promise<{ connections: ConnectRequestView[] }>;
+}
+
+export async function fetchPeerMessages(
+  connectionId: string,
+  query: { page?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<PeerMessagesResponse> {
+  const params = new URLSearchParams();
+  params.set('page', String(query.page ?? 1));
+  params.set('limit', String(query.limit ?? 50));
+  const res = await authedFetch(`${BASE}/connections/${connectionId}/messages?${params.toString()}`, { signal });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('not_a_participant');
+  if (res.status === 404) throw new Error('connection_not_found');
+  if (!res.ok) throw new Error(`peer_messages_${res.status}`);
+  return res.json() as Promise<PeerMessagesResponse>;
+}
+
+export async function sendPeerMessage(
+  connectionId: string,
+  content: string,
+  signal?: AbortSignal,
+): Promise<PeerMessage> {
+  const res = await authedFetch(`${BASE}/connections/${connectionId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+    signal,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('not_a_participant');
+  if (res.status === 409) throw new Error('connection_not_accepted');
+  if (!res.ok) throw new Error(`peer_message_send_${res.status}`);
+  return res.json() as Promise<PeerMessage>;
+}

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { sendValidationError } from '../lib/api-errors';
 import {
   authenticateTrajectoryRequest,
   requireLifterOrBoth,
@@ -15,9 +17,14 @@ import {
 import {
   getFullTrajectory,
   getLegacyTrajectory,
+  updateLegacyImpactGoal,
+  LegacyTrajectoryNotFoundError,
   getPathsResponse,
   getRefinementStatusDto,
   dismissTrajectoryUpdate,
+  resolveRealityCheck,
+  RealityCheckNotFoundError,
+  RealityCheckNoSuggestionError,
   patchMilestone,
   patchSkill,
   postGenerate,
@@ -35,6 +42,7 @@ import {
   patchMilestoneRequestSchema,
   refineTrajectoryRequestSchema,
   skillStatusSchema,
+  resolveRealityCheckRequestSchema,
 } from '../contracts/trajectory';
 import {
   CooldownActiveError,
@@ -43,6 +51,7 @@ import {
   TrajectoryNotReadyForRefineError,
 } from '../services/trajectory-refinement';
 import { patchActivityStatus } from '../services/trajectory-activity-rollup';
+import { getTrajectorySummaryForPath, PathNotFoundError } from '../services/trajectory-summary.service';
 import { formatGenerationId } from '../lib/trajectory-ids';
 import { getDb } from '../db';
 import { careerTrajectories } from '../db/schema';
@@ -241,6 +250,29 @@ trajectoryRouter.post('/paths/:pathId/select', async (req, res) => {
   }
 });
 
+// ── GET /paths/:pathId/summary ────────────────────────────────────────────
+// Deterministic (no-LLM), AI-service-backed detail panel for one path —
+// career outlook, commitment, skills to build, things to know, decision
+// points. `summary: null` (with a `reason`) for a generated/stub path with no
+// catalog document, or if the AI service is unreachable — never fabricated.
+trajectoryRouter.get('/paths/:pathId/summary', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  try {
+    const result = await getTrajectorySummaryForPath(ctx.userId, req.params['pathId'] ?? '');
+    res.json(result);
+  } catch (e) {
+    if (e instanceof PathNotFoundError) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    throw e;
+  }
+});
+
 trajectoryRouter.get('/', async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx || !requireRiserOrBoth(ctx)) {
@@ -276,6 +308,45 @@ trajectoryRouter.patch('/dismiss-update', async (req, res) => {
   }
   await dismissTrajectoryUpdate(ctx);
   res.status(204).send();
+});
+
+trajectoryRouter.patch('/reality-check/resolve', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = resolveRealityCheckRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+  try {
+    const result = await resolveRealityCheck(
+      ctx.userId,
+      parsed.data.generationId,
+      parsed.data.choice,
+    );
+    if (result.regenerating) {
+      res.status(200).json({ generationId: result.generationId, regenerating: true });
+      return;
+    }
+    res.status(204).send();
+  } catch (e) {
+    if (e instanceof RealityCheckNotFoundError) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if (e instanceof RealityCheckNoSuggestionError) {
+      res.status(422).json({ error: 'no_suggestion_available' });
+      return;
+    }
+    if (e instanceof GenerationInProgressError) {
+      res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    throw e;
+  }
 });
 
 trajectoryRouter.post('/refine', async (req, res) => {
@@ -448,6 +519,40 @@ trajectoryRouter.get('/legacy', async (req, res) => {
     if (ctx) res.status(403).json({ error: 'lifter_only' });
     return;
   }
+  const body = await getLegacyTrajectory(ctx);
+  res.json(body);
+});
+
+const patchLegacyTrajectoryRequestSchema = z.object({
+  impact_goal: z.string().trim().min(1).max(500),
+}).strict();
+
+// PATCH /api/trajectory/legacy — Lifter-only. Updates only the Lifter-owned
+// impact_goal free-text field; stages/milestones remain AI/Workers-team-
+// generated and read-only (see legacy_trajectories' own schema comment).
+trajectoryRouter.patch('/legacy', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireLifterOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'lifter_only' });
+    return;
+  }
+
+  const parsed = patchLegacyTrajectoryRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    await updateLegacyImpactGoal(ctx, parsed.data.impact_goal);
+  } catch (err) {
+    if (err instanceof LegacyTrajectoryNotFoundError) {
+      res.status(404).json({ error: 'legacy_trajectory_not_found' });
+      return;
+    }
+    throw err;
+  }
+
   const body = await getLegacyTrajectory(ctx);
   res.json(body);
 });

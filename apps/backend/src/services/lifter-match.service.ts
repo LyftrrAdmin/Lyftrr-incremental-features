@@ -254,6 +254,106 @@ export async function matchScoreForLifter(
   lifterId: string,
   neededSkillKeys: string[],
 ): Promise<number | null> {
+  const hit = await scoredMatchForLifter(riserId, lifterId, neededSkillKeys);
+  return hit?.score ?? null;
+}
+
+export type LifterMatchDetail = {
+  score: number;
+  coveredSkills: string[];
+  neededCount: number;
+  journeyFit: number;
+  lifterCurrentTitle: string | null;
+};
+
+/**
+ * Skill/journey match detail for exactly one known (riser, lifter) pair — e.g. a Riser
+ * viewing a specific Lifter's profile page. Same "targeted lookup, not discovery" shape
+ * as matchScoresForLifters (never routes through recommendLiftersForSkills' top-N cut,
+ * so it can't drop a real match just because this Lifter isn't in some arbitrary
+ * top-20 — DRIFT-022), but additionally surfaces the actual matched skill keys and the
+ * Lifter's resolved current-level title, which the bare-number/cache-oriented siblings
+ * don't expose — needed to explain *why* the pair matched, not just show a percentage.
+ * Returns null when the Riser has no stored skills, or this Lifter covers none of them
+ * (no meaningful signal to show).
+ */
+export async function matchDetailForLifter(
+  riserId: string,
+  lifterId: string,
+): Promise<LifterMatchDetail | null> {
+  const db = getDb();
+  const [riserProfile] = await db
+    .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
+    .from(profiles)
+    .where(eq(profiles.user_id, riserId))
+    .limit(1);
+  if (!riserProfile) return null;
+
+  // Same slice-then-dedupe convention as matchScoresForLifters — the riser's
+  // stated skills stand in for "what they need" outside a specific search query.
+  const needed = [
+    ...new Set(
+      ((riserProfile.skills as string[] | null) ?? []).slice(0, 5).filter(Boolean),
+    ),
+  ];
+  if (needed.length === 0) return null;
+
+  const lifterRows = await db
+    .select({
+      skillKey: lifterSkills.skill_key,
+      meta: profiles.role_resolution_meta,
+      ratingAvg: profiles.rating_avg,
+      reliabilityScore: profiles.lifter_reliability_score,
+    })
+    .from(lifterSkills)
+    .innerJoin(profiles, eq(profiles.user_id, lifterSkills.lifter_id))
+    .where(
+      and(inArray(lifterSkills.skill_key, needed), eq(lifterSkills.lifter_id, lifterId)),
+    );
+  if (lifterRows.length === 0) return null;
+
+  const coveredSkills = [...new Set(lifterRows.map((r) => r.skillKey))];
+  const { meta: lifterMetaRaw, ratingAvg, reliabilityScore } = lifterRows[0]!;
+  const lifterMeta = lifterMetaRaw as RoleResolutionMeta | null;
+
+  const riserMeta = riserProfile.meta as RoleResolutionMeta | null;
+  const ctx: LifterMatchContext = {
+    riserCurrent: getResolvedLevelFromMeta(riserMeta, 'current'),
+    riserTarget: getResolvedLevelFromMeta(riserMeta, 'target'),
+    neededSkillKeys: needed,
+  };
+  const lifterCurrentLeg = getResolvedLevelFromMeta(lifterMeta, 'current');
+  const journeyFit = computeJourneyFit(lifterCurrentLeg, ctx);
+  // Same weighting inputs as matchScoresForLifters, so this Lifter's % matches
+  // whatever the Connect list already shows for the same (riser, lifter) pair.
+  const score = scoreLifterWithinTier(
+    coveredSkills.length,
+    needed.length,
+    journeyFit,
+    ratingAvgToScore100(ratingAvg),
+    reliabilityScore,
+  );
+
+  return {
+    score,
+    coveredSkills,
+    neededCount: needed.length,
+    journeyFit,
+    lifterCurrentTitle: lifterCurrentLeg?.canonicalTitle ?? null,
+  };
+}
+
+/**
+ * Same lookup as matchScoreForLifter but returns the full ScoredLifter (score +
+ * explanation + signal breakdown), not just the bare number — used where the
+ * caller needs to show *why* a match scored the way it did (e.g. a Lifter's
+ * pending session requests), not just the number.
+ */
+export async function scoredMatchForLifter(
+  riserId: string,
+  lifterId: string,
+  neededSkillKeys: string[],
+): Promise<ScoredLifter | null> {
   const db = getDb();
   const [riserProfile] = await db
     .select({ meta: profiles.role_resolution_meta, skills: profiles.skills })
@@ -277,8 +377,7 @@ export async function matchScoreForLifter(
     riserId,
     MATCH_TOP_N,
   );
-  const hit = ranked.find((r) => r.lifterId === lifterId);
-  return hit?.score ?? null;
+  return ranked.find((r) => r.lifterId === lifterId) ?? null;
 }
 
 /**

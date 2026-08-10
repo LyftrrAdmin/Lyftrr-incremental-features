@@ -10,6 +10,7 @@ import {
   trajectoryMilestones,
   trajectoryMilestoneSkillRatings,
   trajectoryPathOptions,
+  trajectoryRealityChecks,
   trajectoryRefinementLog,
   trajectorySkills,
   trajectoryStages,
@@ -23,6 +24,7 @@ import {
   formatTrajectoryId,
   newGenerationUuid,
   bullMqJobIdFromPublicJobId,
+  parseGenerationId,
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
 import { recalculateAndCacheRoi } from './roi-cache';
@@ -48,6 +50,7 @@ import {
   computeRoleResolutionInputHash,
 } from './role-resolution.service';
 import { loadUserSkillProficiency } from './user-skills.service';
+import { patchUserProfile } from './user-profile.service';
 import { completeMilestoneActivitiesAndRollup } from './trajectory-activity-rollup';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
 import {
@@ -55,6 +58,7 @@ import {
   skillStatusSchema,
   trajectoryPathOptionSchema,
   type RefinementStatus,
+  type RealityCheck,
 } from '../contracts/trajectory';
 import type { z } from 'zod';
 
@@ -159,11 +163,20 @@ export async function postGenerate(userId: string, correlationId?: string) {
         )
         .orderBy(desc(trajectoryGenerationJobs.created_at))
         .limit(1);
+      // Include realityCheck here too — otherwise a client that resolves from
+      // this SSE event (rather than the GET /paths poll backstop) never sees
+      // it, since showPaths() only acts on whichever source resolves first.
+      const [realityCheckRow] = await db
+        .select()
+        .from(trajectoryRealityChecks)
+        .where(eq(trajectoryRealityChecks.generation_id, existing.generation_id))
+        .limit(1);
       await publishTrajectoryGen(userId, {
         type: 'paths_ready',
         jobId: originalJob?.public_job_id ?? formatJobId(),
         generationId: formatGenerationId(existing.generation_id),
         paths: readyPaths.map((r) => mapTrajectoryPathOptionRow(r)),
+        realityCheck: realityCheckRow?.payload ?? null,
       });
       return {
         alreadyReady: true as const,
@@ -175,6 +188,20 @@ export async function postGenerate(userId: string, correlationId?: string) {
     // fall through and regenerate for real.
   }
 
+  const result = await enqueueGenerationJob(userId, existing, correlationId);
+  return { alreadyReady: false as const, ...result };
+}
+
+/** Shared by `postGenerate` (idempotent-safe: skips if already ready) and
+ * `regeneratePathsForRealityCheckResolution` (always forces a fresh run) —
+ * the actual "mint a generation, reset path options, enqueue the job" work,
+ * factored out so neither caller reimplements job enqueueing. */
+async function enqueueGenerationJob(
+  userId: string,
+  existing: typeof careerTrajectories.$inferSelect | undefined,
+  correlationId?: string,
+) {
+  const db = getDb();
   const profile = await loadProfileSnapshot(userId);
   let trajId: string;
   const genUuid = newGenerationUuid();
@@ -234,11 +261,57 @@ export async function postGenerate(userId: string, correlationId?: string) {
   );
 
   return {
-    alreadyReady: false as const,
     publicJobId,
     genUuid,
     estimatedSeconds: 35,
     trajectoryId: trajId,
+  };
+}
+
+/** Forces a fresh path regeneration even when the current generation is
+ * already `ready` — unlike `postGenerate`, which treats "ready with paths
+ * still present" as a no-op short-circuit. Used when resolving a Reality
+ * Check with the "Nearer Goal, Faster" choice, right after the profile's
+ * target_role/target_timeline have been updated to the suggested nearer
+ * step, so the regeneration actually reflects the new goal.
+ *
+ * Deliberately does NOT gate on `careerTrajectories.status === 'generating'`
+ * the way `postGenerate` does: a `generate_paths` job never transitions that
+ * column to 'ready' (only `generate_milestones`/`refine` do — 'ready' there
+ * means "full roadmap ready", not "path options ready"), so a user sitting on
+ * the path-options screen with a delivered Reality Check — the only way this
+ * function is reached — always has status stuck at 'generating' by design.
+ * The real "is a job actually in flight" signal is a `trajectoryGenerationJobs`
+ * row that hasn't reached a terminal status yet. */
+export async function regeneratePathsForRealityCheckResolution(
+  userId: string,
+): Promise<{ generationId: string; publicJobId: string; estimatedSeconds: number }> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, userId))
+    .limit(1);
+
+  const [activeJob] = await db
+    .select({ id: trajectoryGenerationJobs.id })
+    .from(trajectoryGenerationJobs)
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.user_id, userId),
+        sql`${trajectoryGenerationJobs.status} IN ('queued', 'processing')`,
+      ),
+    )
+    .limit(1);
+  if (activeJob) {
+    throw new GenerationInProgressError();
+  }
+
+  const result = await enqueueGenerationJob(userId, existing);
+  return {
+    generationId: formatGenerationId(result.genUuid),
+    publicJobId: result.publicJobId,
+    estimatedSeconds: result.estimatedSeconds,
   };
 }
 
@@ -278,11 +351,120 @@ export async function getPathsResponse(userId: string) {
   }
   const genId = paths[0]!.generation_id;
   const pathDtos: PathOpt[] = paths.map((r) => mapTrajectoryPathOptionRow(r));
+  const [realityCheckRow] = await db
+    .select()
+    .from(trajectoryRealityChecks)
+    .where(eq(trajectoryRealityChecks.generation_id, genId))
+    .limit(1);
   return {
     generationId: formatGenerationId(genId),
     status: 'ready' as const,
     paths: pathDtos,
+    realityCheck: realityCheckRow?.payload ?? null,
+    realityCheckAcknowledgedAt:
+      realityCheckRow?.acknowledged_at?.toISOString() ?? null,
   };
+}
+
+/** Upserts the whole-generation reality check — persisted whenever the AI
+ * returns one, regardless of `requiresRealityCheck`; display gates on that
+ * flag, storage doesn't. */
+export async function upsertRealityCheck(
+  userId: string,
+  generationId: string,
+  payload: RealityCheck,
+): Promise<void> {
+  const db = getDb();
+  await db
+    .insert(trajectoryRealityChecks)
+    .values({ user_id: userId, generation_id: generationId, payload })
+    .onConflictDoUpdate({
+      target: trajectoryRealityChecks.generation_id,
+      set: { payload },
+    });
+}
+
+export class RealityCheckNotFoundError extends Error {
+  constructor() {
+    super('reality_check_not_found');
+    this.name = 'RealityCheckNotFoundError';
+  }
+}
+
+/** "Nearer Goal, Faster" was chosen but the AI response had no suggested
+ * near-term target to adopt — shouldn't happen if the frontend only shows
+ * that option when a suggestion exists, but the backend can't assume that. */
+export class RealityCheckNoSuggestionError extends Error {
+  constructor() {
+    super('reality_check_no_suggestion');
+    this.name = 'RealityCheckNoSuggestionError';
+  }
+}
+
+export type RealityCheckChoice =
+  | 'nearer_goal'
+  | 'recommended_path'
+  | 'keep_original';
+
+/** Resolves a generation's reality check with the user's chosen proceed
+ * option — scoped per generationId (not a single per-user flag) so a later
+ * regeneration gets its own fresh reality check rather than staying
+ * permanently dismissed. Mirrors dismissTrajectoryUpdate()'s shape below.
+ *
+ * - keep_original: no profile change, just records the choice.
+ * - recommended_path: softens target_timeline to the realistic value; same
+ *   target_role, so existing paths stay valid — no regeneration.
+ * - nearer_goal: adopts the nearest suggested target_role/target_timeline,
+ *   then forces a fresh path regeneration reflecting the new goal.
+ */
+export async function resolveRealityCheck(
+  userId: string,
+  generationExternalId: string,
+  choice: RealityCheckChoice,
+): Promise<
+  | { regenerating: false }
+  | { regenerating: true; generationId: string }
+> {
+  const generationId = parseGenerationId(generationExternalId);
+  if (!generationId) throw new RealityCheckNotFoundError();
+
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(trajectoryRealityChecks)
+    .where(
+      and(
+        eq(trajectoryRealityChecks.generation_id, generationId),
+        eq(trajectoryRealityChecks.user_id, userId),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new RealityCheckNotFoundError();
+
+  if (choice === 'recommended_path') {
+    await patchUserProfile(userId, {
+      targetTimeline: row.payload.typicalTimelineLabel,
+    });
+  } else if (choice === 'nearer_goal') {
+    const suggestion = row.payload.suggestedNearTermTargets[0];
+    if (!suggestion) throw new RealityCheckNoSuggestionError();
+    await patchUserProfile(userId, {
+      targetRole: suggestion.title,
+      targetTimeline: suggestion.timelineLabel,
+    });
+  }
+
+  await db
+    .update(trajectoryRealityChecks)
+    .set({ acknowledged_at: new Date(), resolution: choice })
+    .where(eq(trajectoryRealityChecks.id, row.id));
+
+  if (choice === 'nearer_goal') {
+    const regen = await regeneratePathsForRealityCheckResolution(userId);
+    return { regenerating: true, generationId: regen.generationId };
+  }
+
+  return { regenerating: false };
 }
 
 export function mapTrajectoryPathOptionRow(
@@ -1212,6 +1394,10 @@ export async function patchMilestone(
     status,
     stageCompletionPct: stagePct,
     trajectoryProgressPct: trajPct,
+    // Lets the caller decide which gamification event_type to fire (milestone
+    // vs. the stage this milestone belongs to) without a second round trip —
+    // true only when this specific update was the one that finished the stage.
+    stageCompleted: status === 'done' && stagePct === 100,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -1261,6 +1447,32 @@ export async function patchSkill(
     status: body.status,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export class LegacyTrajectoryNotFoundError extends Error {
+  constructor() { super('legacy_trajectory_not_found'); }
+}
+
+/**
+ * Updates only the Lifter-owned `impact_goal` free-text field. `stages`/
+ * milestones remain AI/Workers-team-generated and read-only from here — this
+ * table's own schema comment documents it as "written entirely by AI/Workers
+ * team"; impact_goal is the one Lifter-set exception (their personal impact
+ * goal, analogous to a Riser's career_ambition), not a change to that boundary.
+ */
+export async function updateLegacyImpactGoal(
+  ctx: TrajectoryAuthContext,
+  impactGoal: string,
+): Promise<void> {
+  const db = getDb();
+  const [updated] = await db
+    .update(legacyTrajectories)
+    .set({ impact_goal: impactGoal })
+    .where(eq(legacyTrajectories.lifter_id, ctx.userId))
+    .returning({ id: legacyTrajectories.id });
+  // No row yet — the AI worker hasn't generated one (created after the Lifter's
+  // first completed session). Nothing to attach a goal to until then.
+  if (!updated) throw new LegacyTrajectoryNotFoundError();
 }
 
 export async function getLegacyTrajectory(ctx: TrajectoryAuthContext) {

@@ -31,6 +31,14 @@ export const sessions = pgTable('sessions', {
   // UI shows a real empty state rather than fabricating content.
   agenda: jsonb('agenda').$type<SessionAgendaItem[] | null>(),
   scheduled_at:  timestamp('scheduled_at'),
+  // Set when the request enters PENDING; the Lifter must accept/decline/suggest
+  // an alternative before this instant or the session-response-expiry sweep
+  // auto-expires it. Null once the Lifter has responded (any outcome).
+  response_deadline: timestamp('response_deadline'),
+  // The Lifter's proposed new time while status = PENDING_RISER_CONFIRMATION.
+  // Distinct from scheduled_at (the original requested time) so the Riser's
+  // confirm/reject UI can show both. Null outside that state.
+  proposed_alternative_at: timestamp('proposed_alternative_at'),
   video_room_id: text('video_room_id'),
   started_at:    timestamp('started_at'),
   ended_at:      timestamp('ended_at'),
@@ -42,13 +50,16 @@ export const sessions = pgTable('sessions', {
 }, (table) => ({
   // A Lifter can't hold two live sessions at the same instant. Partial: only
   // active states reserve the slot, so cancelled/expired times free up for rebooking.
+  // PENDING_RISER_CONFIRMATION is included — the original scheduled_at slot stays
+  // held while a proposed reschedule awaits the Riser's decision, since the booking
+  // hasn't actually been given up yet.
   lifterSlotIdx: uniqueIndex('sessions_lifter_slot_active_idx')
     .on(table.lifter_id, table.scheduled_at)
-    .where(sql`${table.status} IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND ${table.scheduled_at} IS NOT NULL`),
+    .where(sql`${table.status} IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND ${table.scheduled_at} IS NOT NULL`),
   // A Riser can't hold two live requests for the same Lifter at the same instant
   // (guards accidental double-submit). PENDING is included, so a duplicate request
   // is blocked before acceptance; terminal states (cancelled/etc.) allow rebooking.
   riserSlotIdx: uniqueIndex('sessions_riser_slot_active_idx')
     .on(table.riser_id, table.lifter_id, table.scheduled_at)
-    .where(sql`${table.status} IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS') AND ${table.scheduled_at} IS NOT NULL`),
+    .where(sql`${table.status} IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND ${table.scheduled_at} IS NOT NULL`),
 }));

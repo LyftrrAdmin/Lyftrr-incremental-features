@@ -97,6 +97,19 @@ class Settings(BaseSettings):
     trajectory_bff_fallback_on_unknown_target: bool = True
     # BFF: call LLM to generate catalog row when retrieval is empty/weak.
     trajectory_bff_llm_fallback: bool = True
+    # Aspiration realism (Gap 4/13) — product-configurable thresholds for generate-paths.
+    aspiration_realism_trigger_score: float = Field(
+        default=40.0,
+        validation_alias="ASPIRATION_REALISM_TRIGGER_SCORE",
+    )
+    aspiration_realism_max_levels_per_year: float = Field(
+        default=1.0,
+        validation_alias="ASPIRATION_REALISM_MAX_LEVELS_PER_YEAR",
+    )
+    aspiration_realism_domain_switch_min_years: float = Field(
+        default=3.0,
+        validation_alias="ASPIRATION_REALISM_DOMAIN_SWITCH_MIN_YEARS",
+    )
     # SPLADE sparse retrieval (requires pgvector sparsevec + torch at runtime).
     splade_enabled: bool = False
     splade_model: str = "naver/splade-cocondenser-ensembledistil"

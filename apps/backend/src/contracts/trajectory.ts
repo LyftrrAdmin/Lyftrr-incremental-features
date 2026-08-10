@@ -57,10 +57,152 @@ export const trajectoryPathOptionSchema = z.object({
   isSelected: z.boolean(),
 });
 
+// Mirrors AI PR #120's `realityCheck` object on POST /internal/trajectory/generate-paths
+// (apps/AI/ — not yet merged; see _command-center's plan doc for context). A property of
+// the whole generation batch, not any single path — the AI service decides whether the
+// user's stated goal/timeline is realistic vs catalog data; we only render its verdict.
+export const realityCheckEdgeScenarioSchema = z.enum([
+  'unrealistic_timeline',
+  'unrealistic_domain_switch',
+  'reverse_transition',
+  'declining_ai_disrupted_field',
+  'conflicting_goals',
+  'non_standard_target_role',
+  'skills_without_credentials',
+]);
+
+export const realityCheckSuggestedTargetSchema = z.object({
+  title: z.string(),
+  timelineLabel: z.string(),
+  catalogTrajectoryId: z.string().nullable().optional(),
+  rationale: z.string(),
+});
+
+export const realityCheckSignalsSchema = z.object({
+  levelDistance: z.number().int(),
+  movement: z.string(),
+  statedTimelineMonths: z.number().int().nullable().optional(),
+  catalogTypicalMonthsMin: z.number().int().nullable().optional(),
+  catalogTypicalMonthsMax: z.number().int().nullable().optional(),
+  domainSwitch: z.boolean(),
+});
+
+export const realityCheckSchema = z.object({
+  aspirationRealismScore: z.number().int().min(0).max(100),
+  requiresRealityCheck: z.boolean(),
+  edgeScenario: realityCheckEdgeScenarioSchema.nullable().optional(),
+  headline: z.string(),
+  goalSummary: z.string(),
+  selectedTimelineLabel: z.string(),
+  typicalTimelineLabel: z.string(),
+  typicalTimelineCaption: z.string(),
+  achievedInTimelinePctLabel: z.string(),
+  achievedInTimelineCaption: z.string(),
+  realisticNearestStep: z.string(),
+  realisticNearestStepCaption: z.string(),
+  suggestedNearTermTargets: z.array(realityCheckSuggestedTargetSchema).max(3).default([]),
+  signals: realityCheckSignalsSchema,
+});
+export type RealityCheck = z.infer<typeof realityCheckSchema>;
+
+// ── Trajectory summary (AI PR — /internal/trajectory/summary) ────────────────
+// Validated the same way as realityCheck above: the AI service is a separate
+// team's code, so its response gets safeParse'd before we trust it — a
+// malformed/unexpected shape degrades to "summary unavailable", never to
+// fabricated content.
+
+export const trajectorySummaryHeaderSchema = z.object({
+  title: z.string(),
+  subtitle: z.string().default(''),
+  transitionType: z.string().default(''),
+  trackLabel: z.string().default(''),
+  stageCount: z.number().int().min(0).default(0),
+  typicalTimelineLabel: z.string(),
+  difficulty: z.string().default(''),
+  provenance: z.string().default('curated'),
+});
+
+export const trajectorySummaryCareerOutlookNodeSchema = z.object({
+  kind: z.enum(['current', 'stage']),
+  label: z.string(),
+  roleTitle: z.string(),
+  timelineLabel: z.string().nullable().optional(),
+  milestoneCount: z.number().int().nullable().optional(),
+  salaryLpaLabel: z.string().nullable().optional(),
+});
+
+export const trajectorySummaryCareerOutlookSchema = z.object({
+  caption: z.string(),
+  nodes: z.array(trajectorySummaryCareerOutlookNodeSchema).default([]),
+});
+
+export const trajectorySummaryCommitmentSchema = z.object({
+  learningInvestmentLabel: z.string(),
+  learningInvestmentCaption: z.string(),
+  learningInvestmentSource: z.string().default('heuristic'),
+  averageTimelineLabel: z.string(),
+  averageTimelineCaption: z.string(),
+  weeklyEffortLabel: z.string(),
+  weeklyEffortCaption: z.string(),
+  weeklyEffortSource: z.string().default('heuristic'),
+  successRateLabel: z.string(),
+  successRateCaption: z.string(),
+  footerNote: z.string(),
+});
+
+export const trajectorySummarySkillSchema = z.object({
+  name: z.string(),
+  category: z.string().default(''),
+});
+
+export const trajectorySummaryAiImpactSchema = z.object({
+  level: z.string(),
+  summary: z.string(),
+  detail: z.string().default(''),
+});
+
+export const trajectorySummaryThingsToKnowSchema = z.object({
+  bullets: z.array(z.string()).default([]),
+  aiImpact: trajectorySummaryAiImpactSchema,
+});
+
+export const trajectorySummaryDecisionPointSchema = z.object({
+  afterStage: z.number().int().min(1),
+  badge: z.string().default('Coming Later'),
+  summary: z.string().default(''),
+});
+
+export const trajectorySummarySchema = z.object({
+  catalogTrajectoryId: z.string(),
+  header: trajectorySummaryHeaderSchema,
+  careerOutlook: trajectorySummaryCareerOutlookSchema,
+  commitment: trajectorySummaryCommitmentSchema,
+  skillsYouWillBuild: z.array(trajectorySummarySkillSchema).default([]),
+  thingsToKnow: trajectorySummaryThingsToKnowSchema,
+  decisionPoints: z.array(trajectorySummaryDecisionPointSchema).default([]),
+});
+export type TrajectorySummary = z.infer<typeof trajectorySummarySchema>;
+
+export const realityCheckChoiceSchema = z.enum([
+  'nearer_goal',
+  'recommended_path',
+  'keep_original',
+]);
+
+export const resolveRealityCheckRequestSchema = z
+  .object({
+    generationId: z.string().min(1),
+    choice: realityCheckChoiceSchema,
+  })
+  .strict();
+
 export const trajectoryPathsResponseSchema = z.object({
   generationId: z.string().nullable(),
   status: z.enum(['generating', 'ready', 'failed']),
   paths: z.array(trajectoryPathOptionSchema),
+  realityCheck: realityCheckSchema.nullable().optional(),
+  /** Our own tracking (not part of the AI payload) — null/absent means not yet acknowledged. */
+  realityCheckAcknowledgedAt: z.string().nullable().optional(),
 });
 
 export const generateTrajectoryResponseSchema = z.object({
@@ -142,6 +284,7 @@ const sseGenPathsReady = z.object({
   jobId: z.string(),
   generationId: z.string(),
   paths: z.array(trajectoryPathOptionSchema),
+  realityCheck: realityCheckSchema.nullable().optional(),
 });
 
 const sseGenComplete = z.object({

@@ -49,6 +49,8 @@ export interface TrajectoryPathsSnapshot {
   generationId: string;
   status: 'ready' | 'generating';
   paths: unknown[];
+  realityCheck?: unknown | null;
+  realityCheckAcknowledgedAt?: string | null;
 }
 
 /**

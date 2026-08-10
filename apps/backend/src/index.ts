@@ -14,6 +14,8 @@ import { paymentsRouter } from './routes/payments';
 import { adminPlansRouter } from './routes/admin/plans';
 import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
+import { adminUsersRouter } from './routes/admin/users';
+import { adminMetricsRouter } from './routes/admin/metrics';
 import { adminTaxonomyRouter } from './routes/admin/taxonomy';
 import { adminOfferingsRouter } from './routes/admin/offerings';
 import { clerkWebhookRouter } from './routes/webhooks/clerk';
@@ -34,12 +36,19 @@ import { getSubscriptionActivationQueue } from './workers/subscription-activatio
 import { getSkillPromotionsQueue } from './workers/skill-promotions.queue';
 import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
 import { getSessionReliabilityQueue, scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
+import { startSessionResponseExpiryWorker } from './workers/session-response-expiry.worker';
+import { getSessionResponseExpiryQueue, scheduleSessionResponseExpirySweep } from './workers/session-response-expiry.queue';
 import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
 import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
+import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
+import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
+import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
+import { gamificationRouter } from './routes/gamification';
+import { getPeerMatchCacheQueue } from './workers/peer-match-cache.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
 import { statusRouter } from './routes/auth/status';
@@ -50,6 +59,8 @@ import { usersRouter } from './routes/users';
 import { supportTicketsRouter } from './routes/support-tickets';
 import { referralsRouter } from './routes/referrals';
 import { trajectoryRouter } from './routes/trajectory';
+import { notificationsRouter } from './routes/notifications';
+import { peerConnectRouter } from './routes/peer-connect';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
@@ -139,6 +150,8 @@ app.use('/api/payments', paymentsRouter);
 app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
+app.use('/api/admin/users', adminUsersRouter);
+app.use('/api/admin/metrics', adminMetricsRouter);
 app.use('/api/admin/taxonomy', adminTaxonomyRouter);
 app.use('/api/admin/offerings', adminOfferingsRouter);
 app.use('/api/auth/callback', callbackRouter);
@@ -149,6 +162,8 @@ app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
+app.use('/api/notifications', notificationsRouter);
+app.use('/api/peer-connect', peerConnectRouter);
 app.use('/api/skills', skillsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/connect', connectRouter);
@@ -163,6 +178,7 @@ app.use('/api/admin/referral-reward-tiers', adminReferralRewardTiersRouter);
 app.use('/api/admin/referrals', adminReferralsRouter);
 app.use('/api/referrals', referralsRouter);
 app.use('/api/admin/reputation-config', adminReputationConfigRouter);
+app.use('/api/gamification', gamificationRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -261,6 +277,37 @@ async function bootstrap() {
     }
 
     try {
+      startSessionResponseExpiryWorker();
+      void scheduleSessionResponseExpirySweep();
+      console.log('[lyftrr-api] session response-expiry worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] session response-expiry worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+
+    try {
+      startNotificationDispatchWorker();
+      console.log('[lyftrr-api] notification dispatch worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] notification dispatch worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+
+    try {
+      startPeerMatchCacheWorker();
+      console.log('[lyftrr-api] peer match cache worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] peer match cache worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+
+    try {
       startLifterMatchCacheWorker();
       console.log('[lyftrr-api] lifter match cache worker started');
     } catch (err) {
@@ -304,9 +351,12 @@ async function bootstrap() {
         new BullMQAdapter(getSkillPromotionsQueue()),
         new BullMQAdapter(getSubscriptionActivationQueue()),
         new BullMQAdapter(getSessionReliabilityQueue()),
+        new BullMQAdapter(getSessionResponseExpiryQueue()),
         new BullMQAdapter(getLifterMatchCacheQueue()),
         new BullMQAdapter(getRoleResolutionQueue()),
         new BullMQAdapter(getBaselineAnchorQueue()),
+        new BullMQAdapter(getNotificationDispatchQueue()),
+        new BullMQAdapter(getPeerMatchCacheQueue()),
       ],
       serverAdapter: bullBoardAdapter,
     });

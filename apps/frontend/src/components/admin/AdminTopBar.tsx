@@ -10,7 +10,10 @@ import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 // uncommenting here when they're ready to expose again.
 const NAV_LINKS = [
   // { label: 'Plans', href: '/admin/plans' },
+  { label: 'Metrics', href: '/admin/metrics' },
   { label: 'Verification', href: '/admin/verification' },
+  { label: 'Accounts', href: '/admin/users' },
+  { label: 'Disputes', href: '/admin/disputes' },
   // { label: 'Promo Codes', href: '/admin/promo-codes' },
   { label: 'Skills', href: '/admin/skills' },
   { label: 'Support Tickets', href: '/admin/support-tickets' },

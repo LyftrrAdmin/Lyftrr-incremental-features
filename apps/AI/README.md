@@ -36,7 +36,8 @@ Or use **`./infra/local-deploy.sh --postgres`** from the repo root (same service
 | `GET` | `/trajectories/rag/jobs/{job_id}` | `RAGJobStatusResponse` |
 | `POST` | `/trajectories/rag/jobs/{job_id}/retry` | `RAGJobRetryResponse` |
 | `GET` | `/trajectories/{trajectory_id}` | `TrajectoryDetailResponse` |
-| `POST` | `/internal/trajectory/generate-paths` | ad hoc `{ paths: PathCard[] }` |
+| `POST` | `/internal/trajectory/generate-paths` | `GeneratePathsResponse` (`paths` + `realityCheck`) |
+| `POST` | `/internal/trajectory/summary` | `TrajectorySummaryResponse` (pre-select summary sections) |
 | `POST` | `/internal/trajectory/generate-milestones` | ad hoc `{ stages, detailsCache }` |
 | `POST` | `/internal/trajectory/enrich-derivations` | ad hoc `{ stages, detailsCache }` with milestone derivations |
 | `POST` | `/internal/trajectory/refine` | ad hoc `{ stages, detailsCache }` (same as generate-milestones) |
@@ -455,7 +456,8 @@ Optional: **`X-Correlation-Id`** for log correlation with the Node worker.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `POST` | `/internal/trajectory/generate-paths` | 3–4 path cards for selection UI |
+| `POST` | `/internal/trajectory/generate-paths` | 3–4 path cards + Gap 4/13 `realityCheck` |
+| `POST` | `/internal/trajectory/summary` | Pre-select summary (outlook, commitment, skills, things to know) |
 | `POST` | `/internal/trajectory/generate-milestones` | Full roadmap from catalog id |
 | `POST` | `/internal/trajectory/refine` | In-place roadmap adjustment |
 | `POST` | `/internal/trajectory/curate-focus` | Exactly 3 ranked focus actions only |
@@ -600,13 +602,14 @@ Envelope:
 
 ## `POST /internal/trajectory/generate-paths`
 
-Return **3–4 path cards** for onboarding / trajectory selection UI. Retrieval pipeline:
+Return **3–4 path cards** for onboarding / trajectory selection UI, plus a Gap 4/13 **`realityCheck`** object (aspiration realism scorer). Retrieval pipeline:
 
 1. Resolve `profile.current_role` / `profile.target_role` via role taxonomy (**alias match**, plus **skill-based disambiguation** when `ROLE_RESOLUTION_USE_SKILLS=true` and profile skills are present — see `role_level_skills` / migration `008_*`).
 2. Classify movement → infer `transition_type` filter for catalog candidates.
 3. Lexical search (`fetch_trajectory_search`) + optional dense ANN + optional SPLADE sparse leg.
 4. **RRF merge** (`RETRIEVAL_RRF_K`, per-leg weights) → re-rank with profile-aware scoring.
 5. **Retrieval gate**: if retrieval is empty, target role is unknown in taxonomy, or top hit is below **`TRAJECTORY_BFF_MIN_RANK`** / **`TRAJECTORY_BFF_MIN_PROFILE_FIT`**, optional LLM catalog fallback (`TRAJECTORY_BFF_LLM_FALLBACK`).
+6. **Aspiration realism** (`app/services/aspiration_realism.py`): score the stated goal vs taxonomy distance + catalog typical timelines; suggest near-term targets. Always returned; UI should gate on `requiresRealityCheck`.
 
 Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: true`**.
 
@@ -625,10 +628,10 @@ Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: tr
 | `years_experience` | int | `0` | Used in profile scoring |
 | `skills` | string[] | `[]` | Drives `skillGapCount` on path cards |
 | `industry` | string | `""` | Substring match on catalog `industry` |
-| `career_ambition` | string \| null | null | Included in search query shaping |
-| `target_timeline` | string \| null | null | Included in search query shaping |
+| `career_ambition` | string \| null | null | Included in search query shaping; also used for conflicting-goals edge tag |
+| `target_timeline` | string \| null | null | Parsed for realism scoring (e.g. `"2 years"`, `"18 months"`) |
 
-**200 — response body**
+**200 — response body** (`GeneratePathsResponse`)
 
 ```json
 {
@@ -646,7 +649,37 @@ Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: tr
       "isSelected": false,
       "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer"
     }
-  ]
+  ],
+  "realityCheck": {
+    "aspirationRealismScore": 18,
+    "requiresRealityCheck": true,
+    "edgeScenario": "unrealistic_timeline",
+    "headline": "Your goal is ambitious, here's what the data says",
+    "goalSummary": "Junior Developer (1 yr) → CEO in 2 years",
+    "selectedTimelineLabel": "2 years",
+    "typicalTimelineLabel": "10-15 years",
+    "typicalTimelineCaption": "for the transition among comparable profiles",
+    "achievedInTimelinePctLabel": "2-3%",
+    "achievedInTimelineCaption": "grounded estimate from comparable catalog timelines",
+    "realisticNearestStep": "Senior Software Engineer",
+    "realisticNearestStepCaption": "achievable in 2-3 years from your current level",
+    "suggestedNearTermTargets": [
+      {
+        "title": "Senior Software Engineer",
+        "timelineLabel": "2-3 years",
+        "catalogTrajectoryId": null,
+        "rationale": "Closest grounded step within your stated timeline"
+      }
+    ],
+    "signals": {
+      "levelDistance": 6,
+      "movement": "unknown",
+      "statedTimelineMonths": 24,
+      "catalogTypicalMonthsMin": 120,
+      "catalogTypicalMonthsMax": 180,
+      "domainSwitch": false
+    }
+  }
 }
 ```
 
@@ -668,19 +701,95 @@ Returns up to **`MAX_PATH_CARDS` (4)** items; the top hit has **`isBestMatch: tr
 
 When the catalog is empty/unreadable, stub cards may omit **`catalogTrajectoryId`**.
 
+**`realityCheck` fields**
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `aspirationRealismScore` | int | 0–100 catalog/taxonomy-grounded score |
+| `requiresRealityCheck` | bool | `true` when score &lt; `ASPIRATION_REALISM_TRIGGER_SCORE` (default 40) |
+| `edgeScenario` | string \| null | One of 7 Blueprint cases (see below), or `null` |
+| `headline` / `goalSummary` | string | Deterministic copy for Reality Check UI |
+| `selectedTimelineLabel` | string | Echo of `profile.target_timeline` (or `"Not specified"`) |
+| `typicalTimelineLabel` | string | Catalog `total_duration_months_*` or taxonomy estimate |
+| `achievedInTimelinePctLabel` | string | Banded estimate (`"2-3%"`, `"5-10%"`, …) from stated vs typical months |
+| `realisticNearestStep` | string | First `suggestedNearTermTargets[].title` |
+| `suggestedNearTermTargets` | array | Up to 3 nearer roles (`title`, `timelineLabel`, optional `catalogTrajectoryId`, `rationale`) |
+| `signals` | object | Debug/product signals: `levelDistance`, `movement`, months, `domainSwitch` |
+
+**`edgeScenario` values:** `unrealistic_timeline` \| `unrealistic_domain_switch` \| `reverse_transition` \| `declining_ai_disrupted_field` \| `conflicting_goals` \| `non_standard_target_role` \| `skills_without_credentials`
+
+**Realism env (product config)**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ASPIRATION_REALISM_TRIGGER_SCORE` | `40` | Score below this sets `requiresRealityCheck` |
+| `ASPIRATION_REALISM_MAX_LEVELS_PER_YEAR` | `1.0` | Pace budget for level-distance scoring |
+| `ASPIRATION_REALISM_DOMAIN_SWITCH_MIN_YEARS` | `3` | Min stated years before a domain switch is treated as realistic |
+
+Reframing UX (proceed options / modal) is **not** produced by this endpoint.
+
 ```bash
 curl -s -X POST "$BASE/internal/trajectory/generate-paths" \
   -H "Content-Type: application/json" \
   -H "X-Internal-Api-Key: $KEY" \
   -d '{
     "profile": {
-      "current_role": "SDE-1",
-      "target_role": "Staff Engineer",
-      "years_experience": 2,
-      "skills": ["Python"],
-      "industry": "Technology"
+      "current_role": "Junior Developer",
+      "target_role": "CEO",
+      "years_experience": 1,
+      "skills": ["JavaScript"],
+      "industry": "Technology",
+      "target_timeline": "2 years"
     }
-  }' | jq .
+  }' | jq '{paths: [.paths[].pathName], realityCheck}'
+```
+
+---
+
+## `POST /internal/trajectory/summary`
+
+Project the **pre-select Trajectory Summary** sections from a catalog document (no LLM). Use with `catalogTrajectoryId` from a path card **before** “Proceed” — separate from Gap 4 `realityCheck`.
+
+**Request body**
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `catalogTrajectoryId` | string | yes | Catalog primary key |
+| `profile` | object | no | Optional `ProfileSnapshot` (current role label override) |
+
+**200 — `TrajectorySummaryResponse`**
+
+| Top-level field | UI section | Catalog sources |
+|-----------------|------------|-----------------|
+| `header` | Title / meta strip | `title`, `subtitle`, `transition_type`, `difficulty`, duration months, provenance |
+| `careerOutlook` | Career Outlook & Earning Value | `start_role` + `stages[]` salary / duration / milestones |
+| `commitment` | Commitment Required | duration months + skill `time_investment_hours` heuristics (no invented cohort %) |
+| `skillsYouWillBuild` | Skills you will build | `stages[].skills_to_acquire` (fallback target `key_skills`) |
+| `thingsToKnow` | Things to know + AI Impact | `not_right_for`, `success_factors`, `future_proofing.ai_impact_on_trajectory` |
+| `decisionPoints` | Decision Point card | `branching.decision_points` |
+
+**Commitment heuristics**
+
+| Field | Rule |
+|-------|------|
+| `learningInvestmentLabel` | Paid skill hours when flagged; else total hours → bands `2-5K` / `5-10K` / `10-20K` (`learningInvestmentSource`: `catalog` \| `heuristic`) |
+| `weeklyEffortLabel` | `total_hours / (mid_months × 4.3)` → `4-6` / `6-8` / `8-12` / `10-15` hrs a week |
+| `successRateLabel` | Qualitative from `typical_timeline_deviation` — **never** a fake numeric success % |
+
+**404** — `{"detail":"Catalog trajectory not found"}`.
+
+```bash
+curl -s -X POST "$BASE/internal/trajectory/summary" \
+  -H "Content-Type: application/json" \
+  -H "X-Internal-Api-Key: $KEY" \
+  -d '{
+    "catalogTrajectoryId": "traj_eng_senior_swe_to_staff_engineer",
+    "profile": {
+      "current_role": "Senior Software Engineer",
+      "target_role": "Staff Engineer",
+      "years_experience": 5
+    }
+  }' | jq '{header, commitment, skillsYouWillBuild: .skillsYouWillBuild[:3], thingsToKnow}'
 ```
 
 ---
@@ -1230,6 +1339,9 @@ See **`apps/AI/.env.example`** for full list. Key flags for **product path retri
 | `ROLE_LEVEL_SKILLS_SOURCE` | `postgres` | BFF role resolution | `postgres` (migration `008_role_level_skills.sql`) or `json` (`taxonomy/v1/role_level_skills.json`) |
 | `ROLE_RESOLUTION_SKILL_MIN_SCORE` | `35` | BFF role resolution | Minimum 0–100 skill overlap score to accept a skill-only level match |
 | `TRAJECTORY_BFF_LLM_FALLBACK` | `true` | BFF only | Generate/reuse catalog row via LLM when gate fails; also enables milestone LLM fallback |
+| `ASPIRATION_REALISM_TRIGGER_SCORE` | `40` | BFF realism | `requiresRealityCheck` when score is below this |
+| `ASPIRATION_REALISM_MAX_LEVELS_PER_YEAR` | `1.0` | BFF realism | Level-pace budget for aspiration scoring |
+| `ASPIRATION_REALISM_DOMAIN_SWITCH_MIN_YEARS` | `3` | BFF realism | Min years before a domain switch is scored as realistic |
 | `TRAJECTORY_RAG_MIN_RANK` | `0` | RAG only | Same rank gate semantics for `/trajectories/rag` (lexical-only retrieval) |
 | `SPLADE_ENABLED` | `false` | BFF (T5) | Third sparse leg; requires migration `007_*` and `torch` at runtime |
 | `SPLADE_MODEL` / `SPLADE_TOP_K` | see `.env.example` | BFF (T5) | SPLADE encoder model and sparse vector truncation |

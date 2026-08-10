@@ -50,7 +50,7 @@ async function loadReliabilityCounts(
 /** The average rating this user received while acting in `role`. Riser role
  * reads lifter-authored feedback about them (never aggregated before this
  * story); lifter role mirrors what profiles.rating_avg already tracks. */
-async function loadAverageRating(userId: string, role: ReliabilityRole): Promise<number | null> {
+export async function loadAverageRating(userId: string, role: ReliabilityRole): Promise<number | null> {
   const db = getDb();
   // The feedback *about* a riser is lifter-authored, and vice versa.
   const authorRole = role === 'riser' ? 'lifter' : 'riser';

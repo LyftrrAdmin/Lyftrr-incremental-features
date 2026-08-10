@@ -10,15 +10,20 @@ export function MilestoneCompletedModal({
   progressDeltaPct = null,
   valueUnlockedLabel = null,
   milestoneName = null,
+  celebrationType = 'milestone_confetti',
 }: {
   open: boolean;
   onClose: () => void;
-  /** When API provides a real delta, show it; otherwise Figma default +5%. */
+  /** Progress-% stat shown in the info box; omitted entirely when absent. */
   progressDeltaPct?: number | null;
-  /** Optional career-value label; Figma default shows +150 XP when absent. */
+  /** Career-value stat shown in the info box; omitted entirely when absent. */
   valueUnlockedLabel?: string | null;
   /** Used only to build the LinkedIn share text — not shown in the card. */
   milestoneName?: string | null;
+  /** Sharing is only offered on a major moment (a completed stage), never on
+   * an ordinary milestone — matches the "feel-good, not braggy" rule that
+   * sharing should never spam a user's network with every small step. */
+  celebrationType?: 'milestone_confetti' | 'stage_celebration';
 }) {
   useEffect(() => {
     if (!open) return;
@@ -32,11 +37,10 @@ export function MilestoneCompletedModal({
 
   if (!open) return null;
 
-  const leftLabel = valueUnlockedLabel?.trim() ? valueUnlockedLabel : '+ 150 XP';
+  const isStageCelebration = celebrationType === 'stage_celebration';
+  const leftLabel = valueUnlockedLabel?.trim() ? valueUnlockedLabel : null;
   const rightLabel =
-    progressDeltaPct != null && progressDeltaPct > 0
-      ? `+ ${progressDeltaPct}% Progress`
-      : '+ 5% Progress';
+    progressDeltaPct != null && progressDeltaPct > 0 ? `+ ${progressDeltaPct}% Progress` : null;
 
   const shareOnLinkedIn = () => {
     const valueClause = valueUnlockedLabel?.trim()
@@ -84,32 +88,42 @@ export function MilestoneCompletedModal({
           id="milestone-completed-title"
           className="flex h-6 w-[301px] max-w-full items-center justify-center text-center font-outfit text-[18px] font-semibold leading-6 tracking-normal text-dash-text-heading"
         >
-          Milestone Completed&nbsp;&nbsp;🎉
+          {isStageCelebration ? 'Stage Completed' : 'Milestone Completed'}&nbsp;&nbsp;🎉
         </h2>
         <p className="mt-3 flex h-6 w-[362px] max-w-full items-center justify-center text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-filter-label">
           Great Job! You have earned
         </p>
-        <div className="mt-8 flex h-[50px] w-full max-w-[394px] items-center justify-between gap-4 rounded-[15px] bg-dash-info-box-bg px-6">
-          <p className="flex h-6 w-[77px] min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green">
-            {leftLabel}
-          </p>
-          <span
-            className="h-[31px] w-0 shrink-0 border-l-[0.5px] border-solid border-brand-green"
-            aria-hidden
-          />
-          <p className="flex h-6 w-[132px] min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green">
-            {rightLabel}
-          </p>
-        </div>
+        {(leftLabel || rightLabel) && (
+          <div className="mt-8 flex h-[50px] w-full max-w-[394px] items-center justify-center gap-4 rounded-[15px] bg-dash-info-box-bg px-6">
+            {leftLabel && (
+              <p className="flex h-6 min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green">
+                {leftLabel}
+              </p>
+            )}
+            {leftLabel && rightLabel && (
+              <span
+                className="h-[31px] w-0 shrink-0 border-l-[0.5px] border-solid border-brand-green"
+                aria-hidden
+              />
+            )}
+            {rightLabel && (
+              <p className="flex h-6 min-w-0 items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green">
+                {rightLabel}
+              </p>
+            )}
+          </div>
+        )}
 
-        <button
-          type="button"
-          onClick={shareOnLinkedIn}
-          style={{ backgroundColor: '#0A66C2' }}
-          className="mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-        >
-          Share on LinkedIn
-        </button>
+        {isStageCelebration && (
+          <button
+            type="button"
+            onClick={shareOnLinkedIn}
+            style={{ backgroundColor: '#0A66C2' }}
+            className="mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            Share on LinkedIn
+          </button>
+        )}
       </div>
     </div>
   );

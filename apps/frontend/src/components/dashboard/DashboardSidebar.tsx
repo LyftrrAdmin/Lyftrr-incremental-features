@@ -110,6 +110,13 @@ const ICONS: Record<string, ReactNode> = {
       </svg>
     </NavIcon>
   ),
+  MessageCircle: (
+    <NavIcon>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 20l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
+      </svg>
+    </NavIcon>
+  ),
   User: (
     <NavIcon>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-5 w-5">
@@ -191,7 +198,7 @@ export function DashboardSidebar({ role }: { role?: NavRole }) {
 
       <div className="mt-auto px-4 pt-2 pb-4">
         <Link
-          href="/settings"
+          href="/settings-subscription"
           className="mb-3 block rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5 transition-colors hover:border-accent-cyan/30"
         >
           <p className="text-[10px] font-medium tracking-wider text-text-muted">Current Plan</p>

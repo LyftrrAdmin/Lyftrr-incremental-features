@@ -18,11 +18,12 @@ import {
 } from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
-import { matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
+import { matchDetailForLifter, matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
 import { computeJourneyFit, scoreLifterWithinTier, ratingAvgToScore100 } from './lifter-match.utils';
 import { getRedisClient } from '../lib/redis';
 import { scheduleLifterMatchCacheBuild } from '../workers/lifter-match-cache.queue';
+import { recordSkillSearchEvents } from './skills-demand.service';
 
 const LIFTER_TYPES = or(
   eq(users.user_type, 'lifter'),
@@ -251,6 +252,13 @@ export async function getLifters(
           .filter(Boolean),
       ),
     ];
+    if (neededSkills.length > 0) {
+      // Fire-and-forget — a demand-tracking write must never slow down or fail
+      // a Connect search. Powers the Lifter dashboard's "Skills in Demand" panel.
+      void recordSkillSearchEvents(neededSkills).catch((err) => {
+        console.error('[connect-lifters] failed to record skill search events', err);
+      });
+    }
   }
 
   let lifters: LifterCard[];
@@ -682,6 +690,9 @@ export async function getLifterProfile(
     )
     .orderBy(serviceOfferings.price_inr);
 
+  // ── Skill/journey match detail for the viewing Riser ──────────────────────
+  const matchDetail = await matchDetailForLifter(ctx.userId, lifterId);
+
   return {
     lifter_id: row.id,
     name: row.name,
@@ -704,6 +715,13 @@ export async function getLifterProfile(
     review_count: row.ratingCount,
     reputation_score: row.reputationScore,
     reputation_status: row.reputationStatus,
+    match: matchDetail && {
+      score: matchDetail.score,
+      covered_skills: matchDetail.coveredSkills,
+      needed_count: matchDetail.neededCount,
+      journey_fit: matchDetail.journeyFit,
+      lifter_current_title: matchDetail.lifterCurrentTitle,
+    },
     bookable,
     offerings: offeringRows.map((o) => ({
       id: o.id,

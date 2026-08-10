@@ -51,8 +51,11 @@ const sampleProfile = {
   industry: 'Technology',
   function: 'Product Management',
   targetRole: 'Senior Product Manager',
+  targetTimeline: null,
   careerAmbition: 'Become a Senior PM at a top-tier tech company within 18 months.',
   certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
+  totalSessions: 4,
+  roiPublicInr: 150000,
 };
 
 function makeAuthDb(userId = USER_UUID) {

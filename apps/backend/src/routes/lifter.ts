@@ -1,8 +1,15 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { eq, desc, sum } from 'drizzle-orm';
+import { eq, sum, and, ne } from 'drizzle-orm';
+import { ServiceOfferingInputSchema } from '@lyftrr/types';
 import { getDb } from '../db';
-import { users, profiles, sessionPayments, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows } from '../db/schema';
+import { users, profiles, lifterPayouts, auditLogs, verificationStatus, serviceOfferings, availabilityWindows, lifterFundAccounts } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
+import { getLifterSessionRequests, getLifterDashboardSummary, getLifterRisers, getLifterEarnings } from '../services/sessions.service';
+import { getSkillsInDemand } from '../services/skills-demand.service';
+import { getRecommendedRisersForLifter } from '../services/riser-match.service';
+import { z } from 'zod';
+import { sendValidationError } from '../lib/api-errors';
+import { createRateLimitMiddleware } from '../middleware/rate-limit';
 import {
   createContact,
   createFundAccount,
@@ -10,10 +17,14 @@ import {
   validateFundAccount,
   getFundAccountValidation,
   deactivateFundAccount,
+  activateFundAccount,
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
-import { reReleaseReversedPayouts } from '../services/session-payment';
+import { lookupIfsc } from '../lib/ifsc';
+import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
+import { getAvailability, saveAvailability, AvailabilityConflictError } from '../services/availability.service';
+import { putAvailabilityRequestSchema } from '../contracts/availability';
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -153,6 +164,7 @@ lifterRouter.get(
     }
 
     res.json({
+      user_id: lifter.id,
       name: profile?.name ?? lifter.name,
       email: profile?.email ?? null,
       avatar_url: profile?.avatar_url ?? null,
@@ -298,16 +310,45 @@ lifterRouter.post(
       return;
     }
 
-    // The newly verified account becomes the lifter's SOLE payout destination.
-    // Deactivate every other active fund account on this contact so payouts can't
-    // land in a stale one — releaseEscrow picks the (only) active account, and
-    // RazorPayX otherwise leaves prior accounts active indefinitely.
-    const { items: existingAccounts } = await getFundAccounts(resolvedContactId);
-    await Promise.all(
-      existingAccounts
-        .filter((f) => f.active && f.id !== fa.id)
-        .map((f) => deactivateFundAccount(f.id).catch(() => {})),
-    );
+    // A Lifter's very first fund account becomes their primary automatically —
+    // there's nothing to choose between yet. Any account added after that starts
+    // as a secondary option (not active) until the Lifter explicitly makes it
+    // primary via PATCH .../primary — unlike before, adding a new account no
+    // longer silently replaces whichever one was active. Exactly one account
+    // stays active at a time either way — releaseEscrow (session-payment.ts)
+    // still relies on that invariant, unchanged.
+    const [existingRow] = await db
+      .select({ id: lifterFundAccounts.id })
+      .from(lifterFundAccounts)
+      .where(and(eq(lifterFundAccounts.lifter_id, lifter.id), eq(lifterFundAccounts.is_deleted, false)))
+      .limit(1);
+    const isFirstAccount = !existingRow;
+
+    if (isFirstAccount) {
+      // Defensive: there shouldn't be any other active accounts on a brand-new
+      // contact, but if RazorPayX ever disagrees, don't leave the destination
+      // ambiguous.
+      const { items: existingAccounts } = await getFundAccounts(resolvedContactId);
+      await Promise.all(
+        existingAccounts
+          .filter((f) => f.active && f.id !== fa.id)
+          .map((f) => deactivateFundAccount(f.id).catch(() => {})),
+      );
+    } else {
+      // Not the first — save it as a secondary option, not the active destination.
+      await deactivateFundAccount(fa.id).catch(() => {});
+    }
+
+    const bankName =
+      body.account_type === 'bank_account'
+        ? ((await lookupIfsc(body.bank_account!.ifsc).catch(() => null))?.bank ?? null)
+        : null;
+
+    await db.insert(lifterFundAccounts).values({
+      lifter_id: lifter.id,
+      razorpayx_fund_account_id: fa.id,
+      bank_name: bankName,
+    });
 
     // Validation passed — safe to persist. Only save contact_id if this was a new contact.
     if (isNewContact) {
@@ -325,28 +366,33 @@ lifterRouter.post(
       });
     }
 
-    // A valid payout destination now exists — retry any payouts that previously
-    // bounced (status 'payout_reversed'). Best-effort: never let a re-release
-    // failure fail the registration itself; the payment stays 'payout_reversed'
-    // and can be retried on the next fund-account update or by an admin.
-    reReleaseReversedPayouts(lifter.id).catch((err) => {
-      console.error('[lifter] re-release of reversed payouts failed', {
-        lifterId: lifter.id,
-        err: err instanceof Error ? err.message : String(err),
+    // Only retry previously-bounced payouts (status 'payout_reversed') when this
+    // account is actually the new active destination — adding a secondary account
+    // doesn't change what releaseEscrow picks, so there's nothing to retry yet.
+    // Best-effort: never let a re-release failure fail the registration itself.
+    if (isFirstAccount) {
+      reReleaseReversedPayouts(lifter.id).catch((err) => {
+        console.error('[lifter] re-release of reversed payouts failed', {
+          lifterId: lifter.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
       });
-    });
+    }
 
     res.status(201).json({
       fund_account_id: fa.id,
       account_type: fa.account_type,
-      active: fa.active,
+      active: isFirstAccount,
       registered_name: validation.results?.registered_name ?? null,
     });
   }),
 );
 
 // ── GET /api/lifter/fund-accounts ────────────────────────────────────────────
-// Proxies to RazorPayX — no local DB query for fund account details.
+// Account number/IFSC/VPA still come live from RazorPayX (never stored locally).
+// bank_name and is_primary — and which accounts to hide because they were
+// "deleted" — come from lifter_fund_accounts, since RazorPayX's own model can't
+// tell a deleted account apart from one that's just not currently active.
 lifterRouter.get(
   '/fund-accounts',
   asyncRoute(async (req, res) => {
@@ -365,20 +411,214 @@ lifterRouter.get(
       return;
     }
 
-    const { items } = await getFundAccounts(profile.razorpayx_contact_id);
+    const [localRows, { items }] = await Promise.all([
+      db
+        .select({
+          razorpayx_fund_account_id: lifterFundAccounts.razorpayx_fund_account_id,
+          bank_name: lifterFundAccounts.bank_name,
+          created_at: lifterFundAccounts.created_at,
+        })
+        .from(lifterFundAccounts)
+        .where(and(eq(lifterFundAccounts.lifter_id, lifter.id), eq(lifterFundAccounts.is_deleted, false)))
+        .orderBy(lifterFundAccounts.created_at),
+      getFundAccounts(profile.razorpayx_contact_id),
+    ]);
+
+    const faById = new Map(items.map((fa) => [fa.id, fa]));
 
     res.json({
-      fund_accounts: items.map((fa) => ({
-        id: fa.id,
-        account_type: fa.account_type,
-        active: fa.active,
-        // Return UPI handle or masked bank account — no sensitive data
-        display:
-          fa.account_type === 'vpa'
-            ? fa.vpa?.address
-            : `xxxx${fa.bank_account?.account_number?.slice(-4) ?? ''}`,
-      })),
+      fund_accounts: localRows
+        .map((row) => {
+          const fa = faById.get(row.razorpayx_fund_account_id);
+          if (!fa) return null; // shouldn't happen — stale local row, skip rather than 500
+          return {
+            id: fa.id,
+            account_type: fa.account_type,
+            active: fa.active,
+            bank_name: row.bank_name,
+            // Return UPI handle or masked bank account — no sensitive data
+            display:
+              fa.account_type === 'vpa'
+                ? fa.vpa?.address
+                : `xxxx${fa.bank_account?.account_number?.slice(-4) ?? ''}`,
+            // Name and IFSC aren't sensitive on their own (no account number attached) —
+            // returned so Edit can pre-fill instead of asking the lifter to retype
+            // everything. The account number itself is never returned, only its
+            // masked form above.
+            account_holder_name: fa.account_type === 'bank_account' ? fa.bank_account?.name ?? null : null,
+            ifsc: fa.account_type === 'bank_account' ? fa.bank_account?.ifsc ?? null : null,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null),
     });
+  }),
+);
+
+// ── PATCH /api/lifter/fund-accounts/:id/primary ──────────────────────────────
+// Switches which fund account is the active payout destination. Keeps the
+// "exactly one active account" invariant releaseEscrow relies on — a brief
+// zero-active window between the two RazorPayX calls is safe (escrow release
+// just defers/retries, same as "no fund account yet"), and a rollback attempt
+// covers the case where the second call fails.
+lifterRouter.patch(
+  '/fund-accounts/:id/primary',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const targetId = req.params.id as string;
+    const db = getDb();
+
+    const [targetRow] = await db
+      .select({ razorpayx_fund_account_id: lifterFundAccounts.razorpayx_fund_account_id })
+      .from(lifterFundAccounts)
+      .where(
+        and(
+          eq(lifterFundAccounts.lifter_id, lifter.id),
+          eq(lifterFundAccounts.razorpayx_fund_account_id, targetId),
+          eq(lifterFundAccounts.is_deleted, false),
+        ),
+      )
+      .limit(1);
+
+    if (!targetRow) {
+      res.status(404).json({ error: 'fund_account_not_found' });
+      return;
+    }
+
+    const [profile] = await db
+      .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
+      .from(profiles)
+      .where(eq(profiles.user_id, lifter.id))
+      .limit(1);
+
+    if (!profile?.razorpayx_contact_id) {
+      res.status(404).json({ error: 'fund_account_not_found' });
+      return;
+    }
+
+    const { items } = await getFundAccounts(profile.razorpayx_contact_id);
+    const currentActive = items.find((fa) => fa.active && fa.id !== targetId);
+
+    if (!currentActive) {
+      // Already the active one (or nothing else is active) — nothing to swap.
+      await activateFundAccount(targetId).catch(() => {});
+      res.json({ id: targetId, active: true });
+      return;
+    }
+
+    await deactivateFundAccount(currentActive.id);
+    try {
+      await activateFundAccount(targetId);
+    } catch (err) {
+      // Roll back so the lifter isn't left with zero active accounts because of
+      // a transient RazorPayX error.
+      await activateFundAccount(currentActive.id).catch(() => {});
+      throw err;
+    }
+
+    res.json({ id: targetId, active: true });
+  }),
+);
+
+// ── DELETE /api/lifter/fund-accounts/:id ─────────────────────────────────────
+// RazorPayX has no real delete — this deactivates the account there (so it can
+// never become a payout target again) and marks it is_deleted locally so it
+// stops appearing in the list. Blocks removing the current primary unless it's
+// the lifter's only account (in which case they're just reverting to the empty
+// state, which is fine).
+lifterRouter.delete(
+  '/fund-accounts/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const targetId = req.params.id as string;
+    const db = getDb();
+
+    const [targetRow] = await db
+      .select({ id: lifterFundAccounts.id })
+      .from(lifterFundAccounts)
+      .where(
+        and(
+          eq(lifterFundAccounts.lifter_id, lifter.id),
+          eq(lifterFundAccounts.razorpayx_fund_account_id, targetId),
+          eq(lifterFundAccounts.is_deleted, false),
+        ),
+      )
+      .limit(1);
+
+    if (!targetRow) {
+      res.status(404).json({ error: 'fund_account_not_found' });
+      return;
+    }
+
+    const [profile] = await db
+      .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
+      .from(profiles)
+      .where(eq(profiles.user_id, lifter.id))
+      .limit(1);
+
+    const { items } = profile?.razorpayx_contact_id
+      ? await getFundAccounts(profile.razorpayx_contact_id)
+      : { items: [] };
+    const target = items.find((fa) => fa.id === targetId);
+
+    if (target?.active) {
+      const [otherRow] = await db
+        .select({ id: lifterFundAccounts.id })
+        .from(lifterFundAccounts)
+        .where(
+          and(
+            eq(lifterFundAccounts.lifter_id, lifter.id),
+            eq(lifterFundAccounts.is_deleted, false),
+            ne(lifterFundAccounts.razorpayx_fund_account_id, targetId),
+          ),
+        )
+        .limit(1);
+
+      if (otherRow) {
+        res.status(409).json({
+          error: 'cannot_delete_primary',
+          message: 'Make another payout method primary before deleting this one.',
+        });
+        return;
+      }
+    }
+
+    await deactivateFundAccount(targetId).catch(() => {});
+    await db
+      .update(lifterFundAccounts)
+      .set({ is_deleted: true })
+      .where(eq(lifterFundAccounts.id, targetRow.id));
+
+    res.status(204).send();
+  }),
+);
+
+// ── GET /api/lifter/fund-accounts/ifsc/:code ─────────────────────────────────
+// Bank-name autofill while typing the Add Payout Method form. Proxies Razorpay's
+// public IFSC lookup (a different, unauthenticated API — unrelated to the
+// RazorPayX X API above); no account data is sent or validated here.
+lifterRouter.get(
+  '/fund-accounts/ifsc/:code',
+  createRateLimitMiddleware('ifsc-lookup'),
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const code = String(req.params.code).toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) {
+      res.status(400).json({ error: 'invalid_ifsc_format' });
+      return;
+    }
+
+    const details = await lookupIfsc(code);
+    if (!details) {
+      res.status(404).json({ error: 'ifsc_not_found' });
+      return;
+    }
+    res.json(details);
   }),
 );
 
@@ -390,42 +630,287 @@ lifterRouter.get(
     const lifter = await resolveLifter(req, res);
     if (!lifter) return;
 
+    const result = await getLifterEarnings(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/payouts ───────────────────────────────────────────────────
+// Payout history (every RazorPayX payout attempt) + upcoming schedule (escrow
+// currently held, not yet released) — international (Wise/Payoneer) payout
+// rails are not yet built; see DRIFT-053 in the command-center drift log.
+lifterRouter.get(
+  '/payouts',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const result = await getLifterPayouts(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/session-requests ─────────────────────────────────────────
+// The caller's own pending session requests, each with a Riser profile snapshot
+// and a live AI match score/reasoning — lets the Lifter decide without opening
+// every request individually. Ordered by response_deadline ascending (most
+// urgent first); an empty array (not 404) when there are none. Match score is
+// computed live via the existing Expert Matching signals (lifter-match.service)
+// rather than a stored historical snapshot from booking time — no such snapshot
+// is captured anywhere today, and a live "how well does this Riser fit you"
+// score serves the same "decide with full information" intent.
+lifterRouter.get(
+  '/session-requests',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const requests = await getLifterSessionRequests(lifter.id);
+    res.json({ requests });
+  }),
+);
+
+const patchOfferingRequestSchema = ServiceOfferingInputSchema.partial().strict();
+
+// ── PATCH /api/lifter/offerings/:id ──────────────────────────────────────────
+// Post-onboarding editing for a single service offering (price/session value,
+// delivery format, title, category, description) — onboarding's re-submit-all
+// flow is the only way this existed before. Any change re-enters admin review
+// (approval_status -> 'pending', clearing the prior review) — matches this
+// table's own schema comment: "A brand-new or edited offering starts 'pending'
+// and stays invisible to Risers until admin-reviewed." price_inr is bounded via
+// the same shared ServiceOfferingInputSchema onboarding uses (closes
+// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, not the real Rs 500 floor).
+lifterRouter.patch(
+  '/offerings/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = patchOfferingRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+    if (Object.keys(parsed.data).length === 0) {
+      sendValidationError(res, 'empty_update');
+      return;
+    }
+
     const db = getDb();
+    const [existing] = await db
+      .select({ id: serviceOfferings.id, lifter_id: serviceOfferings.lifter_id })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, req.params['id'] as string))
+      .limit(1);
 
-    const payments = await db
-      .select({
-        id: sessionPayments.id,
-        session_id: sessionPayments.session_id,
-        status: sessionPayments.status,
-        lifter_payout_paise: sessionPayments.lifter_payout_paise,
-        escrow_release_at: sessionPayments.escrow_release_at,
-        created_at: sessionPayments.created_at,
+    if (!existing) {
+      res.status(404).json({ error: 'offering_not_found' });
+      return;
+    }
+    if (existing.lifter_id !== lifter.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    const [updated] = await db
+      .update(serviceOfferings)
+      .set({
+        ...parsed.data,
+        approval_status: 'pending',
+        reviewed_by: null,
+        reviewed_at: null,
+        rejection_reason: null,
+        updated_at: new Date(),
       })
-      .from(sessionPayments)
-      .where(eq(sessionPayments.lifter_id, lifter.id))
-      .orderBy(desc(sessionPayments.created_at));
+      .where(and(eq(serviceOfferings.id, existing.id), eq(serviceOfferings.lifter_id, lifter.id)))
+      .returning();
 
-    // 'payout_reversed' is money still owed (a payout bounced), so it counts toward
-    // total earned and the pending/held bucket — not toward what's actually been paid.
-    const totalEarned = payments
-      .filter((p) => ['in_escrow', 'released', 'payout_reversed'].includes(p.status))
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+    res.json({ offering: updated });
+  }),
+);
 
-    const inEscrow = payments
-      .filter((p) => p.status === 'in_escrow' || p.status === 'payout_reversed')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+// ── POST /api/lifter/offerings ───────────────────────────────────────────────
+// Create a new service offering post-onboarding — the only way to add one
+// before this was onboarding's replace-the-whole-set flow. Starts 'pending'
+// (invisible to Risers until admin-reviewed) and 'is_active: true' (the
+// default — is_active only gates bookability of an already-approved offering,
+// it isn't a lifter-facing draft/publish toggle).
+lifterRouter.post(
+  '/offerings',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
 
-    const released = payments
-      .filter((p) => p.status === 'released')
-      .reduce((acc, p) => acc + p.lifter_payout_paise, 0);
+    const parsed = ServiceOfferingInputSchema.strict().safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
 
-    res.json({
-      summary: {
-        total_earned_paise: totalEarned,
-        in_escrow_paise: inEscrow,
-        released_paise: released,
-      },
-      sessions: payments,
-    });
+    const db = getDb();
+    const [created] = await db
+      .insert(serviceOfferings)
+      .values({ ...parsed.data, lifter_id: lifter.id })
+      .returning();
+
+    res.status(201).json({ offering: created });
+  }),
+);
+
+// ── DELETE /api/lifter/offerings/:id ─────────────────────────────────────────
+// Real delete, not a soft "deactivate" — sessions.offering_id is
+// `onDelete: 'set null'` and session/payment history is stored independently
+// (session_payments.amount_paise, sessions.topic), so removing an offering
+// can never orphan or cascade-delete a past booking; it just nulls the link.
+lifterRouter.delete(
+  '/offerings/:id',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const db = getDb();
+    const [existing] = await db
+      .select({ id: serviceOfferings.id, lifter_id: serviceOfferings.lifter_id })
+      .from(serviceOfferings)
+      .where(eq(serviceOfferings.id, req.params['id'] as string))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ error: 'offering_not_found' });
+      return;
+    }
+    if (existing.lifter_id !== lifter.id) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+
+    await db.delete(serviceOfferings).where(eq(serviceOfferings.id, existing.id));
+
+    res.status(204).send();
+  }),
+);
+
+// ── GET /api/lifter/availability ─────────────────────────────────────────────
+// Self-resolving wrapper around the real availability engine (`GET
+// /api/lifters/:id/availability`, used by the Riser booking calendar) — same
+// service function, just resolved from the caller's session instead of a
+// path param, matching every other self-service route in this file. Windows
+// are lifter-wide (apply to every offering), not per-offering.
+lifterRouter.get(
+  '/availability',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const result = await getAvailability(lifter.id);
+    res.json(result);
+  }),
+);
+
+// ── PUT /api/lifter/availability ─────────────────────────────────────────────
+// Full declarative replace of the caller's own recurring windows + one-off
+// exceptions — same `saveAvailability` used by `PUT /api/lifters/:id/availability`,
+// conflict-checked against any already-active session before writing (409 with
+// the conflicting sessions if the new schedule would strand one).
+lifterRouter.put(
+  '/availability',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const parsed = putAvailabilityRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      sendValidationError(res, 'invalid_body', parsed.error.flatten());
+      return;
+    }
+
+    try {
+      await saveAvailability(lifter.id, parsed.data);
+    } catch (err) {
+      if (err instanceof AvailabilityConflictError) {
+        res.status(409).json({ error: 'availability_conflict', conflicts: err.conflicts });
+        return;
+      }
+      throw err;
+    }
+
+    const result = await getAvailability(lifter.id);
+    res.json(result);
+  }),
+);
+
+const listRisersQuerySchema = z.object({
+  page:  z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+// ── GET /api/lifter/risers ───────────────────────────────────────────────────
+// Every Riser this Lifter has completed at least one session with, most recent
+// session first — the "who have I mentored, and how are they doing" view.
+// Milestone completion is each Riser's live current progress, not a delta
+// captured at the moment of their first session (no baseline snapshot exists
+// anywhere in this schema).
+lifterRouter.get(
+  '/risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const queryParse = listRisersQuerySchema.safeParse(req.query);
+    if (!queryParse.success) {
+      sendValidationError(res, 'invalid_query', queryParse.error.flatten());
+      return;
+    }
+
+    const result = await getLifterRisers(lifter.id, queryParse.data);
+    res.json(result);
+  }),
+);
+
+// ── GET /api/lifter/dashboard ────────────────────────────────────────────────
+// Single-call summary for the Lifter Dashboard: impact metrics (Lives Impacted,
+// Value Created, Return Rate, Avg Rating), pending request count, this-month
+// session/riser activity, next 4 upcoming sessions, 5 most recent completed
+// sessions — no client-side aggregation required.
+lifterRouter.get(
+  '/dashboard',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const summary = await getLifterDashboardSummary(lifter.id);
+    res.json(summary);
+  }),
+);
+
+// ── GET /api/lifter/skills-in-demand ─────────────────────────────────────────
+// Platform-wide (not per-lifter) top skills by Connect search volume over the
+// trailing 30 days. Requires the Lifter role for consistency with every other
+// route here, but the data itself isn't scoped to the caller.
+lifterRouter.get(
+  '/skills-in-demand',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const skillsInDemand = await getSkillsInDemand(limit);
+    res.json({ skills: skillsInDemand });
+  }),
+);
+
+// ── GET /api/lifter/recommended-risers ───────────────────────────────────────
+// Reverse-direction discovery feed: candidate Risers scored against this
+// Lifter's own skills/journey fit, excluding Risers already sessioned with.
+lifterRouter.get(
+  '/recommended-risers',
+  asyncRoute(async (req, res) => {
+    const lifter = await resolveLifter(req, res);
+    if (!lifter) return;
+
+    const limit = Math.min(Math.max(Number(req.query['limit']) || 4, 1), 10);
+    const risers = await getRecommendedRisersForLifter(lifter.id, limit);
+    res.json({ risers });
   }),
 );

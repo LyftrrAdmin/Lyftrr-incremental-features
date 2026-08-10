@@ -12,7 +12,14 @@ export type ProfileVisibility = 'public' | 'members' | 'hidden';
 export interface ChannelPrefs {
   push: boolean;
   inApp: boolean;
+  email: boolean;
 }
+
+export const CHANNEL_LABELS: Record<keyof ChannelPrefs, string> = {
+  push: 'Push',
+  inApp: 'In-app',
+  email: 'Email',
+};
 
 export interface NotificationPrefs {
   sessionReminders: ChannelPrefs;

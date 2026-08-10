@@ -16,14 +16,17 @@ from ..internal_trajectory_schemas import (
     EnrichDerivationsResponse,
     GenerateMilestonesRequest,
     GeneratePathsRequest,
+    GeneratePathsResponse,
     RefineTrajectoryRequest,
     RefineTrajectoryResponse,
     ScopedRecalcRequest,
     ScopedRecalcResponse,
     ThisWeekAction,
+    TrajectorySummaryRequest,
+    TrajectorySummaryResponse,
 )
 from ..services.bff_trajectory_catalog import (
-    generate_path_cards_for_profile,
+    generate_paths_payload_for_profile,
     profile_from_body,
     refine_trajectory_milestones,
 )
@@ -32,6 +35,10 @@ from ..services.trajectory_retrieval import fetch_trajectories_by_ids
 from ..services.trajectory_drift import drift_regen_trajectory
 from ..services.trajectory_focus_llm import curate_focus_actions_llm_first
 from ..services.trajectory_scoped_recalc import scoped_recalc_stage
+from ..services.trajectory_summary import (
+    CatalogNotFoundError,
+    build_trajectory_summary,
+)
 
 router = APIRouter(prefix="/internal/trajectory", tags=["internal-trajectory"])
 
@@ -44,16 +51,16 @@ def _require_internal_key(x_internal_api_key: Optional[str]) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-@router.post("/generate-paths")
+@router.post("/generate-paths", response_model=GeneratePathsResponse)
 async def generate_paths(
     body: GeneratePathsRequest,
     x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
-) -> Dict[str, Any]:
-    """Return 3–4 path cards from lexical + optional dense catalog retrieval."""
+) -> GeneratePathsResponse:
+    """Return 3–4 path cards plus Gap 4/13 aspiration ``realityCheck``."""
     _require_internal_key(x_internal_api_key)
     p = profile_from_body(body.profile.model_dump())
-    paths = await generate_path_cards_for_profile(p)
-    return {"paths": paths}
+    payload = await generate_paths_payload_for_profile(p)
+    return GeneratePathsResponse.model_validate(payload)
 
 
 @router.post("/generate-milestones")
@@ -68,6 +75,23 @@ async def generate_milestones(
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
+
+
+@router.post("/summary", response_model=TrajectorySummaryResponse)
+async def trajectory_summary(
+    body: TrajectorySummaryRequest,
+    x_internal_api_key: Optional[str] = Header(default=None, alias="X-Internal-Api-Key"),
+) -> TrajectorySummaryResponse:
+    """Project pre-select Trajectory Summary sections from a catalog document."""
+    _require_internal_key(x_internal_api_key)
+    profile = None
+    if body.profile is not None:
+        profile = profile_from_body(body.profile.model_dump())
+    try:
+        payload = await build_trajectory_summary(body.catalog_trajectory_id, profile)
+    except CatalogNotFoundError:
+        raise HTTPException(status_code=404, detail="Catalog trajectory not found") from None
+    return TrajectorySummaryResponse.model_validate(payload)
 
 
 @router.post("/enrich-derivations", response_model=EnrichDerivationsResponse)

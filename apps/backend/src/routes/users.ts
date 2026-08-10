@@ -34,12 +34,14 @@ import {
   patchUserSettings,
   UserSettingsNotFoundError,
 } from '../services/user-settings.service';
+import { ensureUserFromClerk } from '../services/user-provisioning.service';
 import {
   requireAdminUserReset,
   requireSelfUserReset,
 } from '../lib/require-user-reset';
 import { computeReputationScore } from '../services/reputation.service';
 import { reliabilityRoleSchema, reputationScoreResponseSchema } from '../contracts/reputation';
+import { getUserBadges } from '../services/badge.service';
 import {
   resetUserData,
   resolveUserByIdentifier,
@@ -446,7 +448,46 @@ usersRouter.get('/:id/reputation', asyncRoute(async (req, res) => {
   res.status(200).json(reputationScoreResponseSchema.parse(result));
 }));
 
-// POST /api/users/:id/role
+// GET /api/users/me/badges — convenience self-view, same shape as /:id/badges
+// below (registered first so it isn't shadowed by the :id param route).
+usersRouter.get('/me/badges', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const result = await getUserBadges(ctx.userId);
+  res.status(200).json(result);
+}));
+
+// GET /api/users/:id/badges — public: any authenticated user may view any
+// profile's earned badges (no private badges in P2, per the sprint-5 AC).
+usersRouter.get('/:id/badges', asyncRoute(async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const userId = req.params['id'] as string;
+  const db = getDb();
+  const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: 'user_not_found' });
+    return;
+  }
+
+  const result = await getUserBadges(userId);
+  res.status(200).json(result);
+}));
+
+// Merges a requested role onto the user's current one — additive only, never
+// drops an existing role (a Riser adding Lifter becomes 'both', not 'lifter').
+function mergeRole(current: 'riser' | 'lifter' | 'both', requested: 'riser' | 'lifter' | 'both'): 'riser' | 'lifter' | 'both' {
+  if (requested === 'both' || current === 'both' || current === requested) {
+    return requested === 'both' ? 'both' : current;
+  }
+  return 'both';
+}
+
+// POST /api/users/:id/role — add a role to the caller's existing account
+// (Dual Role: "add second role", not "replace my role"). Onboarding's initial
+// role selection uses POST /api/users/role instead, where overwrite semantics
+// are correct (a brand-new user has no prior role to preserve).
 usersRouter.post('/:id/role', async (req, res): Promise<void> => {
   try {
     const clerkUserId = await verifiedClerkUserId(req);
@@ -466,25 +507,42 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
-    const role = ROLE_MAP[rawRole as RoleInput];
+    const requestedRole = ROLE_MAP[rawRole as RoleInput];
 
     const db = getDb();
+    const [existing] = await db
+      .select({ id: schema.users.id, user_type: schema.users.user_type })
+      .from(schema.users)
+      .where(eq(schema.users.clerk_id, clerkUserId))
+      .limit(1);
+
+    if (!existing) {
+      res.status(404).json({ success: false, error: 'user_not_found' });
+      return;
+    }
+
+    const newRole = mergeRole(existing.user_type, requestedRole);
+
+    if (newRole === existing.user_type) {
+      res.status(200).json({
+        success: true,
+        userId: existing.id,
+        userType: existing.user_type,
+      });
+      return;
+    }
+
     const updated = await db
       .update(schema.users)
       .set({
-        user_type: role,
+        user_type: newRole,
         updated_at: new Date(),
       })
-      .where(eq(schema.users.clerk_id, clerkUserId))
+      .where(eq(schema.users.id, existing.id))
       .returning({
         id: schema.users.id,
         user_type: schema.users.user_type,
       });
-
-    if (updated.length === 0) {
-      res.status(404).json({ success: false, error: 'user_not_found' });
-      return;
-    }
 
     res.status(200).json({
       success: true,
@@ -514,17 +572,32 @@ usersRouter.post('/role', async (req: Request, res: Response): Promise<void> => 
     const role = ROLE_MAP[rawRole as RoleInput];
 
     const db = getDb();
-    const updated = await db
-      .update(schema.users)
-      .set({
-        user_type: role,
-        updated_at: new Date(),
-      })
-      .where(eq(schema.users.clerk_id, clerkUserId))
-      .returning({
-        id: schema.users.id,
-        user_type: schema.users.user_type,
-      });
+    const setRole = () =>
+      db
+        .update(schema.users)
+        .set({
+          user_type: role,
+          updated_at: new Date(),
+        })
+        .where(eq(schema.users.clerk_id, clerkUserId))
+        .returning({
+          id: schema.users.id,
+          user_type: schema.users.user_type,
+        });
+
+    let updated = await setRole();
+
+    if (updated.length === 0) {
+      // This is the caller's first authenticated write, made moments after email
+      // verification — the async Clerk webhook that provisions the `users` row can
+      // still be in flight, so a 404 here doesn't mean the account doesn't exist.
+      const ensured = await ensureUserFromClerk(clerkUserId);
+      if (!ensured) {
+        res.status(404).json({ success: false, error: 'user_not_found' });
+        return;
+      }
+      updated = await setRole();
+    }
 
     if (updated.length === 0) {
       res.status(404).json({ success: false, error: 'user_not_found' });

@@ -108,12 +108,32 @@ async function requireOnboardingAuth(
   next();
 }
 
+/**
+ * Reads the caller's real DB user_type rather than trusting the onboarding
+ * `path` alone — a user Adding a Role (see P4-BE-06.1) already has `user_type`
+ * merged to 'both' in the DB by the time onboarding completes, and Clerk's
+ * publicMetadata must reflect that, not just whichever single-role flow they
+ * just walked through.
+ */
+async function resolveCurrentUserType(
+  dbUserId: string,
+): Promise<'riser' | 'lifter' | 'both' | undefined> {
+  const db = getDb();
+  const [row] = await db
+    .select({ user_type: schema.users.user_type })
+    .from(schema.users)
+    .where(eq(schema.users.id, dbUserId))
+    .limit(1);
+  return row?.user_type;
+}
+
 async function markOnboardingCompleteInClerk(
   res: Response,
   clerkUserId: string,
-  userType?: 'riser' | 'lifter' | 'both',
+  dbUserId: string,
 ): Promise<void> {
   try {
+    const userType = await resolveCurrentUserType(dbUserId);
     await clerkAdapter.setOnboardingComplete(clerkUserId, userType);
     // Every caller of this function just changed Clerk metadata — signal it here,
     // once, instead of every call site having to remember to.
@@ -310,7 +330,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         (riserData as never) ?? {},
         adapter,
       );
-      await markOnboardingCompleteInClerk(res, userId, 'riser');
+      await markOnboardingCompleteInClerk(res, userId, dbUserId);
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'riser',
@@ -333,7 +353,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(res, userId, 'lifter');
+      await markOnboardingCompleteInClerk(res, userId, dbUserId);
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'lifter',
@@ -366,7 +386,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         lifterData as never,
         adapter,
       );
-      await markOnboardingCompleteInClerk(res, userId, 'both');
+      await markOnboardingCompleteInClerk(res, userId, dbUserId);
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'both_lifter_phase',

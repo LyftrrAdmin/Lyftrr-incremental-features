@@ -4,12 +4,13 @@ import {
   fetchRoadmap,
   formatRoadmapDate,
   patchMilestoneStatus,
+  type MilestonePatchResult,
   type RoadmapData,
   type RoadmapMilestone,
   type RoadmapStage,
 } from '@/lib/roadmap';
 
-export type { RoadmapData, RoadmapMilestone, RoadmapStage };
+export type { MilestonePatchResult, RoadmapData, RoadmapMilestone, RoadmapStage };
 export { fetchRoadmap, formatRoadmapDate, patchMilestoneStatus };
 
 export interface TrajectoryThisWeekAction {

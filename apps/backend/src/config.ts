@@ -42,6 +42,9 @@ const BackendConfigSchema = z.object({
     .int()
     .positive()
     .default(60_000),
+  /** Hours a Lifter has to accept/decline/suggest-alternative on a session request
+   * before it auto-expires (session-response-expiry sweep). */
+  SESSION_RESPONSE_WINDOW_HOURS: z.coerce.number().int().positive().default(24),
   /** Public GCS bucket for user uploads (e.g. profile pictures). Omit to disable uploads. */
   GCS_BUCKET: z.string().optional(),
   /** Private GCS bucket (no allUsers IAM binding) for user-submitted attachments served via
@@ -77,6 +80,27 @@ const BackendConfigSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  /** Postmark server token for transactional email. Omit to disable email sending
+   * (callers must handle the "not configured" case, e.g. an admin decision still
+   * completes — the email is best-effort, not a precondition for the decision). */
+  POSTMARK_SERVER_TOKEN: z.string().optional(),
+  POSTMARK_FROM_EMAIL: z.string().email().default('notifications@lyftrr.ai'),
+  /** APNs (Apple Push Notification service) — token-based auth key ("Auth Key .p8"),
+   * generated at developer.apple.com -> Certificates, IDs & Profiles -> Keys. All four
+   * must be set for push to send; omit any of them to leave push disabled (dispatch
+   * still records the in-app notification, push is simply skipped and logged). */
+  APNS_TEAM_ID: z.string().optional(),
+  APNS_KEY_ID: z.string().optional(),
+  /** Absolute path to the downloaded AuthKey_<APNS_KEY_ID>.p8 file. */
+  APNS_SIGNING_KEY_PATH: z.string().optional(),
+  /** iOS app bundle id — the APNs "topic" pushes are sent under. */
+  APNS_BUNDLE_ID: z.string().optional(),
+  APNS_ENVIRONMENT: z.enum(['development', 'production']).default('development'),
+  /** FCM (Firebase Cloud Messaging) — Android push. Firebase Console -> Project
+   * Settings -> Service Accounts -> Generate new private key. A separate Firebase
+   * project from GOOGLE_APPLICATION_CREDENTIALS' Vertex AI/GCS project — omit to
+   * leave Android push disabled (skipped and logged, same as APNs). */
+  FCM_SERVICE_ACCOUNT_PATH: z.string().optional(),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

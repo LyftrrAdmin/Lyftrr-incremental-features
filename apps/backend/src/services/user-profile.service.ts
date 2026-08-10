@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, count, eq, or } from 'drizzle-orm';
 import { getDb } from '../db';
-import { profiles, users } from '../db/schema';
+import { profiles, sessions, users } from '../db/schema';
 import type {
   PatchUserProfileRequest,
   UserProfileResponse,
@@ -12,6 +12,7 @@ import {
 } from './skills-validation.service';
 import { scheduleRoleResolution } from '../workers/role-resolution.queue';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
+import { getRoi } from './roi.service';
 
 type ProfileRow = typeof profiles.$inferSelect;
 type UserRow = typeof users.$inferSelect;
@@ -33,6 +34,7 @@ const RISER_PATCH_KEYS = [
   'skills',
   'function',
   'targetRole',
+  'targetTimeline',
   'careerAmbition',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
@@ -84,6 +86,8 @@ function mapRoleResolution(meta: RoleResolutionMeta | null | undefined) {
 function mapToResponse(
   user: UserRow,
   profile: ProfileRow | null,
+  totalSessions: number,
+  roiPublicInr: number | null,
 ): UserProfileResponse {
   const meta = profile?.role_resolution_meta as
     | RoleResolutionMeta
@@ -104,10 +108,13 @@ function mapToResponse(
     industry: profile?.industry ?? null,
     function: profile?.professional_function ?? null,
     targetRole: profile?.target_role ?? null,
+    targetTimeline: profile?.target_timeline ?? null,
     careerAmbition: profile?.career_ambition ?? null,
     certifications: profile?.certifications ?? [],
     resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
     resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
+    totalSessions,
+    roiPublicInr,
     roleResolution: mapRoleResolution(meta),
   };
 }
@@ -125,13 +132,26 @@ export async function getUserProfile(
 
   if (!user) return null;
 
-  const [profile] = await db
-    .select()
-    .from(profiles)
-    .where(eq(profiles.user_id, userId))
-    .limit(1);
+  const isRiserOrBoth = user.user_type === 'riser' || user.user_type === 'both';
 
-  return mapToResponse(user, profile ?? null);
+  const [profile, sessionCountRow, roi] = await Promise.all([
+    db.select().from(profiles).where(eq(profiles.user_id, userId)).limit(1),
+    db
+      .select({ n: count() })
+      .from(sessions)
+      .where(
+        and(
+          or(eq(sessions.riser_id, userId), eq(sessions.lifter_id, userId)),
+          eq(sessions.status, 'COMPLETED'),
+        ),
+      ),
+    isRiserOrBoth ? getRoi(userId, user.plan) : Promise.resolve(null),
+  ]);
+
+  const totalSessions = sessionCountRow[0]?.n ?? 0;
+  const roiPublicInr = roi?.totalValueInr ?? null;
+
+  return mapToResponse(user, profile[0] ?? null, totalSessions, roiPublicInr);
 }
 
 export async function patchUserProfile(
@@ -202,6 +222,8 @@ export async function patchUserProfile(
     profileUpdates.professional_function = patch.function;
   if (patch.targetRole !== undefined)
     profileUpdates.target_role = patch.targetRole;
+  if (patch.targetTimeline !== undefined)
+    profileUpdates.target_timeline = patch.targetTimeline;
   if (patch.careerAmbition !== undefined) {
     profileUpdates.career_ambition = patch.careerAmbition;
   }

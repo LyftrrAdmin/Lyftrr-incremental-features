@@ -4,6 +4,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 // DB-level tests don't need Razorpay credentials. We deliberately do NOT insert a
 // session_payments row, so booked sessions stay visible in listSessions (the
 // payment-visibility gate only hides sessions that have a `created` payment row).
+// refundSessionPayment is a no-op here too — these bookings have no
+// session_payments row (status effectively absent), which the real function
+// already treats as "nothing to refund", but stubbing keeps these tests
+// independent of that internal detail and Razorpay-credential-free.
 vi.mock('../../services/session-payment', () => ({
   createSessionOrder: vi.fn(async (sessionId: string) => ({
     orderId: `order_test_${sessionId}`,
@@ -11,6 +15,7 @@ vi.mock('../../services/session-payment', () => ({
     currency: 'INR',
     sessionPaymentId: '00000000-0000-0000-0000-000000000000',
   })),
+  refundSessionPayment: vi.fn(async () => undefined),
 }));
 import {
   bookSession,
@@ -19,6 +24,9 @@ import {
   transitionSession,
   declineSession,
   rescheduleSession,
+  respondToReschedule,
+  runSessionResponseExpirySweep,
+  getLifterSessionRequests,
   weekRangeUtc,
   TierForbiddenError,
   SlotUnavailableError,
@@ -47,12 +55,27 @@ function ctx(userId: string, plan = 'accelerate', userType: 'riser' | 'lifter' |
 // Build a parsed list query the way the route does (applies page/limit defaults).
 const q = (over: Record<string, unknown> = {}) => listSessionsQuerySchema.parse(over);
 
-// Mondays/Wednesdays in the same ISO week for cap testing. These are true UTC
-// instants (what the client sends as slot.start_utc); lifterA's tz is Asia/Kolkata
-// (UTC+5:30), so the in-window slots map: 09:00 IST = 03:30Z, 14:00 IST = 08:30Z.
-const MON = '2026-07-06T03:30:00Z';   // 09:00 IST, within lifterA Mon 09:00–12:00
-const WED = '2026-07-08T08:30:00Z';   // 14:00 IST, within lifterA Wed 14:00–17:00
-const OUTSIDE = '2026-07-06T20:00:00Z'; // 01:30 IST (next day) — outside any window
+// Mondays/Wednesdays in the same ISO week for cap testing, computed relative to
+// the actual test-run date (at least a week out) rather than a fixed calendar
+// date — a hardcoded date eventually lands in the past and every `bookSession`
+// call in this suite starts failing with `proposed_time_in_past`. These are true
+// UTC instants (what the client sends as slot.start_utc); lifterA's tz is
+// Asia/Kolkata (UTC+5:30), so the in-window slots map: 09:00 IST = 03:30Z,
+// 14:00 IST = 08:30Z.
+function nextUtcDateStrForWeekday(targetUtcDay: number, minDaysAhead: number): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + minDaysAhead);
+  while (d.getUTCDay() !== targetUtcDay) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+const MON_DATE = nextUtcDateStrForWeekday(1, 7); // Monday, at least a week out
+const WED_DATE = new Date(new Date(`${MON_DATE}T00:00:00Z`).getTime() + 2 * 86_400_000)
+  .toISOString()
+  .slice(0, 10); // Wednesday of the same week as MON_DATE
+const MON = `${MON_DATE}T03:30:00Z`;      // 09:00 IST, within lifterA Mon 09:00–12:00
+const WED = `${WED_DATE}T08:30:00Z`;      // 14:00 IST, within lifterA Wed 14:00–17:00
+const OUTSIDE = `${MON_DATE}T20:00:00Z`;  // 01:30 IST (next day) — outside any window
 
 d('session booking (integration)', () => {
   beforeAll(async () => {
@@ -62,9 +85,17 @@ d('session booking (integration)', () => {
     const { drizzle } = await import('drizzle-orm/node-postgres');
     await migrate(drizzle(pool), { migrationsFolder: './src/db/migrations' });
 
+    // Idempotent (ON CONFLICT upsert): this suite assumes a throwaway DB recreated
+    // per run, but against a persistent local DB, users this suite creates can
+    // become permanently undeletable once they have audit_log rows (the append-only
+    // trigger blocks the ON DELETE SET NULL cascade needed to remove them) — so a
+    // second run must reuse the same rows rather than collide on the unique
+    // clerk_id/re-insert.
     const mk = async (clerk: string, type: string) =>
       (await pool.query(
-        `INSERT INTO users (clerk_id, email, name, user_type) VALUES ($1,$2,$3,$4) RETURNING id`,
+        `INSERT INTO users (clerk_id, email, name, user_type) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (clerk_id) DO UPDATE SET user_type = EXCLUDED.user_type
+         RETURNING id`,
         [clerk, `${clerk}@x.com`, clerk, type],
       )).rows[0].id as string;
 
@@ -76,20 +107,45 @@ d('session booking (integration)', () => {
     // Both lifters approved + have a profile + same-category offering (so alternatives can match).
     for (const id of [lifterAId, lifterBId]) {
       await pool.query(
-        `INSERT INTO verification_status (user_id, status) VALUES ($1,'approved')`, [id],
+        `INSERT INTO verification_status (user_id, status) VALUES ($1,'approved')
+         ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status`, [id],
       );
       await pool.query(
-        `INSERT INTO profiles (user_id, "current_role", current_company) VALUES ($1,'Engineer','BigCo')`, [id],
+        `INSERT INTO profiles (user_id, "current_role", current_company) VALUES ($1,'Engineer','BigCo')
+         ON CONFLICT (user_id) DO UPDATE SET "current_role" = EXCLUDED."current_role"`, [id],
       );
     }
-    offeringAId = (await pool.query(
-      `INSERT INTO service_offerings (lifter_id, title, category, duration_minutes, price_inr, description, delivery_format)
-       VALUES ($1,'Mock Interview','mock_interview',60,1000,'d','video_call') RETURNING id`, [lifterAId],
-    )).rows[0].id;
-    await pool.query(
-      `INSERT INTO service_offerings (lifter_id, title, category, duration_minutes, price_inr, description, delivery_format)
-       VALUES ($1,'Mock Interview B','mock_interview',60,1200,'d','video_call')`, [lifterBId],
-    );
+    // approval_status must be set explicitly to 'approved' — the column defaults to
+    // 'pending' (migration 0022's one-time backfill to 'approved' only covered rows
+    // that existed at that migration's run time, not rows inserted afterward), and
+    // bookSession() 404s on anything not 'approved'. Reuse-if-exists (no unique
+    // constraint here to ON CONFLICT against) so reruns against a persistent DB
+    // don't pile up duplicate offerings for the same lifter — but a row created by
+    // an older version of this fixture (or moderated back to 'pending' by some
+    // other flow) must still be repaired on reuse (DRIFT-016), not just returned
+    // as-is.
+    const findOrCreateOffering = async (
+      lifterId: string, title: string, priceInr: number,
+    ): Promise<string> => {
+      const existing = await pool.query(
+        `SELECT id FROM service_offerings WHERE lifter_id = $1 AND title = $2`, [lifterId, title],
+      );
+      if (existing.rows[0]) {
+        const id = existing.rows[0].id as string;
+        await pool.query(
+          `UPDATE service_offerings SET approval_status = 'approved', is_active = true WHERE id = $1`,
+          [id],
+        );
+        return id;
+      }
+      return (await pool.query(
+        `INSERT INTO service_offerings (lifter_id, title, category, duration_minutes, price_inr, description, delivery_format, approval_status)
+         VALUES ($1,$2,'mock_interview',60,$3,'d','video_call','approved') RETURNING id`,
+        [lifterId, title, priceInr],
+      )).rows[0].id as string;
+    };
+    offeringAId = await findOrCreateOffering(lifterAId, 'Mock Interview', 1000);
+    await findOrCreateOffering(lifterBId, 'Mock Interview B', 1200);
 
     await saveAvailability(lifterAId, {
       windows: [
@@ -226,11 +282,78 @@ d('session booking (integration)', () => {
     expect(result.alternatives.every((a) => a.lifter_id !== lifterAId)).toBe(true);
   });
 
-  it('reschedule moves the session to a new validated time and confirms it', async () => {
+  it('reschedule proposes an alternative time — awaits Riser confirmation, does not auto-confirm', async () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
-    const moved = await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
-    expect(moved.status).toBe('ACCEPTED');
-    expect(moved.scheduled_at).toBe(new Date(WED).toISOString());
+    const proposed = await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
+    expect(proposed.status).toBe('PENDING_RISER_CONFIRMATION');
+    expect(proposed.proposed_alternative_at).toBe(new Date(WED).toISOString());
+    // Original scheduled_at is untouched until the Riser actually confirms.
+    expect(proposed.scheduled_at).toBe(new Date(MON).toISOString());
+  });
+
+  it('Riser accepting the proposed alternative time confirms the session', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
+    const result = await respondToReschedule(ctx(riserAccId), booked.id, 'accept');
+    expect(result.session.status).toBe('ACCEPTED');
+    expect(result.session.scheduled_at).toBe(new Date(WED).toISOString());
+    expect(result.session.proposed_alternative_at).toBeNull();
+  });
+
+  it('Riser rejecting the proposed alternative time cancels the session and returns alternatives', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
+    const result = await respondToReschedule(ctx(riserAccId), booked.id, 'reject');
+    expect(result.session.status).toBe('CANCELLED');
+    expect(result.alternatives.map((a) => a.lifter_id)).toContain(lifterBId);
+  });
+
+  it('only the riser can respond to a proposed reschedule', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
+    await expect(
+      respondToReschedule(ctx(lifterAId, 'discover', 'lifter'), booked.id, 'accept'),
+    ).rejects.toBeInstanceOf(SessionForbiddenError);
+  });
+
+  it('response-expiry sweep auto-expires an unanswered PENDING request past its deadline', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    // Force the deadline into the past — bookSession sets it via config, not overridable per-call.
+    await pool.query(`UPDATE sessions SET response_deadline = now() - interval '1 hour' WHERE id = $1`, [booked.id]);
+    const result = await runSessionResponseExpirySweep();
+    expect(result.expired).toBeGreaterThanOrEqual(1);
+    const after = await getSessionForUser(ctx(riserAccId), booked.id);
+    expect(after.status).toBe('EXPIRED');
+  });
+
+  it('response-expiry sweep leaves untouched PENDING requests still within their window', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    const result = await runSessionResponseExpirySweep();
+    expect(result.expired).toBe(0);
+    const after = await getSessionForUser(ctx(riserAccId), booked.id);
+    expect(after.status).toBe('PENDING');
+  });
+
+  it('getLifterSessionRequests returns pending requests with a Riser snapshot, ordered by response deadline', async () => {
+    const first = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    const second = await bookSession(ctx(riserFreeId, 'accelerate'), { offering_id: offeringAId, proposed_time: WED });
+    // Make `second` due sooner than `first` so ascending response_deadline order is verifiable.
+    await pool.query(`UPDATE sessions SET response_deadline = now() + interval '1 hour' WHERE id = $1`, [second.id]);
+    await pool.query(`UPDATE sessions SET response_deadline = now() + interval '2 hours' WHERE id = $1`, [first.id]);
+
+    const requests = await getLifterSessionRequests(lifterAId);
+    expect(requests.map((r) => r.session_id)).toEqual([second.id, first.id]);
+    expect(requests[0]!.riser.user_id).toBe(riserFreeId);
+    expect(requests[0]!.riser.name).toBe('bk-riserFree');
+    expect(requests[0]!.topic).toBe('Mock Interview');
+    // Neither test riser has stated skills/role-resolution data, so no meaningful
+    // match score exists — `match: null`, not a fabricated number.
+    expect(requests[0]!.match).toBeNull();
+  });
+
+  it('getLifterSessionRequests only returns the caller\'s own PENDING requests, empty array when none', async () => {
+    const requests = await getLifterSessionRequests(lifterBId);
+    expect(requests).toEqual([]);
   });
 
   it('lists the caller\'s own sessions, newest first', async () => {

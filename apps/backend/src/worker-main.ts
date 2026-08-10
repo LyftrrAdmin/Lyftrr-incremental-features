@@ -9,6 +9,10 @@ import { startSubscriptionActivationWorker } from './workers/subscription-activa
 import { startSessionReliabilityWorker } from './workers/session-reliability.worker';
 import { scheduleSessionReliabilitySweep } from './workers/session-reliability.queue';
 import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
+import { startSessionResponseExpiryWorker } from './workers/session-response-expiry.worker';
+import { scheduleSessionResponseExpirySweep } from './workers/session-response-expiry.queue';
+import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
+import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { closeDb } from './db';
@@ -43,6 +47,16 @@ function main() {
 
   workers.push(startLifterMatchCacheWorker() as Worker);
   console.log('[lyftrr-worker] lifter match cache worker started');
+
+  workers.push(startSessionResponseExpiryWorker());
+  void scheduleSessionResponseExpirySweep();
+  console.log('[lyftrr-worker] session response-expiry worker started');
+
+  workers.push(startNotificationDispatchWorker() as Worker);
+  console.log('[lyftrr-worker] notification dispatch worker started');
+
+  workers.push(startPeerMatchCacheWorker() as Worker);
+  console.log('[lyftrr-worker] peer match cache worker started');
 
   workers.push(startRoleResolutionWorker() as Worker);
   console.log('[lyftrr-worker] role resolution worker started');

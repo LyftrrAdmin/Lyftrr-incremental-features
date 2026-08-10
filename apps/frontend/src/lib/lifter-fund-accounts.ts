@@ -9,6 +9,16 @@ export interface FundAccount {
   active: boolean;
   /** UPI handle, or a masked bank account (`xxxx1234`) — never the full number. */
   display: string;
+  /** Resolved from IFSC at registration time; null for VPA accounts. */
+  bank_name: string | null;
+  /** Live pass-through from RazorPayX, for Edit pre-fill — never the account number. */
+  account_holder_name: string | null;
+  ifsc: string | null;
+}
+
+export interface IfscDetails {
+  bank: string;
+  branch: string;
 }
 
 export type RegisterFundAccountInput =
@@ -53,4 +63,40 @@ export async function registerFundAccount(
     throw new FundAccountError(body.error ?? body.message ?? `fund_account_${res.status}`, body.reason);
   }
   return res.json() as Promise<RegisterFundAccountResponse>;
+}
+
+export async function makePrimaryFundAccount(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; active: boolean }> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/fund-accounts/${id}/primary`, {
+    method: 'PATCH',
+    signal,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    throw new FundAccountError(body.error ?? body.message ?? `fund_account_primary_${res.status}`);
+  }
+  return res.json() as Promise<{ id: string; active: boolean }>;
+}
+
+export async function deleteFundAccount(id: string, signal?: AbortSignal): Promise<void> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/fund-accounts/${id}`, {
+    method: 'DELETE',
+    signal,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    throw new FundAccountError(body.error ?? body.message ?? `fund_account_delete_${res.status}`);
+  }
+}
+
+/** Returns `null` for a malformed or unknown IFSC code — used for form autofill, never a hard error. */
+export async function lookupIfsc(code: string, signal?: AbortSignal): Promise<IfscDetails | null> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/fund-accounts/ifsc/${encodeURIComponent(code)}`, {
+    signal,
+  });
+  if (res.status === 400 || res.status === 404) return null;
+  if (!res.ok) throw new FundAccountError(`ifsc_lookup_${res.status}`);
+  return res.json() as Promise<IfscDetails>;
 }

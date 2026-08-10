@@ -295,6 +295,90 @@
       "when": 1783100000000,
       "tag": "0038_milestone_evidence_and_skill_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1783200000000,
+      "tag": "0039_snapshot_baseline_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1783300000000,
+      "tag": "0040_session_response_enum_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1783400000000,
+      "tag": "0041_session_response_flow",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1783500000000,
+      "tag": "0042_account_status_enum_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1783600000000,
+      "tag": "0043_user_account_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1783700000000,
+      "tag": "0044_notification_infrastructure",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1783800000000,
+      "tag": "0045_peer_connect_and_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1784100000000,
+      "tag": "0046_trajectory_reality_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1784200000000,
+      "tag": "0047_skill_search_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1784300000000,
+      "tag": "0048_snapshot_baseline_resync",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1786042561199,
+      "tag": "0052_gamification_events_and_badges",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1786090997624,
+      "tag": "0053_lifter_fund_accounts",
+      "breakpoints": true
     }
   ]
 }
