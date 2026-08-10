@@ -127,12 +127,20 @@ export type AiMilestoneRow = {
   skillsToDevelop?: AiSkillToDevelop[];
 };
 
+export type AiStageBlocker = {
+  blocker: string;
+  severity: string;
+  whyItHappens: string;
+  howToOvercome: string;
+};
+
 export type AiStageRow = {
   number: number;
   name: string;
   timelineLabel: string;
   milestones: AiMilestoneRow[];
   skills: { name: string }[];
+  blockers?: AiStageBlocker[];
 };
 
 export type AiMilestonesPayload = {

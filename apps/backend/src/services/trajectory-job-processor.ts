@@ -60,7 +60,12 @@ function aiInternalFetchTimeoutMs(): number {
   );
 }
 
-type AiPathInput = TrajectoryPathOptionInsertFields;
+// `dataConfidenceScore` is storage-only (persisted for a future signal, no
+// contract/frontend consumer yet) so it's kept off the shared `PathOpt`
+// contract type and widened on locally instead.
+type AiPathInput = TrajectoryPathOptionInsertFields & {
+  dataConfidenceScore?: number | null;
+};
 
 type CurrentTrajectoryForRefine = {
   catalogTrajectoryId: string | null;
@@ -89,6 +94,10 @@ function normalizeAiPaths(
         : undefined;
     const pathName = String(o['pathName'] ?? '');
     if (!pathName) continue;
+    const rawConfidence = Number(o['dataConfidenceScore']);
+    const dataConfidenceScore = Number.isFinite(rawConfidence)
+      ? Math.max(0, Math.min(1, rawConfidence))
+      : null;
     out.push({
       pathName,
       matchScorePct: Number(o['matchScorePct'] ?? 80),
@@ -102,6 +111,7 @@ function normalizeAiPaths(
         typeof o['whyThisPath'] === 'string' ? o['whyThisPath'] : undefined,
       isSelected: Boolean(o['isSelected']),
       catalogTrajectoryId,
+      dataConfidenceScore,
     });
   }
   if (out.length === 0) return [];
@@ -129,6 +139,11 @@ interface FetchedPaths {
   realityCheck: RealityCheck | null;
 }
 
+/**
+ * Never fabricates a fallback path — a genuinely unreachable/misconfigured/
+ * malformed AI response throws, so it reaches the job's real failure
+ * pipeline (retry → escalate → failed SSE event) instead of faking scores.
+ */
 async function fetchPathsFromAi(
   profile: TrajectoryJobPayload['profileSnapshot'],
   correlationId?: string,
@@ -136,8 +151,7 @@ async function fetchPathsFromAi(
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
   if (!base || !key) {
-    // Stub mode has no real AI assessment to ground a reality check in.
-    return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
+    throw new Error('ai_service_unconfigured');
   }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
@@ -155,51 +169,22 @@ async function fetchPathsFromAi(
     });
     if (!res.ok) {
       log.warn({ event: 'trajectory.ai.paths_http_error', status: res.status });
-      return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
+      throw new Error('ai_service_http_error');
     }
     const json = (await res.json()) as { paths?: unknown; realityCheck?: unknown };
     const normalized = normalizeAiPaths(json, profile);
-    if (!normalized.length)
-      return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
+    if (!normalized.length) {
+      log.warn({ event: 'trajectory.ai.paths_empty_response' });
+      throw new Error('ai_service_empty_response');
+    }
     return { paths: normalized, realityCheck: normalizeRealityCheck(json) };
   } catch (e) {
+    if (e instanceof Error && e.message.startsWith('ai_service_')) throw e;
     log.warn({ event: 'trajectory.ai.paths_fetch_error', err: String(e) });
-    return { paths: normalizeAiPaths({ paths: stubPaths(profile) }, profile), realityCheck: null };
+    throw new Error('ai_service_unreachable');
   } finally {
     clearTimeout(t);
   }
-}
-
-function stubPaths(
-  profile: TrajectoryJobPayload['profileSnapshot'],
-): AiPathInput[] {
-  const role = profile.target_role || 'Senior IC';
-  return [
-    {
-      pathName: `${role} — leadership track`,
-      matchScorePct: 94,
-      isBestMatch: true,
-      roiIndicator: '3.2x',
-      salaryLpa: '35-50',
-      timelineLabel: '2-3 years',
-      skillGapCount: 4,
-      effortLevel: 'medium',
-      whyThisPath: `Aligns your experience in ${profile.current_role || 'your field'} with ${role}.`,
-      isSelected: false,
-    },
-    {
-      pathName: `${role} — IC excellence`,
-      matchScorePct: 87,
-      isBestMatch: false,
-      roiIndicator: '2.8x',
-      salaryLpa: '40-60',
-      timelineLabel: '2-4 years',
-      skillGapCount: 6,
-      effortLevel: 'high',
-      whyThisPath: 'Deep technical track with lighter people management load.',
-      isSelected: false,
-    },
-  ];
 }
 
 async function fetchMilestonesFromAi(
@@ -296,6 +281,7 @@ async function loadCurrentTrajectoryForRefine(
         careerValueInr: m.career_value_inr,
       })),
       skills: sk.map((s) => ({ name: s.skill_name })),
+      blockers: st.blockers ?? [],
     });
   }
   return {
@@ -399,6 +385,7 @@ async function persistMilestonesPayload(
         name: st.name.slice(0, 200),
         timeline_label: st.timelineLabel.slice(0, 120),
         milestone_count: milestoneCount,
+        blockers: st.blockers ?? [],
       })
       .returning({ id: trajectoryStages.id });
     const sid = stageRow!.id;
@@ -725,6 +712,7 @@ export async function processTrajectoryJob(
             why_this_path: p.whyThisPath ?? '',
             is_selected: false,
             catalog_trajectory_id: p.catalogTrajectoryId ?? null,
+            data_confidence_score: p.dataConfidenceScore ?? null,
             start_level_id: freshSnapshot.resolved_current_level_id ?? null,
             target_level_id: freshSnapshot.resolved_target_level_id ?? null,
           })

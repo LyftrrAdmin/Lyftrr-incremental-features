@@ -488,6 +488,7 @@ def _catalog_item_to_path_dict(
         "whyThisPath": _why_path(item, profile),
         "isSelected": False,
         "catalogTrajectoryId": str(item.trajectory_id),
+        "dataConfidenceScore": doc.get("data_confidence_score"),
     }
 
 
@@ -1018,6 +1019,22 @@ def map_catalog_document_to_milestones_payload(
                 if nm:
                     skills_out.append({"name": nm})
                     all_skill_names.append(nm)
+        blockers_raw = st.get("blockers") or []
+        blockers_out: List[Dict[str, str]] = []
+        for b in blockers_raw:
+            if not isinstance(b, dict):
+                continue
+            blocker = str(b.get("blocker") or "").strip()
+            if not blocker:
+                continue
+            blockers_out.append(
+                {
+                    "blocker": blocker[:300],
+                    "severity": str(b.get("severity") or "")[:40],
+                    "whyItHappens": str(b.get("why_it_happens") or "")[:500],
+                    "howToOvercome": str(b.get("how_to_overcome") or "")[:500],
+                }
+            )
         stages_out.append(
             {
                 "number": int(st.get("stage_number") or sn + 1),
@@ -1025,6 +1042,7 @@ def map_catalog_document_to_milestones_payload(
                 "timelineLabel": timeline,
                 "milestones": mrows,
                 "skills": skills_out[:8],
+                "blockers": blockers_out,
             }
         )
 

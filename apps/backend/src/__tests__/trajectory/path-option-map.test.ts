@@ -22,6 +22,9 @@ describe('mapTrajectoryPathOptionRow', () => {
     why_this_path: 'Because',
     is_selected: false,
     catalog_trajectory_id: null,
+    data_confidence_score: null,
+    start_level_id: null,
+    target_level_id: null,
     created_at: new Date(),
   };
 

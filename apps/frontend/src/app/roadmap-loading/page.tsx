@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
+import { fetchTrajectory } from '@/lib/rise-api';
 
 const DESCRIBE_OPTIONS = [
   "I haven't designed systems beyond single components",
@@ -15,25 +16,39 @@ const DESCRIBE_OPTIONS = [
   "I've owned architecture across teams; others build on my designs",
 ] as const;
 
-const STATUS_MESSAGES = [
-  'Skipping what you already know (2 items) — from skill check',
-  'Pacing stages to 5 hrs/week,',
-  'Anchoring salary journey to ₹28L, Bangalore…',
-  'Validating timelines & milestones..',
-] as const;
+function buildStatusMessages(salaryLpa: string | null): string[] {
+  return [
+    'Skipping what you already know',
+    'Pacing your roadmap to your schedule',
+    salaryLpa
+      ? `Anchoring salary journey to ₹${salaryLpa}L…`
+      : 'Anchoring your salary journey…',
+    'Validating timelines & milestones..',
+  ];
+}
 
 export default function RoadmapLoadingPage() {
   const router = useRouter();
   const { userId, getToken } = useAuth();
   const [statusIndex, setStatusIndex] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [salaryLpa, setSalaryLpa] = useState<string | null>(null);
+  const statusMessages = buildStatusMessages(salaryLpa);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchTrajectory(ac.signal)
+      .then((res) => setSalaryLpa(res.trajectory?.salaryLpa ?? null))
+      .catch(() => setSalaryLpa(null));
+    return () => ac.abort();
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setStatusIndex((i) => (i + 1) % STATUS_MESSAGES.length);
+      setStatusIndex((i) => (i + 1) % statusMessages.length);
     }, 5000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [statusMessages.length]);
 
   // Real-time completion via the same BullMQ-job -> Redis pub/sub -> SSE path
   // trajectory/generating already uses (publishTrajectoryGen 'complete' on
@@ -259,7 +274,7 @@ export default function RoadmapLoadingPage() {
               </>
             ) : (
               <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-filter-label">
-                {STATUS_MESSAGES[statusIndex]}
+                {statusMessages[statusIndex]}
               </p>
             )}
           </div>
