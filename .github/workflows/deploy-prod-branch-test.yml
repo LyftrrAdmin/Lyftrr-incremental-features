@@ -131,7 +131,9 @@ jobs:
 
       - name: Smoke check
         run: |
-          API_URL=$(gcloud run services describe lyftrr-api --region ${REGION} --format 'value(status.url)')
+          # The api service is ingress=LB-only, so its *.run.app URL refuses
+          # direct traffic by design — smoke through the public LB hostname.
+          API_URL='${{ vars.PROD_NEXT_PUBLIC_API_URL }}'
           echo "API: ${API_URL}"
-          curl -fsS --max-time 20 "${API_URL}/health" || (echo '::error::API health check failed' && exit 1)
+          curl -fsS --max-time 30 "${API_URL}/health" || (echo '::error::API health check failed' && exit 1)
 
