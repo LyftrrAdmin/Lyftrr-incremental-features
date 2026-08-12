@@ -8,6 +8,11 @@ import { PLAN_LIMITS } from '@lyftrr/constants';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import { getDashboardData } from '../services/dashboard.service';
 import { maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
+import {
+  getLatestPulseInsight,
+  maybeGeneratePulseInsight,
+  toDashboardPulseNudge,
+} from '../services/pulse.service';
 import type {
   DashboardGates,
   DashboardResponse,
@@ -77,14 +82,20 @@ dashboardRouter.get('/', async (req, res) => {
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
 
   // Real, data-backed cards fetched in parallel: trajectory progress (1),
-  // ROI summary (4) and upcoming sessions (5).
-  const { trajectoryProgress, roiSummary, upcomingSessions } =
-    await getDashboardData(ctx.userId, plan);
+  // ROI summary (4), upcoming sessions (5), and the latest generated Pulse
+  // insight (3) — a cheap indexed read, generation itself happens
+  // fire-and-forget below so it never blocks this response.
+  const [{ trajectoryProgress, roiSummary, upcomingSessions }, latestPulseRow] =
+    await Promise.all([
+      getDashboardData(ctx.userId, plan),
+      getLatestPulseInsight(ctx.userId),
+    ]);
 
-  // Placeholder payloads (Lifter matching + Pulse content engines not built
-  // yet; the activity model is also pending).
+  // Placeholder payload — Lifter matching engine not built yet.
   const lifterRecs: LifterRec[] = [];
-  const pulseNudge: PulseNudge = null;
+  const pulseNudge: PulseNudge = latestPulseRow
+    ? toDashboardPulseNudge(latestPulseRow)
+    : null;
 
   const body: DashboardResponse = {
     plan,
@@ -110,4 +121,10 @@ dashboardRouter.get('/', async (req, res) => {
       : null;
     maybeStaleFocusRefresh(ctx.userId, refreshOn);
   }
+  // Fire-and-forget: generate the next Pulse insight if today's isn't ready
+  // yet — never blocks this response; the next dashboard load picks it up.
+  void maybeGeneratePulseInsight(ctx.userId, plan, latestPulseRow, {
+    trajectoryProgress: body.trajectoryProgress,
+    upcomingSessions: body.upcomingSessions,
+  }).catch(() => undefined);
 });

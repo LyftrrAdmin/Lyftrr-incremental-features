@@ -5,6 +5,7 @@ import {
   integer,
   boolean,
   timestamp,
+  real,
 } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { effortLevelEnum } from './enums';
@@ -36,6 +37,10 @@ export const trajectoryPathOptions = pgTable('trajectory_path_options', {
 
   /** AI catalog row id when paths came from retrieval service. */
   catalog_trajectory_id: text('catalog_trajectory_id'),
+
+  /** 0-1 curated-vs-generated confidence signal from the AI catalog document. Null when the AI
+   * response didn't include one (e.g. an older AI version) — not fabricated, just absent. */
+  data_confidence_score: real('data_confidence_score'),
 
   start_level_id: text('start_level_id'),
   target_level_id: text('target_level_id'),

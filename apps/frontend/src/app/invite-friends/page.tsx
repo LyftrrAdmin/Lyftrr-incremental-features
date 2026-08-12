@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import QRCode from 'qrcode';
 import { useAuth } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
@@ -108,6 +109,26 @@ export default function InviteFriendsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!stats?.link) return;
+    let cancelled = false;
+    void QRCode.toDataURL(stats.link, {
+      width: 284,
+      margin: 1,
+      color: { dark: '#000000', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stats?.link]);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -250,38 +271,39 @@ export default function InviteFriendsPage() {
                 </div>
               </section>
 
-              {/* QR code — static placeholder image; no QR-generation library is
-                  installed to render one from the real referral link. */}
-              <section
-                aria-label="QR code"
-                className="flex flex-col items-center gap-6 rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:flex-row sm:p-8 lg:rounded-[30px]"
-              >
-                <div className="h-[142px] w-[142px] shrink-0 overflow-hidden rounded-[10px]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/invite-referral-qr.png"
-                    alt="Referral QR code"
-                    className="h-full w-full rounded-[10px] object-cover"
-                  />
-                </div>
-                <div className="min-w-0 flex-1 text-center sm:text-left">
-                  <p className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
-                    Scan to join with your code
-                  </p>
-                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                    Great for Sharing in Person &amp; meetups
-                  </p>
-                </div>
-                <a
-                  href="/images/invite-referral-qr.png"
-                  download="lyftrr-referral-qr.png"
-                  className="dash-cancel-btn-gradient-border flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-[10px] px-6 font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
+              {/* QR code — generated client-side from the real referral link. */}
+              {qrDataUrl && (
+                <section
+                  aria-label="QR code"
+                  className="flex flex-col items-center gap-6 rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:flex-row sm:p-8 lg:rounded-[30px]"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/images/download-qr-icon.png" alt="" className="h-[18px] w-[18px] object-contain" aria-hidden />
-                  Download QR
-                </a>
-              </section>
+                  <div className="h-[142px] w-[142px] shrink-0 overflow-hidden rounded-[10px] bg-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrDataUrl}
+                      alt="Referral QR code"
+                      className="h-full w-full rounded-[10px] object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 text-center sm:text-left">
+                    <p className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                      Scan to join with your code
+                    </p>
+                    <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                      Great for Sharing in Person &amp; meetups
+                    </p>
+                  </div>
+                  <a
+                    href={qrDataUrl}
+                    download="lyftrr-referral-qr.png"
+                    className="dash-cancel-btn-gradient-border flex h-[44px] shrink-0 items-center justify-center gap-2 rounded-[10px] px-6 font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/download-qr-icon.png" alt="" className="h-[18px] w-[18px] object-contain" aria-hidden />
+                    Download QR
+                  </a>
+                </section>
+              )}
 
               {/* How you earn */}
               {stats.tiers.length > 0 && (

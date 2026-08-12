@@ -91,12 +91,30 @@ export default function TrajectoryGeneratingPage() {
       clearTimeout(timeoutTimer);
     }
 
+    function showFailed(message: string) {
+      if (pathsShownRef.current || doneRef.current) return;
+      pathsShownRef.current = true;
+      ctrl.abort();
+      pollCtrl.abort();
+      clearTimeout(timeoutTimer);
+      setError(message);
+      setTimedOut(true);
+    }
+
     function handleData(raw: string) {
       let msg: Record<string, unknown>;
       try { msg = JSON.parse(raw) as Record<string, unknown>; }
       catch { return; }
 
       const type = msg['type'] as string;
+
+      if (type === 'failed') {
+        showFailed('We could not build your trajectory paths. Please try again.');
+      }
+
+      if (type === 'escalated') {
+        showFailed("We've saved your profile and will email you when it's ready.");
+      }
 
       if (type === 'queued') {
         setStatusMsg('Queued — starting generation…');
@@ -387,7 +405,9 @@ export default function TrajectoryGeneratingPage() {
 
       {timedOut && (
         <div className="mt-8 text-center">
-          <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
+          {!error && (
+            <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
+          )}
           <button
             onClick={() => {
               startedAt.current = Date.now();

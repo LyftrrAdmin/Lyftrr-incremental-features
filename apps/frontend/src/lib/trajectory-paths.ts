@@ -172,6 +172,16 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       clearTimeout(timeoutTimer);
     }
 
+    function showFailed(message: string) {
+      if (pathsShownRef.current) return;
+      pathsShownRef.current = true;
+      ctrl.abort();
+      pollCtrl.abort();
+      setError(message);
+      setStatus('error');
+      clearTimeout(timeoutTimer);
+    }
+
     function handleData(raw: string) {
       let msg: Record<string, unknown>;
       try {
@@ -184,6 +194,12 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
           (msg['paths'] as TrajectoryPathOption[]) ?? [],
           (msg['realityCheck'] as RealityCheck | undefined) ?? null,
         );
+      }
+      if (msg['type'] === 'failed') {
+        showFailed('We could not build your trajectory paths. Please try again.');
+      }
+      if (msg['type'] === 'escalated') {
+        showFailed("We've saved your profile and will email you when it's ready.");
       }
       // 'queued'/'progress'/'retrying' only matter for a status message UI —
       // callers here just show their own loading state, no per-message text.

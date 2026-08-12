@@ -27,6 +27,13 @@ export const roadmapStageSkillGapsSchema = z.object({
   need: z.array(roadmapStageSkillSchema),
 });
 
+export const roadmapStageBlockerSchema = z.object({
+  blocker: z.string(),
+  severity: z.string(),
+  whyItHappens: z.string(),
+  howToOvercome: z.string(),
+});
+
 export const roadmapStageSchema = z.object({
   id: z.string(),
   number: z.number().int().positive(),
@@ -36,6 +43,7 @@ export const roadmapStageSchema = z.object({
   stageCompletionPct: z.number().int().min(0).max(100),
   milestones: z.array(roadmapMilestoneSchema),
   skillGaps: roadmapStageSkillGapsSchema,
+  blockers: z.array(roadmapStageBlockerSchema),
 });
 
 export const roadmapSummarySchema = z.object({

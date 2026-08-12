@@ -14,6 +14,7 @@ import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { formatInr } from '@/lib/roi';
 import { recordMilestoneOrStageEvent, type CelebrationType } from '@/lib/gamification-event';
+import { fetchLifters, type LifterCard } from '@/lib/connect';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -107,11 +108,15 @@ function StageDetailsContent() {
   const [completedMilestoneName, setCompletedMilestoneName] = useState<string | null>(null);
   const [celebrationType, setCelebrationType] = useState<CelebrationType>('milestone_confetti');
   const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
+  const [bestLifter, setBestLifter] = useState<LifterCard | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [rm, trajRes] = await Promise.all([
       fetchRoadmap(signal),
       fetchTrajectory(signal).catch(() => null),
+      fetchLifters({ page: 1, limit: 1, sort: 'relevance' }, signal)
+        .then((r) => setBestLifter(r.lifters[0] ?? null))
+        .catch(() => setBestLifter(null)),
     ]);
     if (signal?.aborted) return null;
     setRoadmap(rm);
@@ -690,87 +695,93 @@ function StageDetailsContent() {
               )}
             </section>
 
-            <section className="relative box-border min-h-[294px] w-full max-w-[669px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-decision-panel-bg px-[36px] py-[33px]">
-              <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
-                Stage Lifter
-              </h2>
-              <div className="mt-5 flex items-start gap-4">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/images/myra-smith-avatar.png"
-                  alt="Myra Smith"
-                  className="h-[99px] w-[99px] shrink-0 rounded-full object-cover"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="flex h-[22px] w-[111px] max-w-full items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-dash-text-heading">
-                    Myra Smith
-                  </p>
-                  <p className="mt-[3px] flex h-[22px] w-[93px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
-                    Sr. PM, Google
-                  </p>
-                  <p className="mt-[7px] flex h-[22px] w-[93px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
-                    Specialises in:
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <span className="inline-flex h-[25px] min-w-[105px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3">
-                      <span className="brand-gradient-text text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-                        Product Strategy
-                      </span>
-                    </span>
-                    <span className="inline-flex h-[25px] min-w-[105px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3">
-                      <span className="brand-gradient-text text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-                        Leadership
-                      </span>
-                    </span>
+            {bestLifter && (
+              <section className="relative box-border min-h-[294px] w-full max-w-[669px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-decision-panel-bg px-[36px] py-[33px]">
+                <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+                  Stage Lifter
+                </h2>
+                <div className="mt-5 flex items-start gap-4">
+                  {bestLifter.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={bestLifter.photo_url}
+                      alt={bestLifter.name}
+                      className="h-[99px] w-[99px] shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      role="img"
+                      aria-label={bestLifter.name}
+                      className="flex h-[99px] w-[99px] shrink-0 items-center justify-center rounded-full bg-dash-insight-tag-bg font-outfit text-[28px] font-medium text-dash-text-heading"
+                    >
+                      {bestLifter.name
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase())
+                        .join('')}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="flex h-[22px] max-w-full items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-dash-text-heading">
+                      {bestLifter.name}
+                    </p>
+                    <p className="mt-[3px] flex h-[22px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
+                      {bestLifter.title}
+                    </p>
+                    {bestLifter.expertise_tags.length > 0 && (
+                      <>
+                        <p className="mt-[7px] flex h-[22px] w-[93px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-5 tracking-normal text-dash-text-role">
+                          Specialises in:
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {bestLifter.expertise_tags.slice(0, 2).map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex h-[25px] min-w-[105px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg px-3"
+                            >
+                              <span className="brand-gradient-text text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
+                                {tag}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
-              </div>
-              <Link
-                href="/connect-lifter"
-                className="absolute right-[36px] top-[164px] flex h-[34px] w-[131px] items-center justify-center rounded-[12px] bg-white text-center font-outfit text-[16px] font-normal leading-6 text-dash-tab-active-text transition-opacity hover:opacity-90"
-              >
-                Book Session
-              </Link>
-              <div
-                className="mt-[24px] w-[calc(100%+36px)] border-t-[0.67px] border-dash-card-divider"
-                aria-hidden
-              />
-              <div className="mt-[16px] flex items-center justify-between gap-4">
-                <p className="flex h-[22px] w-[243px] max-w-full items-center font-outfit text-[15px] font-normal leading-5 tracking-normal text-dash-text-role">
-                  Average Response Time
-                </p>
-                <p className="flex h-[22px] items-center justify-end text-right font-outfit text-[15px] font-medium leading-5 tracking-normal text-brand-green">
-                  2 hours
-                </p>
-              </div>
-            </section>
+                <Link
+                  href="/connect-lifter"
+                  className="absolute right-[36px] top-[164px] flex h-[34px] w-[131px] items-center justify-center rounded-[12px] bg-white text-center font-outfit text-[16px] font-normal leading-6 text-dash-tab-active-text transition-opacity hover:opacity-90"
+                >
+                  Book Session
+                </Link>
+              </section>
+            )}
           </div>
         </div>
 
-        {/* Static Figma copy — no API yet */}
-        <section className="mt-[64px] box-border min-h-[241px] w-full rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-          <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
-            Things that slow people down
-          </h2>
-          <ul className="mt-[14px] flex min-h-[133px] w-full max-w-[1239px] flex-col">
-            {[
-              'Spending too much time on maintenance work instead of building high-impact projects.',
-              'Not documenting your work or showcasing measurable outcomes, making your progress difficult to demonstrate.',
-              'Learning too many topics at once instead of mastering the skills required for this milestone.',
-              'Avoiding ownership opportunities because they feel outside your comfort zone.',
-            ].map((item) => (
-              <li key={item} className="flex items-start gap-3">
-                <span
-                  className="mt-[12.5px] h-[3px] w-[3px] shrink-0 rounded-full bg-dash-text-dimmer"
-                  aria-hidden
-                />
-                <p className="font-outfit text-[16px] font-normal leading-7 tracking-normal text-dash-text-dimmer">
-                  {item}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {stage.blockers.length > 0 && (
+          <section className="mt-[64px] box-border min-h-[241px] w-full rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+            <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+              Things that slow people down
+            </h2>
+            <ul className="mt-[14px] flex min-h-[133px] w-full max-w-[1239px] flex-col">
+              {stage.blockers.map((b) => (
+                <li key={b.blocker} className="flex items-start gap-3">
+                  <span
+                    className="mt-[12.5px] h-[3px] w-[3px] shrink-0 rounded-full bg-dash-text-dimmer"
+                    aria-hidden
+                  />
+                  <p className="font-outfit text-[16px] font-normal leading-7 tracking-normal text-dash-text-dimmer">
+                    {b.blocker}
+                    {b.howToOvercome ? ` — ${b.howToOvercome}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ function stage(
     trajectory_id: 'traj-1',
     timeline_label: 'Month 1-3',
     milestone_count: 2,
+    blockers: [],
     created_at: new Date('2026-01-01'),
     ...partial,
   };

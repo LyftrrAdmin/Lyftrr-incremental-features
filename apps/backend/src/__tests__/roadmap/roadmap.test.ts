@@ -116,6 +116,7 @@ describe('GET /api/trajectory/roadmap', () => {
             have: [{ name: 'Product Thinking' }],
             need: [],
           },
+          blockers: [],
         },
         {
           id: 's2',
@@ -139,6 +140,7 @@ describe('GET /api/trajectory/roadmap', () => {
             have: [{ name: 'Data Visualization' }],
             need: [{ name: 'SQL Advanced' }, { name: 'A/B Testing' }],
           },
+          blockers: [],
         },
       ],
     });
