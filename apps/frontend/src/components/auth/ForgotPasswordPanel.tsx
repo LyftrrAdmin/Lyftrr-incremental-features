@@ -185,7 +185,7 @@ export function ForgotPasswordPanel() {
       </div>
 
       {/* Back to sign in — pinned to bottom, matching other auth pages */}
-      <p className="text-center font-outfit font-normal text-sm" style={{ color: C.link }}>
+      <p className="text-center font-outfit font-normal text-sm mt-6 xl:mt-8" style={{ color: C.link }}>
         Remembered your password?{" "}
         <a href="/auth" className="brand-gradient-text font-semibold no-underline">
           Sign In

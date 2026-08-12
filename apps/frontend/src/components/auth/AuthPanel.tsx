@@ -271,7 +271,7 @@ export function AuthPanel() {
       </div>
 
       {/* Register link — pinned to bottom, outside content div so it doesn't affect centering */}
-      <p className={`text-center font-outfit font-normal text-sm ${showRegisterLink ? "visible" : "invisible"}`} style={{ color: C.tabOff }}>
+      <p className={`text-center font-outfit font-normal text-sm mt-6 xl:mt-8 ${showRegisterLink ? "visible" : "invisible"}`} style={{ color: C.tabOff }}>
         Don&apos;t have an account?{" "}
         <a href="/auth/register" className="brand-gradient-text font-semibold no-underline">
           Register Here

@@ -355,7 +355,7 @@ export function RegisterPanel() {
       </div>
 
       {/* Sign in link — pinned to bottom, outside justify-center so it doesn't steal centering space */}
-      <p className="text-center font-outfit font-normal text-sm mt-2 mb-0" style={{ color: C.link }}>
+      <p className="text-center font-outfit font-normal text-sm mt-6 xl:mt-8 mb-0" style={{ color: C.link }}>
         Already have an account?{" "}
         <a href="/auth" className="brand-gradient-text font-semibold no-underline">
           Sign In
