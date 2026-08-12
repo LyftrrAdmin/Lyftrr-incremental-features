@@ -3,8 +3,8 @@ project_id      = "lyftrr-492808"
 region          = "asia-south1"
 # Temporary test hostnames on the .com zone (old production owns lyftrr.com root;
 # final cutover names decided at go-live). .ai names were never published.
-app_domain      = "prod-app.lyftrr.com"
-api_domain      = "prod-api.lyftrr.com"
+app_domain      = "app.lyftrr.com"
+api_domain      = "api.lyftrr.com"
 github_repo     = "LyftrrAdmin/Lyftrr"
 db_tier         = "db-custom-1-3840"
 db_disk_gb      = 20
