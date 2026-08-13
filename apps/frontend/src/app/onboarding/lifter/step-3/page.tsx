@@ -25,10 +25,12 @@ const CATEGORY_LABELS: Record<ServiceOfferingInput['category'], string> = {
 };
 
 const DURATION_OPTIONS = [30, 45, 60, 90] as const;
+// Video is the only delivery format the backend actually implements — every
+// accepted session gets a 100ms room regardless of delivery_format (see
+// video.service.ts's ensureVideoRoom), so Async/Phone would silently behave
+// like Video anyway. Only offer the format that matches real behavior.
 const FORMAT_OPTIONS: { value: ServiceOfferingInput['delivery_format']; label: string }[] = [
-  { value: 'video_call',     label: 'Video Call' },
-  { value: 'async_feedback', label: 'Async' },
-  { value: 'chat',           label: 'Phone' },
+  { value: 'video_call', label: 'Video Call' },
 ];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
