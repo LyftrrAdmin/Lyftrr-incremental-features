@@ -52,6 +52,15 @@ const FORMAT_LABELS: Record<ServiceOfferingInput['delivery_format'], string> = {
   chat: 'Chat',
 };
 
+// Video is the only delivery format the backend actually implements — every
+// accepted session gets a 100ms room regardless of delivery_format. Only offer
+// the format that matches real behavior; FORMAT_LABELS above is kept intact so
+// any pre-existing offering with an old async_feedback/chat value still renders
+// a real label instead of "undefined".
+const SESSION_FORMAT_OPTIONS: { value: ServiceOfferingInput['delivery_format']; label: string }[] = [
+  { value: 'video_call', label: FORMAT_LABELS.video_call },
+];
+
 const DURATION_OPTIONS = [15, 30, 45, 60, 90] as const;
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
@@ -682,7 +691,7 @@ export default function SettingsMySessionsPage() {
                         disabled={submitting}
                         className={INPUT_CLASS}
                       >
-                        {Object.entries(FORMAT_LABELS).map(([value, label]) => (
+                        {SESSION_FORMAT_OPTIONS.map(({ value, label }) => (
                           <option key={value} value={value}>{label}</option>
                         ))}
                       </select>

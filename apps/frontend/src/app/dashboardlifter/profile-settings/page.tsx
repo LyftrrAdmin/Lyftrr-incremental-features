@@ -229,10 +229,10 @@ function OfferingRow({ offering }: { offering: LifterOffering }) {
         </div>
         <div>
           <label className="block font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">Format</label>
+          {/* Video is the only delivery format the backend implements — every
+              accepted session gets a 100ms room regardless of delivery_format. */}
           <select value={format} onChange={(e) => setFormat(e.target.value)} className={`${INPUT_CLASS} mt-1 w-40`}>
             <option value="video_call">Video call</option>
-            <option value="async_feedback">Async feedback</option>
-            <option value="chat">Chat</option>
           </select>
         </div>
         <button type="button" onClick={() => void save()} disabled={status === 'saving'} className={SAVE_BTN_CLASS}>

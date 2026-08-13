@@ -74,7 +74,7 @@ function NavUnderline() {
   );
 }
 
-export function DashboardTopBar() {
+export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Alex Smith';
@@ -89,23 +89,25 @@ export function DashboardTopBar() {
           <span className="font-display text-[20px] font-extrabold tracking-[0.08em] text-white">LYFTRR</span>
         </Link>
 
-        <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
-          {NAV_LINKS.map((link) => {
-            const active = navIsActive(pathname, link.href);
-            return (
-              <Link
-                key={link.label}
-                href={link.href}
-                className={`relative font-outfit text-sm font-medium transition-colors ${
-                  active ? 'brand-gradient-text font-semibold' : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                {link.label}
-                {active && <NavUnderline />}
-              </Link>
-            );
-          })}
-        </nav>
+        {!hideNav && (
+          <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
+            {NAV_LINKS.map((link) => {
+              const active = navIsActive(pathname, link.href);
+              return (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  className={`relative font-outfit text-sm font-medium transition-colors ${
+                    active ? 'brand-gradient-text font-semibold' : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {link.label}
+                  {active && <NavUnderline />}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="riser" />}

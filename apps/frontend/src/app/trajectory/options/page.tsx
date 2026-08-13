@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 import { fetchSse } from '@/lib/fetch-sse';
-import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { pollAfterSseGrace, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 interface PathOption {
   id: string;
@@ -55,6 +55,9 @@ export default function TrajectoryOptionsPage() {
 
   const abortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set as soon as any SSE message arrives — proof the stream is alive, so
+  // the status-poll backstop below can skip itself.
+  const sseAliveRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -151,6 +154,7 @@ export default function TrajectoryOptionsPage() {
         let msg: Record<string, unknown>;
         try { msg = JSON.parse(raw) as Record<string, unknown>; }
         catch { return; }
+        sseAliveRef.current = true;
         const type = msg['type'] as string;
         if (type === 'progress') {
           const message = msg['message'] as string | undefined;
@@ -165,8 +169,14 @@ export default function TrajectoryOptionsPage() {
 
     // Backstop: the milestone job typically finishes in ~1–3s, sometimes
     // before the SSE connection is established — in which case `complete`
-    // is never delivered and only this poll can resolve the screen.
-    void pollTrajectoryStatus(token, { signal: ac.signal }).then((outcome) => {
+    // is never delivered and only this poll can resolve the screen. Skipped
+    // once the stream proves itself alive within the grace period, since
+    // it'll also deliver `complete`/`failed` in that case.
+    void pollAfterSseGrace(
+      () => pollTrajectoryStatus(token, { signal: ac.signal }),
+      { sseAlive: () => sseAliveRef.current, signal: ac.signal },
+    ).then((outcome) => {
+      if (outcome === null) return;
       if (outcome === 'complete') {
         if (settle()) router.push('/trajectory/summary');
       } else if (outcome === 'failed') {

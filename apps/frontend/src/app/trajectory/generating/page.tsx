@@ -7,7 +7,7 @@ import { useAuth } from '@clerk/nextjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 const PROGRESS_MESSAGES = [
@@ -62,6 +62,9 @@ export default function TrajectoryGeneratingPage() {
   const startedAt = useRef<number>(0);
   const pathsShownRef = useRef(false);
   const doneRef = useRef(false);
+  // Set as soon as any SSE message arrives — proof the stream is alive, so
+  // the REST poll backstops below can skip themselves.
+  const sseAliveRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -105,6 +108,8 @@ export default function TrajectoryGeneratingPage() {
       let msg: Record<string, unknown>;
       try { msg = JSON.parse(raw) as Record<string, unknown>; }
       catch { return; }
+
+      sseAliveRef.current = true;
 
       const type = msg['type'] as string;
 
@@ -197,11 +202,16 @@ export default function TrajectoryGeneratingPage() {
         return;
       }
 
-      // Backstop racing the SSE stream: resolves from GET /paths if the
-      // paths_ready event was missed. Scoped to this run's generationId when
-      // we started a fresh one, so stale results are never shown.
+      // Backstop for a missed paths_ready event — but only once the SSE stream
+      // has had a short grace period to prove it's alive; a stream that's
+      // already delivering messages will also deliver paths_ready. Scoped to
+      // this run's generationId when we started a fresh one, so stale results
+      // are never shown.
       if (!token) return;
-      const snapshot = await pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal });
+      const snapshot = await pollAfterSseGrace(
+        () => pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal }),
+        { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
+      );
       if (snapshot) showPaths(snapshot.paths as PathOption[]);
     })();
 
@@ -245,11 +255,17 @@ export default function TrajectoryGeneratingPage() {
 
     // The SSE stream fires progress + complete, but the milestone job often
     // finishes (~1–3s) before events can reach a freshly opened stream — this
-    // bounded poll resolves the screen when `complete` was missed.
+    // bounded poll resolves the screen when `complete` was missed. Skipped
+    // entirely once the stream has proven itself alive within the grace
+    // period, since it'll also deliver `complete`/`failed` in that case.
     const token = await getToken();
     if (!token) return;
-    const outcome = await pollTrajectoryStatus(token);
+    const outcome = await pollAfterSseGrace(
+      () => pollTrajectoryStatus(token),
+      { sseAlive: () => sseAliveRef.current },
+    );
     if (doneRef.current) return;
+    if (outcome === null) return;
     if (outcome === 'complete') {
       doneRef.current = true;
       setProgressPct(100);
