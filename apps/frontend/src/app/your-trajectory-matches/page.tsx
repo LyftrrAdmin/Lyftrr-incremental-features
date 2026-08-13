@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import {
@@ -237,8 +236,6 @@ export default function YourTrajectoryMatchesPage() {
 
   return (
     <div className="relative min-h-[993px] bg-dash-header-bg">
-      <DashboardTopBar />
-
       {/* Ambient shades — Figma */}
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />

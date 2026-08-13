@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
@@ -305,8 +304,6 @@ function TrajectoryDetailContent() {
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg">
-      <DashboardTopBar />
-
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[933px] top-[910px] h-[765px] w-[765px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
         <div className="absolute left-[-65px] top-[571px] h-[553px] w-[553px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
