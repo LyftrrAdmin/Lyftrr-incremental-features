@@ -131,7 +131,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       <div className="mt-auto flex flex-col gap-[31px]">
         {summary && (
           <div
-            className="flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+            className="flex min-h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
             style={{
               backgroundImage:
                 'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
@@ -142,7 +142,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
             <p className="flex h-[33px] items-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
               AI Impact: {summary.thingsToKnow.aiImpact.level}
             </p>
-            <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+            <p className="-mt-3 w-full max-w-full font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
               {summary.thingsToKnow.aiImpact.summary}
             </p>
           </div>
