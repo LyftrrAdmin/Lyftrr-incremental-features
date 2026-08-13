@@ -18,6 +18,7 @@ import {
   getFundAccountValidation,
   deactivateFundAccount,
   activateFundAccount,
+  RazorpayXApiError,
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
 import { lookupIfsc } from '../lib/ifsc';
@@ -241,36 +242,53 @@ lifterRouter.post(
     let contactId = profile?.razorpayx_contact_id;
     const isNewContact = !contactId;
 
-    if (isNewContact) {
-      const [userRow] = await db
-        .select({ email: users.email })
-        .from(users)
-        .where(eq(users.id, lifter.id))
-        .limit(1);
+    let fa: Awaited<ReturnType<typeof createFundAccount>>;
+    let resolvedContactId: string;
+    try {
+      if (isNewContact) {
+        const [userRow] = await db
+          .select({ email: users.email })
+          .from(users)
+          .where(eq(users.id, lifter.id))
+          .limit(1);
 
-      const contact = await createContact({
-        name: lifter.name,
-        email: userRow?.email,
-        type: 'vendor',
-      });
-      contactId = contact.id;
+        const contact = await createContact({
+          name: lifter.name,
+          email: userRow?.email,
+          type: 'vendor',
+        });
+        contactId = contact.id;
+      }
+
+      // contactId is guaranteed to be set at this point (existing or just created above)
+      resolvedContactId = contactId as string;
+
+      let faParams: CreateFundAccountParams;
+      if (body.account_type === 'vpa') {
+        faParams = { contact_id: resolvedContactId, account_type: 'vpa', vpa: body.vpa! };
+      } else {
+        faParams = {
+          contact_id: resolvedContactId,
+          account_type: 'bank_account',
+          bank_account: body.bank_account!,
+        };
+      }
+
+      fa = await createFundAccount(faParams);
+    } catch (err) {
+      // A 4xx here means RazorPayX rejected the input itself (invalid VPA,
+      // malformed IFSC, etc.) — a validation failure to surface cleanly, not
+      // a server error. Anything else (5xx, network) is a genuine upstream
+      // issue and should still propagate to asyncRoute's default 500 handling.
+      if (err instanceof RazorpayXApiError && err.status >= 400 && err.status < 500) {
+        res.status(422).json({
+          error: 'fund_account_creation_failed',
+          reason: err.body.error?.description ?? 'Could not register this account. Check the details and try again.',
+        });
+        return;
+      }
+      throw err;
     }
-
-    // contactId is guaranteed to be set at this point (existing or just created above)
-    const resolvedContactId = contactId as string;
-
-    let faParams: CreateFundAccountParams;
-    if (body.account_type === 'vpa') {
-      faParams = { contact_id: resolvedContactId, account_type: 'vpa', vpa: body.vpa! };
-    } else {
-      faParams = {
-        contact_id: resolvedContactId,
-        account_type: 'bank_account',
-        bank_account: body.bank_account!,
-      };
-    }
-
-    const fa = await createFundAccount(faParams);
 
     // Validate the fund account before committing anything to our DB.
     // VPA: RazorPayX resolves the UPI handle (no money moved).
@@ -344,11 +362,22 @@ lifterRouter.post(
         ? ((await lookupIfsc(body.bank_account!.ifsc).catch(() => null))?.bank ?? null)
         : null;
 
-    await db.insert(lifterFundAccounts).values({
-      lifter_id: lifter.id,
-      razorpayx_fund_account_id: fa.id,
-      bank_name: bankName,
-    });
+    // RazorPayX has no real delete (see DELETE handler below) — re-adding the
+    // same VPA/bank account for the same contact returns the *same* fund
+    // account id, which would collide with a previously soft-deleted row on
+    // the unique(razorpayx_fund_account_id) constraint. Upsert reactivates
+    // that row instead of failing.
+    await db
+      .insert(lifterFundAccounts)
+      .values({
+        lifter_id: lifter.id,
+        razorpayx_fund_account_id: fa.id,
+        bank_name: bankName,
+      })
+      .onConflictDoUpdate({
+        target: lifterFundAccounts.razorpayx_fund_account_id,
+        set: { is_deleted: false, bank_name: bankName },
+      });
 
     // Validation passed — safe to persist. Only save contact_id if this was a new contact.
     if (isNewContact) {
