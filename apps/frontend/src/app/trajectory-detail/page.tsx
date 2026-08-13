@@ -340,21 +340,23 @@ function TrajectoryDetailContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 lg:shrink-0">
-            <button
-              type="button"
-              onClick={() => setCompareOpen(true)}
-              className="flex h-[50px] w-[267px] max-w-full items-center justify-center gap-2.5 rounded-[10px] border border-transparent px-5 py-3 transition-opacity hover:opacity-80"
-              style={{
-                backgroundImage:
-                  'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
-                backgroundOrigin: 'border-box',
-                backgroundClip: 'padding-box, border-box',
-              }}
-            >
-              <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-dash-view-profile-text">
-                Compare with other trajectories
-              </span>
-            </button>
+            {allPaths.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                className="flex h-[50px] w-[267px] max-w-full items-center justify-center gap-2.5 rounded-[10px] border border-transparent px-5 py-3 transition-opacity hover:opacity-80"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+                  backgroundOrigin: 'border-box',
+                  backgroundClip: 'padding-box, border-box',
+                }}
+              >
+                <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-dash-view-profile-text">
+                  Compare with other trajectories
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -510,7 +512,7 @@ function TrajectoryDetailContent() {
                 </section>
               )}
               {summary && (
-              <section className="relative flex h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <section className="relative flex min-h-[492px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Commitment Required
                 </h2>
@@ -523,15 +525,15 @@ function TrajectoryDetailContent() {
                   ].map((item) => (
                     <div
                       key={item.label}
-                      className="relative flex h-[128px] w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
+                      className="flex min-h-[128px] w-full flex-col justify-center gap-1 rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-5 py-4 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]"
                     >
-                      <p className="absolute left-[19px] top-[26px] flex h-4 w-[222.22px] max-w-[calc(100%-38px)] items-center font-outfit text-[24px] font-medium leading-[14.31px] tracking-normal text-brand-green">
+                      <p className="font-outfit text-[24px] font-medium leading-tight tracking-normal text-brand-green">
                         {item.value}
                       </p>
-                      <p className="absolute left-[20.71px] top-[57px] flex h-4 w-[242.23px] max-w-[calc(100%-40px)] items-center font-outfit text-[16px] font-medium leading-[14.31px] tracking-normal text-auth-text">
+                      <p className="font-outfit text-[16px] font-medium leading-tight tracking-normal text-auth-text">
                         {item.label}
                       </p>
-                      <p className="absolute left-[21.02px] top-[79px] flex h-[22px] w-[260.52px] max-w-[calc(100%-42px)] items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
+                      <p className="font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
                         {item.detail}
                       </p>
                     </div>
@@ -571,7 +573,7 @@ function TrajectoryDetailContent() {
               )}
 
               {summary && (
-              <section className="relative flex h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <section className="relative flex min-h-[343px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Things to know
                 </h2>
@@ -585,7 +587,7 @@ function TrajectoryDetailContent() {
                 </ul>
 
                 <div
-                  className="absolute left-[37px] top-[229px] flex h-[72px] w-[607px] max-w-[calc(100%-74px)] flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+                  className="mt-4 flex min-h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
                   style={{
                     backgroundImage:
                       'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
@@ -593,10 +595,10 @@ function TrajectoryDetailContent() {
                     backgroundClip: 'padding-box, border-box',
                   }}
                 >
-                  <p className="flex h-[33px] w-[106px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
+                  <p className="flex h-[33px] items-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
                     AI Impact: {summary.thingsToKnow.aiImpact.level}
                   </p>
-                  <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                  <p className="-mt-3 w-full max-w-full font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
                     {summary.thingsToKnow.aiImpact.summary}
                   </p>
                 </div>
