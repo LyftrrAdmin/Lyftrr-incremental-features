@@ -29,17 +29,17 @@ const INITIAL_STEPS: VerificationStep[] = [
 
 const STATUS_ICON_BG: Record<StepStatus, string> = {
   complete:    'bg-brand-green',
-  in_progress: 'bg-accent-gold',
+  in_progress: 'bg-brand-green',
   pending:     'bg-auth-input',
 };
 const STATUS_BADGE_TEXT: Record<StepStatus, string> = {
   complete:    'text-brand-green',
-  in_progress: 'text-accent-gold',
+  in_progress: 'text-brand-green',
   pending:     'text-auth-muted',
 };
 const STATUS_CARD_BORDER: Record<StepStatus, string> = {
   complete:    'border-brand-green/25 bg-brand-green/5',
-  in_progress: 'border-accent-gold/25 bg-accent-gold/5',
+  in_progress: 'border-brand-green/25 bg-brand-green/5',
   pending:     'border-auth-border',
 };
 
@@ -206,8 +206,8 @@ export default function LifterVerificationPage() {
         </div>
 
         {/* Notice */}
-        <div className="rounded-xl border border-accent-gold/25 bg-accent-gold/8 px-5 py-4 mb-6">
-          <p className="font-urbanist text-sm text-accent-gold text-center leading-relaxed">
+        <div className="rounded-xl border border-brand-green/25 bg-brand-green/8 px-5 py-4 mb-6">
+          <p className="font-urbanist text-sm text-brand-green text-center leading-relaxed">
             A team member reviews every Lifter profile manually. We&apos;ll notify you once yours is approved — until then you can use your dashboard, but your profile won&apos;t appear in Connect.
           </p>
         </div>
