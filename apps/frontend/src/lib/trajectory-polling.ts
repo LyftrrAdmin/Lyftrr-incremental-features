@@ -14,6 +14,23 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Gives the SSE stream a short grace period to prove it's alive (deliver at
+ * least one message) before running a poll at all. An SSE connection that's
+ * already receiving messages will also deliver the terminal event, so there's
+ * no need to additionally hit a REST endpoint on a fixed interval for the rest
+ * of the run — that was previously happening unconditionally alongside a
+ * healthy SSE stream (~20 redundant `/paths` requests over a ~60s generation).
+ */
+export async function pollAfterSseGrace<T>(
+  poll: () => Promise<T | null>,
+  opts: { sseAlive: () => boolean; signal?: AbortSignal; graceMs?: number },
+): Promise<T | null> {
+  await sleep(opts.graceMs ?? 3000);
+  if (opts.signal?.aborted || opts.sseAlive()) return null;
+  return poll();
+}
+
+/**
  * Bounded fallback for SSE completion events. Fast jobs (milestone build and
  * refine finish in ~1–3s) can complete before the browser's SSE connection is
  * established, and Redis pub/sub has no replay — the `complete` event is then

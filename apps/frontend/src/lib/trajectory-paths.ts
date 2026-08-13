@@ -5,7 +5,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { pollTrajectoryPaths } from '@/lib/trajectory-polling';
+import { pollAfterSseGrace, pollTrajectoryPaths } from '@/lib/trajectory-polling';
 
 export interface TrajectoryPathOption {
   id: string;
@@ -141,6 +141,9 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
   const [realityCheckAcknowledgedAt, setRealityCheckAcknowledgedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pathsShownRef = useRef(false);
+  // Set as soon as any SSE message arrives — proof the stream is alive, so
+  // the REST poll backstop below can skip itself.
+  const sseAliveRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -189,6 +192,7 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       } catch {
         return;
       }
+      sseAliveRef.current = true;
       if (msg['type'] === 'paths_ready') {
         showPaths(
           (msg['paths'] as TrajectoryPathOption[]) ?? [],
@@ -258,12 +262,14 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         return;
       }
 
-      // Backstop racing the SSE stream: resolves from GET /paths if the
-      // paths_ready event was missed.
+      // Backstop for a missed paths_ready event — but only once the SSE
+      // stream has had a short grace period to prove it's alive; a stream
+      // that's already delivering messages will also deliver paths_ready.
       if (!token) return;
-      const snapshot = await pollTrajectoryPaths(token, generationId, {
-        signal: pollCtrl.signal,
-      });
+      const snapshot = await pollAfterSseGrace(
+        () => pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal }),
+        { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
+      );
       if (snapshot) {
         showPaths(
           snapshot.paths as TrajectoryPathOption[],
