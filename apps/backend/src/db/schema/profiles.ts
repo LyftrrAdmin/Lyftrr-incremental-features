@@ -12,7 +12,12 @@ import {
   date,
 } from 'drizzle-orm/pg-core';
 import { users } from './users';
-import { experienceBandEnum, reputationStatusEnum } from './enums';
+import {
+  experienceBandEnum,
+  reputationStatusEnum,
+  movementTypeEnum,
+  salaryDipComfortEnum,
+} from './enums';
 
 export type RoleResolutionLegMeta = {
   levelId: string;
@@ -56,6 +61,8 @@ export const profiles = pgTable('profiles', {
   career_ambition: text('career_ambition'),
   industry: varchar('industry', { length: 100 }),
   professional_function: varchar('professional_function', { length: 100 }),
+  movement_type: movementTypeEnum('movement_type'),
+  salary_dip_comfort: salaryDipComfortEnum('salary_dip_comfort'),
   resume_parsed: boolean('resume_parsed').default(false),
   // skillKey -> AI-estimated BARS level (1-3), from resume text. Pending until
   // the Riser confirms/corrects it via the baseline questionnaire (TI-FE-01.2)

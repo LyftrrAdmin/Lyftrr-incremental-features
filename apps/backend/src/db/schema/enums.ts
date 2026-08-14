@@ -35,6 +35,24 @@ export const experienceBandEnum = pgEnum('experience_band', [
   '15+',
 ]);
 
+// Riser-declared career-direction preference from onboarding step 2 — distinct
+// from movement_classify.py's AI-computed vertical/horizontal/lateral movement,
+// which describes a generated path rather than the riser's stated intent.
+export const movementTypeEnum = pgEnum('movement_type', [
+  'grow_in_track',
+  'switch_careers',
+  'exploring',
+]);
+
+// Riser-declared risk tolerance for a temporary salary decrease during a
+// transition — distinct from the AI's salary_dip_risk, which describes a
+// specific generated trajectory rather than the riser's stated comfort level.
+export const salaryDipComfortEnum = pgEnum('salary_dip_comfort', [
+  'not_at_all',
+  'short_term',
+  'comfortable',
+]);
+
 export const sessionStatusEnum = pgEnum('session_status', [
   'PENDING',
   'ACCEPTED',

@@ -120,6 +120,8 @@ usersRouter.get('/me', asyncRoute(async (req, res) => {
       industry: profile.industry,
       careerAmbition: profile.career_ambition,
       linkedinUrl: profile.linkedin_url,
+      movementType: profile.movement_type,
+      salaryDipComfort: profile.salary_dip_comfort,
     } : null,
     subscriptions: subs.map((s) => ({
       id: s.id,
