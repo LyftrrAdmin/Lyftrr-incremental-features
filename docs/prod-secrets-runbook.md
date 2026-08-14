@@ -22,6 +22,20 @@
 | `bull-board-password` | /admin/queues basic auth | generate strong password | api |
 | `postmark-server-token` | Transactional email | Postmark → production server → API tokens | api (once email lands) |
 | `langfuse-secret-key` | LLM tracing | Langfuse Core project settings | ai |
+| `lyftrr-fcm-sa` | Firebase Admin SDK service-account JSON (Android push) | Firebase console (project `lyftrr-2aebd`) → service accounts — same file dev uses at `apps/backend/secrets/lyftrr-fcm-sa.json` | api, worker — **mounted as FILE**, loaded 2026-08-14 |
+| `lyftrr-apns-key` | APNs signing key `.p8` (iOS push, key ID `X7S3BVL3UB`) | Apple Developer → Keys — same file dev uses at `apps/backend/secrets/lyftrr-apns-key.p8` | api, worker — **mounted as FILE**, loaded 2026-08-14 |
+
+**Push-notification mount step (run at a wake / next deploy — services must be up):**
+
+```
+gcloud run services update lyftrr-api  --region=asia-south1 \
+  --update-secrets=/secrets/fcm/lyftrr-fcm-sa.json=lyftrr-fcm-sa:latest \
+  --update-secrets=/secrets/apns/lyftrr-apns-key.p8=lyftrr-apns-key:latest \
+  --update-env-vars=FCM_SERVICE_ACCOUNT_PATH=/secrets/fcm/lyftrr-fcm-sa.json,APNS_SIGNING_KEY_PATH=/secrets/apns/lyftrr-apns-key.p8,APNS_KEY_ID=X7S3BVL3UB,APNS_TEAM_ID=<from dev .env>,APNS_BUNDLE_ID=<from dev .env>,APNS_ENVIRONMENT=<development|production, match app build>
+# repeat for lyftrr-worker (notification-dispatch worker sends the pushes)
+```
+
+Note: two separate mount directories (`/secrets/fcm/`, `/secrets/apns/`) — Cloud Run mounts one secret volume per path. `APNS_TEAM_ID` / `APNS_BUNDLE_ID` values come from the backend team's dev `.env` (they are not in Secret Manager — plain config).
 
 **Non-secret config** (plain env vars / GitHub Actions variables, not Secret Manager): `RAZORPAY_KEY_ID`, `RAZORPAYX_ACCOUNT_NUMBER`, `CLERK_PUBLISHABLE_KEY`, `HMS_ACCESS_KEY`, `HMS_TEMPLATE_ID`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_REDIRECT_URI`, `GCS_BUCKET`, `GCS_PRIVATE_BUCKET` (private bucket, signed URLs — API SA needs `iam.serviceAccountTokenCreator` on itself, in Terraform), `AI_SERVICE_URL`, `FRONTEND_URL`, `NEXT_PUBLIC_*` (baked at frontend build), Vertex project/location, `LANGFUSE_PUBLIC_KEY`.
 
