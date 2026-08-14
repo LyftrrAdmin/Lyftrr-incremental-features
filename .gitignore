@@ -75,3 +75,4 @@ infra/terraform/.terraform/
 # Terraform plan files (point-in-time binaries)
 *.tfplan
 infra/terraform/tfplan*
+.env.prod
