@@ -23,6 +23,10 @@ locals {
     "bull-board-password"       = [google_service_account.api.email]
     "postmark-server-token"     = [google_service_account.api.email]
     "langfuse-secret-key"       = [google_service_account.ai.email]
+    # Mobile push (sprint 6-7): mounted as FILES in api/worker, not env vars —
+    # config.ts takes APNS_SIGNING_KEY_PATH / FCM_SERVICE_ACCOUNT_PATH.
+    "lyftrr-fcm-sa"             = [google_service_account.api.email, google_service_account.worker.email]
+    "lyftrr-apns-key"           = [google_service_account.api.email, google_service_account.worker.email]
   }
 }
 
