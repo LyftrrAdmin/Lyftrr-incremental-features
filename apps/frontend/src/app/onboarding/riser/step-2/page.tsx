@@ -35,6 +35,18 @@ const TARGET_ROLES = [
   "I'm still exploring",
 ] as const;
 
+const MOVE_TYPES = [
+  { value: 'grow_in_track', title: 'Grow in your track', subtitle: 'Move to the next level within your field.' },
+  { value: 'switch_careers', title: 'Switch careers', subtitle: 'Transition into a different role or industry.' },
+  { value: 'exploring', title: "I'm exploring", subtitle: "I'm not sure yet — help me discover the best path." },
+] as const;
+
+const SALARY_DIP_OPTIONS = [
+  { value: 'not_at_all', title: 'Not at all', subtitle: 'I want to only have an increase in salary.' },
+  { value: 'short_term', title: 'Short Term', subtitle: 'A decline for a short term is okay.' },
+  { value: 'comfortable', title: "I'm comfortable", subtitle: "If it helps me achieve my goal, I'm good to go." },
+] as const;
+
 const C = {
   subtitle:    '#A9A5A5',
   label:       '#A9A5A5',
@@ -42,6 +54,33 @@ const C = {
   inputBorder: '#3A3A3D',
   placeholder: '#5B5B5B',
 } as const;
+
+function OptionCard({
+  title,
+  subtitle,
+  selected,
+  onClick,
+}: {
+  title: string;
+  subtitle: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`flex flex-col gap-1 rounded-xl border px-3 py-3 text-left transition-colors cursor-pointer ${
+        selected ? 'border-brand-cyan bg-[rgba(11,155,193,0.08)]' : 'hover:border-auth-muted'
+      }`}
+      style={selected ? undefined : { background: C.inputBg, borderColor: C.inputBorder }}
+    >
+      <span className="font-outfit font-medium text-[13px] text-white">{title}</span>
+      <span className="font-urbanist font-normal text-[11px] leading-snug" style={{ color: C.subtitle }}>{subtitle}</span>
+    </button>
+  );
+}
 
 export default function RiserStep2Page() {
   const { store, userId } = useHydrateOnboardingStore();
@@ -57,6 +96,8 @@ export default function RiserStep2Page() {
   const [specialisation, setSpecialisation] = useState((state.riserData?.professional_function as string) ?? '');
   const [careerAspiration, setCareerAspiration] = useState((state.riserData?.career_ambition as string) ?? '');
   const [targetRole, setTargetRole] = useState((state.riserData?.target_role as string) ?? '');
+  const [moveType, setMoveType] = useState((state.riserData?.movement_type as string) ?? '');
+  const [salaryDipComfort, setSalaryDipComfort] = useState((state.riserData?.salary_dip_comfort as string) ?? '');
   const [timeline, setTimeline] = useState<number>(() => {
     const stored = state.riserData?.target_timeline as string | undefined;
     const parsed = stored ? parseInt(stored) : NaN;
@@ -69,6 +110,8 @@ export default function RiserStep2Page() {
     if (state.riserData?.professional_function && !specialisation) setSpecialisation(state.riserData.professional_function as string);
     if (state.riserData?.career_ambition && !careerAspiration) setCareerAspiration(state.riserData.career_ambition as string);
     if (state.riserData?.target_role && !targetRole) setTargetRole(state.riserData.target_role as string);
+    if (state.riserData?.movement_type && !moveType) setMoveType(state.riserData.movement_type as string);
+    if (state.riserData?.salary_dip_comfort && !salaryDipComfort) setSalaryDipComfort(state.riserData.salary_dip_comfort as string);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.riserData]);
 
@@ -80,6 +123,8 @@ export default function RiserStep2Page() {
       professional_function: specialisation || undefined,
       career_ambition: careerAspiration.trim() || undefined,
       target_role: targetRole || undefined,
+      movement_type: moveType || undefined,
+      salary_dip_comfort: salaryDipComfort || undefined,
       target_timeline: `${timeline} years`,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 2, {
@@ -173,6 +218,22 @@ export default function RiserStep2Page() {
               We will create a personalised path to get you there
             </p>
 
+            {/* What kind of move? (optional) */}
+            <div className="flex flex-col gap-1.5 mb-4">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>What kind of move?</label>
+              <div className="grid grid-cols-3 gap-2">
+                {MOVE_TYPES.map(o => (
+                  <OptionCard
+                    key={o.value}
+                    title={o.title}
+                    subtitle={o.subtitle}
+                    selected={moveType === o.value}
+                    onClick={() => setMoveType(o.value)}
+                  />
+                ))}
+              </div>
+            </div>
+
             {/* Industry + Specialisation — 2 col */}
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="flex flex-col gap-1.5">
@@ -260,6 +321,24 @@ export default function RiserStep2Page() {
                 <div className="flex justify-end">
                   <span className="font-outfit font-medium text-sm text-white">{timeline} {timeline === 1 ? 'year' : 'years'}</span>
                 </div>
+              </div>
+            </div>
+
+            {/* Salary dip comfort (optional) */}
+            <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>
+                Some paths involve salary dips. How comfortable are you with that?
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {SALARY_DIP_OPTIONS.map(o => (
+                  <OptionCard
+                    key={o.value}
+                    title={o.title}
+                    subtitle={o.subtitle}
+                    selected={salaryDipComfort === o.value}
+                    onClick={() => setSalaryDipComfort(o.value)}
+                  />
+                ))}
               </div>
             </div>
 

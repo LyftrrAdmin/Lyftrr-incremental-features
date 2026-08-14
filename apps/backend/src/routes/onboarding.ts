@@ -146,6 +146,28 @@ async function markOnboardingCompleteInClerk(
   }
 }
 
+/**
+ * "Both" accounts don't flip onboardingComplete until the lifter phase also
+ * finishes, so proxy.ts has no way to tell "riser phase already done" from
+ * "nothing done yet" without this — it's the only durable signal preventing a
+ * both-user from re-entering and resubmitting /onboarding/riser/** while mid
+ * lifter-phase.
+ */
+async function markBothLifterPhasePendingInClerk(
+  res: Response,
+  clerkUserId: string,
+): Promise<void> {
+  try {
+    await clerkAdapter.setOnboardingPhase(clerkUserId, 'both_lifter_phase');
+    signalSessionRefresh(res);
+  } catch (err) {
+    console.warn(
+      '[onboarding] failed to set onboarding_phase in Clerk metadata',
+      err,
+    );
+  }
+}
+
 // Every onboarding route requires a verified Clerk session.
 onboardingRouter.use(requireOnboardingAuth);
 
@@ -364,6 +386,7 @@ onboardingRouter.post('/complete', async (req, res) => {
       });
     } else if (path === 'both_riser_phase') {
       await completeBothRiserPhase(db, dbUserId, (riserData as never) ?? {});
+      await markBothLifterPhasePendingInClerk(res, userId);
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'both_riser_phase',
