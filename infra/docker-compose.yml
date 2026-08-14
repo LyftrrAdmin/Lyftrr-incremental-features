@@ -46,10 +46,25 @@ services:
       # Private GCS bucket (no allUsers binding) for user-submitted attachments (e.g. support
       # tickets), served via short-lived signed URLs; same SA as above. Override in infra/.env.
       - GCS_PRIVATE_BUCKET=${GCS_PRIVATE_BUCKET:-lyftrr-private-dev}
+      # Android push (FCM): service account JSON is bind-mounted from the host, same pattern
+      # as the Vertex SA above (set FCM_CREDENTIALS_HOST_FILE_BACKEND in infra/.env).
+      - FCM_SERVICE_ACCOUNT_PATH=/run/secrets/lyftrr-fcm-sa.json
+      # iOS push (APNs): .p8 key is bind-mounted from the host, same pattern as above (set
+      # APNS_CREDENTIALS_HOST_FILE_BACKEND in infra/.env). Team ID / Key ID are tied to this
+      # specific key (Apple Developer -> Keys -> "Lyftrr Push Notifications") — identifiers,
+      # not secrets, safe as plain defaults. APNS_ENVIRONMENT must be "production" for the
+      # real App Store release — override in infra/.env when that day comes.
+      - APNS_TEAM_ID=${APNS_TEAM_ID:-PHYCUH7JD9}
+      - APNS_KEY_ID=${APNS_KEY_ID:-X7S3BVL3UB}
+      - APNS_SIGNING_KEY_PATH=/run/secrets/lyftrr-apns-key.p8
+      - APNS_BUNDLE_ID=${APNS_BUNDLE_ID:-ai.lyftrr.app}
+      - APNS_ENVIRONMENT=${APNS_ENVIRONMENT:-development}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - "${GOOGLE_CREDENTIALS_HOST_FILE_BACKEND:?GOOGLE_CREDENTIALS_HOST_FILE_BACKEND must be set in infra/.env}:/run/secrets/lyftrr-vertex-sa.json:ro"
+      - "${FCM_CREDENTIALS_HOST_FILE_BACKEND:?FCM_CREDENTIALS_HOST_FILE_BACKEND must be set in infra/.env}:/run/secrets/lyftrr-fcm-sa.json:ro"
+      - "${APNS_CREDENTIALS_HOST_FILE_BACKEND:?APNS_CREDENTIALS_HOST_FILE_BACKEND must be set in infra/.env}:/run/secrets/lyftrr-apns-key.p8:ro"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
       interval: 10s
