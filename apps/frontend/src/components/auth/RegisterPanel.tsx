@@ -1,11 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarIcon, ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { useSignUp } from "@/lib/clerk-react";
 import type { PlanTier } from "@lyftrr/types";
+import { passwordMaskStyle } from "./password-mask-style";
+
+const MIN_SIGNUP_AGE = 18;
+
+// null when dobStr can't be parsed — callers treat that as "no age claim yet",
+// not as passing or failing the age gate.
+function computeAge(dobStr: string): number | null {
+  const dobDate = new Date(dobStr);
+  if (Number.isNaN(dobDate.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - dobDate.getFullYear();
+  const monthDiff = today.getMonth() - dobDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dobDate.getDate())) age--;
+  return age;
+}
 
 const C = {
   subtitle:    "#A9A5A5",
@@ -44,6 +59,7 @@ const LANGUAGE_OPTIONS = [
 const INPUT_CLASS =
   "w-full h-[46px] xl:h-[48px] 2xl:h-[56px] backdrop-blur-sm rounded-xl border border-transparent px-[18px] font-urbanist font-normal text-[16px] text-white outline-none";
 
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5 flex-1 min-w-0">
@@ -76,7 +92,15 @@ export function RegisterPanel() {
     if (planTier) sessionStorage.setItem("lyftrr_plan", planTier);
   }, [planTier]);
 
-  const isReady = !!email && password.length >= 8 && password === confirmPassword;
+  const dobAge = dob ? computeAge(dob) : null;
+  const isUnderage = dobAge !== null && dobAge < MIN_SIGNUP_AGE;
+  const maxDob = useMemo(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - MIN_SIGNUP_AGE);
+    return d.toISOString().slice(0, 10);
+  }, []);
+
+  const isReady = !!email && password.length >= 8 && password === confirmPassword && !isUnderage;
 
   function addLanguage(lang: string) {
     if (lang && !languages.includes(lang)) setLanguages((prev) => [...prev, lang]);
@@ -174,7 +198,7 @@ export function RegisterPanel() {
                 type="text"
                 placeholder="Enter"
                 value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
+                onChange={(e) => setFirstName(e.target.value.replace(/[^A-Za-z '-]/g, ""))}
                 className={INPUT_CLASS}
                 style={{ background: C.inputBg }}
               />
@@ -184,7 +208,7 @@ export function RegisterPanel() {
                 type="text"
                 placeholder="Enter"
                 value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
+                onChange={(e) => setLastName(e.target.value.replace(/[^A-Za-z '-]/g, ""))}
                 className={INPUT_CLASS}
                 style={{ background: C.inputBg }}
               />
@@ -233,7 +257,7 @@ export function RegisterPanel() {
               value={password}
               onChange={(e) => { setPassword(e.target.value); setError(""); }}
               className={`${INPUT_CLASS} pr-12 ${error ? "border-red-500" : ""}`}
-              style={{ background: C.inputBg }}
+              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
             />
             <button
               type="button"
@@ -250,7 +274,7 @@ export function RegisterPanel() {
             value={confirmPassword}
             onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
             className={`${INPUT_CLASS} ${error ? "border-red-500" : ""}`}
-            style={{ background: C.inputBg }}
+            style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
           />
           {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
           {!error && password.length > 0 && password.length < 8 && (
@@ -266,6 +290,7 @@ export function RegisterPanel() {
               <input
                 type="date"
                 value={dob}
+                max={maxDob}
                 onChange={(e) => setDob(e.target.value)}
                 className={`${INPUT_CLASS} pr-12 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
                 style={{ background: C.inputBg }}
@@ -273,6 +298,9 @@ export function RegisterPanel() {
               <span className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: C.placeholder }}>
                 <CalendarIcon />
               </span>
+              {isUnderage && (
+                <p className="font-outfit text-xs text-red-500 m-0 mt-1">You must be 18 or older to sign up</p>
+              )}
             </div>
             <div className="relative flex-1 min-w-0">
               <select

@@ -314,17 +314,19 @@ export default function RiserStep1Page() {
     setSkills(prev => prev.filter(s => s.label !== label));
   }
 
-  // Previously only skills gated Proceed — current_role/years_experience had
-  // no required-field enforcement at all, so the button stayed clickable
-  // with them empty (QA TC_013).
-  const missingRequiredFields = !currentRole.trim() || selectedExp === '' || skills.length < MIN_SKILLS;
+  // Previously only skills gated Proceed — current_role/years_experience/company
+  // had no required-field enforcement at all, so the button stayed clickable
+  // with them empty (QA TC_013 / new Issues-sheet entry: Company left mandatory
+  // out of that same fix).
+  const missingRequiredFields =
+    !currentRole.trim() || !company.trim() || selectedExp === '' || skills.length < MIN_SKILLS;
 
   function handleProceed() {
     if (!store || !userId || isSubmitting || missingRequiredFields) return;
     setIsSubmitting(true);
     store.updateRiserData({
       current_role: currentRole.trim(),
-      current_company: company.trim() || undefined,
+      current_company: company.trim(),
       years_experience: selectedExp,
       skills: skills.map((s) => s.label),
     } as Parameters<typeof store.updateRiserData>[0]);
@@ -427,6 +429,9 @@ export default function RiserStep1Page() {
                   className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
                   style={{ background: C.inputBg, borderColor: C.inputBorder }}
                 />
+                {!company.trim() && (
+                  <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
+                )}
               </div>
             </div>
 
