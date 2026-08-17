@@ -90,6 +90,15 @@ export function OAuthProviderList({ encodedState, variant = "full" }: OAuthProvi
   async function handleProvider(provider: OAuthProvider) {
     if (!isLoaded || !signIn) return;
 
+    // sso-callback/page.tsx reads this back on failure so it can route to
+    // /auth/error with a real provider instead of a bare, unlabeled redirect
+    // to /auth — Clerk's own redirect URLs don't carry the provider through.
+    try {
+      sessionStorage.setItem('oauth_attempted_provider', provider);
+    } catch {
+      /* sessionStorage unavailable (e.g. private mode) — error page falls back to a default */
+    }
+
     const origin = window.location.origin;
     const state = encodedState ? `&state=${encodeURIComponent(encodedState)}` : "";
     const redirectUrl = `${origin}/sso-callback`;

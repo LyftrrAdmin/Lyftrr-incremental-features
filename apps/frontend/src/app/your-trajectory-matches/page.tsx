@@ -84,7 +84,10 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
   return (
     <article
-      className="relative flex h-full w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[26px] pb-[47px] pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]"
+      className={[
+        'relative flex h-full w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] bg-dash-card-bg px-[26px] pb-[47px] pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]',
+        path.isBestMatch ? 'border-[1.5px] border-brand-green' : 'border-[0.67px] border-dash-card-border',
+      ].join(' ')}
       style={{ animationDelay: `${index * 90}ms` }}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -96,6 +99,13 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
             {path.matchScorePct}% Profile Fit
           </span>
         </span>
+        {path.isBestMatch && (
+          <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-brand-green bg-brand-green/10 px-3">
+            <span className="text-center font-outfit text-[14px] font-medium leading-[26.97px] tracking-normal text-brand-green">
+              Best Match
+            </span>
+          </span>
+        )}
         <div className="ml-auto shrink-0">
           <SourceBadgePill source={source} />
         </div>
@@ -203,14 +213,36 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
     setDismissedGenerationId(generationId);
   }
 
+  // Block back-navigation while generation is in flight (QA TC_035) — a real
+  // job is running server-side regardless of whether the user stays on this
+  // page, so leaving via browser back mid-generation orphans that state.
+  useEffect(() => {
+    if (status !== 'loading') return;
+    window.history.pushState(null, '', window.location.href);
+    const handlePopState = () => {
+      window.history.pushState(null, '', window.location.href);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [status]);
+
   return (
     <main className="pb-16 pt-10">
       {status === 'loading' && <TrajectoryGenerationModal slow={isSlow} stale={isStale} />}
 
       {status === 'error' && (
-        <p className="py-16 text-center text-sm text-dash-text-faint">
-          {error ?? 'Could not load your trajectory matches.'}
-        </p>
+        <div className="flex flex-col items-center gap-4 py-16 text-center">
+          <p className="text-sm text-dash-text-faint">
+            {error ?? 'Could not load your trajectory matches.'}
+          </p>
+          <button
+            type="button"
+            onClick={onRegenerate}
+            className="rounded-[10px] bg-auth-btn px-6 py-2.5 font-outfit text-sm font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+          >
+            Try Again
+          </button>
+        </div>
       )}
 
       {status === 'ready' && (
@@ -242,6 +274,16 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
             {paths.map((path, index) => (
               <TrajectoryCard key={path.id} path={path} index={index} />
             ))}
+          </div>
+
+          <div className="mt-8 text-center">
+            <button
+              type="button"
+              onClick={() => router.push('/trajectory/refine')}
+              className="font-outfit text-sm text-dash-text-faint transition-colors hover:text-brand-cyan"
+            >
+              Not what you expected? Refine your trajectory
+            </button>
           </div>
         </>
       )}

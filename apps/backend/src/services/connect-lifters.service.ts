@@ -661,6 +661,12 @@ export async function getLifterProfile(
     .where(eq(verificationStatus.user_id, lifterId))
     .limit(1);
 
+  // Browse/search already restrict to approved-only via an innerJoin on this
+  // same table (above) — this direct-by-ID lookup had no equivalent gate, so
+  // a Riser who knew or guessed a UUID could read full profile data (bio,
+  // LinkedIn, achievements) for a Lifter never approved for visibility.
+  if (verif?.status !== 'approved') return null;
+
   // ── Completed session count ───────────────────────────────────────────────
   const [{ sessionCount }] = await db
     .select({ sessionCount: count() })

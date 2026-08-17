@@ -118,12 +118,14 @@ async function getValidatedExpertiseAreas(
   db: DrizzleDB,
   areas: unknown,
 ): Promise<string[]> {
-  if (!Array.isArray(areas) || areas.length === 0) return [];
-  return validateProfileSkillKeys(
-    db,
-    areas.filter((a): a is string => typeof a === 'string'),
-    { minCount: 0 },
-  );
+  // minCount: 2 mirrors the web UI's own Continue-button gate (step-2) — this
+  // was previously minCount: 0 with an empty-array short-circuit above it, so
+  // the server accepted 0 or 1 expertise areas regardless of what the client
+  // enforced (QA TC_025 backend gap).
+  const rawKeys = Array.isArray(areas)
+    ? areas.filter((a): a is string => typeof a === 'string')
+    : [];
+  return validateProfileSkillKeys(db, rawKeys, { minCount: 2 });
 }
 
 function getResumeParsedFlag(data: RiserPersistenceInput): boolean {

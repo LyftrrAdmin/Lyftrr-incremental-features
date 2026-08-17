@@ -62,6 +62,27 @@ export async function upsertOnboardingDraft(
   };
 }
 
+/** Clears a saved draft — backs the "Start Fresh" action, which previously only
+ * navigated without actually removing the old draft (it could resurface via
+ * getOnboardingDraft on the next resume-prompt check). */
+export async function clearOnboardingDraft(
+  db: DrizzleDB,
+  userId: string,
+  flow: OnboardingDraftFlow
+): Promise<void> {
+  if (flow === 'riser') {
+    await db
+      .update(profiles)
+      .set({ riser_draft: null, riser_draft_step: null, draft_last_updated: new Date() })
+      .where(eq(profiles.user_id, userId));
+  } else {
+    await db
+      .update(profiles)
+      .set({ lifter_draft: null, lifter_draft_step: null, draft_last_updated: new Date() })
+      .where(eq(profiles.user_id, userId));
+  }
+}
+
 export async function getOnboardingDraft(
   db: DrizzleDB,
   userId: string,
