@@ -6,6 +6,7 @@ import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
+import { passwordMaskStyle } from "./password-mask-style";
 
 type Step = "request" | "reset";
 
@@ -147,7 +148,7 @@ export function ForgotPasswordPanel() {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setError(""); }}
                 className={`w-full h-[52px] xl:h-[58px] backdrop-blur-sm rounded-xl border px-[18px] pr-12 font-urbanist font-normal text-[16px] text-white outline-none ${error ? "border-red-500" : "border-transparent"}`}
-                style={{ background: C.inputBg }}
+                style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
               />
               <button
                 type="button"
@@ -164,7 +165,7 @@ export function ForgotPasswordPanel() {
               value={confirmPassword}
               onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
               className={`w-full h-[52px] xl:h-[58px] backdrop-blur-sm rounded-xl border px-[18px] font-urbanist font-normal text-[16px] text-white outline-none ${error ? "border-red-500" : "border-transparent"}`}
-              style={{ background: C.inputBg }}
+              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
             />
             {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
             {!error && confirmPassword.length > 0 && password !== confirmPassword && (

@@ -57,7 +57,7 @@ export function TwoPanelShell({
 
       {/* Card row */}
       <div
-        className={`flex flex-1 w-full gap-4 lg:gap-6 xl:gap-8 2xl:gap-[49px] relative z-10 max-w-[1360px] mx-auto ${cardRowMinH0 ? 'min-h-0' : ''}`}
+        className={`flex flex-1 w-full justify-center gap-4 lg:gap-6 xl:gap-8 2xl:gap-[49px] relative z-10 max-w-[1360px] mx-auto ${cardRowMinH0 ? 'min-h-0' : ''}`}
       >
 
         <BrandPanel />

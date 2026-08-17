@@ -24,14 +24,7 @@ const SPECIALISATIONS = [
   'Other',
 ] as const;
 
-const TARGET_ROLES = [
-  'Individual Contributor',
-  'Team Lead / Manager',
-  'Senior Manager / Director',
-  'VP / C-Suite',
-  'Founder / Entrepreneur',
-  "I'm still exploring",
-] as const;
+const STILL_EXPLORING_LABEL = "I'm still exploring";
 
 const MOVE_TYPES = [
   { value: 'grow_in_track', title: 'Grow in your track', subtitle: 'Move to the next level within your field.' },
@@ -98,7 +91,14 @@ export default function RiserStep2Page() {
   const [industry, setIndustry] = useState((state.riserData?.industry as string) ?? '');
   const [specialisation, setSpecialisation] = useState((state.riserData?.professional_function as string) ?? '');
   const [careerAspiration, setCareerAspiration] = useState((state.riserData?.career_ambition as string) ?? '');
-  const [targetRole, setTargetRole] = useState((state.riserData?.target_role as string) ?? '');
+  const initialTargetRole = (state.riserData?.target_role as string) ?? '';
+  const [targetRole, setTargetRole] = useState(
+    initialTargetRole === STILL_EXPLORING_LABEL ? '' : initialTargetRole,
+  );
+  // Free text can't represent the "I'm still exploring" special case (TC_009 —
+  // target_role must map to undefined, not the literal label string), so it's
+  // tracked as its own toggle rather than a select option.
+  const [isExploring, setIsExploring] = useState(initialTargetRole === STILL_EXPLORING_LABEL);
   const [moveType, setMoveType] = useState((state.riserData?.movement_type as string) ?? '');
   const [salaryDipComfort, setSalaryDipComfort] = useState((state.riserData?.salary_dip_comfort as string) ?? '');
   const [timeline, setTimeline] = useState<number>(() => {
@@ -112,7 +112,11 @@ export default function RiserStep2Page() {
     if (state.riserData?.industry && !industry) setIndustry(state.riserData.industry as string);
     if (state.riserData?.professional_function && !specialisation) setSpecialisation(state.riserData.professional_function as string);
     if (state.riserData?.career_ambition && !careerAspiration) setCareerAspiration(state.riserData.career_ambition as string);
-    if (state.riserData?.target_role && !targetRole) setTargetRole(state.riserData.target_role as string);
+    if (state.riserData?.target_role && !targetRole && !isExploring) {
+      const role = state.riserData.target_role as string;
+      if (role === STILL_EXPLORING_LABEL) setIsExploring(true);
+      else setTargetRole(role);
+    }
     if (state.riserData?.movement_type && !moveType) setMoveType(state.riserData.movement_type as string);
     if (state.riserData?.salary_dip_comfort && !salaryDipComfort) setSalaryDipComfort(state.riserData.salary_dip_comfort as string);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,7 +129,7 @@ export default function RiserStep2Page() {
       industry: industry || undefined,
       professional_function: specialisation || undefined,
       career_ambition: careerAspiration.trim() || undefined,
-      target_role: targetRole || undefined,
+      target_role: isExploring ? undefined : (targetRole.trim() || undefined),
       movement_type: moveType || undefined,
       salary_dip_comfort: salaryDipComfort || undefined,
       target_timeline: `${timeline} years`,
@@ -230,22 +234,27 @@ export default function RiserStep2Page() {
             {/* Target Role (optional) */}
             <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
               <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Target Role (optional)</label>
-              <div className="relative">
-                <select
-                  value={targetRole}
-                  onChange={e => setTargetRole(e.target.value)}
-                  className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
-                  style={{ background: C.inputBg, borderColor: C.inputBorder, color: targetRole ? '#fff' : C.placeholder }}
-                >
-                  <option value="" style={{ color: C.placeholder }}>Select</option>
-                  {TARGET_ROLES.map(o => (
-                    <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
-                  ))}
-                </select>
-                <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
-                  <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
+              <input
+                type="text"
+                value={targetRole}
+                disabled={isExploring}
+                onChange={e => setTargetRole(e.target.value)}
+                placeholder="e.g. Senior Product Manager"
+                className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors disabled:opacity-40"
+                style={{ background: C.inputBg, borderColor: C.inputBorder }}
+              />
+              <label className="flex items-center gap-2 mt-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isExploring}
+                  onChange={e => {
+                    setIsExploring(e.target.checked);
+                    if (e.target.checked) setTargetRole('');
+                  }}
+                  className="h-4 w-4 cursor-pointer accent-brand-cyan"
+                />
+                <span className="font-urbanist text-xs" style={{ color: C.subtitle }}>{STILL_EXPLORING_LABEL}</span>
+              </label>
             </div>
 
             {/* Timeline slider */}
