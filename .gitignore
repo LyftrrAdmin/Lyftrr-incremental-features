@@ -76,3 +76,4 @@ infra/terraform/.terraform/
 *.tfplan
 infra/terraform/tfplan*
 .env.prod
+LYFTRR_GoLive_Task_Tracker*
