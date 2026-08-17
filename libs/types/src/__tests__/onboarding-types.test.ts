@@ -109,6 +109,20 @@ describe('RiserStepDataSchema', () => {
   it('rejects career_ambition over 500 chars', () => {
     expect(() => RiserStepDataSchema.parse({ career_ambition: 'a'.repeat(501) })).toThrow();
   });
+
+  it('accepts movement_type and salary_dip_comfort preferences', () => {
+    const parsed = RiserStepDataSchema.parse({
+      movement_type: 'grow_in_track',
+      salary_dip_comfort: 'not_at_all',
+    });
+    expect(parsed.movement_type).toBe('grow_in_track');
+    expect(parsed.salary_dip_comfort).toBe('not_at_all');
+  });
+
+  it('rejects unknown movement_type and salary_dip_comfort values', () => {
+    expect(() => RiserStepDataSchema.parse({ movement_type: 'lateral' })).toThrow();
+    expect(() => RiserStepDataSchema.parse({ salary_dip_comfort: 'maybe' })).toThrow();
+  });
 });
 
 describe('LifterStepDataSchema', () => {

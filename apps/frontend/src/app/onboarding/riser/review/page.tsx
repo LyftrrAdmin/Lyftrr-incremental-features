@@ -13,6 +13,18 @@ const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { riserData: {} as Record<string, unknown>, path: undefined as string | undefined };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
+const MOVE_TYPE_LABEL: Record<string, string> = {
+  grow_in_track: 'Grow in your track',
+  switch_careers: 'Switch careers',
+  exploring: "I'm exploring",
+};
+
+const SALARY_DIP_LABEL: Record<string, string> = {
+  not_at_all: 'Not at all',
+  short_term: 'Short term',
+  comfortable: "I'm comfortable",
+};
+
 const C = {
   subtitle: '#A9A5A5',
   label: '#A9A5A5',
@@ -206,6 +218,18 @@ export default function RiserReviewPage() {
                     <p className="font-outfit text-[11px] uppercase tracking-wider m-0 mb-0.5" style={{ color: C.subtitle }}>Function</p>
                     <p className="font-urbanist text-[16px] text-white font-medium m-0">{(riserData.professional_function as string) ?? '—'}</p>
                   </div>
+                  <div>
+                    <p className="font-outfit text-[11px] uppercase tracking-wider m-0 mb-0.5" style={{ color: C.subtitle }}>Kind of move</p>
+                    <p className="font-urbanist text-[16px] text-white font-medium m-0">
+                      {MOVE_TYPE_LABEL[(riserData.movement_type as string) ?? ''] ?? (riserData.movement_type as string) ?? '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-outfit text-[11px] uppercase tracking-wider m-0 mb-0.5" style={{ color: C.subtitle }}>Salary dip</p>
+                    <p className="font-urbanist text-[16px] text-white font-medium m-0">
+                      {SALARY_DIP_LABEL[(riserData.salary_dip_comfort as string) ?? ''] ?? (riserData.salary_dip_comfort as string) ?? '—'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -263,7 +287,7 @@ export default function RiserReviewPage() {
                 </>
               )}
             </button>
-            <p className="shrink-0 font-urbanist text-center text-xs m-0 mt-3" style={{ color: C.subtitle }}>Typically takes 30–35 seconds</p>
+            <p className="shrink-0 font-urbanist text-center text-xs m-0 mt-3" style={{ color: C.subtitle }}>Typically takes about a minute</p>
 
             {/* Back link */}
             <button
