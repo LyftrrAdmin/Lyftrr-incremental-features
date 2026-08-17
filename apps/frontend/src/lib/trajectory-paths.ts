@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import {
+  TRAJECTORY_SLOW_NOTICE_MS,
+  TRAJECTORY_HARD_TIMEOUT_MS,
+  TRAJECTORY_POLL_MAX_ATTEMPTS,
+} from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
@@ -124,14 +129,29 @@ export interface TrajectoryPathGenerationResult {
   realityCheck: RealityCheck | null;
   realityCheckAcknowledgedAt: string | null;
   error: string | null;
+  /**
+   * Purely informational — the job is still processing longer than usual.
+   * Never itself a failure signal; only an authoritative backend event
+   * (SSE `failed`/`escalated`, or the poll backstop's `onFailed`) sets
+   * `status: 'error'`. Callers can use this to show a non-blocking "still
+   * working" note without touching their loading UI (DRIFT-061).
+   */
+  isSlow: boolean;
 }
 
 /**
  * Triggers real trajectory path generation and resolves with the result —
  * same mechanics as trajectory/generating/page.tsx (SSE + bounded poll
- * backstop + 60s timeout guard), factored out so every screen that needs
- * real path options (your-trajectory-matches, the compare overlay, etc.)
- * shares one implementation instead of duplicating SSE/abort handling.
+ * backstop), factored out so every screen that needs real path options
+ * (your-trajectory-matches, the compare overlay, etc.) shares one
+ * implementation instead of duplicating SSE/abort handling.
+ *
+ * Waiting vs. failing are deliberately separate: elapsed client time alone
+ * never declares failure (it used to — a flat 60s client timer would both
+ * show an error and hard-abort SSE/polling even when the backend's own job
+ * deadline explicitly allows longer, and AI's Gemini fallback routinely does
+ * — DRIFT-061, command-center/drift-log.md). Only a real backend signal ends
+ * the wait as a failure.
  */
 export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
   const { userId, getToken } = useAuth();
@@ -140,6 +160,7 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
   const [realityCheck, setRealityCheck] = useState<RealityCheck | null>(null);
   const [realityCheckAcknowledgedAt, setRealityCheckAcknowledgedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isSlow, setIsSlow] = useState(false);
   const pathsShownRef = useRef(false);
   // Set as soon as any SSE message arrives — proof the stream is alive, so
   // the REST poll backstop below can skip itself.
@@ -151,14 +172,21 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
 
-    const timeoutTimer = setTimeout(() => {
+    // Non-blocking notice only — never ends the wait or declares failure.
+    const slowNoticeTimer = setTimeout(() => {
+      if (!pathsShownRef.current) setIsSlow(true);
+    }, TRAJECTORY_SLOW_NOTICE_MS);
+
+    // Real give-up point — well past the backend's own job deadline
+    // (TRAJECTORY_JOB_DEADLINE_MS), not an arbitrary shorter client guess.
+    const hardTimeoutTimer = setTimeout(() => {
       if (!pathsShownRef.current) {
         setError('This is taking longer than expected.');
         setStatus('error');
       }
       ctrl.abort();
       pollCtrl.abort();
-    }, 60_000);
+    }, TRAJECTORY_HARD_TIMEOUT_MS);
 
     function showPaths(
       rawPaths: TrajectoryPathOption[],
@@ -172,7 +200,8 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       setRealityCheck(rawRealityCheck);
       setRealityCheckAcknowledgedAt(acknowledgedAt);
       setStatus('ready');
-      clearTimeout(timeoutTimer);
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(hardTimeoutTimer);
     }
 
     function showFailed(message: string) {
@@ -182,7 +211,8 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       pollCtrl.abort();
       setError(message);
       setStatus('error');
-      clearTimeout(timeoutTimer);
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(hardTimeoutTimer);
     }
 
     function handleData(raw: string) {
@@ -226,10 +256,13 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         onmessage: (ev) => handleData(ev.data),
         onerror: () => {
           // Returning (not throwing) lets the client retry with backoff; a
-          // hard failure is surfaced by the 60s timeout guard instead.
+          // terminal failure only ever comes from an authoritative signal
+          // (a `failed`/`escalated` SSE message, the poll's onFailed, or the
+          // hard timeout as a last resort) — never from this alone.
         },
       }).catch(() => {
-        /* aborted or fatal — the timeout guard handles the user-facing error */
+        /* aborted or fatal — an authoritative failure signal or the hard
+           timeout handles the user-facing error, not this rejection itself */
       });
 
       let generationId: string | null = null;
@@ -244,7 +277,8 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
           if (data.error !== 'generation_in_progress') {
             setError(`Generation failed: ${data.error ?? 'unknown error'}`);
             setStatus('error');
-            clearTimeout(timeoutTimer);
+            clearTimeout(slowNoticeTimer);
+            clearTimeout(hardTimeoutTimer);
             return;
           }
           // A previous run owns the job (e.g. page refresh mid-generation) —
@@ -258,16 +292,26 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         if (err instanceof Error && err.name === 'AbortError') return;
         setError('Could not reach the server. Please check your connection.');
         setStatus('error');
-        clearTimeout(timeoutTimer);
+        clearTimeout(slowNoticeTimer);
+        clearTimeout(hardTimeoutTimer);
         return;
       }
 
       // Backstop for a missed paths_ready event — but only once the SSE
       // stream has had a short grace period to prove it's alive; a stream
       // that's already delivering messages will also deliver paths_ready.
+      // Sized to cover TRAJECTORY_HARD_TIMEOUT_MS, and onFailed reacts to an
+      // authoritative backend failure immediately rather than only ever
+      // timing out blind to it (DRIFT-061).
       if (!token) return;
       const snapshot = await pollAfterSseGrace(
-        () => pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal }),
+        () =>
+          pollTrajectoryPaths(token, generationId, {
+            signal: pollCtrl.signal,
+            maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
+            onFailed: () =>
+              showFailed('We could not build your trajectory paths. Please try again.'),
+          }),
         { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
       );
       if (snapshot) {
@@ -280,11 +324,12 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
     })();
 
     return () => {
-      clearTimeout(timeoutTimer);
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(hardTimeoutTimer);
       ctrl.abort();
       pollCtrl.abort();
     };
   }, [userId, getToken]);
 
-  return { status, paths, realityCheck, realityCheckAcknowledgedAt, error };
+  return { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow };
 }
