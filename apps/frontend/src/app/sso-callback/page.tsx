@@ -27,7 +27,30 @@ export default function SsoCallbackPage() {
       .handleRedirectCallback({}, async (to: string) => {
         router.push(clerk.user ? getPostAuthRedirectForUser(clerk.user) : to);
       })
-      .catch(() => router.push("/auth"));
+      .catch((err: unknown) => {
+        // Previously this discarded the failure entirely and bounced to a
+        // bare /auth with no diagnostic info — /auth/error already exists
+        // with reason-specific messaging but was never wired up to this,
+        // the actual OAuth failure path (only sign-in-cancel dialogs used it).
+        console.error("[sso-callback] OAuth redirect callback failed:", err);
+
+        let provider = "google";
+        try {
+          provider = sessionStorage.getItem("oauth_attempted_provider") ?? provider;
+          sessionStorage.removeItem("oauth_attempted_provider");
+        } catch {
+          /* sessionStorage unavailable — fall back to default provider label */
+        }
+
+        const message = err instanceof Error ? err.message : String(err);
+        const reason = /cancel/i.test(message)
+          ? "user_cancelled"
+          : /network|fetch/i.test(message)
+            ? "network_error"
+            : "provider_error";
+
+        router.push(`/auth/error?provider=${provider}&reason=${reason}`);
+      });
   }, [clerk, router]);
 
   return <div id="clerk-captcha" />;

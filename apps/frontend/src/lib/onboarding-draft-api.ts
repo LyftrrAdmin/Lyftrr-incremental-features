@@ -23,6 +23,12 @@ export async function getDraft(_userId: string, flow: DraftFlow): Promise<Onboar
   }
 }
 
+export async function clearDraft(flow: DraftFlow): Promise<void> {
+  await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/onboarding/${flow}/draft`, {
+    method: 'DELETE',
+  });
+}
+
 export async function saveDraft(
   _userId: string,
   flow: DraftFlow,

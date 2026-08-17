@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { config } from '@/config';
-import { getDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
+import { getDraft, clearDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
 import { authedFetch } from '@/lib/authed-fetch';
 import { TwoPanelShell } from '@/components/auth/TwoPanelShell';
 import type { OnboardingPath } from '@lyftrr/types';
@@ -152,8 +152,14 @@ export function RoleSelectionPanel() {
     setResumePrompt(null);
   }
 
-  function handleStartFresh() {
+  async function handleStartFresh() {
     if (!resumePrompt) return;
+    // Previously this only navigated, leaving the old draft in place — it
+    // could resurface via getDraft() on the next resume-prompt check.
+    store?.clearStorage();
+    await clearDraft(resumePrompt.draftFlow).catch(() => {
+      /* best-effort — client state is already cleared either way */
+    });
     router.push(resumePrompt.href);
     setResumePrompt(null);
   }
@@ -185,7 +191,7 @@ export function RoleSelectionPanel() {
                 Continue
               </button>
               <button
-                onClick={handleStartFresh}
+                onClick={() => void handleStartFresh()}
                 className="flex-1 bg-surface text-white font-outfit font-semibold py-3 rounded-xl hover:bg-elevated transition-colors text-sm border border-divider"
               >
                 Start fresh

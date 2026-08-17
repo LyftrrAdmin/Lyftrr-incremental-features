@@ -14,6 +14,7 @@ import {
 import {
   getOnboardingDraft,
   upsertOnboardingDraft,
+  clearOnboardingDraft,
   type OnboardingDraftFlow,
 } from '../services/onboarding-draft.service';
 import {
@@ -317,6 +318,28 @@ onboardingRouter.get('/:flow/draft', async (req, res) => {
           }
         : null,
     });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+});
+
+// DELETE /api/onboarding/:flow/draft — backs "Start Fresh", which previously
+// only navigated without clearing the saved draft (RoleSelectionPanel.tsx's
+// handleStartFresh), so old answers could resurface via GET on the next
+// resume-prompt check.
+onboardingRouter.delete('/:flow/draft', async (req, res) => {
+  try {
+    const flowParam = req.params['flow'];
+    const flow = parseDraftFlow(typeof flowParam === 'string' ? flowParam : '');
+    if (!flow) {
+      res.status(400).json({ success: false, error: 'invalid_flow' });
+      return;
+    }
+
+    const { dbUserId } = getAuth(req);
+    await clearOnboardingDraft(getDb(), dbUserId, flow);
+    res.json({ success: true });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });

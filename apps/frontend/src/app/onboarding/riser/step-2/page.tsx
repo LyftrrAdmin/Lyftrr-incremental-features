@@ -53,6 +53,11 @@ const C = {
   placeholder: '#5B5B5B',
 } as const;
 
+// Matches the existing, already-enforced RiserStepDataSchema.career_ambition
+// max in libs/types/src/index.ts — that server-side limit was already 500 (not
+// 300 as originally assumed), so the client cap mirrors the real contract.
+const MAX_CAREER_ASPIRATION_LENGTH = 500;
+
 function OptionCard({
   title,
   subtitle,
@@ -210,12 +215,16 @@ export default function RiserStep2Page() {
               <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Career Aspiration</label>
               <textarea
                 value={careerAspiration}
-                onChange={e => setCareerAspiration(e.target.value)}
+                onChange={e => setCareerAspiration(e.target.value.slice(0, MAX_CAREER_ASPIRATION_LENGTH))}
                 placeholder="e.g. I want to become a Senior Product Designer and lead impactful products"
                 rows={4}
+                maxLength={MAX_CAREER_ASPIRATION_LENGTH}
                 className="rounded-xl border px-4 py-3 font-urbanist text-[16px] text-white outline-none transition-colors resize-none"
                 style={{ background: C.inputBg, borderColor: C.inputBorder }}
               />
+              <p className="font-urbanist text-xs m-0 mt-0.5 text-right" style={{ color: C.placeholder }}>
+                {careerAspiration.length}/{MAX_CAREER_ASPIRATION_LENGTH}
+              </p>
             </div>
 
             {/* Target Role (optional) */}
@@ -286,6 +295,19 @@ export default function RiserStep2Page() {
               className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 bg-auth-btn"
             >
               {isSubmitting ? 'Saving…' : 'Proceed to Review'}
+            </button>
+
+            {/* Back link */}
+            <button
+              type="button"
+              onClick={() => router.push('/onboarding/riser/step-1')}
+              className="shrink-0 font-outfit text-sm mt-6 flex items-center justify-center gap-1.5 mx-auto hover:text-white transition-colors cursor-pointer bg-transparent border-none"
+              style={{ color: C.subtitle }}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              Back
             </button>
 
     </div>

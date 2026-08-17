@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import type { ServiceOfferingInput } from '@lyftrr/types';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 import { fetchLifterMe } from '@/lib/lifter-me';
 import { OnboardingStepBar } from '@/components/onboarding/OnboardingStepBar';
@@ -193,7 +194,7 @@ export default function LifterStep3Page() {
       title: o.title.trim(),
       category: o.category,
       duration_minutes: o.duration_minutes,
-      price_inr: Math.min(10000, Math.max(0, parseInt(o.price_inr, 10) || 0)),
+      price_inr: Math.min(SESSION_VALUE_MAX_INR, Math.max(SESSION_VALUE_MIN_INR, parseInt(o.price_inr, 10) || 0)),
       description: o.description.trim(),
       delivery_format: o.delivery_format,
       helping_with_tags: o.helping_with_tags,
@@ -295,14 +296,17 @@ export default function LifterStep3Page() {
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-auth-muted text-sm">₹</span>
                     <input
                       type="number"
-                      min={0}
-                      max={10000}
+                      min={SESSION_VALUE_MIN_INR}
+                      max={SESSION_VALUE_MAX_INR}
                       value={offering.price_inr}
                       onChange={(e) => updateOffering(i, { price_inr: e.target.value })}
                       placeholder="1500"
                       className={`${INPUT_CLASS} w-full pl-8`}
                     />
                   </div>
+                  <p className="font-urbanist text-xs text-auth-muted">
+                    ₹{SESSION_VALUE_MIN_INR.toLocaleString('en-IN')}–₹{SESSION_VALUE_MAX_INR.toLocaleString('en-IN')} per session
+                  </p>
                 </div>
               </div>
 
