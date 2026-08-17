@@ -101,7 +101,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
         </div>
       </div>
 
-      <h2 className="mt-[6px] flex h-[26px] max-w-full items-center font-outfit text-[18px] font-medium leading-[26.97px] tracking-normal text-auth-text">
+      <h2 className="mt-[12px] flex max-w-full items-center font-outfit text-[18px] font-medium leading-[26.97px] tracking-normal text-auth-text">
         {path.pathName}
       </h2>
 
@@ -117,7 +117,11 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       <div className="mt-[23px] h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
       {path.whyThisPath && (
-        <div className="mt-[18px]">
+        // mb-[18px] guarantees a minimum gap before the AI-impact/button block
+        // below — that block's own mt-auto only adds space when the card has
+        // leftover height to distribute, which can collapse to ~0 and leave
+        // this text sitting flush against the box below it otherwise.
+        <div className="mt-[18px] mb-[18px]">
           <p className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
             The reason this fits you
           </p>
@@ -220,7 +224,21 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
               onEditAspirations={() => router.push('/settings-profile/edit')}
             />
           )}
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {/* xl:grid-cols-3 always reserves 3 equal-width tracks — with fewer
+              than 3 paths (routine: AI often returns just 1-2 matches) the
+              unused tracks still take up their share of the row, leaving the
+              filled card(s) left-anchored against a wide empty gap. Capping
+              the grid's own max-width to roughly N columns' worth (and
+              centering it) keeps each card the same width it'd have in a
+              full 3-across row, instead of stretching or leaving dead space. */}
+          <div
+            className={[
+              'mx-auto grid grid-cols-1 gap-5',
+              paths.length >= 2 ? 'md:grid-cols-2' : '',
+              paths.length >= 3 ? 'xl:grid-cols-3' : '',
+              paths.length === 1 ? 'max-w-[520px]' : paths.length === 2 ? 'max-w-[1040px]' : '',
+            ].join(' ')}
+          >
             {paths.map((path, index) => (
               <TrajectoryCard key={path.id} path={path} index={index} />
             ))}
