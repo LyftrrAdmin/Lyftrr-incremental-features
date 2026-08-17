@@ -18,7 +18,7 @@ const ROLE_ENUM_MAP: Record<string, 'RISER' | 'LIFTER' | 'BOTH'> = {
   both_lifter_phase: 'BOTH',
 };
 
-const EMPTY_SUBSCRIBE = () => () => {};
+const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { path: undefined as OnboardingPath | undefined, consentGiven: false };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
@@ -39,19 +39,19 @@ const ROLES = [
   },
   {
     id: 'both' as const,
-    label: 'Elevate',
+    label: 'Dual (Riser & Lifter)',
     description: 'Grow yourself. Empower others too.',
     href: '/onboarding/riser/step-1',
-    initial: 'E',
+    initial: 'D',
   },
 ] as const;
 
 type RoleId = typeof ROLES[number]['id'];
 
 const C = {
-  subtitle:   '#A9A5A5',
+  subtitle: '#A9A5A5',
   radioEmpty: '#5B5B5B',
-  cardBg:     'rgba(18,23,30,0.4)',
+  cardBg: 'rgba(18,23,30,0.4)',
 } as const;
 
 function CheckIcon() {
@@ -199,81 +199,80 @@ export function RoleSelectionPanel() {
       <TwoPanelShell variant="overlay">
         <div className="flex flex-col flex-1 px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[87px]">
 
-              {/* Logo */}
-              <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto mb-6 xl:mb-8 self-start" />
+          {/* Logo */}
+          <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto mb-6 xl:mb-8 self-start" />
 
-              {/* 5-segment progress bar — step 1 active */}
-              <div className="flex gap-2 mb-8" role="progressbar" aria-valuenow={1} aria-valuemax={5}>
-                {[1, 2, 3, 4, 5].map(i => (
-                  <div
-                    key={i}
-                    className={`h-[3px] flex-1 rounded-[1px] ${i <= 2 ? 'brand-gradient-bg' : 'bg-elevated'}`}
-                  />
-                ))}
-              </div>
+          {/* 5-segment progress bar — step 1 active */}
+          <div className="flex gap-2 mb-8" role="progressbar" aria-valuenow={1} aria-valuemax={5}>
+            {[1, 2, 3, 4, 5].map(i => (
+              <div
+                key={i}
+                className={`h-[3px] flex-1 rounded-[1px] ${i <= 2 ? 'brand-gradient-bg' : 'bg-elevated'}`}
+              />
+            ))}
+          </div>
 
-              {/* Heading */}
-              <h1 className="font-outfit font-medium text-3xl xl:text-[36px] 2xl:text-[40px] leading-tight text-white m-0 mb-2">
-                Choose your path
-              </h1>
-              <p className="font-urbanist font-normal text-[16px] leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
-                You can switch or add roles later too
-              </p>
+          {/* Heading */}
+          <h1 className="font-outfit font-medium text-3xl xl:text-[36px] 2xl:text-[40px] leading-tight text-white m-0 mb-2">
+            Choose your path
+          </h1>
+          <p className="font-urbanist font-normal text-[16px] leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
+            You can switch or add roles later too
+          </p>
 
-              {/* Role cards */}
-              <div className="flex flex-col gap-3 flex-1">
-                {ROLES.map(role => {
-                  const isSelected = selected === role.id;
-                  return (
-                    <button
-                      key={role.id}
-                      onClick={() => setSelected(role.id)}
-                      disabled={isPersisting}
-                      className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl border transition-all text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                        isSelected
-                          ? 'border-brand-cyan bg-[rgba(11,155,193,0.08)]'
-                          : 'border-auth-border bg-[rgba(18,23,30,0.5)] hover:border-auth-muted'
-                      }`}
-                    >
-                      {/* Icon */}
-                      <div className={`w-11 h-11 xl:w-12 xl:h-12 rounded-xl shrink-0 flex items-center justify-center ${isSelected ? 'bg-[rgba(11,155,193,0.2)]' : 'bg-[rgba(255,255,255,0.06)]'}`}>
-                        <span className="font-outfit font-bold text-[16px] text-white">{role.initial}</span>
-                      </div>
+          {/* Role cards */}
+          <div className="flex flex-col gap-3 flex-1">
+            {ROLES.map(role => {
+              const isSelected = selected === role.id;
+              return (
+                <button
+                  key={role.id}
+                  onClick={() => setSelected(role.id)}
+                  disabled={isPersisting}
+                  className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl border transition-all text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isSelected
+                      ? 'border-brand-cyan bg-[rgba(11,155,193,0.08)]'
+                      : 'border-auth-border bg-[rgba(18,23,30,0.5)] hover:border-auth-muted'
+                    }`}
+                >
+                  {/* Icon */}
+                  <div className={`w-11 h-11 xl:w-12 xl:h-12 rounded-xl shrink-0 flex items-center justify-center ${isSelected ? 'bg-[rgba(11,155,193,0.2)]' : 'bg-[rgba(255,255,255,0.06)]'}`}>
+                    <span className="font-outfit font-bold text-[16px] text-white">{role.initial}</span>
+                  </div>
 
-                      {/* Text */}
-                      <div className="flex-1 min-w-0">
-                        <p className="font-outfit font-medium text-[16px] text-white m-0">{role.label}</p>
-                        <p className="font-urbanist font-normal text-sm m-0 mt-0.5" style={{ color: C.subtitle }}>
-                          {role.description}
-                        </p>
-                      </div>
+                  {/* Text */}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-outfit font-medium text-[16px] text-white m-0">{role.label}</p>
+                    <p className="font-urbanist font-normal text-sm m-0 mt-0.5" style={{ color: C.subtitle }}>
+                      {role.description}
+                    </p>
+                  </div>
 
-                      {/* Radio / check */}
-                      {isSelected ? (
-                        <div className="shrink-0 w-[22px] h-[22px] rounded-full brand-gradient-bg flex items-center justify-center">
-                          <CheckIcon />
-                        </div>
-                      ) : (
-                        <div className="shrink-0 w-[22px] h-[22px] rounded-full border-2" style={{ borderColor: C.radioEmpty }} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                  {/* Radio / check */}
+                  {isSelected ? (
+                    <div className="shrink-0 w-[22px] h-[22px] rounded-full brand-gradient-bg flex items-center justify-center">
+                      <CheckIcon />
+                    </div>
+                  ) : (
+                    <div className="shrink-0 w-[22px] h-[22px] rounded-full border-2" style={{ borderColor: C.radioEmpty }} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-              {/* Error */}
-              {persistError && (
-                <p className="font-outfit text-sm text-accent-red mt-3 text-center">{persistError}</p>
-              )}
+          {/* Error */}
+          {persistError && (
+            <p className="font-outfit text-sm text-accent-red mt-3 text-center">{persistError}</p>
+          )}
 
-              {/* Proceed */}
-              <button
-                onClick={handleProceed}
-                disabled={!selected || isPersisting}
-                className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white mt-6 xl:mt-8 transition-colors cursor-pointer disabled:cursor-not-allowed bg-auth-btn disabled:opacity-40"
-              >
-                {isPersisting ? 'Saving…' : 'Proceed'}
-              </button>
+          {/* Proceed */}
+          <button
+            onClick={handleProceed}
+            disabled={!selected || isPersisting}
+            className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white mt-6 xl:mt-8 transition-colors cursor-pointer disabled:cursor-not-allowed bg-auth-btn disabled:opacity-40"
+          >
+            {isPersisting ? 'Saving…' : 'Proceed'}
+          </button>
 
         </div>
       </TwoPanelShell>

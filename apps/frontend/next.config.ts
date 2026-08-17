@@ -70,6 +70,21 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // public/videos/* (e.g. BrandPanel's background loop) has no filename
+      // hashing, unlike _next/static/* which Next.js already caches
+      // aggressively — without this, browser/edge caching for these files is
+      // left entirely to Cloudflare's default per-path behavior rather than a
+      // guaranteed origin signal. Safe to cache for a year since we rename
+      // the file (not edit in place) if the video is ever swapped.
+      {
+        source: "/videos/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
     ];
   },
 };
