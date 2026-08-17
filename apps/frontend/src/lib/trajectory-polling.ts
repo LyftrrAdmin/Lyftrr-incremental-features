@@ -64,7 +64,7 @@ export async function pollTrajectoryStatus(
 
 export interface TrajectoryPathsSnapshot {
   generationId: string;
-  status: 'ready' | 'generating';
+  status: 'ready' | 'generating' | 'failed';
   paths: unknown[];
   realityCheck?: unknown | null;
   realityCheckAcknowledgedAt?: string | null;
@@ -75,11 +75,24 @@ export interface TrajectoryPathsSnapshot {
  * snapshot once GET /api/trajectory/paths reports ready. When a generationId
  * is given, only that generation's paths are accepted, so a fresh run never
  * resurrects a previous generation's results.
+ *
+ * `onFailed` is opt-in: GET /api/trajectory/paths already reports
+ * `status: 'failed'` for a genuinely failed job (trajectory.service.ts's
+ * getPathsResponse), but callers that don't pass it keep the exact prior
+ * behavior (silently treated the same as still-generating, i.e. `null` once
+ * attempts run out) — added so a caller can react to a real failure signal
+ * immediately instead of only ever timing out blind to it (DRIFT-061).
  */
 export async function pollTrajectoryPaths(
   token: string,
   generationId: string | null,
-  { signal, firstDelayMs = 2000, intervalMs = 2500, maxAttempts = 24 }: PollOptions = {},
+  {
+    signal,
+    firstDelayMs = 2000,
+    intervalMs = 2500,
+    maxAttempts = 24,
+    onFailed,
+  }: PollOptions & { onFailed?: () => void } = {},
 ): Promise<TrajectoryPathsSnapshot | null> {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await sleep(attempt === 0 ? firstDelayMs : intervalMs);
@@ -98,6 +111,10 @@ export async function pollTrajectoryPaths(
           (!generationId || data.generationId === generationId)
         ) {
           return data;
+        }
+        if (data.status === 'failed') {
+          onFailed?.();
+          return null;
         }
       }
     } catch {

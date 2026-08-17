@@ -1,6 +1,7 @@
 import path from 'path';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
+import { TRAJECTORY_JOB_DEADLINE_MS as TRAJECTORY_JOB_DEADLINE_MS_DEFAULT } from '@lyftrr/constants';
 
 // apps/backend/.env (works from src/ in dev and dist/ in production)
 loadDotenv({ path: path.resolve(__dirname, '..', '.env') });
@@ -36,12 +37,18 @@ const BackendConfigSchema = z.object({
   AI_INTERNAL_API_KEY: z.string().optional(),
   /** Idle ping interval for trajectory SSE endpoints (milliseconds). */
   TRAJECTORY_SSE_PING_MS: z.coerce.number().int().positive().default(15_000),
-  /** Hard deadline for a single trajectory job (AI fetch + persist), milliseconds. */
+  /**
+   * Hard deadline for a single trajectory job (AI fetch + persist), milliseconds.
+   * Default sourced from @lyftrr/constants so the frontend's own polling/timeout
+   * ceiling (apps/frontend/src/lib/trajectory-paths.ts) can derive from the same
+   * number instead of an independently hardcoded one (DRIFT-061). Still
+   * env-overridable per environment.
+   */
   TRAJECTORY_JOB_DEADLINE_MS: z.coerce
     .number()
     .int()
     .positive()
-    .default(60_000),
+    .default(TRAJECTORY_JOB_DEADLINE_MS_DEFAULT),
   /** Hours a Lifter has to accept/decline/suggest-alternative on a session request
    * before it auto-expires (session-response-expiry sweep). */
   SESSION_RESPONSE_WINDOW_HOURS: z.coerce.number().int().positive().default(24),

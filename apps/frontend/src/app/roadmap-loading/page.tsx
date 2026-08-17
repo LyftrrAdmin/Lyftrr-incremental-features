@@ -3,6 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import {
+  TRAJECTORY_SLOW_NOTICE_MS,
+  TRAJECTORY_STALE_NOTICE_MS,
+  TRAJECTORY_POLL_MAX_ATTEMPTS,
+} from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
@@ -31,7 +36,13 @@ export default function RoadmapLoadingPage() {
   const router = useRouter();
   const { userId, getToken } = useAuth();
   const [statusIndex, setStatusIndex] = useState(0);
+  // Truth lives on the backend only (CLAUDE.md) — `failed` is only ever set
+  // by an authoritative signal (SSE failed/escalated), never by elapsed
+  // client time or a poll batch merely running out (DRIFT-061).
   const [failed, setFailed] = useState(false);
+  // Both purely cosmetic — change what's shown, never whether the wait ends.
+  const [isSlow, setIsSlow] = useState(false);
+  const [isStale, setIsStale] = useState(false);
   const [salaryLpa, setSalaryLpa] = useState<string | null>(null);
   const statusMessages = buildStatusMessages(salaryLpa);
 
@@ -63,9 +74,19 @@ export default function RoadmapLoadingPage() {
     const pollCtrl = new AbortController();
     const doneRef = { current: false };
 
+    // Both timers below are purely cosmetic — they never end the wait.
+    const slowNoticeTimer = setTimeout(() => {
+      if (!doneRef.current) setIsSlow(true);
+    }, TRAJECTORY_SLOW_NOTICE_MS);
+    const staleNoticeTimer = setTimeout(() => {
+      if (!doneRef.current) setIsStale(true);
+    }, TRAJECTORY_STALE_NOTICE_MS);
+
     function finish(outcome: 'complete' | 'failed') {
       if (doneRef.current) return;
       doneRef.current = true;
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(staleNoticeTimer);
       ctrl.abort();
       pollCtrl.abort();
       if (outcome === 'complete') {
@@ -103,12 +124,25 @@ export default function RoadmapLoadingPage() {
         },
       }).catch(() => {});
 
-      const outcome = await pollTrajectoryStatus(token, { signal: pollCtrl.signal });
-      if (pollCtrl.signal.aborted) return;
-      finish(outcome === 'complete' ? 'complete' : 'failed');
+      // A 'timeout' return means this batch (~75s) didn't hear a terminal
+      // state yet — not that anything failed — so it keeps polling rather
+      // than giving up; only 'complete' or an authoritative 'failed' ends
+      // the wait (DRIFT-061).
+      while (!pollCtrl.signal.aborted && !doneRef.current) {
+        const outcome = await pollTrajectoryStatus(token, {
+          signal: pollCtrl.signal,
+          maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
+        });
+        if (pollCtrl.signal.aborted) return;
+        if (outcome === 'timeout') continue;
+        finish(outcome);
+        return;
+      }
     })();
 
     return () => {
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(staleNoticeTimer);
       ctrl.abort();
       pollCtrl.abort();
     };
@@ -274,7 +308,11 @@ export default function RoadmapLoadingPage() {
               </>
             ) : (
               <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-filter-label">
-                {statusMessages[statusIndex]}
+                {isStale
+                  ? "This is taking unusually long — still on it, feel free to check back"
+                  : isSlow
+                    ? 'Taking a little longer than usual — still working on it'
+                    : statusMessages[statusIndex]}
               </p>
             )}
           </div>
