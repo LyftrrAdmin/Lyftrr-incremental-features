@@ -172,6 +172,8 @@ export async function completeRiserOnboarding(
           career_ambition: data.career_ambition ?? null,
           industry: data.industry ?? null,
           professional_function: data.professional_function ?? null,
+          movement_type: data.movement_type ?? null,
+          salary_dip_comfort: data.salary_dip_comfort ?? null,
           resume_parsed: resumeParsed,
           skills: riserSkills,
           // Draft snapshot (riser_draft / riser_draft_step / draft_last_updated)

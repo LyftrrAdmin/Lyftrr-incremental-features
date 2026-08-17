@@ -41,6 +41,8 @@ class ProfileFallbackContext:
     target_level_id: str | None = None
     near_miss_titles: List[str] | None = None
     skill_keys: List[str] | None = None
+    movement_type: str | None = None
+    salary_dip_comfort: str | None = None
 
 
 def normalize_profile_fingerprint(
@@ -54,6 +56,8 @@ def normalize_profile_fingerprint(
         (ctx.target_level_id or ctx.target_role or "").lower().strip(),
         mov,
         (ctx.industry or "").lower().strip(),
+        (ctx.movement_type or "").lower().strip(),
+        (ctx.salary_dip_comfort or "").lower().strip(),
     ]
     if ctx.skill_keys:
         parts.append(",".join(sorted(ctx.skill_keys)))
@@ -85,6 +89,8 @@ async def ensure_catalog_entry_for_query(
 
     settings = get_settings()
     use_grounded = settings.trajectory_grounded_salary_enabled
+    if profile_ctx is not None:
+        use_grounded = use_grounded and settings.trajectory_bff_grounded_salary_enabled
     chat = get_chat_provider()
     try:
         if profile_ctx is not None:

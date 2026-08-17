@@ -36,6 +36,9 @@ export interface TrajectoryJobPayload {
     industry: string;
     career_ambition?: string;
     target_timeline?: string;
+    professional_function?: string;
+    movement_type?: string;
+    salary_dip_comfort?: string;
     resolved_current_level_id?: string | null;
     resolved_target_level_id?: string | null;
     role_resolution_input_hash?: string | null;

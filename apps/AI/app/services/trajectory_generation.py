@@ -294,6 +294,19 @@ def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
     ]
     if ctx.career_ambition:
         lines.append(f"- Career ambition: {ctx.career_ambition}")
+    if ctx.movement_type:
+        lines.append(f"- Stated career move: {ctx.movement_type}")
+    if ctx.salary_dip_comfort:
+        lines.append(f"- Salary dip comfort: {ctx.salary_dip_comfort}")
+        if ctx.salary_dip_comfort == "not_at_all":
+            lines.append(
+                "Prefer paths with no salary dip "
+                "(roi_summary.salary_dip_risk.has_dip=false)."
+            )
+        elif ctx.salary_dip_comfort == "short_term":
+            lines.append(
+                "If a salary dip is needed, keep dip_duration_months at most 12."
+            )
     if ctx.movement is not None:
         lines.append(f"- Movement class: {ctx.movement.value}")
     if ctx.start_level_id:

@@ -7,7 +7,7 @@
 // let the two drift apart and made the UI dead-end at 60s while a job the
 // backend explicitly allowed to run longer was still succeeding server-side
 // (DRIFT-061, command-center/drift-log.md).
-export const TRAJECTORY_JOB_DEADLINE_MS = 60_000;
+export const TRAJECTORY_JOB_DEADLINE_MS = 180_000;
 
 // Truth about whether a job succeeded or failed lives on the backend only —
 // these thresholds change what the frontend *shows* while waiting, never
@@ -32,8 +32,7 @@ export const TRAJECTORY_CLIENT_MARGIN_MS = 15_000;
 export const TRAJECTORY_STALE_NOTICE_MS =
   TRAJECTORY_JOB_DEADLINE_MS + TRAJECTORY_CLIENT_MARGIN_MS;
 
-// Size of one poll backstop batch (firstDelayMs 2000 + 29 * intervalMs 2500
-// ≈ 74.5s) — callers loop this indefinitely rather than truncating after one
-// batch, since exhausting a batch with no ready/failed signal means we still
-// don't know the outcome, not that it failed.
-export const TRAJECTORY_POLL_MAX_ATTEMPTS = 30;
+// Size of one poll backstop batch (firstDelayMs 2000 + 72 * intervalMs 2500
+// ≈ 182s) — long enough to cover TRAJECTORY_JOB_DEADLINE_MS. Callers that
+// loop this still treat an exhausted batch as "unknown", not failure.
+export const TRAJECTORY_POLL_MAX_ATTEMPTS = 73;

@@ -15,6 +15,7 @@ import {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
   getResolvedLevelFromMeta,
+  shouldReusePersistedRoleResolution,
   type ResolveProfileRolesResult,
   type ResolvedLevelDTO,
   type RoleResolutionInput,
@@ -24,6 +25,7 @@ export {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
   getResolvedLevelFromMeta,
+  shouldReusePersistedRoleResolution,
 } from './role-resolution.utils';
 export type {
   RoleResolutionInput,
@@ -106,6 +108,21 @@ export async function callAiResolveProfileRoles(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function dtoFromPersistedLeg(
+  leg: RoleResolutionLegMeta | undefined,
+): ResolvedLevelDTO | null {
+  if (!leg) return null;
+  return {
+    level_id: leg.levelId,
+    track_id: leg.trackId,
+    ordinal: leg.ordinal,
+    canonical_title: leg.canonicalTitle,
+    confidence: leg.confidence,
+    method: leg.method,
+    score: leg.score,
+  };
 }
 
 function legMetaFromDto(
@@ -228,6 +245,22 @@ export async function resolveAndPersistProfileRoles(
   const input = buildRoleResolutionInput(profile, resolvedType);
   input.skillProficiency = await fetchSkillProficiency(userId);
   const inputHash = computeRoleResolutionInputHash(input);
+
+  if (
+    shouldReusePersistedRoleResolution(
+      inputHash,
+      profile.role_resolution_meta,
+      input.resolveTarget,
+    )
+  ) {
+    log.info({ event: 'role.resolution.cache_hit', userId });
+    return {
+      current: dtoFromPersistedLeg(profile.role_resolution_meta?.current),
+      target: input.resolveTarget
+        ? dtoFromPersistedLeg(profile.role_resolution_meta?.target)
+        : null,
+    };
+  }
 
   const result = await callAiResolveProfileRoles(input);
   if (!result) return null;
