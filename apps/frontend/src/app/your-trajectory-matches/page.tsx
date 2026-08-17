@@ -162,7 +162,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
 function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
   const router = useRouter();
-  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow } =
+  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow, isStale } =
     useTrajectoryPathGeneration();
   const [dismissedGenerationId, setDismissedGenerationId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -201,7 +201,7 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
 
   return (
     <main className="pb-16 pt-10">
-      {status === 'loading' && <TrajectoryGenerationModal slow={isSlow} />}
+      {status === 'loading' && <TrajectoryGenerationModal slow={isSlow} stale={isStale} />}
 
       {status === 'error' && (
         <p className="py-16 text-center text-sm text-dash-text-faint">

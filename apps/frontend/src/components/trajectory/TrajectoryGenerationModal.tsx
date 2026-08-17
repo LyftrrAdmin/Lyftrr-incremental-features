@@ -5,10 +5,17 @@
 // Faster"). Purely presentational — the caller decides when to mount/unmount
 // it based on useTrajectoryPathGeneration()'s status.
 //
-// `slow` is informational only (useTrajectoryPathGeneration's isSlow) — it
-// swaps in a reassurance line without ever implying failure; the modal stays
-// mounted and spinning underneath exactly as before (DRIFT-061).
-export function TrajectoryGenerationModal({ slow = false }: { slow?: boolean }) {
+// `slow`/`stale` are informational only (useTrajectoryPathGeneration's
+// isSlow/isStale) — they swap in a reassurance line without ever implying
+// failure; the modal stays mounted and spinning underneath exactly as before,
+// for as long as it takes (DRIFT-061).
+export function TrajectoryGenerationModal({
+  slow = false,
+  stale = false,
+}: {
+  slow?: boolean;
+  stale?: boolean;
+}) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[4px]"
@@ -34,10 +41,16 @@ export function TrajectoryGenerationModal({ slow = false }: { slow?: boolean }) 
         <p className="font-outfit text-[14px] font-light text-dash-filter-label">
           Matching profile against 200+ curated career paths...
         </p>
-        {slow && (
+        {stale ? (
           <p className="font-outfit text-[13px] font-light text-dash-text-faint">
-            This is taking a little longer than usual — still working on it, hang tight.
+            This is taking unusually long — we&apos;re still on it, feel free to check back later.
           </p>
+        ) : (
+          slow && (
+            <p className="font-outfit text-[13px] font-light text-dash-text-faint">
+              This is taking a little longer than usual — still working on it, hang tight.
+            </p>
+          )
         )}
       </div>
     </div>
