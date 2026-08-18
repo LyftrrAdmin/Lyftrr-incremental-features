@@ -9,7 +9,6 @@ const isPublicRoute = createRouteMatcher([
   '/sign-in(.*)',
   '/sign-up(.*)',
   '/auth(.*)',        // OAuth provider selection, error, link-account screens
-  '/onboarding(.*)',
   '/sso-callback(.*)',
   '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
   '/status',          // system health / db-status page — no auth required
@@ -73,6 +72,7 @@ export default clerkMiddleware(async (auth, request) => {
 
   let onboardingComplete = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboardingComplete;
   let userType = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.userType;
+  let onboardingPhase = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.onboarding_phase;
 
   // JWT public metadata may lag behind by up to 60s after onboarding completes.
   // Fall back to a direct Clerk API check so newly-onboarded users aren't blocked.
@@ -84,6 +84,7 @@ export default clerkMiddleware(async (auth, request) => {
       const user = await clerkAdmin.users.getUser(userId);
       onboardingComplete = (user.publicMetadata as Record<string, unknown>)?.onboardingComplete;
       userType = (user.publicMetadata as Record<string, unknown>)?.userType;
+      onboardingPhase = (user.publicMetadata as Record<string, unknown>)?.onboarding_phase;
 
       // Two admin conventions coexist — current (publicMetadata.isAdmin, DB-synced)
       // and legacy (privateMetadata.role). Either qualifies; both route the same way.
@@ -101,8 +102,26 @@ export default clerkMiddleware(async (auth, request) => {
     }
   }
 
+  const isOnboardingRoute = request.nextUrl.pathname.startsWith('/onboarding');
+
   if (!onboardingComplete) {
-    return NextResponse.redirect(new URL('/onboarding', request.url));
+    // Not yet onboarded — let them stay on/reach the wizard; force everything else back to it.
+    if (!isOnboardingRoute) {
+      return NextResponse.redirect(new URL('/onboarding', request.url));
+    }
+    // A "both" account that already finished its riser phase must not be able to
+    // re-enter and resubmit the riser wizard while doing its lifter phase —
+    // onboardingComplete only flips true once BOTH phases are done, so this phase
+    // flag (set once by completeBothRiserPhase, read here) is the only signal that
+    // distinguishes "riser phase already done" from "nothing done yet".
+    if (onboardingPhase === 'both_lifter_phase' && request.nextUrl.pathname.startsWith('/onboarding/riser')) {
+      return NextResponse.redirect(new URL('/onboarding/lifter/step-1', request.url));
+    }
+  } else if (isOnboardingRoute) {
+    // Already onboarded — every /onboarding/** page is a pre-completion wizard/status
+    // screen with no legitimate reason to be freshly reached again; never let a
+    // completed user re-enter it and resubmit over their existing profile.
+    return NextResponse.redirect(new URL(getPostAuthRedirect(onboardingComplete, false, userType), request.url));
   }
 
   // Server-side backstop for the Riser/Lifter equivalent of the Admin Routing
@@ -135,6 +154,6 @@ export default clerkMiddleware(async (auth, request) => {
 export const config = {
   matcher: [
     // Run on all routes except Next.js internals and static files
-    '/((?!_next/static|_next/image|_next/webpack-hmr|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|css|js|woff2?|ttf|ico)).*)',
+    '/((?!_next/static|_next/image|_next/webpack-hmr|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|css|js|woff2?|ttf|ico|mp4|webm)).*)',
   ],
 };

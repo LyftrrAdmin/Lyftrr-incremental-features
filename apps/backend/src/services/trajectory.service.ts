@@ -73,14 +73,27 @@ export class GenerationInProgressError extends Error {
   }
 }
 
-export async function loadProfileSnapshot(userId: string) {
-  const db = getDb();
-  const skillProficiency = await loadUserSkillProficiency(userId);
-  const [p] = await db
-    .select()
-    .from(profiles)
-    .where(eq(profiles.user_id, userId))
-    .limit(1);
+type SnapshotProfileSource = {
+  current_role: string | null;
+  target_role: string | null;
+  years_experience: ExperienceBand | null;
+  skills: string[] | null;
+  industry: string | null;
+  career_ambition: string | null;
+  target_timeline: string | null;
+  professional_function: string | null;
+  movement_type: string | null;
+  salary_dip_comfort: string | null;
+  resolved_current_level_id: string | null;
+  resolved_target_level_id: string | null;
+  role_resolution_meta: RoleResolutionMeta | null;
+};
+
+export function toAiProfileSnapshot(
+  p: SnapshotProfileSource | null | undefined,
+  skillProficiency: Record<string, number>,
+  fallbackInputHash: string | null = null,
+) {
   if (!p) {
     return {
       current_role: '',
@@ -90,15 +103,48 @@ export async function loadProfileSnapshot(userId: string) {
       industry: '',
       career_ambition: undefined as string | undefined,
       target_timeline: undefined as string | undefined,
+      professional_function: '',
+      movement_type: undefined as string | undefined,
+      salary_dip_comfort: undefined as string | undefined,
       resolved_current_level_id: null as string | null,
       resolved_target_level_id: null as string | null,
-      role_resolution_input_hash: null as string | null,
+      role_resolution_input_hash: fallbackInputHash,
       skill_proficiency: skillProficiency,
     };
   }
   const sk = (p.skills as string[] | null) ?? [];
-  const band = p.years_experience as ExperienceBand | null;
-  const meta = p.role_resolution_meta as RoleResolutionMeta | null;
+  const band = p.years_experience;
+  const meta = p.role_resolution_meta;
+  return {
+    current_role: p.current_role ?? '',
+    target_role: p.target_role ?? '',
+    years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
+    skills: sk,
+    industry: p.industry ?? '',
+    career_ambition: p.career_ambition ?? undefined,
+    target_timeline: p.target_timeline ?? undefined,
+    professional_function: p.professional_function ?? '',
+    movement_type: p.movement_type ?? undefined,
+    salary_dip_comfort: p.salary_dip_comfort ?? undefined,
+    resolved_current_level_id: p.resolved_current_level_id ?? null,
+    resolved_target_level_id: p.resolved_target_level_id ?? null,
+    role_resolution_input_hash:
+      meta?.current?.inputHash ?? fallbackInputHash,
+    skill_proficiency: skillProficiency,
+  };
+}
+
+export async function loadProfileSnapshot(userId: string) {
+  const db = getDb();
+  const skillProficiency = await loadUserSkillProficiency(userId);
+  const [p] = await db
+    .select()
+    .from(profiles)
+    .where(eq(profiles.user_id, userId))
+    .limit(1);
+  if (!p) {
+    return toAiProfileSnapshot(null, skillProficiency);
+  }
   const [userRow] = await db
     .select({ userType: users.user_type })
     .from(users)
@@ -108,20 +154,11 @@ export async function loadProfileSnapshot(userId: string) {
     p,
     (userRow?.userType as 'riser' | 'lifter' | 'both') ?? 'riser',
   );
-  return {
-    current_role: p.current_role ?? '',
-    target_role: p.target_role ?? '',
-    years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
-    skills: sk,
-    industry: p.industry ?? '',
-    career_ambition: p.career_ambition ?? undefined,
-    target_timeline: p.target_timeline ?? undefined,
-    resolved_current_level_id: p.resolved_current_level_id ?? null,
-    resolved_target_level_id: p.resolved_target_level_id ?? null,
-    role_resolution_input_hash:
-      meta?.current?.inputHash ?? computeRoleResolutionInputHash(input),
-    skill_proficiency: skillProficiency,
-  };
+  return toAiProfileSnapshot(
+    p,
+    skillProficiency,
+    computeRoleResolutionInputHash(input),
+  );
 }
 
 export async function postGenerate(userId: string, correlationId?: string) {
@@ -244,7 +281,7 @@ async function enqueueGenerationJob(
     type: 'queued',
     jobId: publicJobId,
     generationId: formatGenerationId(genUuid),
-    estimatedSeconds: 35,
+    estimatedSeconds: 60,
   });
 
   await enqueueTrajectoryJob(
@@ -263,7 +300,7 @@ async function enqueueGenerationJob(
   return {
     publicJobId,
     genUuid,
-    estimatedSeconds: 35,
+    estimatedSeconds: 60,
     trajectoryId: trajId,
   };
 }

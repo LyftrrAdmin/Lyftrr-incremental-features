@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from typing import List
+from typing import List, Tuple
 
 from ..config import get_settings
 from ..llm.factory import get_chat_provider
@@ -90,7 +91,7 @@ async def gather_grounded_salary_facts(
     all_results = []
     all_urls: List[str] = []
 
-    for q in queries:
+    async def _search_one(q: str) -> Tuple[list, List[str]]:
         try:
             batch = await provider.search(q, max_results=4)
             emit_json(
@@ -101,8 +102,7 @@ async def gather_grounded_salary_facts(
                 query_len=len(q),
                 result_count=len(batch),
             )
-            all_results.extend(batch)
-            all_urls.extend(r.url for r in batch if r.url)
+            return batch, [r.url for r in batch if r.url]
         except Exception as exc:
             emit_json(
                 log,
@@ -111,6 +111,11 @@ async def gather_grounded_salary_facts(
                 query=q[:80],
                 error=str(exc),
             )
+            return [], []
+
+    for batch, urls in await asyncio.gather(*[_search_one(q) for q in queries]):
+        all_results.extend(batch)
+        all_urls.extend(urls)
 
     if not all_results:
         emit_json(log, logging.INFO, "grounded.salary_empty", query_count=len(queries))

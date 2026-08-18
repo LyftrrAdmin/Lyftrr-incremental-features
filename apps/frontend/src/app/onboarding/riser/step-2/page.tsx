@@ -10,8 +10,6 @@ const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const AVATAR_COLORS = ['#f97316', '#ec4899', '#3b82f6', '#10b981', '#f59e0b'];
-
 const SPECIALISATIONS = [
   'Software Engineering',
   'Product Management',
@@ -26,13 +24,18 @@ const SPECIALISATIONS = [
   'Other',
 ] as const;
 
-const TARGET_ROLES = [
-  'Individual Contributor',
-  'Team Lead / Manager',
-  'Senior Manager / Director',
-  'VP / C-Suite',
-  'Founder / Entrepreneur',
-  "I'm still exploring",
+const STILL_EXPLORING_LABEL = "I'm still exploring";
+
+const MOVE_TYPES = [
+  { value: 'grow_in_track', title: 'Grow in your track', subtitle: 'Move to the next level within your field.' },
+  { value: 'switch_careers', title: 'Switch careers', subtitle: 'Transition into a different role or industry.' },
+  { value: 'exploring', title: "I'm exploring", subtitle: "I'm not sure yet — help me discover the best path." },
+] as const;
+
+const SALARY_DIP_OPTIONS = [
+  { value: 'not_at_all', title: 'Not at all', subtitle: 'I want to only have an increase in salary.' },
+  { value: 'short_term', title: 'Short Term', subtitle: 'A decline for a short term is okay.' },
+  { value: 'comfortable', title: "I'm comfortable", subtitle: "If it helps me achieve my goal, I'm good to go." },
 ] as const;
 
 const C = {
@@ -42,6 +45,38 @@ const C = {
   inputBorder: '#3A3A3D',
   placeholder: '#5B5B5B',
 } as const;
+
+// Matches the existing, already-enforced RiserStepDataSchema.career_ambition
+// max in libs/types/src/index.ts — that server-side limit was already 500 (not
+// 300 as originally assumed), so the client cap mirrors the real contract.
+const MAX_CAREER_ASPIRATION_LENGTH = 500;
+
+function OptionCard({
+  title,
+  subtitle,
+  selected,
+  onClick,
+}: {
+  title: string;
+  subtitle: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`flex flex-col gap-1 rounded-xl border px-3 py-3 text-left transition-colors cursor-pointer ${
+        selected ? 'border-brand-cyan bg-[rgba(11,155,193,0.08)]' : 'hover:border-auth-muted'
+      }`}
+      style={selected ? undefined : { background: C.inputBg, borderColor: C.inputBorder }}
+    >
+      <span className="font-outfit font-medium text-[13px] text-white">{title}</span>
+      <span className="font-urbanist font-normal text-[11px] leading-snug" style={{ color: C.subtitle }}>{subtitle}</span>
+    </button>
+  );
+}
 
 export default function RiserStep2Page() {
   const { store, userId } = useHydrateOnboardingStore();
@@ -56,7 +91,16 @@ export default function RiserStep2Page() {
   const [industry, setIndustry] = useState((state.riserData?.industry as string) ?? '');
   const [specialisation, setSpecialisation] = useState((state.riserData?.professional_function as string) ?? '');
   const [careerAspiration, setCareerAspiration] = useState((state.riserData?.career_ambition as string) ?? '');
-  const [targetRole, setTargetRole] = useState((state.riserData?.target_role as string) ?? '');
+  const initialTargetRole = (state.riserData?.target_role as string) ?? '';
+  const [targetRole, setTargetRole] = useState(
+    initialTargetRole === STILL_EXPLORING_LABEL ? '' : initialTargetRole,
+  );
+  // Free text can't represent the "I'm still exploring" special case (TC_009 —
+  // target_role must map to undefined, not the literal label string), so it's
+  // tracked as its own toggle rather than a select option.
+  const [isExploring, setIsExploring] = useState(initialTargetRole === STILL_EXPLORING_LABEL);
+  const [moveType, setMoveType] = useState((state.riserData?.movement_type as string) ?? '');
+  const [salaryDipComfort, setSalaryDipComfort] = useState((state.riserData?.salary_dip_comfort as string) ?? '');
   const [timeline, setTimeline] = useState<number>(() => {
     const stored = state.riserData?.target_timeline as string | undefined;
     const parsed = stored ? parseInt(stored) : NaN;
@@ -68,7 +112,13 @@ export default function RiserStep2Page() {
     if (state.riserData?.industry && !industry) setIndustry(state.riserData.industry as string);
     if (state.riserData?.professional_function && !specialisation) setSpecialisation(state.riserData.professional_function as string);
     if (state.riserData?.career_ambition && !careerAspiration) setCareerAspiration(state.riserData.career_ambition as string);
-    if (state.riserData?.target_role && !targetRole) setTargetRole(state.riserData.target_role as string);
+    if (state.riserData?.target_role && !targetRole && !isExploring) {
+      const role = state.riserData.target_role as string;
+      if (role === STILL_EXPLORING_LABEL) setIsExploring(true);
+      else setTargetRole(role);
+    }
+    if (state.riserData?.movement_type && !moveType) setMoveType(state.riserData.movement_type as string);
+    if (state.riserData?.salary_dip_comfort && !salaryDipComfort) setSalaryDipComfort(state.riserData.salary_dip_comfort as string);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.riserData]);
 
@@ -79,7 +129,9 @@ export default function RiserStep2Page() {
       industry: industry || undefined,
       professional_function: specialisation || undefined,
       career_ambition: careerAspiration.trim() || undefined,
-      target_role: targetRole || undefined,
+      target_role: isExploring ? undefined : (targetRole.trim() || undefined),
+      movement_type: moveType || undefined,
+      salary_dip_comfort: salaryDipComfort || undefined,
       target_timeline: `${timeline} years`,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 2, {
@@ -92,68 +144,7 @@ export default function RiserStep2Page() {
   if (!store || !userId) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-auth-bg flex flex-col p-4 sm:p-6 lg:p-8 2xl:p-10">
-
-      {/* Ambient glows */}
-      <div className="absolute bottom-0 left-0 size-[511px] bg-auth-glow-teal blur-[200px] rounded-full pointer-events-none" />
-      <div className="absolute bottom-0 right-0 size-[511px] bg-auth-glow-teal blur-[200px] rounded-full pointer-events-none" />
-      <div className="absolute top-16 right-20 size-[363px] bg-auth-glow-navy blur-[200px] rounded-full pointer-events-none" />
-
-      {/* Card row */}
-      <div className="flex flex-1 w-full gap-4 lg:gap-6 xl:gap-8 2xl:gap-[49px] relative z-10 max-w-[1360px] mx-auto min-h-0">
-
-        {/* Left brand panel */}
-        <div className="hidden lg:flex flex-[689_0_0] max-w-[689px] flex-col justify-between relative overflow-hidden bg-[rgba(18,23,30,0.5)] border border-auth-border backdrop-blur-[6px] rounded-[40px] px-8 py-10 xl:px-10 xl:py-16 2xl:px-14 2xl:py-24">
-          <div className="absolute inset-0 bg-[url(/lyftrr-bg-1.png)] bg-cover bg-center rounded-[40px] pointer-events-none" />
-          <div className="absolute inset-0 bg-[linear-gradient(270deg,rgba(8,10,11,0)_0%,var(--color-auth-bg)_100%)] rounded-[40px] pointer-events-none" />
-
-          <div className="relative z-10">
-            <p className="font-outfit font-normal text-xl xl:text-2xl 2xl:text-[30px] leading-tight text-auth-text">Welcome to</p>
-            <p className="font-outfit font-bold text-xl xl:text-2xl 2xl:text-[30px] leading-tight brand-gradient-text">Lyftrr</p>
-          </div>
-
-          <div className="relative z-10 flex flex-col gap-5 xl:gap-6 2xl:gap-7">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-brand-green">★</span>
-                <span className="font-outfit font-normal text-sm xl:text-[16px] text-auth-text">Trustpilot</span>
-              </div>
-              <div className="flex items-center gap-3 mb-1">
-                <span className="font-outfit font-normal text-3xl xl:text-[40px] leading-none text-auth-text">4.8</span>
-                <div className="flex gap-0.5">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <span key={i} className="text-brand-green">★</span>
-                  ))}
-                </div>
-              </div>
-              <p className="font-outfit font-normal text-sm xl:text-[16px] text-auth-muted">1,250+ reviews</p>
-            </div>
-            <div>
-              <p className="font-outfit font-semibold text-xl xl:text-2xl 2xl:text-[30px] leading-snug text-auth-text">
-                Trusted by thousands of users
-              </p>
-              <p className="font-outfit font-normal text-sm xl:text-[16px] leading-relaxed text-auth-dim mt-2">
-                Join a community that&apos;s already building better careers, together
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-3 h-[54px] xl:h-[62px] bg-[linear-gradient(180deg,rgba(234,234,234,0.15)_0%,rgba(234,234,234,0.25)_100%)] backdrop-blur-sm rounded-2xl px-5 xl:pl-7 xl:pr-5 w-fit">
-              <div className="flex">
-                {AVATAR_COLORS.map((color, i) => (
-                  <div key={i} className="size-7 xl:size-[34px] rounded-full border-[1.41px] border-auth-avatar-ring shrink-0"
-                    style={{ background: color, marginLeft: i === 0 ? 0 : -8 }} />
-                ))}
-              </div>
-              <div>
-                <p className="font-outfit text-sm font-bold text-white leading-5 m-0">20K+</p>
-                <p className="font-outfit text-xs font-normal text-auth-faint leading-4 m-0">Users</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right card */}
-        <div className="flex flex-[622_0_0] max-w-[622px] flex-col bg-[rgba(18,23,30,0.2)] border border-auth-border backdrop-blur-[6px] rounded-[40px] min-w-0 overflow-hidden">
-          <div className="flex flex-col flex-1 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[72px]">
+    <div className="flex flex-col flex-1 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[72px]">
 
             {/* Logo */}
             <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start mb-6 xl:mb-8" />
@@ -172,6 +163,22 @@ export default function RiserStep2Page() {
             <p className="font-urbanist font-normal text-[16px] leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
               We will create a personalised path to get you there
             </p>
+
+            {/* What kind of move? (optional) */}
+            <div className="flex flex-col gap-1.5 mb-4">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>What kind of move?</label>
+              <div className="grid grid-cols-3 gap-2">
+                {MOVE_TYPES.map(o => (
+                  <OptionCard
+                    key={o.value}
+                    title={o.title}
+                    subtitle={o.subtitle}
+                    selected={moveType === o.value}
+                    onClick={() => setMoveType(o.value)}
+                  />
+                ))}
+              </div>
+            </div>
 
             {/* Industry + Specialisation — 2 col */}
             <div className="grid grid-cols-2 gap-3 mb-4">
@@ -212,33 +219,42 @@ export default function RiserStep2Page() {
               <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Career Aspiration</label>
               <textarea
                 value={careerAspiration}
-                onChange={e => setCareerAspiration(e.target.value)}
+                onChange={e => setCareerAspiration(e.target.value.slice(0, MAX_CAREER_ASPIRATION_LENGTH))}
                 placeholder="e.g. I want to become a Senior Product Designer and lead impactful products"
                 rows={4}
+                maxLength={MAX_CAREER_ASPIRATION_LENGTH}
                 className="rounded-xl border px-4 py-3 font-urbanist text-[16px] text-white outline-none transition-colors resize-none"
                 style={{ background: C.inputBg, borderColor: C.inputBorder }}
               />
+              <p className="font-urbanist text-xs m-0 mt-0.5 text-right" style={{ color: C.placeholder }}>
+                {careerAspiration.length}/{MAX_CAREER_ASPIRATION_LENGTH}
+              </p>
             </div>
 
             {/* Target Role (optional) */}
             <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
               <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>Target Role (optional)</label>
-              <div className="relative">
-                <select
-                  value={targetRole}
-                  onChange={e => setTargetRole(e.target.value)}
-                  className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
-                  style={{ background: C.inputBg, borderColor: C.inputBorder, color: targetRole ? '#fff' : C.placeholder }}
-                >
-                  <option value="" style={{ color: C.placeholder }}>Select</option>
-                  {TARGET_ROLES.map(o => (
-                    <option key={o} value={o} style={{ background: '#1c1c1e', color: '#fff' }}>{o}</option>
-                  ))}
-                </select>
-                <svg className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4" viewBox="0 0 16 16" fill="none" style={{ color: C.subtitle }}>
-                  <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
+              <input
+                type="text"
+                value={targetRole}
+                disabled={isExploring}
+                onChange={e => setTargetRole(e.target.value)}
+                placeholder="e.g. Senior Product Manager"
+                className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors disabled:opacity-40"
+                style={{ background: C.inputBg, borderColor: C.inputBorder }}
+              />
+              <label className="flex items-center gap-2 mt-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isExploring}
+                  onChange={e => {
+                    setIsExploring(e.target.checked);
+                    if (e.target.checked) setTargetRole('');
+                  }}
+                  className="h-4 w-4 cursor-pointer accent-brand-cyan"
+                />
+                <span className="font-urbanist text-xs" style={{ color: C.subtitle }}>{STILL_EXPLORING_LABEL}</span>
+              </label>
             </div>
 
             {/* Timeline slider */}
@@ -263,6 +279,24 @@ export default function RiserStep2Page() {
               </div>
             </div>
 
+            {/* Salary dip comfort (optional) */}
+            <div className="flex flex-col gap-1.5 mb-6 xl:mb-8">
+              <label className="font-outfit font-medium text-sm" style={{ color: C.label }}>
+                Some paths involve salary dips. How comfortable are you with that?
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {SALARY_DIP_OPTIONS.map(o => (
+                  <OptionCard
+                    key={o.value}
+                    title={o.title}
+                    subtitle={o.subtitle}
+                    selected={salaryDipComfort === o.value}
+                    onClick={() => setSalaryDipComfort(o.value)}
+                  />
+                ))}
+              </div>
+            </div>
+
             {/* Proceed to Review */}
             <button
               onClick={handleProceed}
@@ -272,10 +306,19 @@ export default function RiserStep2Page() {
               {isSubmitting ? 'Saving…' : 'Proceed to Review'}
             </button>
 
-          </div>
-        </div>
+            {/* Back link */}
+            <button
+              type="button"
+              onClick={() => router.push('/onboarding/riser/step-1')}
+              className="shrink-0 font-outfit text-sm mt-6 flex items-center justify-center gap-1.5 mx-auto hover:text-white transition-colors cursor-pointer bg-transparent border-none"
+              style={{ color: C.subtitle }}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              Back
+            </button>
 
-      </div>
     </div>
   );
 }

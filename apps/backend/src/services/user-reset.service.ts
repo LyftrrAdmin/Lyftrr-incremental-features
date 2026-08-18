@@ -5,21 +5,36 @@ import {
   auditLogs,
   availabilityWindows,
   availabilityExceptions,
+  badges,
   careerTrajectories,
   consentRecords,
+  devicePushTokens,
+  gamificationEvents,
   inAppNotifications,
   learningPreferences,
   legacyTrajectories,
+  lifterFundAccounts,
+  lifterMatchIndex,
+  lifterSkills,
   oauthProviders,
+  peerConnectRequests,
   profiles,
+  pulseInsights,
+  referrals,
+  referralRewards,
   serviceOfferings,
   sessions,
   sessionFeedback,
+  sessionMessages,
   sessionPayments,
+  sessionReliabilityEvents,
   lifterPayouts,
   sessionDisputes,
   subscriptionRecords,
+  supportTickets,
+  taxonomyEditorialQueue,
   trajectoryPathOptions,
+  userSkills,
   users,
   verificationStatus,
 } from '../db/schema';
@@ -144,6 +159,25 @@ export async function resetUserData(
         .where(inArray(sessionPayments.id, paymentIds));
     }
 
+    // Chat/reliability rows also reference sessions with ON DELETE RESTRICT —
+    // same reason the payment chain above is cleared innermost-first.
+    const sessionRows = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        or(eq(sessions.riser_id, userId), eq(sessions.lifter_id, userId)),
+      );
+    const sessionIds = sessionRows.map((r) => r.id);
+    if (sessionIds.length > 0) {
+      // session_message_reactions cascades from session_messages.
+      await tx
+        .delete(sessionMessages)
+        .where(inArray(sessionMessages.session_id, sessionIds));
+      await tx
+        .delete(sessionReliabilityEvents)
+        .where(inArray(sessionReliabilityEvents.session_id, sessionIds));
+    }
+
     await tx
       .delete(sessions)
       .where(
@@ -184,6 +218,53 @@ export async function resetUserData(
     await tx
       .delete(inAppNotifications)
       .where(eq(inAppNotifications.user_id, userId));
+
+    // peer_messages cascades from peer_connect_requests.
+    await tx
+      .delete(peerConnectRequests)
+      .where(
+        or(
+          eq(peerConnectRequests.requester_id, userId),
+          eq(peerConnectRequests.recipient_id, userId),
+        ),
+      );
+    await tx.delete(badges).where(eq(badges.user_id, userId));
+    await tx
+      .delete(gamificationEvents)
+      .where(eq(gamificationEvents.user_id, userId));
+    await tx
+      .delete(devicePushTokens)
+      .where(eq(devicePushTokens.user_id, userId));
+    await tx.delete(pulseInsights).where(eq(pulseInsights.user_id, userId));
+    await tx
+      .delete(lifterMatchIndex)
+      .where(eq(lifterMatchIndex.lifter_id, userId));
+    await tx
+      .delete(lifterFundAccounts)
+      .where(eq(lifterFundAccounts.lifter_id, userId));
+    await tx.delete(userSkills).where(eq(userSkills.user_id, userId));
+    await tx.delete(lifterSkills).where(eq(lifterSkills.lifter_id, userId));
+    // Only the user's own tickets/proposals — not rows where they were merely
+    // the admin who resolved/reviewed someone else's (resolved_by/reviewed_by
+    // are left alone, same as session_disputes.raised_by/resolved_by above).
+    await tx
+      .delete(supportTickets)
+      .where(eq(supportTickets.raised_by, userId));
+    await tx
+      .delete(taxonomyEditorialQueue)
+      .where(eq(taxonomyEditorialQueue.proposed_by, userId));
+    // Either side of a referral relationship, same "either party" pattern as sessions.
+    await tx
+      .delete(referrals)
+      .where(
+        or(
+          eq(referrals.referrer_id, userId),
+          eq(referrals.referred_user_id, userId),
+        ),
+      );
+    await tx
+      .delete(referralRewards)
+      .where(eq(referralRewards.referrer_id, userId));
 
     await tx
       .update(users)

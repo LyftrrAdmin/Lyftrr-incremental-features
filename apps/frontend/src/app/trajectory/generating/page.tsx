@@ -5,9 +5,14 @@ import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import {
+  TRAJECTORY_SLOW_NOTICE_MS,
+  TRAJECTORY_STALE_NOTICE_MS,
+  TRAJECTORY_POLL_MAX_ATTEMPTS,
+} from '@lyftrr/constants';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
 const PROGRESS_MESSAGES = [
@@ -54,7 +59,13 @@ export default function TrajectoryGeneratingPage() {
   const [statusMsg, setStatusMsg] = useState(PROGRESS_MESSAGES[0]);
   const [factIndex, setFactIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // Truth lives on the backend only (CLAUDE.md). `timedOut` is only ever set
+  // by an authoritative signal (SSE failed/escalated, or the poll's
+  // onFailed) — never by elapsed client time alone (DRIFT-061).
   const [timedOut, setTimedOut] = useState(false);
+  // Both purely cosmetic — change what's shown, never whether the wait ends.
+  const [isSlow, setIsSlow] = useState(false);
+  const [isStale, setIsStale] = useState(false);
   const [paths, setPaths] = useState<PathOption[]>([]);
   const [selectedPathId, setSelectedPathId] = useState<string | null>(null);
 
@@ -62,6 +73,9 @@ export default function TrajectoryGeneratingPage() {
   const startedAt = useRef<number>(0);
   const pathsShownRef = useRef(false);
   const doneRef = useRef(false);
+  // Set as soon as any SSE message arrives — proof the stream is alive, so
+  // the REST poll backstops below can skip themselves.
+  const sseAliveRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -74,12 +88,14 @@ export default function TrajectoryGeneratingPage() {
     // abortRef.current = ctrl;
     const pollCtrl = new AbortController();
 
-    // Timeout guard — 60 seconds
-    const timeoutTimer = setTimeout(() => {
-      setTimedOut(true);
-      ctrl.abort();
-      pollCtrl.abort();
-    }, 60_000);
+    // Both timers below are purely cosmetic — they never abort anything or
+    // declare failure, only change what's shown while genuinely waiting.
+    const slowNoticeTimer = setTimeout(() => {
+      if (!pathsShownRef.current) setIsSlow(true);
+    }, TRAJECTORY_SLOW_NOTICE_MS);
+    const staleNoticeTimer = setTimeout(() => {
+      if (!pathsShownRef.current) setIsStale(true);
+    }, TRAJECTORY_STALE_NOTICE_MS);
 
     function showPaths(rawPaths: PathOption[]) {
       if (pathsShownRef.current) return;
@@ -88,7 +104,19 @@ export default function TrajectoryGeneratingPage() {
       setPaths(rawPaths);
       setProgressPct(100);
       setPhase('paths');
-      clearTimeout(timeoutTimer);
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(staleNoticeTimer);
+    }
+
+    function showFailed(message: string) {
+      if (pathsShownRef.current || doneRef.current) return;
+      pathsShownRef.current = true;
+      ctrl.abort();
+      pollCtrl.abort();
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(staleNoticeTimer);
+      setError(message);
+      setTimedOut(true);
     }
 
     function handleData(raw: string) {
@@ -96,7 +124,17 @@ export default function TrajectoryGeneratingPage() {
       try { msg = JSON.parse(raw) as Record<string, unknown>; }
       catch { return; }
 
+      sseAliveRef.current = true;
+
       const type = msg['type'] as string;
+
+      if (type === 'failed') {
+        showFailed('We could not build your trajectory paths. Please try again.');
+      }
+
+      if (type === 'escalated') {
+        showFailed("We've saved your profile and will email you when it's ready.");
+      }
 
       if (type === 'queued') {
         setStatusMsg('Queued — starting generation…');
@@ -127,7 +165,8 @@ export default function TrajectoryGeneratingPage() {
         setPhase('done');
         ctrl.abort();
         pollCtrl.abort();
-        clearTimeout(timeoutTimer);
+        clearTimeout(slowNoticeTimer);
+        clearTimeout(staleNoticeTimer);
         setTimeout(() => router.push(RISE_HOME_URL), 400);
       }
     }
@@ -145,10 +184,12 @@ export default function TrajectoryGeneratingPage() {
         openWhenHidden: true,
         onmessage: (ev) => handleData(ev.data),
         onerror: () => {
-          // Returning (not throwing) lets the client retry with backoff;
-          // a hard failure is surfaced by the 60s timeout guard.
+          // Returning (not throwing) lets the client retry with backoff; a
+          // terminal failure only ever comes from an authoritative signal
+          // (a failed/escalated SSE message, the poll's onFailed, or the
+          // hard timeout as a last resort) — never from this alone.
         },
-      }).catch(() => { /* aborted or fatal — UI handles via timeout */ });
+      }).catch(() => { /* aborted or fatal — an authoritative signal or the hard timeout handles it */ });
 
       // Kick off generation now that the stream is opening.
       let generationId: string | null = null;
@@ -179,17 +220,40 @@ export default function TrajectoryGeneratingPage() {
         return;
       }
 
-      // Backstop racing the SSE stream: resolves from GET /paths if the
-      // paths_ready event was missed. Scoped to this run's generationId when
-      // we started a fresh one, so stale results are never shown.
+      // Backstop for a missed paths_ready event — but only once the SSE stream
+      // has had a short grace period to prove it's alive; a stream that's
+      // already delivering messages will also deliver paths_ready. Scoped to
+      // this run's generationId when we started a fresh one, so stale results
+      // are never shown. onFailed reacts to an authoritative backend failure
+      // immediately. Loops indefinitely (each batch ~74.5s) — exhausting a
+      // batch with no ready/failed signal means we still don't know the
+      // outcome, not that it failed (DRIFT-061); only unmount or an
+      // authoritative signal ends this.
       if (!token) return;
-      const snapshot = await pollTrajectoryPaths(token, generationId, { signal: pollCtrl.signal });
-      if (snapshot) showPaths(snapshot.paths as PathOption[]);
+      await pollAfterSseGrace(
+        async () => {
+          while (!pollCtrl.signal.aborted && !pathsShownRef.current) {
+            const snapshot = await pollTrajectoryPaths(token, generationId, {
+              signal: pollCtrl.signal,
+              maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
+              onFailed: () =>
+                showFailed('We could not build your trajectory paths. Please try again.'),
+            });
+            if (snapshot) {
+              showPaths(snapshot.paths as PathOption[]);
+              return null;
+            }
+          }
+          return null;
+        },
+        { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
+      );
     })();
 
     return () => {
       clearInterval(factTimer);
-      clearTimeout(timeoutTimer);
+      clearTimeout(slowNoticeTimer);
+      clearTimeout(staleNoticeTimer);
       ctrl.abort();
       pollCtrl.abort();
     };
@@ -225,24 +289,34 @@ export default function TrajectoryGeneratingPage() {
       return;
     }
 
-    // The SSE stream fires progress + complete, but the milestone job often
-    // finishes (~1–3s) before events can reach a freshly opened stream — this
-    // bounded poll resolves the screen when `complete` was missed.
+    // The SSE stream (still open from the main effect — showPaths only aborts
+    // pollCtrl, not ctrl) fires progress + complete and is the real backstop
+    // via handleData's 'complete'/'failed'/'escalated' handling. This poll is
+    // just a faster-path backup for the common case where the milestone job
+    // (~1–3s) finishes before events reach a freshly opened stream. A
+    // 'timeout' outcome here only means this local poll doesn't know yet —
+    // not that anything failed — so it keeps checking rather than giving up;
+    // the still-live SSE handler resolves it either way (DRIFT-061).
     const token = await getToken();
     if (!token) return;
-    const outcome = await pollTrajectoryStatus(token);
-    if (doneRef.current) return;
-    if (outcome === 'complete') {
-      doneRef.current = true;
-      setProgressPct(100);
-      setPhase('done');
-      setTimeout(() => router.push(RISE_HOME_URL), 400);
-    } else if (outcome === 'failed') {
-      setError('We could not build this roadmap. Please try again.');
-      setPhase('paths');
-      setSelectedPathId(null);
-    } else {
-      setTimedOut(true);
+    while (!doneRef.current) {
+      const outcome = await pollAfterSseGrace(
+        () => pollTrajectoryStatus(token, { maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS }),
+        { sseAlive: () => sseAliveRef.current },
+      );
+      if (doneRef.current) return;
+      if (outcome === null || outcome === 'timeout') continue;
+      if (outcome === 'complete') {
+        doneRef.current = true;
+        setProgressPct(100);
+        setPhase('done');
+        setTimeout(() => router.push(RISE_HOME_URL), 400);
+      } else {
+        setError('We could not build this roadmap. Please try again.');
+        setPhase('paths');
+        setSelectedPathId(null);
+      }
+      return;
     }
   }
 
@@ -372,7 +446,13 @@ export default function TrajectoryGeneratingPage() {
 
       <p className="text-base font-medium text-accent-cyan mb-1">{statusMsg}</p>
       <p className="text-xs text-zinc-600 mb-6">
-        {phase === 'selecting' ? '~10 seconds remaining' : '~30 seconds remaining'}
+        {phase === 'selecting'
+          ? '~10 seconds remaining'
+          : isStale
+            ? "This is taking unusually long — we're still on it, feel free to check back"
+            : isSlow
+              ? 'Taking a little longer than usual — still working on it'
+              : '~30 seconds remaining'}
       </p>
 
       <div className="max-w-sm bg-zinc-900 border border-zinc-700 rounded-xl px-6 py-4 text-center">
@@ -387,7 +467,9 @@ export default function TrajectoryGeneratingPage() {
 
       {timedOut && (
         <div className="mt-8 text-center">
-          <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
+          {!error && (
+            <p className="text-sm text-red-400 mb-3">This is taking longer than expected.</p>
+          )}
           <button
             onClick={() => {
               startedAt.current = Date.now();

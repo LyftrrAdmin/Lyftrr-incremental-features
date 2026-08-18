@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
   fetchNextBaselineQuestion,
   submitBaselineAnswer,
@@ -134,8 +133,6 @@ export default function BaselineAssessmentPage() {
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">
-      <DashboardTopBar />
-
       <div className="relative mx-auto min-h-[1100px] w-full max-w-[1440px]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

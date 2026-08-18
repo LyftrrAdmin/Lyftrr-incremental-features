@@ -30,10 +30,51 @@ export function getPrimaryEmail(data: ClerkUserLike): string {
   return primary?.email_address ?? emailAddresses[0]?.email_address ?? '';
 }
 
+const NAME_PART_PATTERN = /^[A-Za-z][A-Za-z '-]*$/;
+
+// first_name/last_name arrive from Clerk's signUp.create() call, which is
+// client-driven (no backend proxy in front of it) — re-validate here rather
+// than trusting them blind, same principle extractRegistrationProfile already
+// applies to every unsafe_metadata field below.
+function sanitizeNamePart(part: string | null): string | null {
+  if (!part) return null;
+  const trimmed = part.trim();
+  return NAME_PART_PATTERN.test(trimmed) ? trimmed : null;
+}
+
 export function getFullName(data: ClerkUserLike): string {
   return (
-    [data.first_name, data.last_name].filter(Boolean).join(' ') || 'New User'
+    [sanitizeNamePart(data.first_name), sanitizeNamePart(data.last_name)]
+      .filter(Boolean)
+      .join(' ') || 'New User'
   );
+}
+
+const MIN_SIGNUP_AGE = 18;
+
+function computeAge(dobStr: string): number {
+  const dobDate = new Date(dobStr);
+  const today = new Date();
+  let age = today.getFullYear() - dobDate.getFullYear();
+  const monthDiff = today.getMonth() - dobDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dobDate.getDate())) age--;
+  return age;
+}
+
+/**
+ * The register screen already blocks signup client-side for an under-18 DOB
+ * (RegisterPanel.tsx) — this only matters if that client-side gate was
+ * bypassed (e.g. a direct API call). Callers use this to decide whether to
+ * log an audit flag; it does not itself reject anything (unsafe_metadata
+ * arrives after Clerk has already created the account — there is no
+ * "reject the signup" step left to hook into by the time this runs).
+ */
+export function isRegistrationDobUnderage(meta: Record<string, unknown> | undefined): boolean {
+  const dob = meta?.['date_of_birth'];
+  if (typeof dob !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dob) || Number.isNaN(Date.parse(dob))) {
+    return false;
+  }
+  return computeAge(dob) < MIN_SIGNUP_AGE;
 }
 
 /**
@@ -54,7 +95,8 @@ export function extractRegistrationProfile(
   if (
     typeof meta['date_of_birth'] === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(meta['date_of_birth']) &&
-    !Number.isNaN(Date.parse(meta['date_of_birth']))
+    !Number.isNaN(Date.parse(meta['date_of_birth'])) &&
+    !isRegistrationDobUnderage(meta)
   ) {
     profile.date_of_birth = meta['date_of_birth'];
   }
@@ -190,6 +232,23 @@ export async function ensureUserFromClerk(
         .insert(schema.profiles)
         .values({ user_id: newUser.id, ...registrationProfile })
         .onConflictDoNothing();
+    }
+
+    // The signup screen already blocks this client-side — reaching here means
+    // that gate was bypassed. Flag it for review rather than letting it pass
+    // through unnoticed (see isRegistrationDobUnderage's doc comment for why
+    // this can only be detected, not rejected, at this point). audit_logs.action
+    // is a closed DB enum with no matching value yet — a structured log entry
+    // (this file's established pattern, e.g. the referral-attribution-failed
+    // log below) covers the same "visible to whoever reviews this" need
+    // without a schema migration for what is, today, an unenforceable edge case.
+    if (isRegistrationDobUnderage(data.unsafe_metadata)) {
+      provisioningLog.warn({
+        event: 'user_provisioning.underage_signup_detected',
+        correlationId,
+        clerkUserId,
+        internalUserId: newUser.id,
+      });
     }
 
     await tryAttributeReferral(extractReferralCode(data.unsafe_metadata), newUser.id, email, correlationId);

@@ -46,3 +46,4 @@ export * from './peer-connect-requests';
 export * from './peer-messages';
 export * from './badges';
 export * from './gamification-events';
+export * from './pulse-insights';

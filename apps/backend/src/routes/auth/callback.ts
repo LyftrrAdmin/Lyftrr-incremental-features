@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../../db';
 import { checkDuplicate } from '../../services/auth/dedup.service';
 import { decodeStateParam, mapDedupOutcomeToCallbackResult } from '../../services/auth/routing.service';
-import { importLinkedInProfile } from '../../services/auth/linkedin-import.service';
 import { csrfNonceStore } from '../../services/auth/csrf-nonce.store';
 import { authRateLimitMiddleware } from '../../middleware/auth-rate-limit';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
@@ -38,12 +37,6 @@ callbackRouter.get('/', async (req, res): Promise<void> => {
     });
     res.status(400).json({ success: false, error: 'Invalid or replayed state', code: 'STATE_MISMATCH' });
     return;
-  }
-
-  // LinkedIn profile import (non-blocking — empty object on failure/timeout)
-  let linkedInData = {};
-  if (provider === 'linkedin') {
-    linkedInData = await importLinkedInProfile(code);
   }
 
   // Dedup check via two-phase DB lookup

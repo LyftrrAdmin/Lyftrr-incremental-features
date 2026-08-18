@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import {
@@ -85,7 +84,10 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
   return (
     <article
-      className="relative flex h-full w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[26px] pb-[47px] pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]"
+      className={[
+        'relative flex h-full w-full min-w-0 animate-fade-up flex-col rounded-[40.46px] bg-dash-card-bg px-[26px] pb-[47px] pt-[34px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]',
+        path.isBestMatch ? 'border-[1.5px] border-brand-green' : 'border-[0.67px] border-dash-card-border',
+      ].join(' ')}
       style={{ animationDelay: `${index * 90}ms` }}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -97,12 +99,19 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
             {path.matchScorePct}% Profile Fit
           </span>
         </span>
+        {path.isBestMatch && (
+          <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-brand-green bg-brand-green/10 px-3">
+            <span className="text-center font-outfit text-[14px] font-medium leading-[26.97px] tracking-normal text-brand-green">
+              Best Match
+            </span>
+          </span>
+        )}
         <div className="ml-auto shrink-0">
           <SourceBadgePill source={source} />
         </div>
       </div>
 
-      <h2 className="mt-[6px] flex h-[26px] max-w-full items-center font-outfit text-[18px] font-medium leading-[26.97px] tracking-normal text-auth-text">
+      <h2 className="mt-[12px] flex max-w-full items-center font-outfit text-[18px] font-medium leading-[26.97px] tracking-normal text-auth-text">
         {path.pathName}
       </h2>
 
@@ -118,7 +127,11 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       <div className="mt-[23px] h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
       {path.whyThisPath && (
-        <div className="mt-[18px]">
+        // mb-[18px] guarantees a minimum gap before the AI-impact/button block
+        // below — that block's own mt-auto only adds space when the card has
+        // leftover height to distribute, which can collapse to ~0 and leave
+        // this text sitting flush against the box below it otherwise.
+        <div className="mt-[18px] mb-[18px]">
           <p className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
             The reason this fits you
           </p>
@@ -131,7 +144,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       <div className="mt-auto flex flex-col gap-[31px]">
         {summary && (
           <div
-            className="flex h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
+            className="flex min-h-[72px] w-full flex-col justify-start gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent pb-[16.18px] pl-[26.55px] pr-[26.54px] pt-1.5"
             style={{
               backgroundImage:
                 'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
@@ -142,7 +155,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
             <p className="flex h-[33px] items-center whitespace-nowrap text-center font-outfit text-[16px] font-normal capitalize leading-[32.36px] tracking-normal text-auth-text">
               AI Impact: {summary.thingsToKnow.aiImpact.level}
             </p>
-            <p className="-mt-3 flex h-5 w-[348px] max-w-full items-center whitespace-nowrap font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+            <p className="-mt-3 w-full max-w-full font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
               {summary.thingsToKnow.aiImpact.summary}
             </p>
           </div>
@@ -163,7 +176,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
 function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
   const router = useRouter();
-  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error } =
+  const { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow, isStale } =
     useTrajectoryPathGeneration();
   const [dismissedGenerationId, setDismissedGenerationId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -200,14 +213,36 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
     setDismissedGenerationId(generationId);
   }
 
+  // Block back-navigation while generation is in flight (QA TC_035) — a real
+  // job is running server-side regardless of whether the user stays on this
+  // page, so leaving via browser back mid-generation orphans that state.
+  useEffect(() => {
+    if (status !== 'loading') return;
+    window.history.pushState(null, '', window.location.href);
+    const handlePopState = () => {
+      window.history.pushState(null, '', window.location.href);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [status]);
+
   return (
     <main className="pb-16 pt-10">
-      {status === 'loading' && <TrajectoryGenerationModal />}
+      {status === 'loading' && <TrajectoryGenerationModal slow={isSlow} stale={isStale} />}
 
       {status === 'error' && (
-        <p className="py-16 text-center text-sm text-dash-text-faint">
-          {error ?? 'Could not load your trajectory matches.'}
-        </p>
+        <div className="flex flex-col items-center gap-4 py-16 text-center">
+          <p className="text-sm text-dash-text-faint">
+            {error ?? 'Could not load your trajectory matches.'}
+          </p>
+          <button
+            type="button"
+            onClick={onRegenerate}
+            className="rounded-[10px] bg-auth-btn px-6 py-2.5 font-outfit text-sm font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+          >
+            Try Again
+          </button>
+        </div>
       )}
 
       {status === 'ready' && (
@@ -221,10 +256,34 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
               onEditAspirations={() => router.push('/settings-profile/edit')}
             />
           )}
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {/* xl:grid-cols-3 always reserves 3 equal-width tracks — with fewer
+              than 3 paths (routine: AI often returns just 1-2 matches) the
+              unused tracks still take up their share of the row, leaving the
+              filled card(s) left-anchored against a wide empty gap. Capping
+              the grid's own max-width to roughly N columns' worth (and
+              centering it) keeps each card the same width it'd have in a
+              full 3-across row, instead of stretching or leaving dead space. */}
+          <div
+            className={[
+              'mx-auto grid grid-cols-1 gap-5',
+              paths.length >= 2 ? 'md:grid-cols-2' : '',
+              paths.length >= 3 ? 'xl:grid-cols-3' : '',
+              paths.length === 1 ? 'max-w-[520px]' : paths.length === 2 ? 'max-w-[1040px]' : '',
+            ].join(' ')}
+          >
             {paths.map((path, index) => (
               <TrajectoryCard key={path.id} path={path} index={index} />
             ))}
+          </div>
+
+          <div className="mt-8 text-center">
+            <button
+              type="button"
+              onClick={() => router.push('/trajectory/refine')}
+              className="font-outfit text-sm text-dash-text-faint transition-colors hover:text-brand-cyan"
+            >
+              Not what you expected? Refine your trajectory
+            </button>
           </div>
         </>
       )}
@@ -237,8 +296,6 @@ export default function YourTrajectoryMatchesPage() {
 
   return (
     <div className="relative min-h-[993px] bg-dash-header-bg">
-      <DashboardTopBar />
-
       {/* Ambient shades — Figma */}
       <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />

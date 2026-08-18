@@ -142,6 +142,7 @@ export function buildRoadmapPayload(input: {
       skillGaps: isGated
         ? emptySkillGaps
         : mapStageSkillGaps(skillsByStage.get(stage.id) ?? []),
+      blockers: isGated ? [] : stage.blockers ?? [],
     }),
   );
 

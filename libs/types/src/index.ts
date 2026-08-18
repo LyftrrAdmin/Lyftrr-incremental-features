@@ -169,6 +169,8 @@ export const RiserStepDataSchema = z.object({
   current_skills:        z.array(z.string()).optional(),
   industry:              z.string().max(100).optional(),
   professional_function: z.string().max(100).optional(),
+  movement_type:         z.enum(['grow_in_track', 'switch_careers', 'exploring']).optional(),
+  salary_dip_comfort:    z.enum(['not_at_all', 'short_term', 'comfortable']).optional(),
   // skills_to_develop: intentionally absent — AI-generated (Sprint 6)
   session_style:         z.enum(['structured', 'conversational', 'hands_on']).optional(),
   frequency:             z.enum(['once_a_week', 'twice_a_week', 'once_a_fortnight', 'once_a_month']).optional(),
@@ -226,7 +228,7 @@ export const LifterStepDataSchema = z.object({
   key_achievements:            z.string().max(1000).optional(),
   accomplishment_tags:         z.array(z.string()).optional(),
   certifications:              z.array(CertificationEntrySchema).optional(),
-  expertise_areas:             z.array(z.string()).max(5).optional(),
+  expertise_areas:             z.array(z.string()).min(2).max(5).optional(),
   who_do_you_help:             z.array(WhoDoYouHelpSchema).optional(),
   mentoring_years_experience:  MentoringExperienceBandSchema.optional(),
   service_offerings:           z.array(ServiceOfferingInputSchema).optional(),

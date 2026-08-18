@@ -11,6 +11,7 @@ import {
   getPrimaryEmail,
   getFullName,
   extractRegistrationProfile,
+  isRegistrationDobUnderage,
   extractReferralCode,
   tryAttributeReferral,
   insertUserIfPossible,
@@ -98,6 +99,14 @@ clerkWebhookRouter.post('/', async (req, res) => {
             correlationId,
             internalUserId: newUser.id,
             fields: Object.keys(registrationProfile),
+          });
+        }
+        if (isRegistrationDobUnderage(data.unsafe_metadata)) {
+          webhookLog.warn({
+            event: 'webhook.clerk.underage_signup_detected',
+            correlationId,
+            clerkUserId: data.id,
+            internalUserId: newUser.id,
           });
         }
         await insertAudit(db, {

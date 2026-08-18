@@ -118,12 +118,14 @@ async function getValidatedExpertiseAreas(
   db: DrizzleDB,
   areas: unknown,
 ): Promise<string[]> {
-  if (!Array.isArray(areas) || areas.length === 0) return [];
-  return validateProfileSkillKeys(
-    db,
-    areas.filter((a): a is string => typeof a === 'string'),
-    { minCount: 0 },
-  );
+  // minCount: 2 mirrors the web UI's own Continue-button gate (step-2) — this
+  // was previously minCount: 0 with an empty-array short-circuit above it, so
+  // the server accepted 0 or 1 expertise areas regardless of what the client
+  // enforced (QA TC_025 backend gap).
+  const rawKeys = Array.isArray(areas)
+    ? areas.filter((a): a is string => typeof a === 'string')
+    : [];
+  return validateProfileSkillKeys(db, rawKeys, { minCount: 2 });
 }
 
 function getResumeParsedFlag(data: RiserPersistenceInput): boolean {
@@ -155,6 +157,8 @@ export async function completeRiserOnboarding(
         career_ambition: data.career_ambition ?? null,
         industry: data.industry ?? null,
         professional_function: data.professional_function ?? null,
+        movement_type: data.movement_type ?? null,
+        salary_dip_comfort: data.salary_dip_comfort ?? null,
         resume_parsed: resumeParsed,
         skills: riserSkills,
         // skills_to_develop: NOT set here — AI-populated by Sprint 6 only
@@ -170,6 +174,8 @@ export async function completeRiserOnboarding(
           career_ambition: data.career_ambition ?? null,
           industry: data.industry ?? null,
           professional_function: data.professional_function ?? null,
+          movement_type: data.movement_type ?? null,
+          salary_dip_comfort: data.salary_dip_comfort ?? null,
           resume_parsed: resumeParsed,
           skills: riserSkills,
           // Draft snapshot (riser_draft / riser_draft_step / draft_last_updated)
@@ -223,6 +229,8 @@ export async function completeBothRiserPhase(
         career_ambition: data.career_ambition ?? null,
         industry: data.industry ?? null,
         professional_function: data.professional_function ?? null,
+        movement_type: data.movement_type ?? null,
+        salary_dip_comfort: data.salary_dip_comfort ?? null,
         resume_parsed: resumeParsed,
         skills: riserSkills,
       })
@@ -237,6 +245,8 @@ export async function completeBothRiserPhase(
           career_ambition: data.career_ambition ?? null,
           industry: data.industry ?? null,
           professional_function: data.professional_function ?? null,
+          movement_type: data.movement_type ?? null,
+          salary_dip_comfort: data.salary_dip_comfort ?? null,
           resume_parsed: resumeParsed,
           skills: riserSkills,
           // Draft snapshot (riser_draft / riser_draft_step / draft_last_updated)

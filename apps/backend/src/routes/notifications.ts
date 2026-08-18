@@ -4,8 +4,10 @@ import { eq, and } from 'drizzle-orm';
 import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { getDb } from '../db';
 import { devicePushTokens } from '../db/schema';
-import { registerDeviceTokenSchema } from '../contracts/notifications';
+import { registerDeviceTokenSchema, testPushSchema } from '../contracts/notifications';
 import { createNotificationSubscriber, notificationChannel } from '../services/notification-redis';
+import { isPushConfigured, sendPush, PushTokenInvalidError } from '../lib/push';
+import { isFcmConfigured, sendFcmPush, FcmTokenInvalidError } from '../lib/fcm';
 import {
   listNotifications,
   markNotificationRead,
@@ -171,4 +173,94 @@ notificationsRouter.delete('/device-tokens/:token', async (req, res) => {
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }
+});
+
+type TestPushResult = {
+  token: string;
+  platform: 'ios' | 'android';
+  status: 'sent' | 'invalid_token_pruned' | 'send_failed' | 'not_configured';
+  error?: string;
+};
+
+// POST /api/notifications/test-push — send a real push straight to the caller's
+// own registered device(s), bypassing notification-preference gating (this is an
+// explicit manual test, not a product event) so a disabled category can't make a
+// working setup look broken. Optional { platform } narrows to one platform;
+// omitted sends to every device token the caller has registered.
+notificationsRouter.post('/test-push', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+
+  const bodyParse = testPushSchema.safeParse(req.body ?? {});
+  if (!bodyParse.success) {
+    res.status(400).json({ error: 'validation_error', issues: bodyParse.error.issues });
+    return;
+  }
+  const { platform } = bodyParse.data;
+
+  const db = getDb();
+  const conditions = platform
+    ? and(eq(devicePushTokens.user_id, ctx.userId), eq(devicePushTokens.platform, platform))
+    : eq(devicePushTokens.user_id, ctx.userId);
+  const tokenRows = await db
+    .select({ token: devicePushTokens.token, platform: devicePushTokens.platform })
+    .from(devicePushTokens)
+    .where(conditions);
+
+  if (tokenRows.length === 0) {
+    res.status(404).json({ error: 'no_device_tokens', platform: platform ?? null });
+    return;
+  }
+
+  const title = 'LYFTRR test notification';
+  const body = `Manual test push sent ${new Date().toISOString()}`;
+
+  const results: TestPushResult[] = [];
+  for (const row of tokenRows) {
+    if (row.platform === 'ios') {
+      if (!isPushConfigured()) {
+        results.push({ token: row.token, platform: 'ios', status: 'not_configured' });
+        continue;
+      }
+      try {
+        await sendPush({ deviceToken: row.token, title, body });
+        results.push({ token: row.token, platform: 'ios', status: 'sent' });
+      } catch (err) {
+        if (err instanceof PushTokenInvalidError) {
+          await db.delete(devicePushTokens).where(eq(devicePushTokens.token, row.token));
+          results.push({ token: row.token, platform: 'ios', status: 'invalid_token_pruned' });
+        } else {
+          results.push({
+            token: row.token,
+            platform: 'ios',
+            status: 'send_failed',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } else {
+      if (!isFcmConfigured()) {
+        results.push({ token: row.token, platform: 'android', status: 'not_configured' });
+        continue;
+      }
+      try {
+        await sendFcmPush({ deviceToken: row.token, title, body });
+        results.push({ token: row.token, platform: 'android', status: 'sent' });
+      } catch (err) {
+        if (err instanceof FcmTokenInvalidError) {
+          await db.delete(devicePushTokens).where(eq(devicePushTokens.token, row.token));
+          results.push({ token: row.token, platform: 'android', status: 'invalid_token_pruned' });
+        } else {
+          results.push({
+            token: row.token,
+            platform: 'android',
+            status: 'send_failed',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+  }
+
+  res.json({ results });
 });

@@ -7,6 +7,7 @@ import "./globals.css";
 import { navConfig, validateNavConfig } from "../nav.config";
 import { RefCapture } from "../components/RefCapture";
 import { TokenSync } from "../components/auth/TokenSync";
+import { AiDisclosureFooter } from "../components/AiDisclosureFooter";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -48,13 +49,20 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${outfit.variable} ${urbanist.variable} h-full antialiased`}
     >
-      <body suppressHydrationWarning className="min-h-full flex flex-col bg-[var(--color-base)] text-[var(--color-text-primary)]">
+      {/* pb reserves room for AiDisclosureFooter's fixed bar so normal in-flow
+          page content never sits underneath it — sized generously for the
+          2-line wrap the disclaimer text takes below lg, single-line above it.
+          Purely a flow-content safeguard: it has no effect on fixed-position
+          overlay screens (e.g. TwoPanelShell's overlay variant), which the
+          footer already clears via its own z-index instead. */}
+      <body suppressHydrationWarning className="min-h-full flex flex-col pb-16 lg:pb-8 bg-[var(--color-base)] text-[var(--color-text-primary)]">
         <ClerkProvider appearance={{ cssLayerName: "clerk" }}>
           <Suspense>
             <RefCapture />
           </Suspense>
           <TokenSync />
           {children}
+          <AiDisclosureFooter />
         </ClerkProvider>
       </body>
     </html>

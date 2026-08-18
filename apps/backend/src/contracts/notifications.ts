@@ -6,3 +6,9 @@ export const registerDeviceTokenSchema = z.object({
 }).strict();
 
 export type RegisterDeviceTokenRequest = z.infer<typeof registerDeviceTokenSchema>;
+
+export const testPushSchema = z.object({
+  platform: z.enum(['ios', 'android']).optional(),
+}).strict();
+
+export type TestPushRequest = z.infer<typeof testPushSchema>;

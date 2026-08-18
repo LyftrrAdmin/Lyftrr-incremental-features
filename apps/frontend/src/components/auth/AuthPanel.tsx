@@ -9,6 +9,7 @@ import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import type { PlanTier } from "@lyftrr/types";
+import { passwordMaskStyle } from "./password-mask-style";
 
 type InputTab = "phone" | "email";
 
@@ -220,7 +221,7 @@ export function AuthPanel() {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setEmailError(""); }}
                 className={`w-full h-[52px] xl:h-[58px] backdrop-blur-sm rounded-xl border px-[18px] pr-12 font-urbanist font-normal text-[16px] text-white outline-none ${emailError ? "border-red-500" : "border-transparent"}`}
-                style={{ background: C.inputBg }}
+                style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
               />
               <button
                 type="button"
@@ -271,7 +272,7 @@ export function AuthPanel() {
       </div>
 
       {/* Register link — pinned to bottom, outside content div so it doesn't affect centering */}
-      <p className={`text-center font-outfit font-normal text-sm ${showRegisterLink ? "visible" : "invisible"}`} style={{ color: C.tabOff }}>
+      <p className={`text-center font-outfit font-normal text-sm mt-6 xl:mt-8 ${showRegisterLink ? "visible" : "invisible"}`} style={{ color: C.tabOff }}>
         Don&apos;t have an account?{" "}
         <a href="/auth/register" className="brand-gradient-text font-semibold no-underline">
           Register Here

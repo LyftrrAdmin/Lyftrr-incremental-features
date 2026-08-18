@@ -10,6 +10,7 @@ export * from './match-weights';
 export * from './peer-match-weights';
 
 export * from './session-value';
+export * from './trajectory';
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 

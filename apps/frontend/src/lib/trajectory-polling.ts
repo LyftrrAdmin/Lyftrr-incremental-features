@@ -14,6 +14,23 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Gives the SSE stream a short grace period to prove it's alive (deliver at
+ * least one message) before running a poll at all. An SSE connection that's
+ * already receiving messages will also deliver the terminal event, so there's
+ * no need to additionally hit a REST endpoint on a fixed interval for the rest
+ * of the run — that was previously happening unconditionally alongside a
+ * healthy SSE stream (~20 redundant `/paths` requests over a ~60s generation).
+ */
+export async function pollAfterSseGrace<T>(
+  poll: () => Promise<T | null>,
+  opts: { sseAlive: () => boolean; signal?: AbortSignal; graceMs?: number },
+): Promise<T | null> {
+  await sleep(opts.graceMs ?? 3000);
+  if (opts.signal?.aborted || opts.sseAlive()) return null;
+  return poll();
+}
+
+/**
  * Bounded fallback for SSE completion events. Fast jobs (milestone build and
  * refine finish in ~1–3s) can complete before the browser's SSE connection is
  * established, and Redis pub/sub has no replay — the `complete` event is then
@@ -47,7 +64,7 @@ export async function pollTrajectoryStatus(
 
 export interface TrajectoryPathsSnapshot {
   generationId: string;
-  status: 'ready' | 'generating';
+  status: 'ready' | 'generating' | 'failed';
   paths: unknown[];
   realityCheck?: unknown | null;
   realityCheckAcknowledgedAt?: string | null;
@@ -58,11 +75,24 @@ export interface TrajectoryPathsSnapshot {
  * snapshot once GET /api/trajectory/paths reports ready. When a generationId
  * is given, only that generation's paths are accepted, so a fresh run never
  * resurrects a previous generation's results.
+ *
+ * `onFailed` is opt-in: GET /api/trajectory/paths already reports
+ * `status: 'failed'` for a genuinely failed job (trajectory.service.ts's
+ * getPathsResponse), but callers that don't pass it keep the exact prior
+ * behavior (silently treated the same as still-generating, i.e. `null` once
+ * attempts run out) — added so a caller can react to a real failure signal
+ * immediately instead of only ever timing out blind to it (DRIFT-061).
  */
 export async function pollTrajectoryPaths(
   token: string,
   generationId: string | null,
-  { signal, firstDelayMs = 2000, intervalMs = 2500, maxAttempts = 24 }: PollOptions = {},
+  {
+    signal,
+    firstDelayMs = 2000,
+    intervalMs = 2500,
+    maxAttempts = 24,
+    onFailed,
+  }: PollOptions & { onFailed?: () => void } = {},
 ): Promise<TrajectoryPathsSnapshot | null> {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     await sleep(attempt === 0 ? firstDelayMs : intervalMs);
@@ -81,6 +111,10 @@ export async function pollTrajectoryPaths(
           (!generationId || data.generationId === generationId)
         ) {
           return data;
+        }
+        if (data.status === 'failed') {
+          onFailed?.();
+          return null;
         }
       }
     } catch {

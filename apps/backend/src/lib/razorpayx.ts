@@ -10,6 +10,24 @@ function authHeader(): string {
   return 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64');
 }
 
+export interface RazorpayXErrorBody {
+  error?: { code?: string; description?: string; field?: string };
+}
+
+// Carries the upstream status + parsed body so callers can distinguish a
+// client-input rejection (400s — bad VPA/IFSC/account number, surfaceable to
+// the user) from a genuine RazorPayX-side failure (5xx/network — ours to log
+// and treat as a real error), instead of every caller having to string-match
+// a generic Error's message.
+export class RazorpayXApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: RazorpayXErrorBody,
+  ) {
+    super(`[razorpayx] ${status}: ${body.error?.description ?? JSON.stringify(body)}`);
+  }
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -27,8 +45,8 @@ async function request<T>(
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(`[razorpayx] ${method} ${path} → ${res.status}: ${JSON.stringify(err)}`);
+    const err = (await res.json().catch(() => ({}))) as RazorpayXErrorBody;
+    throw new RazorpayXApiError(res.status, err);
   }
 
   return res.json() as T;

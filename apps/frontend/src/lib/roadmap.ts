@@ -14,6 +14,13 @@ export interface RoadmapMilestone {
   completedAt: string | null;
 }
 
+export interface RoadmapStageBlocker {
+  blocker: string;
+  severity: string;
+  whyItHappens: string;
+  howToOvercome: string;
+}
+
 export interface RoadmapStage {
   id: string;
   number: number;
@@ -26,6 +33,7 @@ export interface RoadmapStage {
     have: { name: string }[];
     need: { name: string }[];
   };
+  blockers: RoadmapStageBlocker[];
 }
 
 export interface RoadmapData {

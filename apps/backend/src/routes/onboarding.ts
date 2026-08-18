@@ -14,6 +14,7 @@ import {
 import {
   getOnboardingDraft,
   upsertOnboardingDraft,
+  clearOnboardingDraft,
   type OnboardingDraftFlow,
 } from '../services/onboarding-draft.service';
 import {
@@ -141,6 +142,28 @@ async function markOnboardingCompleteInClerk(
   } catch (err) {
     console.warn(
       '[onboarding] failed to set onboardingComplete in Clerk metadata',
+      err,
+    );
+  }
+}
+
+/**
+ * "Both" accounts don't flip onboardingComplete until the lifter phase also
+ * finishes, so proxy.ts has no way to tell "riser phase already done" from
+ * "nothing done yet" without this — it's the only durable signal preventing a
+ * both-user from re-entering and resubmitting /onboarding/riser/** while mid
+ * lifter-phase.
+ */
+async function markBothLifterPhasePendingInClerk(
+  res: Response,
+  clerkUserId: string,
+): Promise<void> {
+  try {
+    await clerkAdapter.setOnboardingPhase(clerkUserId, 'both_lifter_phase');
+    signalSessionRefresh(res);
+  } catch (err) {
+    console.warn(
+      '[onboarding] failed to set onboarding_phase in Clerk metadata',
       err,
     );
   }
@@ -301,6 +324,28 @@ onboardingRouter.get('/:flow/draft', async (req, res) => {
   }
 });
 
+// DELETE /api/onboarding/:flow/draft — backs "Start Fresh", which previously
+// only navigated without clearing the saved draft (RoleSelectionPanel.tsx's
+// handleStartFresh), so old answers could resurface via GET on the next
+// resume-prompt check.
+onboardingRouter.delete('/:flow/draft', async (req, res) => {
+  try {
+    const flowParam = req.params['flow'];
+    const flow = parseDraftFlow(typeof flowParam === 'string' ? flowParam : '');
+    if (!flow) {
+      res.status(400).json({ success: false, error: 'invalid_flow' });
+      return;
+    }
+
+    const { dbUserId } = getAuth(req);
+    await clearOnboardingDraft(getDb(), dbUserId, flow);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: 'internal_error' });
+  }
+});
+
 // POST /api/onboarding/complete
 onboardingRouter.post('/complete', async (req, res) => {
   try {
@@ -364,6 +409,7 @@ onboardingRouter.post('/complete', async (req, res) => {
       });
     } else if (path === 'both_riser_phase') {
       await completeBothRiserPhase(db, dbUserId, (riserData as never) ?? {});
+      await markBothLifterPhasePendingInClerk(res, userId);
       businessLogger(req)?.info({
         event: 'onboarding.complete',
         path: 'both_riser_phase',

@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
     trajectory_grounded_salary_enabled: bool = True
+    # Interactive BFF generate-paths: skip web-search grounding by default.
+    # Sequential DuckDuckGo + extra LLM extract is the main 80s tail.
+    trajectory_bff_grounded_salary_enabled: bool = False
     # Skill-based role resolution (S1): disambiguate titles via role_level_skills
     role_resolution_use_skills: bool = True
     role_level_skills_source: str = "postgres"
