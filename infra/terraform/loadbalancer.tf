@@ -117,3 +117,15 @@ resource "google_cloud_run_v2_service_iam_member" "api_public" {
   role     = "roles/run.invoker"
   member   = "allUsers"
 }
+
+# The AI service keeps ingress=internal (unreachable from the internet — only
+# VPC egress from our own services can hit it) but must allow unauthenticated
+# INVOCATION: the backend's AI client sends only AI_INTERNAL_API_KEY, it has no
+# Google ID-token plumbing (works on the VPS, and Cloud Run's IAM check was
+# rejecting every call before the app-level key could even be verified).
+resource "google_cloud_run_v2_service_iam_member" "ai_internal_invoker" {
+  name     = google_cloud_run_v2_service.ai.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
