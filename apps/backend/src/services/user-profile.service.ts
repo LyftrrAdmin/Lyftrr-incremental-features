@@ -27,6 +27,10 @@ const SHARED_PATCH_KEYS = [
   'currentCompany',
   'yearsExperience',
   'industry',
+  'phone',
+  'dateOfBirth',
+  'gender',
+  'linkedinUrl',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
 /** Riser and both only. */
@@ -83,6 +87,18 @@ function mapRoleResolution(meta: RoleResolutionMeta | null | undefined) {
   };
 }
 
+function toIsoDate(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const yyyy = value.getUTCFullYear();
+    const mm = String(value.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(value.getUTCDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  const match = String(value).match(/^(\d{4}-\d{2}-\d{2})/);
+  return match?.[1] ?? null;
+}
+
 function mapToResponse(
   user: UserRow,
   profile: ProfileRow | null,
@@ -110,6 +126,10 @@ function mapToResponse(
     targetRole: profile?.target_role ?? null,
     targetTimeline: profile?.target_timeline ?? null,
     careerAmbition: profile?.career_ambition ?? null,
+    phone: profile?.phone ?? null,
+    dateOfBirth: toIsoDate(profile?.date_of_birth),
+    gender: profile?.gender ?? null,
+    linkedinUrl: profile?.linkedin_url ?? null,
     certifications: profile?.certifications ?? [],
     resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
     resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
@@ -229,6 +249,14 @@ export async function patchUserProfile(
   }
   if (patch.certifications !== undefined) {
     profileUpdates.certifications = patch.certifications;
+  }
+  if (patch.phone !== undefined) profileUpdates.phone = patch.phone;
+  if (patch.dateOfBirth !== undefined) {
+    profileUpdates.date_of_birth = patch.dateOfBirth;
+  }
+  if (patch.gender !== undefined) profileUpdates.gender = patch.gender;
+  if (patch.linkedinUrl !== undefined) {
+    profileUpdates.linkedin_url = patch.linkedinUrl;
   }
 
   const resolutionFieldsChanged =
