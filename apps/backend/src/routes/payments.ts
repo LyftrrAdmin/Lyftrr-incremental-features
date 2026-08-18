@@ -6,10 +6,11 @@ function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Pro
     fn(req, res, next).catch(next);
   };
 }
-import { and, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
 import { plans, promoCodes, subscriptionRecords, users } from '../db/schema';
+import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
@@ -678,6 +679,53 @@ paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
       periodStart: queuedRecord.current_period_start,
       periodEnd:   queuedRecord.current_period_end,
     } : null,
+  });
+}));
+
+// GET /api/payments/billing-history — subscription charges the caller can download as invoices.
+paymentsRouter.get('/billing-history', asyncRoute(async (req, res) => {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: subscriptionRecords.id,
+      planSlug: subscriptionRecords.plan_slug,
+      status: subscriptionRecords.status,
+      periodStart: subscriptionRecords.current_period_start,
+      periodEnd: subscriptionRecords.current_period_end,
+      createdAt: subscriptionRecords.created_at,
+      discountAppliedInr: subscriptionRecords.discount_applied_inr,
+      priceInr: plans.price_inr,
+      planDisplayName: plans.display_name,
+    })
+    .from(subscriptionRecords)
+    .leftJoin(plans, eq(subscriptionRecords.plan_slug, plans.slug))
+    .where(eq(subscriptionRecords.user_id, ctx.userId))
+    .orderBy(desc(subscriptionRecords.created_at));
+
+  res.json({
+    invoices: rows.map((row) => {
+      const gross = row.priceInr ?? 0;
+      const discount = row.discountAppliedInr ?? 0;
+      const billedAt = row.periodStart ?? row.createdAt;
+      return {
+        id: row.id,
+        invoiceNumber: `INV-${row.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`,
+        planSlug: row.planSlug,
+        planTag: toBaseTier(row.planSlug),
+        planDisplayName: row.planDisplayName,
+        status: row.status,
+        date: billedAt ? billedAt.toISOString() : null,
+        amountInr: Math.max(0, gross - discount),
+        periodStart: row.periodStart?.toISOString() ?? null,
+        periodEnd: row.periodEnd?.toISOString() ?? null,
+      };
+    }),
   });
 }));
 
