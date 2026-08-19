@@ -29,6 +29,21 @@ import {
   type TrajectorySkillProgress,
 } from '@/lib/rise-api';
 
+function CheckIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 12 12" className={className ?? 'h-3 w-3 text-white'} aria-hidden>
+      <path
+        d="M2 6l2.5 2.5L10 3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function MilestoneBadge({
   status,
   label,
@@ -109,6 +124,9 @@ function StageDetailsContent() {
   const [celebrationType, setCelebrationType] = useState<CelebrationType>('milestone_confetti');
   const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
   const [bestLifter, setBestLifter] = useState<LifterCard | null>(null);
+  // Visual-only check state for the recommendedActions fallback (no
+  // persisted trajectoryActivities rows yet, e.g. right after a refine).
+  const [localActionChecks, setLocalActionChecks] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const [rm, trajRes] = await Promise.all([
@@ -272,8 +290,7 @@ function StageDetailsContent() {
     );
   }
 
-  const stageIndex = roadmap.stages.findIndex((s) => s.id === stage.id);
-  const stageOf = stageIndex >= 0 ? stageIndex + 1 : stage.number;
+  const stageOf = stage.number;
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg pb-16">
@@ -388,16 +405,6 @@ function StageDetailsContent() {
                       </p>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExpandedId(nextMilestone.id);
-                      openComplete(nextMilestone);
-                    }}
-                    className="flex h-[34px] w-[117px] shrink-0 items-center justify-center rounded-[12px] bg-white text-center font-outfit text-[16px] font-normal leading-6 text-dash-tab-active-text transition-opacity hover:opacity-90"
-                  >
-                    Start Now
-                  </button>
                 </div>
                 {nextDetail?.rationale ? (
                   <div className="mt-6 flex min-h-[44px] w-full max-w-[634px] items-center gap-3 rounded-[15px] bg-dash-info-box-bg py-1 pl-[19px] pr-4">
@@ -453,6 +460,7 @@ function StageDetailsContent() {
                 const actions = detail?.recommendedActions ?? [];
                 const rewardValueLabel =
                   milestone.careerValueInr > 0 ? formatInr(milestone.careerValueInr) : null;
+                const milestoneDone = milestone.status === 'done';
 
                 return (
                   <div key={milestone.id} className="relative z-[1] flex gap-4 pb-10 last:pb-0">
@@ -480,6 +488,9 @@ function StageDetailsContent() {
                           strokeWidth="5"
                         />
                       </svg>
+                      {ui === 'completed' && (
+                        <CheckIcon className="absolute h-3 w-3 text-brand-green" />
+                      )}
                     </span>
 
                     <div className="min-w-0 flex-1">
@@ -534,8 +545,11 @@ function StageDetailsContent() {
                                         type="button"
                                         role="checkbox"
                                         aria-checked={done}
-                                        disabled={busy}
-                                        onClick={() => void toggleActivity(activity)}
+                                        aria-disabled={milestoneDone}
+                                        disabled={busy || milestoneDone}
+                                        onClick={
+                                          milestoneDone ? undefined : () => void toggleActivity(activity)
+                                        }
                                         className="flex items-center gap-3 text-left disabled:opacity-50"
                                       >
                                         <span
@@ -575,21 +589,59 @@ function StageDetailsContent() {
                             </p>
                           ) : (
                             <ul className="mx-5 mb-4 flex max-w-full flex-col gap-4">
-                              {actions.map((action, actionIndex) => (
-                                <li key={`${action}-${actionIndex}`} className="flex flex-col gap-3">
-                                  <div className="flex min-h-[44px] items-center justify-between gap-3">
-                                    <span className="font-outfit text-[14px] font-medium leading-5 tracking-normal text-dash-text-heading">
-                                      {action}
-                                    </span>
-                                  </div>
-                                  {actionIndex < actions.length - 1 && (
-                                    <div
-                                      className="h-0 border-t-[0.67px] border-solid border-dash-card-divider"
-                                      aria-hidden
-                                    />
-                                  )}
-                                </li>
-                              ))}
+                              {actions.map((action, actionIndex) => {
+                                const actionKey = `${milestone.id}:${actionIndex}`;
+                                const actionDone = localActionChecks[actionKey] ?? false;
+                                return (
+                                  <li key={actionKey} className="flex flex-col gap-3">
+                                    <div className="flex min-h-[44px] items-center justify-between gap-3">
+                                      <button
+                                        type="button"
+                                        role="checkbox"
+                                        aria-checked={actionDone}
+                                        aria-disabled={milestoneDone}
+                                        disabled={milestoneDone}
+                                        onClick={
+                                          milestoneDone
+                                            ? undefined
+                                            : () =>
+                                                setLocalActionChecks((prev) => ({
+                                                  ...prev,
+                                                  [actionKey]: !prev[actionKey],
+                                                }))
+                                        }
+                                        className="flex items-center gap-3 text-left disabled:opacity-50"
+                                      >
+                                        <span
+                                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[12px] ${
+                                            actionDone
+                                              ? 'border-brand-green bg-brand-green text-dash-tab-active-text'
+                                              : 'border-dash-card-divider text-transparent'
+                                          }`}
+                                          aria-hidden
+                                        >
+                                          ✓
+                                        </span>
+                                        <span
+                                          className={`font-outfit text-[14px] font-medium leading-5 tracking-normal ${
+                                            actionDone
+                                              ? 'text-dash-text-description line-through'
+                                              : 'text-dash-text-heading'
+                                          }`}
+                                        >
+                                          {action}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    {actionIndex < actions.length - 1 && (
+                                      <div
+                                        className="h-0 border-t-[0.67px] border-solid border-dash-card-divider"
+                                        aria-hidden
+                                      />
+                                    )}
+                                  </li>
+                                );
+                              })}
                             </ul>
                           )}
 
@@ -751,7 +803,7 @@ function StageDetailsContent() {
                   </div>
                 </div>
                 <Link
-                  href="/connect-lifter"
+                  href={`/lifter/${bestLifter.lifter_id}`}
                   className="absolute right-[36px] top-[164px] flex h-[34px] w-[131px] items-center justify-center rounded-[12px] bg-white text-center font-outfit text-[16px] font-normal leading-6 text-dash-tab-active-text transition-opacity hover:opacity-90"
                 >
                   Book Session

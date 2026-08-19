@@ -119,10 +119,7 @@ const CENTERED_MESSAGE_CLASS = 'flex flex-1 flex-col items-center justify-center
 const HEADER_CLASS =
   'relative z-20 flex h-[73px] w-full shrink-0 items-center gap-4 bg-dash-header-bg px-4 shadow-[0px_0px_15px_0px_#DBDBDB26] sm:px-6 lg:px-10';
 
-const HEADER_LYFTRR_LOGO_CLASS = 'box-border h-[27px] w-[27px] shrink-0 object-contain';
-
-const HEADER_LYFTRR_TEXT_CLASS =
-  'font-display text-[20px] font-extrabold leading-[20px] tracking-[0.08em] text-white';
+const HEADER_LYFTRR_WORDMARK_CLASS = 'box-border h-[27px] w-auto shrink-0 object-contain';
 
 const HEADER_LIVE_INFO_CLASS =
   'hidden items-center gap-4 border-l border-solid border-white/30 pl-4 md:flex';
@@ -276,8 +273,7 @@ function LyftrrLogo() {
   return (
     <Link href="/dashboardsubscriptionuser" className="flex shrink-0 items-center gap-2">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/images/lyftrr-logo.png" alt="" className={HEADER_LYFTRR_LOGO_CLASS} aria-hidden />
-      <span className={HEADER_LYFTRR_TEXT_CLASS}>LYFTRR</span>
+      <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className={HEADER_LYFTRR_WORDMARK_CLASS} />
     </Link>
   );
 }

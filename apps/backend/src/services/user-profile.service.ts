@@ -31,6 +31,7 @@ const SHARED_PATCH_KEYS = [
   'dateOfBirth',
   'gender',
   'linkedinUrl',
+  'languages',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
 /** Riser and both only. */
@@ -131,6 +132,7 @@ function mapToResponse(
     gender: profile?.gender ?? null,
     linkedinUrl: profile?.linkedin_url ?? null,
     certifications: profile?.certifications ?? [],
+    languages: (profile?.languages as string[] | null) ?? [],
     resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
     resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
     totalSessions,
@@ -257,6 +259,9 @@ export async function patchUserProfile(
   if (patch.gender !== undefined) profileUpdates.gender = patch.gender;
   if (patch.linkedinUrl !== undefined) {
     profileUpdates.linkedin_url = patch.linkedinUrl;
+  }
+  if (patch.languages !== undefined) {
+    profileUpdates.languages = patch.languages;
   }
 
   const resolutionFieldsChanged =

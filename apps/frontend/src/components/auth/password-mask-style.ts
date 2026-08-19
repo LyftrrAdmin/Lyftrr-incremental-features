@@ -8,6 +8,8 @@ import type { CSSProperties } from "react";
 // panel's own text-[16px] input class regardless of Tailwind's utility
 // order — two same-specificity font-size classes don't guarantee the later
 // one in the className string actually wins the cascade.
-export function passwordMaskStyle(masked: boolean): CSSProperties {
-  return masked ? { fontSize: "22px", letterSpacing: "0.12em" } : {};
+// `hasValue` keeps this from also inflating the placeholder text: an empty
+// masked field has nothing to enlarge, since there are no bullet glyphs yet.
+export function passwordMaskStyle(masked: boolean, hasValue: boolean): CSSProperties {
+  return masked && hasValue ? { fontSize: "22px", letterSpacing: "0.12em" } : {};
 }

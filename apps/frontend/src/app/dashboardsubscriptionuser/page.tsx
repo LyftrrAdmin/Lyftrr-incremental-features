@@ -205,11 +205,32 @@ function CommunityFeedRow({ member }: { member: (typeof COMMUNITY_MEMBERS)[numbe
   );
 }
 
-function CommunityUnlockCard() {
-  const memberAvatars = [...COMMUNITY_MEMBERS, COMMUNITY_MEMBERS[0]!, COMMUNITY_MEMBERS[1]!];
+function ComingSoonCard({
+  icon,
+  heading,
+  body,
+  className = '',
+}: {
+  icon: React.ReactNode;
+  heading: string;
+  body: string;
+  className?: string;
+}) {
   return (
-    <div className="flex w-full max-w-[464px] flex-col items-center rounded-[30px] bg-dash-card-bg p-8 text-center shadow-[0px_0px_15px_0px_rgba(132,132,132,0.10)]">
-      <div className="brand-gradient-bg flex h-12 w-12 items-center justify-center rounded-full">
+    <div
+      className={`flex w-full max-w-[464px] flex-col items-center rounded-[30px] bg-dash-card-bg p-8 text-center shadow-[0px_0px_15px_0px_rgba(132,132,132,0.10)] ${className}`}
+    >
+      <div className="brand-gradient-bg flex h-12 w-12 items-center justify-center rounded-full">{icon}</div>
+      <h3 className="mt-4 font-outfit text-2xl font-semibold text-auth-text">{heading}</h3>
+      <p className="mt-3 max-w-[306px] font-outfit text-[16px] font-light leading-6 text-dash-text-quiet">{body}</p>
+    </div>
+  );
+}
+
+function CommunityComingSoonCard() {
+  return (
+    <ComingSoonCard
+      icon={
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-6 w-6 text-white">
           <path
             strokeLinecap="round"
@@ -217,32 +238,25 @@ function CommunityUnlockCard() {
             d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
           />
         </svg>
-      </div>
-      <h3 className="mt-4 font-outfit text-2xl font-semibold text-auth-text">Unlock Community</h3>
-      <p className="mt-3 max-w-[306px] font-outfit text-[16px] font-light leading-6 text-dash-text-quiet">
-        Connect, learn and grow with a community of ambitious professionals
-      </p>
-      <div className="mt-5 flex items-center gap-2">
-        <div className="flex shrink-0 -space-x-2">
-          {memberAvatars.map((member, index) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={`unlock-member-${member.id}-${index}`}
-              src={member.avatar}
-              alt=""
-              className="h-7 w-7 rounded-full border-2 border-dash-card-bg object-cover"
-            />
-          ))}
-        </div>
-        <span className="brand-gradient-text font-outfit text-[16px] font-semibold">2800+ active members</span>
-      </div>
-      <Link
-        href="/settings-subscription"
-        className="mt-7 w-full rounded-[10px] bg-auth-btn py-3.5 font-outfit text-[16px] font-medium text-white transition-opacity hover:opacity-95"
-      >
-        Upgrade to Unlock
-      </Link>
-    </div>
+      }
+      heading="Coming Soon"
+      body="We're building Community — connect, learn and grow with ambitious professionals like you, soon."
+    />
+  );
+}
+
+function InsightsComingSoonCard() {
+  return (
+    <ComingSoonCard
+      className="max-w-[300px] rounded-[24px] p-6"
+      icon={
+        <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="currentColor" aria-hidden>
+          <path d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z" />
+        </svg>
+      }
+      heading="Coming Soon"
+      body="AI-powered insights are on their way."
+    />
   );
 }
 
@@ -512,11 +526,15 @@ export default function DashboardSubscriptionUserPage() {
                       <p className="mt-1 font-outfit text-lg text-dash-text-body">
                         {formatInrLakhs(tp.valueUnlockedInr)} of {formatInrLakhs(tp.valuePotentialInr)}
                       </p>
-                      {tp.nextMilestone && (
+                      {tp.nextMilestone ? (
                         <>
                           <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">Next Milestone</p>
                           <p className="mt-1 font-outfit text-lg text-dash-text-body">{tp.nextMilestone.name}</p>
                         </>
+                      ) : (
+                        <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">
+                          You have completed all your milestones! Congrats!
+                        </p>
                       )}
                     </div>
                     {tp.nextMilestone?.etaLabel ? (
@@ -675,14 +693,19 @@ export default function DashboardSubscriptionUserPage() {
                 </div>
               </div>
             ) : (
-              <>
-                <h3 className="mt-4 font-outfit text-xl font-semibold leading-snug text-auth-text">
-                  Insights coming soon
-                </h3>
-                <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
-                  Personalized career insights will appear here.
-                </p>
-              </>
+              <div className="relative mt-4 min-h-[160px]">
+                <div className="pointer-events-none blur-[6px]" aria-hidden>
+                  <h3 className="font-outfit text-xl font-semibold leading-snug text-auth-text">
+                    Insights coming soon
+                  </h3>
+                  <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
+                    Personalized career insights will appear here.
+                  </p>
+                </div>
+                <div className="absolute inset-0 z-[2] flex items-center justify-center p-2">
+                  <InsightsComingSoonCard />
+                </div>
+              </div>
             )}
 
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -714,10 +737,9 @@ export default function DashboardSubscriptionUserPage() {
           )}
         </section>
 
-        {/* Community — shown to everyone. gates.communityAccess is accelerate-only, so discover
-            AND rise see the blurred teaser + "Upgrade to Unlock" card (from the deleted
-            dashboardfreeuser design); accelerate sees the feed unblurred. Feed content is mock —
-            community has no backend yet. */}
+        {/* Community — shown to everyone as a "Coming Soon" teaser (no upgrade CTA — the
+            feature itself has no backend yet, so there's nothing to sell access to). Feed
+            content behind the blur is mock, ported from the deleted dashboardfreeuser design. */}
         <section id="feeds">
           <div className="mb-4">
             <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">
@@ -740,7 +762,7 @@ export default function DashboardSubscriptionUserPage() {
             </div>
             {!communityUnlocked && (
               <div className="absolute inset-0 z-[2] flex items-center justify-center p-4">
-                <CommunityUnlockCard />
+                <CommunityComingSoonCard />
               </div>
             )}
           </div>

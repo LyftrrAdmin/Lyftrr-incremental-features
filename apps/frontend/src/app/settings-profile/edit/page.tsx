@@ -17,6 +17,7 @@ import {
   patchUserProfile,
   prettifySkillKey,
   uploadAvatar,
+  LANGUAGE_OPTIONS,
   type ExperienceBand,
   type UserProfile,
 } from '@/lib/user-profile';
@@ -108,13 +109,9 @@ export default function SettingsProfileEditPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // DOB / Gender / Languages have no counterpart on the profile API yet
-  // (DRIFT-018) — kept as local-only UI, same pre-existing gap as before this
-  // page was wired, not sent anywhere on save.
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
-  const [languageDraft, setLanguageDraft] = useState('');
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -138,6 +135,9 @@ export default function SettingsProfileEditPage() {
         setCareerGoal(p.careerAmbition ?? '');
         setSkills(p.skills);
         setAvatarUrl(p.photoUrl);
+        setDob(p.dateOfBirth ?? '');
+        setGender(p.gender ?? '');
+        setLanguages(p.languages ?? []);
       } catch {
         if (!ac.signal.aborted) setError(true);
       } finally {
@@ -210,10 +210,8 @@ export default function SettingsProfileEditPage() {
     if (event.key === 'Escape') setSkillSuggestionsOpen(false);
   }
 
-  function addLanguage() {
-    const value = languageDraft.trim();
-    if (value && !languages.includes(value)) setLanguages((prev) => [...prev, value]);
-    setLanguageDraft('');
+  function addLanguage(lang: string) {
+    if (lang && !languages.includes(lang)) setLanguages((prev) => [...prev, lang]);
   }
 
   async function handleAvatarChange(file: File) {
@@ -242,6 +240,9 @@ export default function SettingsProfileEditPage() {
         targetRole: targetRole.trim() || null,
         careerAmbition: careerGoal.trim() || null,
         skills,
+        dateOfBirth: dob || null,
+        gender: gender || null,
+        languages,
       });
       router.push('/settings-profile');
     } catch (err) {
@@ -376,8 +377,6 @@ export default function SettingsProfileEditPage() {
                       />
                     </div>
 
-                    {/* DOB / Gender have no counterpart on the profile API yet (DRIFT-018) —
-                        kept as local-only fields, not sent on save. */}
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                       <div className="relative">
                         <label htmlFor="dob" className={FIELD_LABEL_CLASS}>
@@ -385,10 +384,11 @@ export default function SettingsProfileEditPage() {
                         </label>
                         <input
                           id="dob"
-                          className={`${FIELD_INPUT_CLASS} pr-10`}
+                          type="date"
+                          max={new Date().toISOString().slice(0, 10)}
+                          className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
                           value={dob}
                           onChange={(e) => setDob(e.target.value)}
-                          placeholder="DD/MM/YYYY"
                         />
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
@@ -436,19 +436,33 @@ export default function SettingsProfileEditPage() {
                       <label htmlFor="languages" className={FIELD_LABEL_CLASS}>
                         Languages I speak
                       </label>
-                      <input
-                        id="languages"
-                        className={FIELD_INPUT_CLASS}
-                        placeholder="Add New"
-                        value={languageDraft}
-                        onChange={(e) => setLanguageDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addLanguage();
-                          }
-                        }}
-                      />
+                      <div className="relative">
+                        <select
+                          id="languages"
+                          value=""
+                          onChange={(e) => addLanguage(e.target.value)}
+                          className={`${FIELD_INPUT_CLASS} cursor-pointer appearance-none pr-10`}
+                        >
+                          <option value="" disabled>Add Language</option>
+                          {LANGUAGE_OPTIONS.filter((lang) => !languages.includes(lang)).map((lang) => (
+                            <option key={lang} value={lang}>{lang}</option>
+                          ))}
+                        </select>
+                        <svg
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden
+                          className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-auth-placeholder"
+                        >
+                          <path
+                            d="M4 6l4 4 4-4"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </div>
                       {languages.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-2">
                           {languages.map((language) => (

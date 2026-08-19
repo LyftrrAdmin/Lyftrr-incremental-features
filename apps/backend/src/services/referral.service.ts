@@ -380,10 +380,19 @@ export async function activateQueuedSubscription(subscriptionRecordId: string): 
 export async function getReferralStats(userId: string): Promise<ReferralStatsResponse> {
   const db = getDb();
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-  if (!user?.referral_code) throw new Error('referral_code_not_found');
+  if (!user) throw new Error('user_not_found');
+
+  // Accounts created before the referral program launched (migration 0025) were
+  // never backfilled with a code — generate one lazily on first access instead of
+  // erroring, same as new signups get at provisioning time.
+  let referralCode = user.referral_code;
+  if (!referralCode) {
+    referralCode = await generateUniqueReferralCode(db);
+    await db.update(users).set({ referral_code: referralCode }).where(eq(users.id, userId));
+  }
 
   const [clickedRow, referredRows, tierRows, activeTierRows] = await Promise.all([
-    db.select({ n: count() }).from(referralLinkClicks).where(eq(referralLinkClicks.code, user.referral_code)),
+    db.select({ n: count() }).from(referralLinkClicks).where(eq(referralLinkClicks.code, referralCode)),
     db
       .select({
         name: users.name,
@@ -422,8 +431,8 @@ export async function getReferralStats(userId: string): Promise<ReferralStatsRes
   const frontendUrl = config.FRONTEND_URL.split(',')[0]?.trim() ?? config.FRONTEND_URL;
 
   return {
-    code: user.referral_code,
-    link: `${frontendUrl}/r/${user.referral_code}`,
+    code: referralCode,
+    link: `${frontendUrl}/r/${referralCode}`,
     stats: {
       clicked: clickedRow[0]?.n ?? 0,
       signedUp: referredRows.length,
