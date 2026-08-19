@@ -49,12 +49,14 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
     <header className="sticky top-0 z-40 w-full h-14 bg-zinc-950/95 backdrop-blur-md border-b border-white/[0.06] flex items-center">
       <div className="w-full max-w-7xl mx-auto px-6 flex items-center justify-between gap-6">
         {hideNav ? (
-          <span className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
-            LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
+          <span className="shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-5 w-auto object-contain" />
           </span>
         ) : (
-          <Link href="/dashboard" className="text-base font-extrabold tracking-tight text-accent-cyan shrink-0">
-            LYFTRR<sup className="text-[9px] align-super font-semibold">™</sup>
+          <Link href="/dashboard" className="shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-5 w-auto object-contain" />
           </Link>
         )}
 

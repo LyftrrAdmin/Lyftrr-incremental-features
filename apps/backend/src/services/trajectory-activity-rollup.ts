@@ -154,8 +154,23 @@ export async function patchActivityStatus(
     row.activity.milestone_id,
   );
   if (pct !== null) {
+    const [milestoneRow] = await db
+      .select({ status: trajectoryMilestones.status })
+      .from(trajectoryMilestones)
+      .where(eq(trajectoryMilestones.id, row.activity.milestone_id))
+      .limit(1);
+
+    // Checking off every activity only means the milestone is ready for
+    // review — it must never auto-complete the milestone. Only the explicit
+    // review-completion endpoint (PATCH /milestones/:id, driven by the
+    // Review modal with evidence/skill ratings) may set status to 'done',
+    // and once that review has happened, activity toggles must not undo it.
     const msStatus =
-      pct >= 100 ? 'done' : pct > 0 ? 'in_progress' : 'not_started';
+      milestoneRow?.status === 'done'
+        ? 'done'
+        : pct > 0
+          ? 'in_progress'
+          : 'not_started';
     await db
       .update(trajectoryMilestones)
       .set({

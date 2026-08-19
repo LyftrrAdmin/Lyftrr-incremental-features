@@ -121,8 +121,11 @@ export async function getLifters(
   const bookable = computeBookable(plan);
 
   // SQL-level filters (cheap indexed column comparisons)
+  // Case-insensitive + trimmed: `industry` was free text before the onboarding
+  // form switched to a canonical dropdown, so existing rows may carry variant
+  // casing/whitespace (e.g. "Tech", " technology ") that a strict eq() would miss.
   const industryFilter = params.industry
-    ? eq(profiles.industry, params.industry)
+    ? sql`lower(trim(${profiles.industry})) = lower(trim(${params.industry}))`
     : undefined;
   const experienceFilter = params.experience
     ? eq(profiles.years_experience, params.experience)

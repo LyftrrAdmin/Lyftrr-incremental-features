@@ -10,9 +10,12 @@ import {
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
 import { fetchMyReferralStats, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
+import { SuccessDialog } from '@/components/ui/SuccessDialog';
 
 const SHARE_CHANNELS = ['whatsapp', 'instagram', 'linkedin', 'twitter'] as const;
 type ShareChannel = (typeof SHARE_CHANNELS)[number];
+
+type Toast = { title: string; message: string };
 
 const SHARE_LABEL: Record<ShareChannel, string> = {
   whatsapp: 'WhatsApp',
@@ -110,6 +113,7 @@ export default function InviteFriendsPage() {
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
 
   useEffect(() => {
     if (!stats?.link) return;
@@ -148,10 +152,15 @@ export default function InviteFriendsPage() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 
-  const handleCopy = async (type: 'code' | 'link', value: string) => {
+  const handleCopy = async (type: 'code' | 'link', value: string, channel?: ShareChannel) => {
     await copyText(value);
     setCopied(type);
     window.setTimeout(() => setCopied(null), 1500);
+    setToast(
+      channel === 'instagram'
+        ? { title: 'Link copied', message: 'Paste it into Instagram to share with your friends.' }
+        : { title: 'Copied to clipboard', message: 'Your referral link is ready to share.' },
+    );
   };
 
   function handleShare(channel: ShareChannel) {
@@ -160,7 +169,7 @@ export default function InviteFriendsPage() {
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
-      void handleCopy('link', stats.link);
+      void handleCopy('link', stats.link, channel);
     }
   }
 
@@ -336,6 +345,10 @@ export default function InviteFriendsPage() {
           )}
         </div>
       </main>
+
+      {toast && (
+        <SuccessDialog title={toast.title} message={toast.message} onDismiss={() => setToast(null)} />
+      )}
     </div>
   );
 }

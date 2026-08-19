@@ -56,8 +56,9 @@ export default function StatusPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 bg-zinc-950 p-8">
       <div className="text-center">
-        <h1 className="text-4xl font-bold tracking-tight text-white">
-          LYFTRR<span className="align-super text-xs text-zinc-400">&trade;</span>
+        <h1 className="flex justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-9 w-auto object-contain" />
         </h1>
         <p className="mt-1 text-sm text-zinc-500">System Status</p>
       </div>

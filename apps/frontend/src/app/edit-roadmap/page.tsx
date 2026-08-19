@@ -32,7 +32,7 @@ function DragHandleIcon() {
   );
 }
 
-type StageRow = { id: string; label: string; name: string };
+type StageRow = { id: string; number: number; name: string };
 
 export default function EditRoadmapPage() {
   const { isLoaded, isSignedIn } = useAuth();
@@ -55,6 +55,7 @@ export default function EditRoadmapPage() {
   const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [isDraggingTimeline, setIsDraggingTimeline] = useState(false);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -75,7 +76,7 @@ export default function EditRoadmapPage() {
           rm.stages.map((s) => ({
             id: s.id,
             name: s.name,
-            label: `Stage ${s.number}- ${s.name}`,
+            number: s.number,
           })),
         );
         const est = trajRes?.trajectory?.stats.estCompletionMonths;
@@ -210,7 +211,7 @@ export default function EditRoadmapPage() {
               Edit Roadmap
             </h1>
             <p className="mt-3 flex min-h-5 max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
-              Make changes to personalise your journey. Preview before you apply
+              Make changes to personalise your journey. Review your changes before saving
             </p>
             {refinement ? (
               <p className="mt-2 font-outfit text-[14px] text-dash-insight-body">
@@ -228,7 +229,7 @@ export default function EditRoadmapPage() {
             className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <span className="flex h-[13px] min-w-[123px] items-center justify-center text-center">
-              {submitting ? 'Applying…' : 'Preview Changes'}
+              {submitting ? 'Applying…' : 'Save Changes'}
             </span>
           </button>
         </header>
@@ -271,7 +272,7 @@ export default function EditRoadmapPage() {
                 </div>
                 <span
                   className="pointer-events-none absolute top-1/2 z-20 flex h-[24.44px] w-[24.44px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-0 bg-white outline-none ring-0 shadow-[0px_5.43px_5.43px_0px_var(--color-dash-shadow-medium)]"
-                  style={{ left: `${timelinePct}%` }}
+                  style={{ left: `clamp(12.22px, ${timelinePct}%, calc(100% - 12.22px))` }}
                   aria-hidden
                 >
                   <span
@@ -287,6 +288,8 @@ export default function EditRoadmapPage() {
                   max={MAX_MONTHS}
                   value={timelineMonths}
                   onChange={(e) => setTimelineMonths(Number(e.target.value))}
+                  onPointerDown={() => setIsDraggingTimeline(true)}
+                  onPointerUp={() => setIsDraggingTimeline(false)}
                   aria-label="Overall timeline in months"
                   className="edit-roadmap-range absolute left-0 top-1/2 z-30 h-[24.44px] w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent"
                 />
@@ -294,9 +297,9 @@ export default function EditRoadmapPage() {
               <div className="relative mt-3 h-[29px]">
                 <span
                   className="absolute flex h-[29px] w-[131px] -translate-x-1/2 items-center justify-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body"
-                  style={{ left: `${timelinePct}%` }}
+                  style={{ left: `clamp(65.5px, ${timelinePct}%, calc(100% - 65.5px))` }}
                 >
-                  Current Roadmap
+                  {isDraggingTimeline ? `${timelineMonths} months` : 'Current Roadmap'}
                 </span>
               </div>
             </div>
@@ -360,9 +363,21 @@ export default function EditRoadmapPage() {
                   }`}
                 >
                   <DragHandleIcon />
-                  <p className="flex h-6 max-w-full items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
-                    {stage.label}
-                  </p>
+                  <span className="flex h-6 shrink-0 items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
+                    Stage {stage.number}-
+                  </span>
+                  <input
+                    type="text"
+                    value={stage.name}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setStages((prev) =>
+                        prev.map((s, i) => (i === index ? { ...s, name: value } : s)),
+                      );
+                    }}
+                    aria-label={`Stage ${stage.number} name`}
+                    className="h-6 min-w-0 flex-1 border-none bg-transparent font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray outline-none focus:outline-none"
+                  />
                 </div>
               ))}
             </div>
@@ -373,8 +388,8 @@ export default function EditRoadmapPage() {
                   ...prev,
                   {
                     id: `custom-${Date.now()}`,
+                    number: prev.length + 1,
                     name: `Custom stage ${prev.length + 1}`,
-                    label: `Stage ${prev.length + 1}- Custom stage`,
                   },
                 ])
               }

@@ -9,6 +9,7 @@ import { fetchLifterMe } from '@/lib/lifter-me';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { OnboardingStepBar } from '@/components/onboarding/OnboardingStepBar';
+import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
 import type { ExperienceBand } from '@lyftrr/types';
 
 const EMPTY_SUBSCRIBE = () => () => { };
@@ -280,7 +281,9 @@ function LifterStep1Content() {
             />
           </div>
 
-          {/* Company + Industry — free text, per product decision (not dropdowns) */}
+          {/* Company — free text. Industry is a fixed list, shared with the Connect
+              filter checkboxes, so free-typed industries can never drift out of sync
+              with the fixed filter list. */}
           <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-5">
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <div className="flex items-center justify-between">
@@ -291,7 +294,12 @@ function LifterStep1Content() {
             </div>
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <label className={LABEL_CLASS}>Industry</label>
-              <input {...register('industry')} placeholder="Enter" className={INPUT_CLASS} />
+              <select {...register('industry')} className={`${INPUT_CLASS} appearance-none cursor-pointer`}>
+                <option value="" style={{ background: '#1c1c1e', color: '#fff' }}>Select</option>
+                {INDUSTRY_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt} style={{ background: '#1c1c1e', color: '#fff' }}>{opt}</option>
+                ))}
+              </select>
             </div>
           </div>
 

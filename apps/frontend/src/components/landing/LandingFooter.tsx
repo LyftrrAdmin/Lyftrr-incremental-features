@@ -29,9 +29,8 @@ export function LandingFooter() {
         <div className="grid gap-10 sm:grid-cols-4">
           {/* Brand */}
           <div>
-            <p className="mb-2 text-lg font-extrabold tracking-tight text-[var(--color-accent-cyan)]">
-              LYFTRR™
-            </p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="mb-2 h-6 w-auto object-contain" />
             <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
               AI-powered career growth.<br />Built for India&apos;s professionals.
             </p>
