@@ -27,6 +27,12 @@ export const userProfileResponseSchema = z.object({
   targetTimeline: z.string().nullable(),
   careerAmbition: z.string().nullable(),
   certifications: z.array(certificationEntrySchema),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+  gender: z.string().nullable(),
+  languages: z.array(z.string()),
   resolvedCurrentLevelId: z.string().nullable().optional(),
   resolvedTargetLevelId: z.string().nullable().optional(),
   totalSessions: z.number().int().nonnegative(),
@@ -74,6 +80,13 @@ export const patchUserProfileRequestSchema = z
     targetTimeline: z.string().max(100).nullable().optional(),
     careerAmbition: z.string().max(500).nullable().optional(),
     certifications: z.array(certificationEntrySchema).optional(),
+    dateOfBirth: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    gender: z.string().max(40).nullable().optional(),
+    languages: z.array(z.string().max(40)).max(20).optional(),
   })
   .strict();
 

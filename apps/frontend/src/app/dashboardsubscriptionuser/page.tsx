@@ -205,8 +205,7 @@ function CommunityFeedRow({ member }: { member: (typeof COMMUNITY_MEMBERS)[numbe
   );
 }
 
-function CommunityUnlockCard() {
-  const memberAvatars = [...COMMUNITY_MEMBERS, COMMUNITY_MEMBERS[0]!, COMMUNITY_MEMBERS[1]!];
+function CommunityComingSoonCard() {
   return (
     <div className="flex w-full max-w-[464px] flex-col items-center rounded-[30px] bg-dash-card-bg p-8 text-center shadow-[0px_0px_15px_0px_rgba(132,132,132,0.10)]">
       <div className="brand-gradient-bg flex h-12 w-12 items-center justify-center rounded-full">
@@ -218,30 +217,10 @@ function CommunityUnlockCard() {
           />
         </svg>
       </div>
-      <h3 className="mt-4 font-outfit text-2xl font-semibold text-auth-text">Unlock Community</h3>
+      <h3 className="mt-4 font-outfit text-2xl font-semibold text-auth-text">Coming Soon</h3>
       <p className="mt-3 max-w-[306px] font-outfit text-[16px] font-light leading-6 text-dash-text-quiet">
-        Connect, learn and grow with a community of ambitious professionals
+        We&apos;re building Community — connect, learn and grow with ambitious professionals like you, soon.
       </p>
-      <div className="mt-5 flex items-center gap-2">
-        <div className="flex shrink-0 -space-x-2">
-          {memberAvatars.map((member, index) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={`unlock-member-${member.id}-${index}`}
-              src={member.avatar}
-              alt=""
-              className="h-7 w-7 rounded-full border-2 border-dash-card-bg object-cover"
-            />
-          ))}
-        </div>
-        <span className="brand-gradient-text font-outfit text-[16px] font-semibold">2800+ active members</span>
-      </div>
-      <Link
-        href="/settings-subscription"
-        className="mt-7 w-full rounded-[10px] bg-auth-btn py-3.5 font-outfit text-[16px] font-medium text-white transition-opacity hover:opacity-95"
-      >
-        Upgrade to Unlock
-      </Link>
     </div>
   );
 }
@@ -714,10 +693,9 @@ export default function DashboardSubscriptionUserPage() {
           )}
         </section>
 
-        {/* Community — shown to everyone. gates.communityAccess is accelerate-only, so discover
-            AND rise see the blurred teaser + "Upgrade to Unlock" card (from the deleted
-            dashboardfreeuser design); accelerate sees the feed unblurred. Feed content is mock —
-            community has no backend yet. */}
+        {/* Community — shown to everyone as a "Coming Soon" teaser (no upgrade CTA — the
+            feature itself has no backend yet, so there's nothing to sell access to). Feed
+            content behind the blur is mock, ported from the deleted dashboardfreeuser design. */}
         <section id="feeds">
           <div className="mb-4">
             <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">
@@ -740,7 +718,7 @@ export default function DashboardSubscriptionUserPage() {
             </div>
             {!communityUnlocked && (
               <div className="absolute inset-0 z-[2] flex items-center justify-center p-4">
-                <CommunityUnlockCard />
+                <CommunityComingSoonCard />
               </div>
             )}
           </div>

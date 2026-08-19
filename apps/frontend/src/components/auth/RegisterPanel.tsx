@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarIcon, ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { useSignUp } from "@/lib/clerk-react";
+import { LANGUAGE_OPTIONS } from "@/lib/user-profile";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
 
@@ -51,11 +52,6 @@ function readReferralCode(): string | null {
   }
 }
 
-const LANGUAGE_OPTIONS = [
-  "English", "Hindi", "Telugu", "Tamil", "Kannada", "Malayalam",
-  "Marathi", "Bengali", "Gujarati", "Punjabi",
-];
-
 const INPUT_CLASS =
   "w-full h-[46px] xl:h-[48px] 2xl:h-[56px] backdrop-blur-sm rounded-xl border border-transparent px-[18px] font-urbanist font-normal text-[16px] text-white outline-none";
 
@@ -79,7 +75,7 @@ export function RegisterPanel() {
   const [showPassword, setShowPassword] = useState(false);
   const [dob, setDob] = useState("");
   const [gender, setGender] = useState("");
-  const [languages, setLanguages] = useState<string[]>(["English", "Hindi", "Telugu"]);
+  const [languages, setLanguages] = useState<string[]>(["English"]);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -257,7 +253,7 @@ export function RegisterPanel() {
               value={password}
               onChange={(e) => { setPassword(e.target.value); setError(""); }}
               className={`${INPUT_CLASS} pr-12 ${error ? "border-red-500" : ""}`}
-              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
+              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword, password.length > 0) }}
             />
             <button
               type="button"
@@ -274,7 +270,7 @@ export function RegisterPanel() {
             value={confirmPassword}
             onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
             className={`${INPUT_CLASS} ${error ? "border-red-500" : ""}`}
-            style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
+            style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword, confirmPassword.length > 0) }}
           />
           {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
           {!error && password.length > 0 && password.length < 8 && (

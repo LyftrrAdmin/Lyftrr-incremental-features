@@ -5,6 +5,16 @@ import { formatInr } from '@/lib/roi';
 export type ExperienceBand = '0-2' | '3-5' | '6-10' | '10-15' | '15+';
 export type UserType = 'riser' | 'lifter' | 'both';
 
+// Shared with RegisterPanel's Language dropdown — kept in one place so the
+// registration and profile-edit language pickers never drift apart.
+// English + all 22 languages in the Indian Constitution's Eighth Schedule.
+export const LANGUAGE_OPTIONS = [
+  'English', 'Assamese', 'Bengali', 'Bodo', 'Dogri', 'Gujarati', 'Hindi',
+  'Kannada', 'Kashmiri', 'Konkani', 'Maithili', 'Malayalam', 'Manipuri',
+  'Marathi', 'Nepali', 'Odia', 'Punjabi', 'Sanskrit', 'Santali', 'Sindhi',
+  'Tamil', 'Telugu', 'Urdu',
+];
+
 export interface CertificationEntry {
   name: string;
   issuer?: string;
@@ -28,6 +38,9 @@ export interface UserProfile {
   targetRole: string | null;
   careerAmbition: string | null;
   certifications: CertificationEntry[];
+  dateOfBirth: string | null;
+  gender: string | null;
+  languages: string[];
   totalSessions: number;
   roiPublicInr: number | null;
 }
@@ -47,6 +60,9 @@ export type PatchUserProfile = {
   targetRole?: string | null;
   careerAmbition?: string | null;
   certifications?: CertificationEntry[];
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  languages?: string[];
 };
 
 const EXPERIENCE_LABELS: Record<ExperienceBand, string> = {

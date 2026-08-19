@@ -279,11 +279,11 @@ export default function SettingsProfilePage() {
                     </div>
                   </div>
 
-                  {/* No `languages` field exists on the profile API yet (DRIFT-018) — shown as an
-                      honest empty state rather than the Figma dump's hardcoded English/Hindi/Telugu. */}
                   <div>
                     <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Languages I speak</h3>
-                    <p className="mt-3 font-outfit text-sm text-dash-text-body-muted">Not tracked yet.</p>
+                    <p className="mt-3 font-outfit text-sm text-dash-text-body-muted">
+                      {profile.languages?.length > 0 ? profile.languages.join(', ') : 'Not added yet.'}
+                    </p>
                   </div>
                 </div>
               </section>

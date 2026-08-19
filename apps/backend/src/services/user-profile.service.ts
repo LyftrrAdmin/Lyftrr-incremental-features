@@ -27,6 +27,9 @@ const SHARED_PATCH_KEYS = [
   'currentCompany',
   'yearsExperience',
   'industry',
+  'dateOfBirth',
+  'gender',
+  'languages',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
 /** Riser and both only. */
@@ -111,6 +114,9 @@ function mapToResponse(
     targetTimeline: profile?.target_timeline ?? null,
     careerAmbition: profile?.career_ambition ?? null,
     certifications: profile?.certifications ?? [],
+    dateOfBirth: profile?.date_of_birth ?? null,
+    gender: profile?.gender ?? null,
+    languages: (profile?.languages as string[] | null) ?? [],
     resolvedCurrentLevelId: profile?.resolved_current_level_id ?? null,
     resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
     totalSessions,
@@ -229,6 +235,13 @@ export async function patchUserProfile(
   }
   if (patch.certifications !== undefined) {
     profileUpdates.certifications = patch.certifications;
+  }
+  if (patch.dateOfBirth !== undefined) {
+    profileUpdates.date_of_birth = patch.dateOfBirth;
+  }
+  if (patch.gender !== undefined) profileUpdates.gender = patch.gender;
+  if (patch.languages !== undefined) {
+    profileUpdates.languages = patch.languages;
   }
 
   const resolutionFieldsChanged =
