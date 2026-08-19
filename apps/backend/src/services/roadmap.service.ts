@@ -158,7 +158,9 @@ export function buildRoadmapPayload(input: {
       currentStageNumber: current.stage.stage_number,
       currentStageName: current.stage.name,
       progressPct,
-      timeToNextStageLabel: '',
+      // Real per-user timeline of the next incomplete stage (`current` is the
+      // first stage not yet at 100%), instead of a hardcoded blank.
+      timeToNextStageLabel: current.stage.timeline_label,
     },
     stages: roadmapStages,
   };

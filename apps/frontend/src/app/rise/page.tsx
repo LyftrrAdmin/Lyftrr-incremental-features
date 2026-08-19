@@ -41,6 +41,21 @@ function stageInsightRationale(stage: RoadmapStage, trajectory: TrajectoryPayloa
   return detail?.rationale?.trim() || null;
 }
 
+function CheckIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 12 12" className={className ?? 'h-3 w-3 text-white'} aria-hidden>
+      <path
+        d="M2 6l2.5 2.5L10 3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function MetricIcon({ icon }: { icon: MetricIconKind }) {
   const src =
     icon === 'chart'
@@ -166,6 +181,11 @@ export default function RisePage() {
   const missions: TrajectoryThisWeekAction[] = trajectory?.thisWeekActions ?? [];
   const yearByYear: TrajectoryYearByYear[] = trajectory?.detailedInsights?.yearByYear ?? [];
 
+  // Roadmap is fully complete when there's at least one stage and every stage
+  // has been marked completed — same status field StageBadge/stageUiStatus
+  // already key off of elsewhere on this page.
+  const allStagesComplete = stages.length > 0 && stages.every((s) => s.status === 'completed');
+
   const metrics = useMemo(() => {
     const stageCount = stages.length || 1;
     const currentNum = summary?.currentStageNumber ?? 0;
@@ -173,30 +193,36 @@ export default function RisePage() {
     const nextLabel =
       summary?.timeToNextStageLabel?.trim() ||
       nextMilestone?.name ||
-      '—';
+      (allStagesComplete
+        ? 'You have achieved your goals by completing all your milestones!'
+        : '—');
     return [
       {
         label: 'Progress',
         value: summary ? `${summary.progressPct}%` : '—',
         icon: 'chart' as const,
+        long: false,
       },
       {
         label: 'Current Stage',
         value: currentNum ? `${currentNum}/${stageCount}` : '—',
         icon: 'clock' as const,
+        long: false,
       },
       {
         label: 'Next Milestone',
         value: nextLabel,
         icon: 'target' as const,
+        long: nextLabel.length > 20,
       },
       {
         label: 'Estimate Completion',
         value: estMonths != null ? `${estMonths} months` : '—',
         icon: 'calendar' as const,
+        long: false,
       },
     ];
-  }, [summary, stages.length, trajectory, nextMilestone]);
+  }, [summary, stages.length, trajectory, nextMilestone, allStagesComplete]);
 
   const subtitle = useMemo(() => {
     if (!roadmap) return '';
@@ -306,7 +332,11 @@ export default function RisePage() {
                   {metric.label}
                 </p>
               </div>
-              <p className="min-h-10 font-outfit text-[28px] font-medium leading-tight tracking-normal text-auth-text">
+              <p
+                className={`min-h-10 font-outfit font-medium leading-tight tracking-normal text-auth-text ${
+                  metric.long ? 'text-[14px]' : 'text-[28px]'
+                }`}
+              >
                 {metric.value}
               </p>
             </div>
@@ -408,6 +438,9 @@ export default function RisePage() {
                             strokeWidth="5"
                           />
                         </svg>
+                        {ui === 'completed' && (
+                          <CheckIcon className="absolute h-3 w-3 text-brand-green" />
+                        )}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-3">

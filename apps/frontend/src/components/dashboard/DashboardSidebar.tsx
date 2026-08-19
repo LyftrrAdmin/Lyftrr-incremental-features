@@ -169,8 +169,9 @@ export function DashboardSidebar({ role }: { role?: NavRole }) {
       aria-label="Dashboard navigation"
     >
       <div className="px-5 pt-6 pb-8">
-        <Link href="/dashboard" className="inline-block font-display text-xl font-extrabold tracking-tight text-text-primary">
-          LYFTRR
+        <Link href="/dashboard" className="inline-block">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-6 w-auto object-contain" />
           <span className="mt-1 block h-0.5 w-[calc(100%+10px)] bg-accent-cyan" />
         </Link>
       </div>

@@ -15,6 +15,16 @@ export const LANGUAGE_OPTIONS = [
   'Tamil', 'Telugu', 'Urdu',
 ];
 
+// Shared with the onboarding Lifter dropdown and the Connect-with-Lifter filter
+// checkboxes — kept in one place so free-typed industries (the old behaviour)
+// can never drift out of sync with the fixed filter list again.
+export const INDUSTRY_OPTIONS = [
+  'Technology', 'Finance', 'Healthcare', 'Retail', 'Manufacturing',
+  'Education', 'Consulting', 'Media & Entertainment', 'Real Estate',
+  'Government & Public Sector', 'Non-Profit', 'Telecommunications',
+  'Energy', 'Legal', 'Hospitality & Travel', 'Other',
+];
+
 export interface CertificationEntry {
   name: string;
   issuer?: string;

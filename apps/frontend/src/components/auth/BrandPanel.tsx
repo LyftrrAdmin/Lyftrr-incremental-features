@@ -30,13 +30,8 @@ export function BrandPanel() {
           <span className="font-outfit font-semibold text-xl xl:text-2xl 2xl:text-[30px] leading-tight text-auth-text">
             Welcome to
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/images/lyftrr-logo.png" alt="" className="h-5 w-5 xl:h-6 xl:w-6 2xl:h-7 2xl:w-7 object-contain" aria-hidden />
-            <span className="font-outfit font-bold text-xl xl:text-2xl 2xl:text-[30px] leading-tight text-white">
-              LYFTRR<sup className="text-[0.5em]">™</sup>
-            </span>
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-6 w-auto xl:h-7 2xl:h-8 object-contain" />
         </div>
         <p className="font-outfit font-normal text-[16px] xl:text-lg 2xl:text-[20px] leading-relaxed text-auth-text max-w-[438px]">
           Where ambition meets guidance. Build your trajectory, learn from experts, and unlock your next opportunity.

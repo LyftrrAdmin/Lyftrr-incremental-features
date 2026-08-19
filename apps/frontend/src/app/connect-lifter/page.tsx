@@ -9,6 +9,7 @@ import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
+import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
 
 const PAGE_SIZE = 9;
 
@@ -21,9 +22,6 @@ const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
   { label: '10–15 years', value: '10-15' },
   { label: '15+ years', value: '15+' },
 ];
-
-// `industry` is a free-text exact match against profiles.industry — also single-select.
-const INDUSTRY_OPTIONS = ['Technology', 'Hospitality', 'Healthcare', 'Finance', 'Entertainment'] as const;
 
 const PRICE_SLIDER_MIN = 100;
 const PRICE_SLIDER_MAX = 30100;

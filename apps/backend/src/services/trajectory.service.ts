@@ -31,6 +31,7 @@ import { recalculateAndCacheRoi } from './roi-cache';
 import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
+  parseTimelineLabelToMonths,
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
@@ -795,6 +796,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
   const stats = aggregateTrajectoryStats({
     milestones: allMilestones.map((m) => ({ status: m.status })),
     skills: allSkills.map((s) => ({ status: s.status })),
+    estCompletionMonths: parseTimelineLabelToMonths(rt.timeline_label),
   });
 
   const details = (rt.details_cache as Record<string, unknown> | null) ?? {};
@@ -982,6 +984,11 @@ export async function captureTrajectorySnapshotV1(
 async function restoreTrajectoryFromPreviousSnapshot(
   trajectoryRowId: string,
   snap: TrajectorySnapshotV1,
+  // Reset undoes roadmap CONTENT only. The weekly edit-lock must keep its
+  // CURRENT (post-edit, pre-reset) values — restoring it from the snapshot
+  // would also roll back the lock, letting the user immediately re-edit
+  // again right after resetting. Caller passes the current pre-reset values.
+  preserveLock: { lastRefinedAt: Date | null; isFirstRefinementUsed: boolean },
 ): Promise<void> {
   const db = getDb();
   const tr = snap.trajectoryRow;
@@ -1044,9 +1051,11 @@ async function restoreTrajectoryFromPreviousSnapshot(
       ? new Date(tr.this_week_actions_refresh_on)
       : null,
     generated_at: tr.generated_at ? new Date(tr.generated_at) : null,
-    last_refined_at: tr.last_refined_at ? new Date(tr.last_refined_at) : null,
+    // Deliberately NOT restored from the snapshot — keep the lock as it
+    // currently stands (see preserveLock doc above), not the pre-edit value.
+    last_refined_at: preserveLock.lastRefinedAt,
     refinement_count: tr.refinement_count,
-    is_first_refinement_used: tr.is_first_refinement_used,
+    is_first_refinement_used: preserveLock.isFirstRefinementUsed,
     trajectory_updated: tr.trajectory_updated,
     trajectory_update_changes:
       tr.trajectory_update_changes === undefined
@@ -1088,7 +1097,10 @@ export async function refineTrajectory(
     if (!rt) throw new Error('no_trajectory');
     const snap = parsePreviousSnapshot(rt.previous_snapshot);
     if (!snap) throw new NoRefinementSnapshotError();
-    await restoreTrajectoryFromPreviousSnapshot(rt.id, snap);
+    await restoreTrajectoryFromPreviousSnapshot(rt.id, snap, {
+      lastRefinedAt: rt.last_refined_at,
+      isFirstRefinementUsed: rt.is_first_refinement_used,
+    });
     return { kind: 'reset' as const, trajectoryId: formatTrajectoryId(rt.id) };
   }
 
@@ -1236,6 +1248,7 @@ export async function patchMilestone(
   if (!row) throw new Error('not_found');
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
+  const trajectoryTimelineLabel = row.user_trajectories.timeline_label;
 
   const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
   const newPct = COMPLETED_STATUSES.has(status)
@@ -1355,6 +1368,7 @@ export async function patchMilestone(
   const agg = aggregateTrajectoryStats({
     milestones: allM.map((r) => ({ status: r.trajectory_milestones.status })),
     skills: allS.map((r) => ({ status: r.trajectory_skills.status })),
+    estCompletionMonths: parseTimelineLabelToMonths(trajectoryTimelineLabel),
   });
 
   await publishTrajectoryUpd(ctx.userId, {

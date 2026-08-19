@@ -8,6 +8,7 @@ import { navConfig, validateNavConfig } from "../nav.config";
 import { RefCapture } from "../components/RefCapture";
 import { TokenSync } from "../components/auth/TokenSync";
 import { AiDisclosureFooter } from "../components/AiDisclosureFooter";
+import { IdleTimeoutGuard } from "../components/IdleTimeoutGuard";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -61,6 +62,7 @@ export default function RootLayout({
             <RefCapture />
           </Suspense>
           <TokenSync />
+          <IdleTimeoutGuard />
           {children}
           <AiDisclosureFooter />
         </ClerkProvider>
