@@ -14,6 +14,22 @@ const REF_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const CRAWLER_USER_AGENT_RE =
   /LinkedInBot|facebookexternalhit|Facebot|Twitterbot|WhatsApp|Slackbot|TelegramBot|Discordbot|Pinterest|redditbot/i;
 
+// Behind Caddy (and any reverse proxy), the raw request URL Next.js sees can
+// resolve to the container's own internal hostname/port instead of the
+// public-facing one (reproduced live: dev-app.lyftrr.ai/r/CODE was redirecting
+// to https://<frontend-container-id>:3000/auth/register). Standard proxy
+// headers carry the real client-facing host — prefer those, and only fall
+// back to the request's own origin if a proxy genuinely isn't in front of it
+// (e.g. local dev).
+function resolveExternalOrigin(request: NextRequest): string {
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  if (forwardedHost) {
+    const forwardedProto = request.headers.get('x-forwarded-proto') ?? 'https';
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return request.nextUrl.origin;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -60,14 +76,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // Click tracking is best-effort — never let it block the redirect.
   }
 
+  const origin = resolveExternalOrigin(request);
+
   const userAgent = request.headers.get('user-agent') ?? '';
   if (CRAWLER_USER_AGENT_RE.test(userAgent)) {
-    return new NextResponse(crawlerPreviewHtml(request.url), {
+    return new NextResponse(crawlerPreviewHtml(`${origin}/r/${code}`), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
 
-  const response = NextResponse.redirect(new URL('/auth/register', request.url));
+  const response = NextResponse.redirect(new URL('/auth/register', origin));
   response.cookies.set(REF_COOKIE, code, {
     maxAge: REF_COOKIE_MAX_AGE_SECONDS,
     path: '/',
