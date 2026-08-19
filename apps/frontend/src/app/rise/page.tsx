@@ -169,7 +169,15 @@ export default function RisePage() {
       .then((res) => {
         if (!ac.signal.aborted) setLifterCount(res.total);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        // Non-critical stat — never blocks the page, but a Discover-plan user
+        // hitting the now-plan-gated /api/connect/lifters (see connect.ts's
+        // "plan_upgrade_required" gate) will always land here. Log so a real
+        // failure isn't indistinguishable from the expected gated case.
+        if (!ac.signal.aborted) {
+          console.warn('[rise] failed to load lifter count', err);
+        }
+      });
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 
