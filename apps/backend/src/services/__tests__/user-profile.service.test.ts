@@ -117,6 +117,10 @@ describe('getUserProfile', () => {
       targetRole: 'Senior Product Manager',
       targetTimeline: null,
       careerAmbition: 'Lead a team of PMs',
+      phone: null,
+      dateOfBirth: null,
+      gender: null,
+      linkedinUrl: null,
       certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
       resolvedCurrentLevelId: null,
       resolvedTargetLevelId: null,
@@ -309,13 +313,15 @@ describe('getAllowedPatchKeys', () => {
     expect(getAllowedPatchKeys('riser')).toEqual(
       new Set([
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
-        'yearsExperience', 'industry', 'skills', 'function', 'targetRole', 'targetTimeline', 'careerAmbition',
+        'yearsExperience', 'industry', 'phone', 'dateOfBirth', 'gender', 'linkedinUrl',
+        'skills', 'function', 'targetRole', 'targetTimeline', 'careerAmbition',
       ]),
     );
     expect(getAllowedPatchKeys('lifter')).toEqual(
       new Set([
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
-        'yearsExperience', 'industry', 'keyAchievements', 'certifications', 'expertiseAreas',
+        'yearsExperience', 'industry', 'phone', 'dateOfBirth', 'gender', 'linkedinUrl',
+        'keyAchievements', 'certifications', 'expertiseAreas',
       ]),
     );
     expect(findForbiddenPatchKeys('riser', { skills: ['sql'] })).toEqual([]);

@@ -6,6 +6,7 @@ Used by ``/internal/trajectory/*`` only (Node worker). Combines lexical retrieva
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import time
@@ -20,6 +21,7 @@ from ..derivation import enrich_milestones_payload
 from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
+from .career_intent import apply_stated_career_move, filter_catalog_by_salary_dip
 from .embedding_retrieval import fetch_nearest_trajectory_ids_by_embedding
 from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
 from .movement_classify import (
@@ -80,6 +82,8 @@ class ProfileFields:
     resolved_target_level_id: Optional[str] = None
     role_resolution_input_hash: Optional[str] = None
     professional_function: str = ""
+    movement_type: Optional[str] = None
+    salary_dip_comfort: Optional[str] = None
     # Canonical skill_key → BARS 0–3 from user_skills (empty when unknown).
     skill_proficiency: Mapping[str, int] = field(default_factory=dict)
     raw_profile: Optional[Mapping[str, Any]] = None
@@ -108,6 +112,13 @@ def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
     return out
 
 
+def _stated_movement(profile: ProfileFields, roles: Any) -> Movement:
+    return apply_stated_career_move(
+        classify_movement(roles.start, roles.target),
+        profile.movement_type,
+    )
+
+
 def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
     sk = profile.get("skills") or []
     if not isinstance(sk, list):
@@ -125,6 +136,12 @@ def profile_from_body(profile: Mapping[str, Any]) -> ProfileFields:
         role_resolution_input_hash=profile.get("role_resolution_input_hash"),
         professional_function=str(
             profile.get("professional_function") or profile.get("function") or ""
+        ),
+        movement_type=(
+            str(profile.get("movement_type") or "").strip() or None
+        ),
+        salary_dip_comfort=(
+            str(profile.get("salary_dip_comfort") or "").strip() or None
         ),
         skill_proficiency=_parse_skill_proficiency(profile),
         raw_profile=profile,
@@ -492,18 +509,15 @@ def _catalog_item_to_path_dict(
     }
 
 
-async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
+async def _embed_query_vector(query_text: str) -> List[float] | None:
     settings = get_settings()
     if (settings.llm_embedding_provider or "mock").lower() == "mock":
-        return {}
+        return None
     if not query_text.strip():
-        return {}
+        return None
     try:
         prov = get_embedding_provider()
-        vec = (await prov.embed([query_text.strip()[:8000]]))[0]
-        rows = await fetch_nearest_trajectory_ids_by_embedding(
-            conn, vec, limit=DENSE_FETCH_LIMIT
-        )
+        return (await prov.embed([query_text.strip()[:8000]]))[0]
     except Exception:
         log.exception("bff_trajectory.dense_embed_failed")
         emit_json(
@@ -512,6 +526,21 @@ async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
             "bff.paths.dense_embed_failed",
             query_len=len(query_text.strip()),
         )
+        return None
+
+
+async def _dense_id_scores_from_vec(
+    conn: Any,
+    vec: List[float] | None,
+) -> Dict[str, float]:
+    if vec is None:
+        return {}
+    try:
+        rows = await fetch_nearest_trajectory_ids_by_embedding(
+            conn, vec, limit=DENSE_FETCH_LIMIT
+        )
+    except Exception:
+        log.exception("bff_trajectory.dense_embed_failed")
         return {}
     out: Dict[str, float] = {}
     for row in rows:
@@ -520,6 +549,11 @@ async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
         sim = max(0.0, min(1.0, 1.0 - dist))
         out[tid] = 100.0 * sim
     return out
+
+
+async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
+    vec = await _embed_query_vector(query_text)
+    return await _dense_id_scores_from_vec(conn, vec)
 
 
 async def retrieve_merged_paths(
@@ -531,7 +565,7 @@ async def retrieve_merged_paths(
     q_trim = (q or "").strip()
     industry = profile.industry.strip() or None
     roles = resolve_roles_for_profile(profile)
-    movement = classify_movement(roles.start, roles.target)
+    movement = _stated_movement(profile, roles)
     expected_transition = movement_to_transition_type(movement, roles)
     role_patterns = profile_role_like_patterns(profile)
     shape = search_query_shape(
@@ -550,6 +584,7 @@ async def retrieve_merged_paths(
         **shape,
     )
     pool = await get_pool()
+    embed_task = asyncio.create_task(_embed_query_vector(q_trim))
     async with pool.acquire() as conn:
         _trim, lexical, _chunks = await fetch_trajectory_search(
             conn,
@@ -562,7 +597,7 @@ async def retrieve_merged_paths(
             include_embedding_text=False,
             extra_like_patterns=role_patterns or None,
         )
-        dense = await _dense_id_scores(conn, q)
+        dense = await _dense_id_scores_from_vec(conn, await embed_task)
         sparse_ids: List[str] = []
         if settings.splade_enabled:
             try:
@@ -620,6 +655,7 @@ async def retrieve_merged_paths(
                 candidates.append(it)
 
         filtered = filter_catalog_by_movement(candidates, movement, roles)
+        filtered = filter_catalog_by_salary_dip(filtered, profile.salary_dip_comfort)
         merged_items = sorted(
             filtered,
             key=lambda it: _merged_sort_key(
@@ -696,7 +732,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
     cap = max(1, min(int(limit), MAX_PATH_CARDS))
     industry = profile.industry.strip() or None
     roles = resolve_roles_for_profile(profile)
-    movement = classify_movement(roles.start, roles.target)
+    movement = _stated_movement(profile, roles)
     expected_transition = movement_to_transition_type(movement, roles)
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -731,6 +767,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
             return []
 
         items = filter_catalog_by_movement(items, movement, roles)
+        items = filter_catalog_by_salary_dip(items, profile.salary_dip_comfort)
         ranked = sorted(
             items,
             key=lambda it: (
@@ -777,7 +814,7 @@ async def _try_llm_catalog_fallback(
     if not settings.trajectory_bff_llm_fallback:
         return []
     roles = resolve_roles_for_profile(profile)
-    movement = classify_movement(roles.start, roles.target)
+    movement = _stated_movement(profile, roles)
     q = build_profile_search_query(profile)
     ctx = ProfileFallbackContext(
         current_role=profile.current_role,
@@ -785,6 +822,8 @@ async def _try_llm_catalog_fallback(
         industry=profile.industry,
         career_ambition=profile.career_ambition,
         movement=movement,
+        movement_type=profile.movement_type,
+        salary_dip_comfort=profile.salary_dip_comfort,
         start_level_id=roles.start.level_id if roles.start else None,
         target_level_id=roles.target.level_id if roles.target else None,
         near_miss_titles=near_miss_titles or None,
@@ -835,7 +874,7 @@ async def _build_path_cards_with_merged(
     gate_dual: DualFitScore | None = None
     if merged:
         roles = resolve_roles_for_profile(profile)
-        movement = classify_movement(roles.start, roles.target)
+        movement = _stated_movement(profile, roles)
         gate_dual = score_trajectory_dual_fit(
             profile,
             merged[0][0],

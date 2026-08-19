@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
+import { TRAJECTORY_STALE_NOTICE_MS } from '@lyftrr/constants';
 import { config } from '@/config';
 import { fetchSse } from '@/lib/fetch-sse';
 import { pollAfterSseGrace, pollTrajectoryStatus } from '@/lib/trajectory-polling';
@@ -134,7 +135,7 @@ export default function TrajectoryOptionsPage() {
     timeoutRef.current = setTimeout(() => {
       setTimedOut(true);
       ac.abort();
-    }, 60_000);
+    }, TRAJECTORY_STALE_NOTICE_MS);
 
     // SSE is the fast path; the status poll below is the backstop. Whichever
     // observes completion first wins — settle() makes the outcome single-shot.

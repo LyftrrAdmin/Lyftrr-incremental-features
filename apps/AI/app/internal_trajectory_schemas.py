@@ -37,6 +37,8 @@ class ProfileSnapshot(BaseModel):
     resolved_target_level_id: Optional[str] = None
     role_resolution_input_hash: Optional[str] = None
     professional_function: str = ""
+    movement_type: Optional[str] = None
+    salary_dip_comfort: Optional[str] = None
     # Canonical skill_key → BARS 0–3 from user_skills
     skill_proficiency: Dict[str, int] = Field(default_factory=dict)
 

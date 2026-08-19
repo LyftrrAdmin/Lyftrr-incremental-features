@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
+  shouldReusePersistedRoleResolution,
 } from '../../services/role-resolution.utils';
 
 describe('role-resolution.service', () => {
@@ -38,5 +39,31 @@ describe('role-resolution.service', () => {
     const b = computeRoleResolutionInputHash(input);
     expect(a).toBe(b);
     expect(a).toHaveLength(16);
+  });
+
+  it('reuses persisted resolution when both legs match the input hash', () => {
+    expect(
+      shouldReusePersistedRoleResolution(
+        'abc123def4567890',
+        {
+          current: { inputHash: 'abc123def4567890' },
+          target: { inputHash: 'abc123def4567890' },
+        } as never,
+        true,
+      ),
+    ).toBe(true);
+  });
+
+  it('does not reuse persisted resolution when the hash changed', () => {
+    expect(
+      shouldReusePersistedRoleResolution(
+        'newhash00000000',
+        {
+          current: { inputHash: 'abc123def4567890' },
+          target: { inputHash: 'abc123def4567890' },
+        } as never,
+        true,
+      ),
+    ).toBe(false);
   });
 });

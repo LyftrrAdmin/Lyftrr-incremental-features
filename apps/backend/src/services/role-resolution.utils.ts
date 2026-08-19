@@ -90,6 +90,26 @@ export function buildRoleResolutionInput(
   };
 }
 
+export function shouldReusePersistedRoleResolution(
+  inputHash: string,
+  meta:
+    | {
+        current?: { inputHash?: string };
+        target?: { inputHash?: string };
+      }
+    | null
+    | undefined,
+  resolveTarget: boolean,
+): boolean {
+  if (!meta?.current || meta.current.inputHash !== inputHash) {
+    return false;
+  }
+  if (!resolveTarget) {
+    return true;
+  }
+  return Boolean(meta.target && meta.target.inputHash === inputHash);
+}
+
 export function getResolvedLevelFromMeta(
   meta: import('../db/schema/profiles').RoleResolutionMeta | null | undefined,
   leg: 'current' | 'target',

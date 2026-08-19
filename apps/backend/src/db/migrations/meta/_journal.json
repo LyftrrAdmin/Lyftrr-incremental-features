@@ -400,6 +400,13 @@
       "when": 1786728127012,
       "tag": "0056_short_silk_fever",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1786800000000,
+      "tag": "0057_pulse_checkins",
+      "breakpoints": true
     }
   ]
 }

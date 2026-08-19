@@ -19,6 +19,7 @@ import {
   oauthProviders,
   peerConnectRequests,
   profiles,
+  pulseCheckins,
   pulseInsights,
   referrals,
   referralRewards,
@@ -236,6 +237,7 @@ export async function resetUserData(
       .delete(devicePushTokens)
       .where(eq(devicePushTokens.user_id, userId));
     await tx.delete(pulseInsights).where(eq(pulseInsights.user_id, userId));
+    await tx.delete(pulseCheckins).where(eq(pulseCheckins.user_id, userId));
     await tx
       .delete(lifterMatchIndex)
       .where(eq(lifterMatchIndex.lifter_id, userId));

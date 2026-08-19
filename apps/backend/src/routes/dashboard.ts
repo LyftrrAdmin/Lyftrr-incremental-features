@@ -13,6 +13,14 @@ import {
   maybeGeneratePulseInsight,
   toDashboardPulseNudge,
 } from '../services/pulse.service';
+import {
+  pulseCheckinRequestSchema,
+  pulseCheckinResponseSchema,
+} from '../contracts/pulse';
+import {
+  getLatestPulseCheckin,
+  submitPulseCheckin,
+} from '../services/pulse-checkin.service';
 import type {
   DashboardGates,
   DashboardResponse,
@@ -127,4 +135,41 @@ dashboardRouter.get('/', async (req, res) => {
     trajectoryProgress: body.trajectoryProgress,
     upcomingSessions: body.upcomingSessions,
   }).catch(() => undefined);
+});
+
+// GET /api/dashboard/pulse/check-in — latest monthly pulse check-in for the caller.
+dashboardRouter.get('/pulse/check-in', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const latest = await getLatestPulseCheckin(ctx.userId);
+  res.json({ checkin: latest });
+});
+
+// POST /api/dashboard/pulse/check-in — persist this month's energy / life-change answers.
+dashboardRouter.post('/pulse/check-in', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  if (!requireRiserOrBoth(ctx)) {
+    res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const parsed = pulseCheckinRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body', issues: parsed.error.issues });
+    return;
+  }
+
+  const saved = await submitPulseCheckin(ctx.userId, parsed.data);
+  const validated = pulseCheckinResponseSchema.safeParse(saved);
+  if (!validated.success) {
+    res.status(500).json({ error: 'invalid_response' });
+    return;
+  }
+  res.status(201).json(validated.data);
 });
