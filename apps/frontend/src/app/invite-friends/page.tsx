@@ -24,8 +24,12 @@ const SHARE_LABEL: Record<ShareChannel, string> = {
   twitter: 'Twitter/X',
 };
 
+function shareMessage(link: string): string {
+  return `Join me on LYFTRR — ${link}`;
+}
+
 function shareUrl(channel: ShareChannel, link: string): string | null {
-  const text = encodeURIComponent(`Join me on LYFTRR — ${link}`);
+  const text = encodeURIComponent(shareMessage(link));
   const url = encodeURIComponent(link);
   switch (channel) {
     case 'whatsapp':
@@ -168,9 +172,15 @@ export default function InviteFriendsPage() {
     const url = shareUrl(channel, stats.link);
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
-    } else {
-      void handleCopy('link', stats.link, channel);
+      return;
     }
+    // Instagram has no share-intent URL to prepopulate a post — open a new
+    // tab synchronously (within this click, so popup blockers allow it)
+    // and copy the link, so the user lands on Instagram ready to paste.
+    if (channel === 'instagram') {
+      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    }
+    void handleCopy('link', shareMessage(stats.link), channel);
   }
 
   return (
@@ -254,7 +264,7 @@ export default function InviteFriendsPage() {
                     type="button"
                     className="flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-80"
                     aria-label={copied === 'link' ? 'Copied referral link' : 'Copy referral link'}
-                    onClick={() => void handleCopy('link', stats.link)}
+                    onClick={() => void handleCopy('link', shareMessage(stats.link))}
                   >
                     <CopyIcon />
                   </button>

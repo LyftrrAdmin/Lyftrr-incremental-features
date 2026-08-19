@@ -138,7 +138,7 @@ function MissingCard({ title, description }: { title: string; description: strin
         {description}
       </p>
       <Link
-        href="/pricing"
+        href="/settings-subscription"
         className="mt-4 flex h-[32px] items-center justify-center gap-1.5 self-start rounded-[7px] bg-auth-btn px-4 font-outfit text-xs text-white transition-colors group-hover:bg-white group-hover:text-dash-tab-active-text"
       >
         Upgrade
@@ -186,13 +186,24 @@ function PlanCard({
       <ul className="mb-8 flex flex-1 flex-col gap-3">
         {features.map(({ label, included }) => (
           <li key={label} className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={included ? '/images/compare-feature-check-icon.png' : '/images/compare-feature-excluded-icon.png'}
-              alt=""
-              className="h-3 w-3 shrink-0 object-contain"
-              aria-hidden
-            />
+            {included ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src="/images/compare-feature-check-icon.png"
+                alt=""
+                className="h-3 w-3 shrink-0 object-contain"
+                aria-hidden
+              />
+            ) : (
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden className="h-3 w-3 shrink-0 text-dash-feature-excluded-text">
+                <path
+                  d="M2 2l8 8M10 2l-8 8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            )}
             <span
               className={`font-outfit text-sm ${included ? 'text-auth-placeholder' : 'text-dash-feature-excluded-text'}`}
             >
@@ -236,7 +247,7 @@ export default function SettingsSubscriptionPage() {
   const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
   const [paying, setPaying] = useState<PlanTier | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
-  const [paySuccess, setPaySuccess] = useState(false);
+  const [paySuccess, setPaySuccess] = useState<'active' | 'stacked' | null>(null);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -266,7 +277,7 @@ export default function SettingsSubscriptionPage() {
     if (!isSignedIn || !user) return;
     setPaying(tier);
     setPayError(null);
-    setPaySuccess(false);
+    setPaySuccess(null);
     try {
       const token = await getToken();
       if (!token) {
@@ -283,14 +294,14 @@ export default function SettingsSubscriptionPage() {
         userEmail: user.primaryEmailAddress?.emailAddress ?? '',
         onSuccess: async (response) => {
           try {
-            await verifyPayment(
+            const verified = await verifyPayment(
               response.razorpay_order_id!,
               response.razorpay_payment_id,
               response.razorpay_signature,
             );
             const fresh = await fetchMyPlanStatus(token).catch(() => null);
             if (fresh) setPlanStatus(fresh);
-            setPaySuccess(true);
+            setPaySuccess(verified.isStacked ? 'stacked' : 'active');
           } catch {
             setPayError('Payment verified but plan update is pending. Refresh in a moment.');
           } finally {
@@ -419,7 +430,14 @@ export default function SettingsSubscriptionPage() {
                 </p>
 
                 {payError && <p className="mt-4 font-outfit text-sm text-accent-red">{payError}</p>}
-                {paySuccess && <p className="mt-4 font-outfit text-sm text-accent-green">Plan upgraded successfully!</p>}
+                {paySuccess === 'active' && (
+                  <p className="mt-4 font-outfit text-sm text-accent-green">Plan upgraded successfully!</p>
+                )}
+                {paySuccess === 'stacked' && (
+                  <p className="mt-4 font-outfit text-sm text-accent-green">
+                    Payment received — this plan will start automatically when your current billing period ends.
+                  </p>
+                )}
 
                 <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
                   <PlanCard
@@ -431,7 +449,7 @@ export default function SettingsSubscriptionPage() {
                     isCurrent={isDiscover}
                     cta={
                       <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                        {isDiscover ? 'Your Plan' : 'Current Users Only'}
+                        {isDiscover ? 'Your Plan' : 'Not Available as a Downgrade'}
                       </button>
                     }
                   />
