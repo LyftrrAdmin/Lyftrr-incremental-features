@@ -114,6 +114,17 @@ function missionIcon(index: number): { src: string; size: number } {
     : { src: '/images/mission-code-icon.png', size: 19.33 };
 }
 
+/** Durations over 24 months read as years (+ leftover months) instead of a
+ * raw month count — e.g. 30 -> "2 years 6 months" rather than "30 months". */
+function formatMonthsDuration(months: number): string {
+  if (months <= 24) return `${months} month${months === 1 ? '' : 's'}`;
+  const years = Math.floor(months / 12);
+  const remainderMonths = months % 12;
+  const yearsLabel = `${years} year${years === 1 ? '' : 's'}`;
+  if (remainderMonths === 0) return yearsLabel;
+  return `${yearsLabel} ${remainderMonths} month${remainderMonths === 1 ? '' : 's'}`;
+}
+
 export default function RisePage() {
   const { isLoaded, isSignedIn } = useAuth();
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
@@ -122,6 +133,12 @@ export default function RisePage() {
   const [error, setError] = useState<string | null>(null);
   const [lifterCount, setLifterCount] = useState<number | null>(null);
   const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
+
+  // Hoisted above the lifter-recommendation effect below so that effect can
+  // vary its query by the Riser's *current* active stage/skill gap instead of
+  // always fetching the same generic, stage-blind result.
+  const stages = roadmap?.stages ?? [];
+  const activeStage = stages.find((s) => s.status === 'active') ?? stages[0] ?? null;
 
   // A Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real
@@ -162,11 +179,18 @@ export default function RisePage() {
 
   // Real approved-lifter count (same query already backing /connect-lifter) —
   // independent of the roadmap/trajectory load above, since it's non-critical
-  // and shouldn't fail or block the rest of the page.
+  // and shouldn't fail or block the rest of the page. Scoped to the current
+  // active stage's top unmet skill so the recommendation actually changes as
+  // the Riser progresses, instead of always surfacing the same lifter — reruns
+  // whenever `activeStage` changes (i.e. once the roadmap loads/advances).
+  const activeStageSkill = activeStage?.skillGaps.need[0]?.name ?? null;
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    fetchLifters({ page: 1, limit: 1 }, ac.signal)
+    fetchLifters(
+      { page: 1, limit: 1, ...(activeStageSkill ? { q: activeStageSkill } : {}) },
+      ac.signal,
+    )
       .then((res) => {
         if (!ac.signal.aborted) {
           setLifterCount(res.total);
@@ -183,11 +207,9 @@ export default function RisePage() {
         }
       });
     return () => ac.abort();
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, activeStageSkill]);
 
   const summary = roadmap?.summary;
-  const stages = roadmap?.stages ?? [];
-  const activeStage = stages.find((s) => s.status === 'active') ?? stages[0] ?? null;
   const nextMilestone = useMemo(() => nextIncompleteMilestone(stages), [stages]);
 
   const missions: TrajectoryThisWeekAction[] = trajectory?.thisWeekActions ?? [];
@@ -229,7 +251,7 @@ export default function RisePage() {
       },
       {
         label: 'Estimate Completion',
-        value: estMonths != null ? `${estMonths} months` : '—',
+        value: estMonths != null ? formatMonthsDuration(estMonths) : '—',
         icon: 'calendar' as const,
         long: false,
       },
@@ -358,7 +380,26 @@ export default function RisePage() {
         <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[639fr_697fr] xl:gap-[54px]">
           <div className="flex flex-col gap-6">
             <section className="min-h-[744px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              {activeStage ? (
+              {allStagesComplete ? (
+                <div
+                  className="flex h-[72px] w-full items-center gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent py-[16.18px] pl-[26.55px] pr-[26.54px]"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(#232C3A, #232C3A), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+                    backgroundOrigin: 'border-box',
+                    backgroundClip: 'padding-box, border-box',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <h2 className="flex h-[33px] items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
+                      Roadmap Complete
+                    </h2>
+                    <p className="-mt-1.5 flex h-5 max-w-full items-center truncate font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                      You&rsquo;ve finished every stage — congratulations!
+                    </p>
+                  </div>
+                </div>
+              ) : activeStage ? (
                 <div
                   className="flex h-[72px] w-full items-center justify-between gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent py-[16.18px] pl-[26.55px] pr-[26.54px]"
                   style={{
@@ -393,6 +434,15 @@ export default function RisePage() {
                 Your Roadmap
               </h2>
 
+              {stages.length === 0 && roadmap.isGated ? (
+                <div className="mt-6 min-h-[401px] w-full">
+                  <UpgradePrompt message="Upgrade to Rise to unlock your full milestone roadmap." />
+                </div>
+              ) : stages.length === 0 ? (
+                <p className="mt-6 min-h-[401px] font-outfit text-[14px] text-dash-text-quiet">
+                  Your milestones will appear here once your roadmap finishes generating.
+                </p>
+              ) : (
               <ol className="relative mt-6 min-h-[401px] w-full space-y-0">
                 {stages.map((stage, index) => {
                   const ui = stageUiStatus(stage, stages);
@@ -496,12 +546,17 @@ export default function RisePage() {
                               {insightRationale}
                             </p>
                           </div>
+                        ) : stage.status === 'active' && stage.milestones.length === 0 && trajectory?.isGated ? (
+                          <div className="relative mt-4 min-h-[103px] w-full rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg p-4 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                            <UpgradePrompt message="AI insights for this stage unlock on the Rise plan." />
+                          </div>
                         ) : null}
                       </div>
                     </li>
                   );
                 })}
               </ol>
+              )}
 
               <div className="-mr-[37px] mt-[22px] h-0 w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
@@ -612,6 +667,10 @@ export default function RisePage() {
                         </div>
                       </Fragment>
                     ))
+                ) : allStagesComplete ? (
+                  <p className="font-outfit text-[14px] text-dash-text-quiet">
+                    You&rsquo;ve completed every stage of your roadmap — no missions left. Congratulations!
+                  </p>
                 ) : trajectory?.isGated ? (
                   <UpgradePrompt message="Your personalized weekly missions unlock on the Rise plan." />
                 ) : (
@@ -729,6 +788,10 @@ export default function RisePage() {
                       </li>
                     ))}
                 </ol>
+              ) : allStagesComplete ? (
+                <p className="mt-6 font-outfit text-[14px] text-dash-text-quiet">
+                  You&rsquo;ve completed your entire roadmap — congratulations on unlocking your full earning potential!
+                </p>
               ) : trajectory?.isGated ? (
                 <UpgradePrompt message="Your year-by-year earning outlook unlocks on the Rise plan." />
               ) : (

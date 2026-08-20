@@ -830,6 +830,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
   const trajProg = trajectoryProgressPct(
     stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
   );
+
+  // Same "first incomplete stage, else the last stage" convention as
+  // refreshThisWeekActions uses to decide which stage's missions to surface.
+  let currentStageNumber: number | null =
+    stageDtos.length > 0 ? stageDtos[stageDtos.length - 1]!.number : null;
+  for (const s of stageDtos) {
+    if (s._stagePct < 100) {
+      currentStageNumber = s.number;
+      break;
+    }
+  }
   const stats = aggregateTrajectoryStats({
     milestones: allMilestones.map((m) => ({ status: m.status })),
     skills: allSkills.map((s) => ({ status: s.status })),
@@ -851,7 +862,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       | undefined) ?? [];
   // Prefer the dedicated column (kept in sync by refreshThisWeekActions).
   // Fall back to details_cache for trajectories that pre-date the column.
-  const thisWeekActions =
+  const thisWeekActionsRaw =
     (rt.this_week_actions as
       | { action: string; stageName: string; stageNumber: number }[]
       | null) ??
@@ -859,6 +870,18 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       | { action: string; stageName: string; stageNumber: number }[]
       | undefined) ??
     [];
+  // Defensive filter at read time, not just at refreshThisWeekActions'
+  // write time — a stored value can predate that fix, or the background
+  // refresh that's supposed to keep it current can itself be silently
+  // failing (e.g. the AI curate-focus call erroring every time), leaving a
+  // stale multi-stage blob served indefinitely with no self-correction. If
+  // filtering leaves nothing, show none rather than leak another stage's
+  // missions — the frontend already has an honest "still building" fallback
+  // for an empty list.
+  const thisWeekActions =
+    currentStageNumber != null
+      ? thisWeekActionsRaw.filter((a) => a.stageNumber === currentStageNumber)
+      : thisWeekActionsRaw;
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -1126,6 +1149,7 @@ export async function refineTrajectory(
   const refinementStatus = await getRefinementStatusDto(ctx);
 
   if (body.resetToOriginal) {
+    assertRefinementAllowed(refinementStatus);
     const [rt] = await db
       .select()
       .from(careerTrajectories)

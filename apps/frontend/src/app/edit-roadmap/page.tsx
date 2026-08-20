@@ -455,7 +455,7 @@ export default function EditRoadmapPage() {
               </Link>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || (refinement != null && !refinement.canRefine)}
                 onClick={() =>
                   void (async () => {
                     setSubmitting(true);

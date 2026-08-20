@@ -308,9 +308,13 @@ export function RegisterPanel() {
           {!error && password.length > 0 && password.length < 8 && (
             <p className="font-outfit text-xs m-0" style={{ color: C.link }}>Password must be at least 8 characters</p>
           )}
-          {!error && confirmPassword.length > 0 && password !== confirmPassword && (
-            <p className="font-outfit text-xs text-red-500 m-0">Passwords don&apos;t match</p>
-          )}
+          <p
+            className={`font-outfit text-xs text-red-500 m-0 ${
+              !error && confirmPassword.length > 0 && password !== confirmPassword ? "visible" : "invisible"
+            }`}
+          >
+            Passwords don&apos;t match
+          </p>
 
           {/* DOB / Gender — placeholder-style fields, no separate label above (per Figma) */}
           <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-5">
