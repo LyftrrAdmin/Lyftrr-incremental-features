@@ -37,17 +37,19 @@ gcloud run services update lyftrr-api  --region=asia-south1 \
 
 Note: two separate mount directories (`/secrets/fcm/`, `/secrets/apns/`) — Cloud Run mounts one secret volume per path. `APNS_TEAM_ID` / `APNS_BUNDLE_ID` values come from the backend team's dev `.env` (they are not in Secret Manager — plain config).
 
-**Langfuse tracing enable step (run at a wake / next deploy — night mode blocks new revisions):**
+**Langfuse tracing — ✅ APPLIED 2026-08-20 (lyftrr-ai revision 00013):**
 
 Decision 2026-08-20: prod shares the dev Langfuse project "Lyftrr" (Santosh's Org, Core, US region) — traces are separated by the SDK-v3 `LANGFUSE_TRACING_ENVIRONMENT` env var (prod=`production`, dev=`default`), no code change. A dedicated "Lyftrr-Prod" project was considered and deferred (org-scoped admin API is not available on Core; UI-created project remains a 5-min option later — new keys → secret v3 + env update).
+
+Applied config (already live on lyftrr-ai; Terraform does not manage these env vars, so a `terraform apply` may show drift — re-apply with the command below if a future apply strips them):
 
 ```
 gcloud run services update lyftrr-ai --region=asia-south1 \
   --update-secrets=LANGFUSE_SECRET_KEY=langfuse-secret-key:latest \
-  --update-env-vars=LLM_TRACING_ENABLED=true,LANGFUSE_PUBLIC_KEY=pk-lf-f3118b89-9fdc-403d-9f75-6e0c68605c27,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,LANGFUSE_TRACING_ENVIRONMENT=production
+  --update-env-vars=LLM_TRACING_ENABLED=true,LANGFUSE_PUBLIC_KEY=pk-lf-f3118b89-9fdc-403d-9f75-6e0c68605c27,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,LANGFUSE_TRACING_ENVIRONMENT=production,CORS_ORIGINS=https://app.lyftrr.com
 ```
 
-Verify after wake: AI service logs show `llm.tracing.langfuse_ready`, then trigger any AI flow and filter `environment = production` in the Langfuse UI. While updating lyftrr-ai, also fix the stale CORS origin: `--update-env-vars=CORS_ORIGINS=https://app.lyftrr.com` (still points at retired prod-app.lyftrr.com).
+Verified 2026-08-20: AI logs show `llm.tracing.langfuse_ready`; the stale CORS origin (prod-app.lyftrr.com) was fixed to app.lyftrr.com in the same revision. To confirm traces: trigger any AI flow and filter `environment = production` in the Langfuse UI.
 
 **Non-secret config** (plain env vars / GitHub Actions variables, not Secret Manager): `RAZORPAY_KEY_ID`, `RAZORPAYX_ACCOUNT_NUMBER`, `CLERK_PUBLISHABLE_KEY`, `HMS_ACCESS_KEY`, `HMS_TEMPLATE_ID`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_REDIRECT_URI`, `GCS_BUCKET`, `GCS_PRIVATE_BUCKET` (private bucket, signed URLs — API SA needs `iam.serviceAccountTokenCreator` on itself, in Terraform), `AI_SERVICE_URL`, `FRONTEND_URL`, `NEXT_PUBLIC_*` (baked at frontend build), Vertex project/location, `LANGFUSE_PUBLIC_KEY`.
 
@@ -55,7 +57,7 @@ Verify after wake: AI service logs show `llm.tracing.langfuse_ready`, then trigg
 
 | # | Dashboard | Change |
 |---|---|---|
-| 1 | Clerk (production instance) | Webhook endpoint → `https://api.lyftrr.ai/api/webhooks/clerk`; allowed origins + custom domain `app.lyftrr.ai`; email OTP **ON**; JWT template recreated |
+| 1 | Clerk (production instance) | Webhook endpoint → `https://api.lyftrr.ai/api/webhooks/clerk`; **event subscriptions MUST include `user.created`, `user.updated`, `user.deleted`, `session.created`** (found missing `user.created` on 2026-08-20 — new signups got no DB row, role save 404'd); allowed origins + custom domain `app.lyftrr.ai`; email OTP **ON**; JWT template recreated |
 | 2 | Razorpay (live) | Webhook → `https://api.lyftrr.ai/api/webhooks/razorpay` (fresh secret); plans re-created in live mode; plan IDs synced to `plans` table |
 | 3 | RazorpayX | Payout webhook → `https://api.lyftrr.ai/api/webhooks/razorpayx` |
 | 4 | 100ms (production app) | Webhook → `https://api.lyftrr.ai/api/webhooks/100ms` + custom header configured |
@@ -72,6 +74,22 @@ Verify after wake: AI service logs show `llm.tracing.langfuse_ready`, then trigg
 | `SCHEDULE_CLEANUP_ON_BOOT` | true | **false** | **false** | n/a |
 | `TRUST_PROXY` | true | true | true | n/a |
 | `SKIP_DB_MIGRATIONS` (AI) | unset/1 per compose | — | — | ai service + celery: **1** |
+
+## Known issues & manual procedures
+
+**User deletion is broken app-wide (found 2026-08-20, reported to backend team):** `DELETE FROM users` fires `ON DELETE SET NULL` on `audit_logs.actor_user_id`, which the `audit_logs_immutable` append-only trigger (migration 0002) rejects — the whole delete rolls back and the Clerk `user.deleted` webhook 500s (Clerk keeps retrying). Until the backend fix lands (trigger allows FK-driven cascades, or users move to soft-delete), removing a user requires manual SQL.
+
+**Manual user cleanup (Cloud SQL Studio only — DB is private-IP, no proxy/public access by policy):**
+Console → SQL → `lyftrr-prod-pg` → Cloud SQL Studio → login `purush_admin`, database `lyftrr`:
+
+```sql
+SET ROLE lyftrr_app;
+ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_immutable;
+DELETE FROM users WHERE clerk_id = '<clerk_user_id>';
+ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_immutable;
+```
+
+Re-enable the trigger immediately — it is a SOC 2 control. Delete the user in the Clerk dashboard as well (order doesn't matter; the webhook 500 is harmless once the row is gone). If the person needs to sign up again, do the Clerk delete first so their email is free on both sides.
 
 ## Rollback
 
