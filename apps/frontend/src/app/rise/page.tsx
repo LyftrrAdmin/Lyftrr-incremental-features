@@ -121,6 +121,7 @@ export default function RisePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lifterCount, setLifterCount] = useState<number | null>(null);
+  const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
 
   // A Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real
@@ -167,7 +168,10 @@ export default function RisePage() {
     const ac = new AbortController();
     fetchLifters({ page: 1, limit: 1 }, ac.signal)
       .then((res) => {
-        if (!ac.signal.aborted) setLifterCount(res.total);
+        if (!ac.signal.aborted) {
+          setLifterCount(res.total);
+          setRecommendedLifterId(res.lifters[0]?.lifter_id ?? null);
+        }
       })
       .catch((err: unknown) => {
         // Non-critical stat — never blocks the page, but a Discover-plan user
@@ -326,11 +330,11 @@ export default function RisePage() {
           </Link>
         </header>
 
-        <div className="mt-[59px] grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="mt-[59px] grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6 xl:gap-8 2xl:gap-[49px]">
           {metrics.map((metric) => (
             <div
               key={metric.label}
-              className="dash-mission-gradient-bg flex min-h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted px-5 py-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
+              className="dash-mission-gradient-bg flex min-h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted p-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10"
             >
               <div className="flex h-[50.65px] items-center gap-[10px]">
                 <span className="flex h-[50.65px] w-[50.65px] shrink-0 items-center justify-center rounded-full bg-dash-refer-icon-bg">
@@ -491,14 +495,6 @@ export default function RisePage() {
                             <p className="mt-[9px] w-[297px] max-w-full font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
                               {insightRationale}
                             </p>
-                            <Link
-                              href={`/stage-details?stageId=${encodeURIComponent(stage.id)}`}
-                              className="absolute bottom-[22px] right-[25px] inline-flex h-[34px] w-[117px] items-center justify-center gap-2 rounded-[12px] bg-auth-btn py-3 pl-[19.69px] pr-[19.68px] font-outfit text-[16px] font-normal leading-6 text-dash-btn-text-bright transition-colors hover:bg-white hover:text-dash-tab-active-text"
-                            >
-                              <span className="flex h-6 w-[85px] items-center justify-center whitespace-nowrap text-center">
-                                Open Stage
-                              </span>
-                            </Link>
                           </div>
                         ) : null}
                       </div>
@@ -522,7 +518,7 @@ export default function RisePage() {
             </section>
 
             {/* Pulse — static Figma UI (no API yet) */}
-            <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+            <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10">
               <h2 className="mt-2 flex min-h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-tight tracking-normal text-auth-text">
                 Monthly Pulse Checkin Due
               </h2>
@@ -647,7 +643,7 @@ export default function RisePage() {
                   </span>
                 </p>
                 <Link
-                  href="/connect-lifter"
+                  href={recommendedLifterId ? `/lifter/${recommendedLifterId}` : '/connect-lifter'}
                   className="ml-auto flex h-[34px] w-[200px] shrink-0 items-center justify-center rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90"
                 >
                   Find a matching Lifter

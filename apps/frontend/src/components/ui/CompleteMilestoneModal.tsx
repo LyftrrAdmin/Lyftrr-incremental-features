@@ -232,9 +232,15 @@ export function CompleteMilestoneModal({
                           onClick={() =>
                             setRatings((prev) => ({ ...prev, [skill.id]: level }))
                           }
-                          className="flex h-[28.93px] w-[40.5px] items-center justify-center rounded-[6.94px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90 disabled:opacity-50"
+                          className={`flex h-[28.93px] w-[40.5px] items-center justify-center rounded-[6.94px] transition-opacity hover:opacity-90 disabled:opacity-50 ${
+                            selected ? 'brand-gradient-bg' : 'bg-dash-insight-tag-bg'
+                          }`}
                         >
-                          <span className="flex h-[24.3px] w-[36.13px] items-center justify-center dash-ai-badge-gradient-bg bg-clip-text text-center font-outfit text-[14px] font-normal leading-[23.14px] tracking-normal text-transparent">
+                          <span
+                            className={`flex h-[24.3px] w-[36.13px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[23.14px] tracking-normal ${
+                              selected ? 'text-white' : 'brand-gradient-text'
+                            }`}
+                          >
                             {level}
                           </span>
                         </button>
