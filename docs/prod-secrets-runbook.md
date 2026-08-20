@@ -21,7 +21,7 @@
 | `ai-internal-api-key` | Shared backend↔AI key | generate: `openssl rand -hex 32` | api, worker, ai |
 | `bull-board-password` | /admin/queues basic auth | generate strong password | api |
 | `postmark-server-token` | Transactional email | Postmark → production server → API tokens | api (once email lands) |
-| `langfuse-secret-key` | LLM tracing | Langfuse Core project settings | ai |
+| `langfuse-secret-key` | LLM tracing | Langfuse Core → project "Lyftrr" (Santosh's Org, US region) → Settings → API Keys — **v2 loaded 2026-08-20** | ai |
 | `lyftrr-fcm-sa` | Firebase Admin SDK service-account JSON (Android push) | Firebase console (project `lyftrr-2aebd`) → service accounts — same file dev uses at `apps/backend/secrets/lyftrr-fcm-sa.json` | api, worker — **mounted as FILE**, loaded 2026-08-14 |
 | `lyftrr-apns-key` | APNs signing key `.p8` (iOS push, key ID `X7S3BVL3UB`) | Apple Developer → Keys — same file dev uses at `apps/backend/secrets/lyftrr-apns-key.p8` | api, worker — **mounted as FILE**, loaded 2026-08-14 |
 
@@ -36,6 +36,18 @@ gcloud run services update lyftrr-api  --region=asia-south1 \
 ```
 
 Note: two separate mount directories (`/secrets/fcm/`, `/secrets/apns/`) — Cloud Run mounts one secret volume per path. `APNS_TEAM_ID` / `APNS_BUNDLE_ID` values come from the backend team's dev `.env` (they are not in Secret Manager — plain config).
+
+**Langfuse tracing enable step (run at a wake / next deploy — night mode blocks new revisions):**
+
+Decision 2026-08-20: prod shares the dev Langfuse project "Lyftrr" (Santosh's Org, Core, US region) — traces are separated by the SDK-v3 `LANGFUSE_TRACING_ENVIRONMENT` env var (prod=`production`, dev=`default`), no code change. A dedicated "Lyftrr-Prod" project was considered and deferred (org-scoped admin API is not available on Core; UI-created project remains a 5-min option later — new keys → secret v3 + env update).
+
+```
+gcloud run services update lyftrr-ai --region=asia-south1 \
+  --update-secrets=LANGFUSE_SECRET_KEY=langfuse-secret-key:latest \
+  --update-env-vars=LLM_TRACING_ENABLED=true,LANGFUSE_PUBLIC_KEY=pk-lf-f3118b89-9fdc-403d-9f75-6e0c68605c27,LANGFUSE_BASE_URL=https://us.cloud.langfuse.com,LANGFUSE_TRACING_ENVIRONMENT=production
+```
+
+Verify after wake: AI service logs show `llm.tracing.langfuse_ready`, then trigger any AI flow and filter `environment = production` in the Langfuse UI. While updating lyftrr-ai, also fix the stale CORS origin: `--update-env-vars=CORS_ORIGINS=https://app.lyftrr.com` (still points at retired prod-app.lyftrr.com).
 
 **Non-secret config** (plain env vars / GitHub Actions variables, not Secret Manager): `RAZORPAY_KEY_ID`, `RAZORPAYX_ACCOUNT_NUMBER`, `CLERK_PUBLISHABLE_KEY`, `HMS_ACCESS_KEY`, `HMS_TEMPLATE_ID`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_REDIRECT_URI`, `GCS_BUCKET`, `GCS_PRIVATE_BUCKET` (private bucket, signed URLs — API SA needs `iam.serviceAccountTokenCreator` on itself, in Terraform), `AI_SERVICE_URL`, `FRONTEND_URL`, `NEXT_PUBLIC_*` (baked at frontend build), Vertex project/location, `LANGFUSE_PUBLIC_KEY`.
 
