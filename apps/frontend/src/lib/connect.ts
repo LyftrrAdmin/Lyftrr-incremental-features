@@ -141,7 +141,10 @@ export async function fetchLifters(
     { signal },
   );
   if (res.status === 401) throw new Error('unauthorized');
-  if (res.status === 403) throw new Error('riser_only');
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error === 'plan_upgrade_required' ? 'plan_upgrade_required' : 'riser_only');
+  }
   if (!res.ok) throw new Error(`lifters_${res.status}`);
   return res.json() as Promise<LiftersResponse>;
 }

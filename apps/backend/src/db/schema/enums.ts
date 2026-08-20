@@ -187,6 +187,8 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SESSION_RESCHEDULE_REJECTED',
   'SESSION_EXPIRED',
   'SESSION_PAYMENT_REFUNDED',
+  // Immediate, prorated tier upgrade (mid-cycle) — see subscription_records.supersedes_record_id
+  'SUBSCRIPTION_UPGRADED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
