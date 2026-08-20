@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarIcon, ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { useSignUp } from "@/lib/clerk-react";
+import { LANGUAGE_OPTIONS } from "@/lib/user-profile";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
 
@@ -51,11 +52,6 @@ function readReferralCode(): string | null {
   }
 }
 
-const LANGUAGE_OPTIONS = [
-  "English", "Hindi", "Telugu", "Tamil", "Kannada", "Malayalam",
-  "Marathi", "Bengali", "Gujarati", "Punjabi",
-];
-
 const INPUT_CLASS =
   "w-full h-[46px] xl:h-[48px] 2xl:h-[56px] backdrop-blur-sm rounded-xl border border-transparent px-[18px] font-urbanist font-normal text-[16px] text-white outline-none";
 
@@ -77,11 +73,17 @@ export function RegisterPanel() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [dob, setDob] = useState("");
   const [gender, setGender] = useState("");
-  const [languages, setLanguages] = useState<string[]>(["English", "Hindi", "Telugu"]);
+  const [languages, setLanguages] = useState<string[]>(["English"]);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [touched, setTouched] = useState({ firstName: false, lastName: false, dob: false, gender: false });
+
+  function markTouched(field: keyof typeof touched) {
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  }
 
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -100,7 +102,15 @@ export function RegisterPanel() {
     return d.toISOString().slice(0, 10);
   }, []);
 
-  const isReady = !!email && password.length >= 8 && password === confirmPassword && !isUnderage;
+  const isReady =
+    firstName.trim().length > 0 &&
+    lastName.trim().length > 0 &&
+    !!email &&
+    password.length >= 8 &&
+    password === confirmPassword &&
+    !!dob &&
+    !isUnderage &&
+    !!gender;
 
   function addLanguage(lang: string) {
     if (lang && !languages.includes(lang)) setLanguages((prev) => [...prev, lang]);
@@ -199,9 +209,13 @@ export function RegisterPanel() {
                 placeholder="Enter"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value.replace(/[^A-Za-z '-]/g, ""))}
+                onBlur={() => markTouched("firstName")}
                 className={INPUT_CLASS}
                 style={{ background: C.inputBg }}
               />
+              {touched.firstName && !firstName.trim() && (
+                <p className="font-outfit text-xs text-red-500 m-0">First name is required</p>
+              )}
             </Field>
             <Field label="Last Name">
               <input
@@ -209,9 +223,13 @@ export function RegisterPanel() {
                 placeholder="Enter"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value.replace(/[^A-Za-z '-]/g, ""))}
+                onBlur={() => markTouched("lastName")}
                 className={INPUT_CLASS}
                 style={{ background: C.inputBg }}
               />
+              {touched.lastName && !lastName.trim() && (
+                <p className="font-outfit text-xs text-red-500 m-0">Last name is required</p>
+              )}
             </Field>
           </div>
 
@@ -257,7 +275,7 @@ export function RegisterPanel() {
               value={password}
               onChange={(e) => { setPassword(e.target.value); setError(""); }}
               className={`${INPUT_CLASS} pr-12 ${error ? "border-red-500" : ""}`}
-              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
+              style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword, password.length > 0) }}
             />
             <button
               type="button"
@@ -268,14 +286,24 @@ export function RegisterPanel() {
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           </div>
-          <input
-            type={showPassword ? "text" : "password"}
-            placeholder="Confirm password"
-            value={confirmPassword}
-            onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
-            className={`${INPUT_CLASS} ${error ? "border-red-500" : ""}`}
-            style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
-          />
+          <div className="relative">
+            <input
+              type={showConfirmPassword ? "text" : "password"}
+              placeholder="Confirm password"
+              value={confirmPassword}
+              onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }}
+              className={`${INPUT_CLASS} pr-12 ${error ? "border-red-500" : ""}`}
+              style={{ background: C.inputBg, ...passwordMaskStyle(!showConfirmPassword, confirmPassword.length > 0) }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPassword(p => !p)}
+              className="absolute right-4 top-1/2 -translate-y-1/2 bg-transparent border-none cursor-pointer p-0 transition-colors"
+              style={{ color: C.placeholder }}
+            >
+              {showConfirmPassword ? <EyeOffIcon /> : <EyeIcon />}
+            </button>
+          </div>
           {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
           {!error && password.length > 0 && password.length < 8 && (
             <p className="font-outfit text-xs m-0" style={{ color: C.link }}>Password must be at least 8 characters</p>
@@ -292,6 +320,7 @@ export function RegisterPanel() {
                 value={dob}
                 max={maxDob}
                 onChange={(e) => setDob(e.target.value)}
+                onBlur={() => markTouched("dob")}
                 className={`${INPUT_CLASS} pr-12 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
                 style={{ background: C.inputBg }}
               />
@@ -301,11 +330,15 @@ export function RegisterPanel() {
               {isUnderage && (
                 <p className="font-outfit text-xs text-red-500 m-0 mt-1">You must be 18 or older to sign up</p>
               )}
+              {!isUnderage && touched.dob && !dob && (
+                <p className="font-outfit text-xs text-red-500 m-0 mt-1">Date of birth is required</p>
+              )}
             </div>
             <div className="relative flex-1 min-w-0">
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
+                onBlur={() => markTouched("gender")}
                 className={`${INPUT_CLASS} pr-12 appearance-none`}
                 style={{ background: C.inputBg, color: gender ? "#fff" : C.placeholder }}
               >
@@ -317,6 +350,9 @@ export function RegisterPanel() {
               <span className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: C.placeholder }}>
                 <ChevronDownIcon />
               </span>
+              {touched.gender && !gender && (
+                <p className="font-outfit text-xs text-red-500 m-0 mt-1">Gender is required</p>
+              )}
             </div>
           </div>
 

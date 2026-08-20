@@ -221,7 +221,7 @@ export function AuthPanel() {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); setEmailError(""); }}
                 className={`w-full h-[52px] xl:h-[58px] backdrop-blur-sm rounded-xl border px-[18px] pr-12 font-urbanist font-normal text-[16px] text-white outline-none ${emailError ? "border-red-500" : "border-transparent"}`}
-                style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword) }}
+                style={{ background: C.inputBg, ...passwordMaskStyle(!showPassword, password.length > 0) }}
               />
               <button
                 type="button"

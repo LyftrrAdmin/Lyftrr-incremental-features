@@ -47,3 +47,4 @@ export * from './peer-messages';
 export * from './badges';
 export * from './gamification-events';
 export * from './pulse-insights';
+export * from './pulse-checkins';

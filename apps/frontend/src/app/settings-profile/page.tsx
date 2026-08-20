@@ -33,17 +33,22 @@ function Tag({ label, size = 'md' }: { label: string; size?: 'md' | 'sm' }) {
   );
 }
 
-function MetricCard({ value, title, subtitle }: { value: string; title: string; subtitle: string }) {
+function MetricCard({
+  value,
+  title,
+  subtitle,
+  icon,
+}: {
+  value: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+}) {
   return (
     <div className="relative overflow-hidden rounded-[21px] border border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_11px_0px_rgba(0,0,0,0.08)]">
       <div className="mb-4 flex h-[51px] w-[51px] items-center justify-center rounded-full bg-dash-tag-purple-bg">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/images/profile-metric-padlock-icon.png"
-          alt=""
-          className="h-[23px] w-[23px] object-contain"
-          aria-hidden
-        />
+        <img src={icon} alt="" className="h-[23px] w-[23px] object-contain" aria-hidden />
       </div>
       <p className="font-outfit text-[16px] font-medium text-brand-green">{value}</p>
       <p className="mt-2 font-outfit text-sm text-auth-text">
@@ -133,16 +138,21 @@ export default function SettingsProfilePage() {
       value: roadmap ? formatInrLakhs(roadmap.summary.totalValueUnlockedInr) : '—',
       title: 'Career Value',
       subtitle: 'unlocked via milestones',
+      // No career-value/ROI-specific icon exists in public/images yet — keep the padlock
+      // here only until a real asset is added.
+      icon: '/images/profile-metric-padlock-icon.png',
     },
     {
       value: roadmap ? `${roadmap.summary.progressPct}%` : '—',
       title: 'Trajectory',
       subtitle: 'Overall Completion',
+      icon: '/images/metric-progress-icon.png',
     },
     {
       value: roadmap ? String(roadmap.summary.milestonesComplete) : '—',
       title: 'Milestones',
       subtitle: 'achieved so far',
+      icon: '/images/metric-milestone-icon.png',
     },
   ] as const;
 
@@ -279,11 +289,11 @@ export default function SettingsProfilePage() {
                     </div>
                   </div>
 
-                  {/* No `languages` field exists on the profile API yet (DRIFT-018) — shown as an
-                      honest empty state rather than the Figma dump's hardcoded English/Hindi/Telugu. */}
                   <div>
                     <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Languages I speak</h3>
-                    <p className="mt-3 font-outfit text-sm text-dash-text-body-muted">Not tracked yet.</p>
+                    <p className="mt-3 font-outfit text-sm text-dash-text-body-muted">
+                      {profile.languages?.length > 0 ? profile.languages.join(', ') : 'Not added yet.'}
+                    </p>
                   </div>
                 </div>
               </section>

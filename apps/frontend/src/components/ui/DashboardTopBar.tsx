@@ -85,8 +85,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
       <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Link href="/dashboardsubscriptionuser" className="flex shrink-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/lyftrr-logo.png" alt="" className="h-[26px] w-[26px] object-contain" aria-hidden />
-          <span className="font-display text-[20px] font-extrabold tracking-[0.08em] text-white">LYFTRR</span>
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[26px] w-auto object-contain" />
         </Link>
 
         {!hideNav && (
