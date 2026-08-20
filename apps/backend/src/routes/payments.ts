@@ -9,13 +9,39 @@ function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Pro
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
-import { plans, promoCodes, subscriptionRecords, users } from '../db/schema';
+import { auditLogs, plans, promoCodes, subscriptionRecords, users } from '../db/schema';
 import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
 import { requireAdmin } from '../lib/require-admin';
 import { findPendingReferralCredit, markReferralCreditApplied } from '../services/referral.service';
+import { planTierRank, type PlanTier } from '@lyftrr/constants';
+
+// Smallest positive charge we'll ever collect for a paid plan order. A genuine
+// upgrade's prorated credit can cover most or nearly all of the new plan's
+// price, but Razorpay requires a positive amount and a ₹0 order reads as a
+// free upgrade, which isn't the intent — floor it here instead.
+const MIN_CHARGE_INR = 1;
+
+/**
+ * Unused-time credit (INR) from an old plan's current period, applied toward
+ * an immediate tier-upgrade order. Formula: (remaining days / total period
+ * days) × old plan price, clamped to [0, old plan price] so clock skew or a
+ * near-expired period can't produce a negative or over-sized credit.
+ */
+function computeProrationCreditInr(
+  oldPlanSlug: string,
+  oldPlanPriceInr: number,
+  oldPeriodEnd: Date | null,
+  now: Date,
+): number {
+  if (!oldPeriodEnd) return 0;
+  const oldPeriodDays = oldPlanSlug.endsWith('-yearly') ? 365 : 30;
+  const remainingMs = oldPeriodEnd.getTime() - now.getTime();
+  const remainingDays = Math.max(0, Math.min(oldPeriodDays, remainingMs / (24 * 60 * 60 * 1000)));
+  return Math.round((remainingDays / oldPeriodDays) * oldPlanPriceInr);
+}
 
 function toBaseTier(slug: string): string {
   return slug.replace(/-monthly$|-yearly$/, '');
@@ -449,9 +475,19 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       )
       .limit(1);
 
-    const isStacked = !!activeRecord;
+    // A genuine tier UPGRADE (moving to a strictly higher tier than the
+    // currently active plan) activates immediately with proration, instead of
+    // stacking behind the current period like a same-tier renewal or a
+    // downgrade does. toBaseTier() strips the -monthly/-yearly suffix so the
+    // comparison is tier-only, not billing-interval-only (e.g. rise-yearly →
+    // rise-monthly is a same-tier renewal, not an upgrade).
+    const newTier = toBaseTier(planSlug) as PlanTier;
+    const currentTier = activeRecord ? (toBaseTier(activeRecord.plan_slug) as PlanTier) : null;
+    const isUpgrade = !!activeRecord && !!currentTier && planTierRank(newTier) > planTierRank(currentTier);
+
+    const isStacked = !!activeRecord && !isUpgrade;
     const periodDays = planSlug.endsWith('-yearly') ? 365 : 30;
-    const periodStart = isStacked ? activeRecord.current_period_end! : now;
+    const periodStart = isStacked && activeRecord ? activeRecord.current_period_end! : now;
     const periodEnd = new Date(periodStart.getTime() + periodDays * 24 * 60 * 60 * 1000);
 
     // Apply promo if provided
@@ -495,6 +531,27 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       }
     }
 
+    // Genuine upgrade: credit the unused remaining value of the old plan's
+    // current period toward the new plan's price, on top of any promo/referral
+    // discount already applied above. Charge is floored at MIN_CHARGE_INR —
+    // never free, never negative.
+    let prorationCreditInr = 0;
+    if (isUpgrade && activeRecord) {
+      const [oldPlan] = await db.select().from(plans).where(eq(plans.slug, activeRecord.plan_slug));
+      if (oldPlan) {
+        prorationCreditInr = computeProrationCreditInr(
+          activeRecord.plan_slug,
+          oldPlan.price_inr,
+          activeRecord.current_period_end,
+          now,
+        );
+      }
+      if (prorationCreditInr > 0) {
+        finalAmountInr = Math.max(MIN_CHARGE_INR, finalAmountInr - prorationCreditInr);
+        discountAppliedInr = (discountAppliedInr ?? 0) + prorationCreditInr;
+      }
+    }
+
     const order = await rzp.orders.create({
       amount:   finalAmountInr * 100,
       currency: 'INR',
@@ -509,6 +566,8 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       status:                   'created',
       promo_code:               validatedPromoCode,
       discount_applied_inr:     discountAppliedInr,
+      proration_credit_inr:     prorationCreditInr > 0 ? prorationCreditInr : undefined,
+      supersedes_record_id:     isUpgrade && activeRecord ? activeRecord.id : undefined,
       guarantee_start_at:       isStacked ? null : now,
       current_period_start:     periodStart,
       current_period_end:       periodEnd,
@@ -520,7 +579,8 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
 
     businessLogger(req)?.info({
       event: 'payments.order_intent_created',
-      planSlug, userId: clerkUserId, orderId: order.id, recordId: record.id, isStacked,
+      planSlug, userId: clerkUserId, orderId: order.id, recordId: record.id,
+      isStacked, isUpgrade, prorationCreditInr,
     });
 
     res.json({
@@ -529,7 +589,9 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       planDisplayName:  plan.display_name,
       priceInr:         finalAmountInr,
       isStacked,
-      activeUntil:      isStacked ? activeRecord.current_period_end : null,
+      isUpgrade,
+      prorationCreditInr: prorationCreditInr > 0 ? prorationCreditInr : null,
+      activeUntil:      isStacked && activeRecord ? activeRecord.current_period_end : null,
       stackedPeriodStart: isStacked ? periodStart : null,
       stackedPeriodEnd:   isStacked ? periodEnd : null,
     });
@@ -597,18 +659,53 @@ paymentsRouter.post('/verify-payment', asyncRoute(async (req, res) => {
       await db.update(users)
         .set({ plan: toBaseTier(record.plan_slug), updated_at: verifiedAt })
         .where(eq(users.id, record.user_id));
+
+      // Immediate tier upgrade: end the superseded record's remaining term now.
+      // Guarded on the superseded record still being 'active' so a retried
+      // verify call (e.g. frontend network retry) is a no-op the second time —
+      // it won't re-supersede or double-log an already-closed record.
+      if (record.supersedes_record_id) {
+        const [superseded] = await db
+          .update(subscriptionRecords)
+          .set({ status: 'superseded', cancelled_at: verifiedAt, updated_at: verifiedAt })
+          .where(and(
+            eq(subscriptionRecords.id, record.supersedes_record_id),
+            eq(subscriptionRecords.status, 'active'),
+          ))
+          .returning({ id: subscriptionRecords.id, plan_slug: subscriptionRecords.plan_slug });
+
+        if (superseded) {
+          await db.insert(auditLogs).values({
+            actor_user_id: record.user_id,
+            action:        'SUBSCRIPTION_UPGRADED',
+            entity_type:   'subscription_record',
+            entity_id:     record.id,
+            metadata: {
+              superseded_record_id: superseded.id,
+              old_plan_slug:        superseded.plan_slug,
+              new_plan_slug:        record.plan_slug,
+              proration_credit_inr: record.proration_credit_inr ?? 0,
+              razorpay_order_id,
+              razorpay_payment_id,
+            },
+          });
+        }
+      }
     }
 
     businessLogger(req)?.info({
       event: 'payments.order_verified',
       orderId: razorpay_order_id, paymentId: razorpay_payment_id,
       planSlug: record.plan_slug, userId: record.user_id, isStacked,
+      supersedesRecordId: record.supersedes_record_id ?? null,
     });
 
     res.json({
       ok:                true,
       planSlug:          record.plan_slug,
       isStacked,
+      isUpgrade:          !isStacked && !!record.supersedes_record_id,
+      prorationCreditInr: record.proration_credit_inr ?? null,
       activeUntil:       isStacked ? record.current_period_start : record.current_period_end,
       stackedPeriodStart: isStacked ? record.current_period_start : null,
       stackedPeriodEnd:   isStacked ? record.current_period_end : null,

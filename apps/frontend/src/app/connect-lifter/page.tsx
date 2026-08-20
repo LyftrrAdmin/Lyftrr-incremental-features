@@ -10,6 +10,7 @@ import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 
 const PAGE_SIZE = 9;
 
@@ -77,7 +78,13 @@ function FilterCheckbox({
 }) {
   return (
     <label className="flex w-full cursor-pointer items-center justify-between gap-3 py-1.5">
-      <span className="truncate font-outfit text-sm font-light text-dash-filter-label">{label}</span>
+      <span
+        className={`truncate font-outfit text-sm ${
+          checked ? 'font-semibold text-white' : 'font-light text-dash-filter-label'
+        }`}
+      >
+        {label}
+      </span>
       <input
         type="checkbox"
         checked={checked}
@@ -85,8 +92,8 @@ function FilterCheckbox({
         className="sr-only"
       />
       <span
-        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border ${
-          checked ? 'border-accent-cyan bg-accent-cyan' : 'border-dash-checkbox-border bg-transparent'
+        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border-2 ${
+          checked ? 'border-accent-cyan bg-accent-cyan shadow-[0_0_0_2px_rgba(78,205,196,0.25)]' : 'border-dash-checkbox-border bg-transparent'
         }`}
       >
         {checked && <CheckIcon />}
@@ -210,6 +217,7 @@ function ConnectLifterContent() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [planGated, setPlanGated] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -225,6 +233,7 @@ function ConnectLifterContent() {
     void (async () => {
       setLoading(true);
       setError(null);
+      setPlanGated(false);
       try {
         const res = await fetchLifters(
           {
@@ -245,11 +254,15 @@ function ConnectLifterContent() {
         setTotal(res.total);
       } catch (err: unknown) {
         if (ac.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message === 'riser_only'
-            ? 'Connect is for Risers. Your Lifter home is coming soon.'
-            : 'Could not load lifters.',
-        );
+        if (err instanceof Error && err.message === 'plan_upgrade_required') {
+          setPlanGated(true);
+        } else {
+          setError(
+            err instanceof Error && err.message === 'riser_only'
+              ? 'Connect is for Risers. Your Lifter home is coming soon.'
+              : 'Could not load lifters.',
+          );
+        }
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
@@ -355,17 +368,7 @@ function ConnectLifterContent() {
           <aside className="w-full shrink-0 rounded-[20px] bg-dash-input-bg p-6 lg:w-[300px]">
             <h2 className="font-urbanist text-xl font-bold text-white">Filters</h2>
 
-            <h3 className="mt-5 font-outfit text-[16px] font-semibold text-white">Sort By Rating</h3>
-            <div className="mt-3 flex flex-col">
-              <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
-              <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
-            </div>
-
-            <div className="my-5">
-              <FilterDivider />
-            </div>
-
-            <h3 className="font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
+            <h3 className="mt-5 font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
             <div className="mt-4">
               <PriceRangeSlider
                 valueMin={priceMin}
@@ -421,10 +424,21 @@ function ConnectLifterContent() {
           <div className="min-w-0 flex-1">
             {activeTab === 'lifters' ? (
               <>
-                <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Browse Lifters</h2>
-                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Search and filter mentors by experience, industry and price
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Browse Lifters</h2>
+                    <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                      Search and filter mentors by experience, industry and price
+                    </p>
+                  </div>
+                  <div className="rounded-[16px] bg-dash-input-bg px-5 py-4">
+                    <h3 className="font-outfit text-[13px] font-semibold text-white">Sort By Rating</h3>
+                    <div className="mt-2 flex items-center gap-5">
+                      <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
+                      <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
+                    </div>
+                  </div>
+                </div>
 
                 {!isLoaded || loading ? (
                   <div className="flex justify-center py-24">
@@ -439,6 +453,10 @@ function ConnectLifterContent() {
                   // ever renders for the brief moment before it completes.
                   <div className="flex justify-center py-24">
                     <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
+                  </div>
+                ) : planGated ? (
+                  <div className="flex flex-col items-center py-24 text-center">
+                    <UpgradePrompt message="Browsing Lifters is a Rise plan feature." />
                   </div>
                 ) : error ? (
                   <div className="flex justify-center py-24">

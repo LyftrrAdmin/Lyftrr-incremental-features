@@ -32,6 +32,12 @@ connectRouter.get('/lifters', async (req, res) => {
     res.status(403).json({ error: 'riser_only' });
     return;
   }
+  // Lifter browsing is a Rise+ feature — Discover shows the compare-plans upsell
+  // instead (see settings-subscription's FEATURES_BY_TIER "No Lifter Browsing").
+  if (ctx.plan === 'discover') {
+    res.status(403).json({ error: 'plan_upgrade_required' });
+    return;
+  }
 
   const parsed = liftersQuerySchema.safeParse(req.query);
   if (!parsed.success) {
