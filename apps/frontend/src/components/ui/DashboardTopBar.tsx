@@ -7,6 +7,7 @@ import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
+import { usePlan } from '@/contexts/PlanContext';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
@@ -77,6 +78,7 @@ function NavUnderline() {
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
   const { user } = useUser();
+  const { isAccelerate } = usePlan();
   const displayName = user?.fullName || user?.firstName || 'Alex Smith';
   const isBoth = user?.publicMetadata?.userType === 'both';
 
@@ -92,6 +94,28 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
           <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
             {NAV_LINKS.map((link) => {
               const active = navIsActive(pathname, link.href);
+              // Feeds (Community access) is Accelerate-only. Until the plan is
+              // confirmed as Accelerate, render a locked, non-navigating label
+              // instead of a working link — never a clickable /feeds-all link
+              // for a Discover/Rise user, even momentarily while plan is loading.
+              if (link.href === '/feeds-all' && !isAccelerate) {
+                return (
+                  <span
+                    key={link.label}
+                    className="flex cursor-not-allowed items-center gap-1.5 font-outfit text-sm font-medium text-text-secondary/50"
+                    title="Upgrade to Accelerate to unlock Feeds"
+                  >
+                    {link.label}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/images/profile-metric-padlock-icon.png"
+                      alt=""
+                      className="h-3 w-3 object-contain opacity-60"
+                      aria-hidden
+                    />
+                  </span>
+                );
+              }
               return (
                 <Link
                   key={link.label}

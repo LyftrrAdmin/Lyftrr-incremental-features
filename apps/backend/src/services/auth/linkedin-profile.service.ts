@@ -1,4 +1,10 @@
+import pino from 'pino';
 import { config } from '../../config';
+
+const log = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'linkedin-connect' },
+});
 
 // LinkedIn's OIDC scope (name/email/picture only) never includes a profile URL — confirmed
 // against the POC at _other/linkedin-poc/server.js. Getting the real vanity profile URL
@@ -53,7 +59,14 @@ export async function exchangeLinkedInConnectCode(code: string): Promise<LinkedI
       client_secret: config.LINKEDIN_CLIENT_SECRET ?? '',
     }),
   });
-  if (!tokenRes.ok) throw new Error('linkedin_token_exchange_failed');
+  if (!tokenRes.ok) {
+    log.error({
+      event: 'linkedin_token_exchange_failed',
+      status: tokenRes.status,
+      body: await tokenRes.text().catch(() => '<unreadable>'),
+    });
+    throw new Error('linkedin_token_exchange_failed');
+  }
   const { access_token } = (await tokenRes.json()) as { access_token: string };
 
   const meRes = await fetch('https://api.linkedin.com/rest/identityMe', {
@@ -62,11 +75,21 @@ export async function exchangeLinkedInConnectCode(code: string): Promise<LinkedI
       'LinkedIn-Version': LINKEDIN_API_VERSION,
     },
   });
-  if (!meRes.ok) throw new Error('linkedin_identity_fetch_failed');
+  if (!meRes.ok) {
+    log.error({
+      event: 'linkedin_identity_fetch_failed',
+      status: meRes.status,
+      body: await meRes.text().catch(() => '<unreadable>'),
+    });
+    throw new Error('linkedin_identity_fetch_failed');
+  }
   const me = (await meRes.json()) as LinkedInIdentityMeResponse;
 
   const profileUrl = me.basicInfo?.profileUrl;
-  if (!profileUrl) throw new Error('linkedin_profile_url_missing');
+  if (!profileUrl) {
+    log.error({ event: 'linkedin_profile_url_missing', response: me });
+    throw new Error('linkedin_profile_url_missing');
+  }
 
   return {
     profileUrl,

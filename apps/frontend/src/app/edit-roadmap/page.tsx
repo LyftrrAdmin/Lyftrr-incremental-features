@@ -51,6 +51,8 @@ export default function EditRoadmapPage() {
   useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
 
   const [timelineMonths, setTimelineMonths] = useState(44);
+  const [sliderMin, setSliderMin] = useState(MIN_MONTHS);
+  const [sliderMax, setSliderMax] = useState(MAX_MONTHS);
   const [weeklyEffort, setWeeklyEffort] = useState<(typeof WEEKLY_HOURS)[number]>(5);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
@@ -80,10 +82,22 @@ export default function EditRoadmapPage() {
           })),
         );
         const est = trajRes?.trajectory?.stats.estCompletionMonths;
-        if (est != null && est >= MIN_MONTHS && est <= MAX_MONTHS) {
+        if (est != null) {
+          // Show the real estimate, never a fabricated stand-in. The
+          // MIN_MONTHS/MAX_MONTHS window is only a sensible default range for
+          // the slider control itself — if the real estimate falls outside
+          // it, widen the control's range to include it rather than
+          // discarding the real value.
           setTimelineMonths(est);
+          setSliderMin(Math.min(MIN_MONTHS, est));
+          setSliderMax(Math.max(MAX_MONTHS, est));
         } else {
+          // No estimate is available at all (not an out-of-range real value) —
+          // fall back to the default window's midpoint purely so the control
+          // has something to render.
           setTimelineMonths(Math.round((MIN_MONTHS + MAX_MONTHS) / 2));
+          setSliderMin(MIN_MONTHS);
+          setSliderMax(MAX_MONTHS);
         }
       } catch (err: unknown) {
         if (ac.signal.aborted) return;
@@ -98,8 +112,8 @@ export default function EditRoadmapPage() {
   }, [isLoaded, isSignedIn]);
 
   const timelinePct = useMemo(
-    () => ((timelineMonths - MIN_MONTHS) / (MAX_MONTHS - MIN_MONTHS)) * 100,
-    [timelineMonths],
+    () => ((timelineMonths - sliderMin) / (sliderMax - sliderMin)) * 100,
+    [timelineMonths, sliderMin, sliderMax],
   );
 
   function handleStageDragStart(index: number) {
@@ -254,10 +268,10 @@ export default function EditRoadmapPage() {
             <div className="relative mt-8 w-full max-w-[596px]">
               <div className="mb-[22px] flex items-center justify-between">
                 <span className="font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
-                  {MIN_MONTHS} months
+                  {sliderMin} months
                 </span>
                 <span className="text-right font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-dash-text-heading">
-                  {MAX_MONTHS} months
+                  {sliderMax} months
                 </span>
               </div>
               <div className="relative">
@@ -284,8 +298,8 @@ export default function EditRoadmapPage() {
                 </span>
                 <input
                   type="range"
-                  min={MIN_MONTHS}
-                  max={MAX_MONTHS}
+                  min={sliderMin}
+                  max={sliderMax}
                   value={timelineMonths}
                   onChange={(e) => setTimelineMonths(Number(e.target.value))}
                   onPointerDown={() => setIsDraggingTimeline(true)}
@@ -441,7 +455,7 @@ export default function EditRoadmapPage() {
               </Link>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || (refinement != null && !refinement.canRefine)}
                 onClick={() =>
                   void (async () => {
                     setSubmitting(true);

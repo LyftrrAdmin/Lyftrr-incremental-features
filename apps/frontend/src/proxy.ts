@@ -12,6 +12,8 @@ const isPublicRoute = createRouteMatcher([
   '/sso-callback(.*)',
   '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
   '/status',          // system health / db-status page — no auth required
+  '/terms(.*)',       // legal pages — linked from the pre-auth Register screen
+  '/privacy(.*)',
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',

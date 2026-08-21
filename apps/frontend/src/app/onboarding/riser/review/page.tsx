@@ -121,7 +121,7 @@ export default function RiserReviewPage() {
     <div className="flex flex-col flex-1 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[72px]">
 
             {/* Logo */}
-            <img src="/logo.svg" alt="Lyftrr" className="shrink-0 h-[29px] xl:h-[32px] w-auto self-start mb-6 xl:mb-8" />
+            <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="shrink-0 h-[29px] xl:h-[32px] w-auto self-start mb-6 xl:mb-8" />
 
             {/* 5-segment progress bar — final step, fully filled */}
             <div className="shrink-0 flex gap-2 mb-8" role="progressbar" aria-valuenow={5} aria-valuemax={5}>

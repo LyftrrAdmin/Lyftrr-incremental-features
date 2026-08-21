@@ -310,7 +310,12 @@ function TrajectoryDetailContent() {
         <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
       </div>
 
-      <TrajectoryCompareOverlay open={compareOpen} onClose={() => setCompareOpen(false)} paths={allPaths} />
+      <TrajectoryCompareOverlay
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        paths={allPaths}
+        currentPathId={path.id}
+      />
 
       <div className="relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="animate-fade-up flex flex-col gap-4 pt-[53px] lg:flex-row lg:items-start lg:justify-between">

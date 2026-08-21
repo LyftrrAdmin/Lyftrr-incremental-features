@@ -2,9 +2,9 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { config } from '../config';
 import { getDb } from '../db';
-import { profiles, roleLevelSkills } from '../db/schema';
+import { profiles, roleLevelSkills, userSkills } from '../db/schema';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
-import { loadUserSkillProficiency, upsertUserSkills } from './user-skills.service';
+import { upsertUserSkills } from './user-skills.service';
 import {
   generateAnchorsThroughQueue,
   type BarsLadder,
@@ -145,10 +145,25 @@ export async function getNextQuestion(
     targetProficiency: minProficiencyToTarget(row.minProficiency),
   }));
 
-  const knownMap = await loadUserSkillProficiency(userId);
-  const knownSkills: KnownSkill[] = Object.entries(knownMap).map(
-    ([skillKey, proficiency]) => ({ skillKey, proficiency, source: 'known' }),
-  );
+  // Read proficiency AND source straight from user_skills — the AI's
+  // session-planner "fully known" exemption for the proficiency-0 ("Haven't
+  // used it") case keys off the real source tag (e.g. baseline_questionnaire,
+  // onboarding, resume). Passing a generic placeholder here instead of the
+  // stored value defeats that exemption and causes the same question to be
+  // re-selected indefinitely.
+  const knownRows = await db
+    .select({
+      skillKey: userSkills.skill_key,
+      proficiency: userSkills.proficiency,
+      source: userSkills.source,
+    })
+    .from(userSkills)
+    .where(eq(userSkills.user_id, userId));
+  const knownSkills: KnownSkill[] = knownRows.map((row) => ({
+    skillKey: row.skillKey,
+    proficiency: row.proficiency,
+    source: row.source,
+  }));
 
   const planRes = await fetchAiJson<{ plan: SessionPlan }>(
     '/internal/baseline/plan-session',

@@ -77,7 +77,11 @@ function FilterCheckbox({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex w-full cursor-pointer items-center justify-between gap-3 py-1.5">
+    <label
+      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-1.5 transition-colors ${
+        checked ? 'brand-gradient-bg' : 'bg-transparent'
+      }`}
+    >
       <span
         className={`truncate font-outfit text-sm ${
           checked ? 'font-semibold text-white' : 'font-light text-dash-filter-label'
@@ -93,7 +97,7 @@ function FilterCheckbox({
       />
       <span
         className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border-2 ${
-          checked ? 'border-accent-cyan bg-accent-cyan shadow-[0_0_0_2px_rgba(78,205,196,0.25)]' : 'border-dash-checkbox-border bg-transparent'
+          checked ? 'border-white/70 bg-white/25' : 'border-dash-panel-border bg-transparent'
         }`}
       >
         {checked && <CheckIcon />}

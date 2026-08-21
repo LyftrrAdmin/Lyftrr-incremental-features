@@ -332,7 +332,9 @@ export default function TrajectoryOptionsPage() {
                     {' '}ROI
                   </span>
                   <span className="text-zinc-400">
-                    <span className="text-white font-semibold">₹{path.salaryLpa} LPA</span>
+                    <span className="text-white font-semibold">
+                      {path.salaryLpa ? `₹${path.salaryLpa} LPA` : '—'}
+                    </span>
                   </span>
                   <span className="text-zinc-400">
                     <span className="text-white font-semibold">{path.timelineLabel}</span>

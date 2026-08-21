@@ -9,6 +9,7 @@ import { RefCapture } from "../components/RefCapture";
 import { TokenSync } from "../components/auth/TokenSync";
 import { AiDisclosureFooter } from "../components/AiDisclosureFooter";
 import { IdleTimeoutGuard } from "../components/IdleTimeoutGuard";
+import { PlanProvider } from "../contexts/PlanContext";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
 validateNavConfig(navConfig);
@@ -58,13 +59,15 @@ export default function RootLayout({
           footer already clears via its own z-index instead. */}
       <body suppressHydrationWarning className="min-h-full flex flex-col pb-16 lg:pb-8 bg-[var(--color-base)] text-[var(--color-text-primary)]">
         <ClerkProvider appearance={{ cssLayerName: "clerk" }}>
-          <Suspense>
-            <RefCapture />
-          </Suspense>
-          <TokenSync />
-          <IdleTimeoutGuard />
-          {children}
-          <AiDisclosureFooter />
+          <PlanProvider>
+            <Suspense>
+              <RefCapture />
+            </Suspense>
+            <TokenSync />
+            <IdleTimeoutGuard />
+            {children}
+            <AiDisclosureFooter />
+          </PlanProvider>
         </ClerkProvider>
       </body>
     </html>

@@ -1,10 +1,12 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { Avatar } from '@/components/ui/Avatar';
 import { EngagementBar, FeedsLeftSidebar, FeedsRightSidebar } from '@/components/feeds/FeedsSidebars';
+import { usePlan } from '@/contexts/PlanContext';
 
 export const FEED_TABS = ['For You', 'Posts', 'Articles'] as const;
 export type FeedTab = (typeof FEED_TABS)[number];
@@ -154,9 +156,18 @@ export function FeedsPage({
   showArticleInFeed?: boolean;
 }) {
   const router = useRouter();
+  const { isAccelerate, loading: planLoading } = usePlan();
   const activeTab = initialTab;
   const articlesOnly = activeTab === 'Articles';
   const activeTabIndex = FEED_TABS.indexOf(activeTab);
+
+  // Feeds (Community access) is Accelerate-only. Wait for the plan to actually
+  // resolve before deciding — redirecting on the initial null/loading value
+  // would bounce every user (including Accelerate ones) off this page.
+  useEffect(() => {
+    if (planLoading || isAccelerate) return;
+    router.replace('/settings-subscription');
+  }, [planLoading, isAccelerate, router]);
 
   const handleTabClick = (tab: FeedTab) => {
     router.push(FEED_TAB_HREFS[tab]);
@@ -169,6 +180,17 @@ export function FeedsPage({
     BASE_POSTS[1],
     BASE_POSTS[2],
   ];
+
+  // Don't flash the Community feed content while the plan is still resolving,
+  // or for the instant before the redirect effect above fires for a
+  // non-Accelerate user.
+  if (planLoading || !isAccelerate) {
+    return (
+      <div className="min-h-screen w-full bg-dash-header-bg">
+        <DashboardTopBar />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
