@@ -131,7 +131,15 @@ async function loadTrajectoryCards(
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
       | undefined) ?? [];
-  const thisWeekActions = rt.this_week_actions ?? [];
+  // Defensive filter at read time, not just at refreshThisWeekActions' write
+  // time — a stored value can predate that fix, or the background refresh
+  // meant to keep it current can itself be silently failing, leaving a stale
+  // multi-stage blob served indefinitely. If filtering leaves nothing, show
+  // none rather than leak another stage's missions.
+  const currentStageNumber = current?.stage.stage_number ?? null;
+  const thisWeekActions = (rt.this_week_actions ?? []).filter(
+    (a) => currentStageNumber == null || a.stageNumber === currentStageNumber,
+  );
 
   // `details_cache` (AI snapshot) is never rewritten when the user marks
   // progress, so reconcile the two cached lists against the live tables that

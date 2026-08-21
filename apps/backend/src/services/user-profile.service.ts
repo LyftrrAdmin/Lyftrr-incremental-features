@@ -13,6 +13,10 @@ import {
 import { scheduleRoleResolution } from '../workers/role-resolution.queue';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
 import { getRoi } from './roi.service';
+import { isAtLeastAge } from '../lib/age';
+
+// Mirrors MIN_SIGNUP_AGE in user-provisioning.service.ts's signup age-gate.
+const MIN_PROFILE_AGE = 18;
 
 type ProfileRow = typeof profiles.$inferSelect;
 type UserRow = typeof users.$inferSelect;
@@ -254,7 +258,17 @@ export async function patchUserProfile(
   }
   if (patch.phone !== undefined) profileUpdates.phone = patch.phone;
   if (patch.dateOfBirth !== undefined) {
-    profileUpdates.date_of_birth = patch.dateOfBirth;
+    // The profile-edit screen already blocks an under-18 DOB client-side —
+    // reaching here with one means that gate was bypassed (e.g. a direct API
+    // call). Mirrors extractRegistrationProfile's drop-not-reject convention
+    // for the same case at signup (user-provisioning.service.ts): the field
+    // is silently dropped rather than failing the whole PATCH, and the rest
+    // of the edit still saves.
+    if (patch.dateOfBirth === null || isAtLeastAge(patch.dateOfBirth, MIN_PROFILE_AGE)) {
+      profileUpdates.date_of_birth = patch.dateOfBirth;
+    } else {
+      console.warn('[user-profile] dropped underage date_of_birth on profile edit', { userId });
+    }
   }
   if (patch.gender !== undefined) profileUpdates.gender = patch.gender;
   if (patch.linkedinUrl !== undefined) {

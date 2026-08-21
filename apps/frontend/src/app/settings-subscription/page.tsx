@@ -16,6 +16,7 @@ import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import { usePlan } from '@/contexts/PlanContext';
 
 type PlanFeature = { label: string; included: boolean };
 type PlanTier = 'discover' | 'rise' | 'accelerate';
@@ -243,6 +244,7 @@ function TrustItem({ icon, title, description }: { icon: string; title: string; 
 export default function SettingsSubscriptionPage() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
+  const { refresh: refreshPlan } = usePlan();
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
   const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
   const [paying, setPaying] = useState<PlanTier | null>(null);
@@ -301,6 +303,10 @@ export default function SettingsSubscriptionPage() {
             );
             const fresh = await fetchMyPlanStatus(token).catch(() => null);
             if (fresh) setPlanStatus(fresh);
+            // Broadcast the new plan to every other mounted component reading
+            // it via usePlan() (e.g. the gated Feeds nav item) — not just this
+            // page's own local planStatus state.
+            void refreshPlan();
             setPaySuccess(verified.isStacked ? 'stacked' : 'active');
           } catch {
             setPayError('Payment verified but plan update is pending. Refresh in a moment.');

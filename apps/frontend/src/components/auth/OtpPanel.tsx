@@ -148,7 +148,7 @@ export function OtpPanel() {
     <div className="flex flex-col flex-1 px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[87px]">
 
       {/* Logo */}
-      <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
+      <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
       {/* Content — consistent top anchor so heading stays at the same position across all auth pages */}
       <div className="flex flex-col flex-1 pt-14 xl:pt-[72px] 2xl:pt-20">

@@ -14,6 +14,26 @@ const REF_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const CRAWLER_USER_AGENT_RE =
   /LinkedInBot|facebookexternalhit|Facebot|Twitterbot|WhatsApp|Slackbot|TelegramBot|Discordbot|Pinterest|redditbot/i;
 
+// Only needed for the crawler-preview branch below, whose Open Graph og:url
+// meta tag is read by external crawlers with no "current page" of their own,
+// so it must be a real absolute URL. Behind Caddy (and any reverse proxy),
+// the raw request URL Next.js sees can resolve to the container's own
+// internal hostname/port instead of the public-facing one — standard proxy
+// headers carry the real client-facing host — prefer those, and only fall
+// back to the request's own origin if a proxy genuinely isn't in front of it
+// (e.g. local dev). The real user-facing redirect below no longer depends on
+// this at all — it uses a relative Location header instead (see GET), which
+// the browser resolves against whatever origin it's actually on, so it can't
+// be affected by this class of bug.
+function resolveExternalOrigin(request: NextRequest): string {
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  if (forwardedHost) {
+    const forwardedProto = request.headers.get('x-forwarded-proto') ?? 'https';
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return request.nextUrl.origin;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -62,12 +82,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const userAgent = request.headers.get('user-agent') ?? '';
   if (CRAWLER_USER_AGENT_RE.test(userAgent)) {
-    return new NextResponse(crawlerPreviewHtml(request.url), {
+    const origin = resolveExternalOrigin(request);
+    return new NextResponse(crawlerPreviewHtml(`${origin}/r/${code}`), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   }
 
-  const response = NextResponse.redirect(new URL('/auth/register', request.url));
+  // Relative Location header (no scheme/host) — the browser resolves this
+  // against whatever origin it's actually on, so the redirect can never land
+  // on the wrong host regardless of what this server/any proxy in front of
+  // it thinks its own origin is. `?ref=` is also passed through directly
+  // (RefCapture already recognizes this exact param as a fallback path for
+  // when a signup didn't go through /r/[code]), on top of the existing
+  // cookie, for defense-in-depth if cookies are ever blocked/stripped.
+  const response = new NextResponse(null, {
+    status: 307,
+    headers: { Location: `/auth/register?ref=${encodeURIComponent(code)}` },
+  });
   response.cookies.set(REF_COOKIE, code, {
     maxAge: REF_COOKIE_MAX_AGE_SECONDS,
     path: '/',

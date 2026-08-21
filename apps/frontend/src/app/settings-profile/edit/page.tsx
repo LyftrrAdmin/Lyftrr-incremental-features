@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { computeAge } from '@/lib/age';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
@@ -34,6 +35,10 @@ const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15p
 
 // Mirrors apps/backend/src/services/skills-validation.service.ts's PROFILE_SKILLS_MIN.
 const PROFILE_SKILLS_MIN = 3;
+
+// Mirrors MIN_SIGNUP_AGE in RegisterPanel.tsx / user-provisioning.service.ts's
+// signup age-gate — this screen needs the same 18+ minimum on DOB edits.
+const MIN_PROFILE_AGE = 18;
 
 const EXPERIENCE_BANDS: { value: ExperienceBand; label: string }[] = [
   { value: '0-2', label: 'Early career (0-2 years)' },
@@ -112,6 +117,9 @@ export default function SettingsProfileEditPage() {
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
+
+  const dobAge = dob ? computeAge(dob) : null;
+  const isDobUnderage = dobAge !== null && dobAge < MIN_PROFILE_AGE;
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -227,6 +235,10 @@ export default function SettingsProfileEditPage() {
   }
 
   async function handleSave() {
+    if (isDobUnderage) {
+      setSaveError('You must be 18 or older.');
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -397,6 +409,9 @@ export default function SettingsProfileEditPage() {
                           className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
                           aria-hidden
                         />
+                        {isDobUnderage && (
+                          <p className="mt-1 font-outfit text-xs text-accent-red">You must be 18 or older.</p>
+                        )}
                       </div>
                       <div>
                         <label htmlFor="gender" className={FIELD_LABEL_CLASS}>
@@ -583,7 +598,7 @@ export default function SettingsProfileEditPage() {
                 <div className="mt-8 flex justify-end">
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || isDobUnderage}
                     onClick={() => void handleSave()}
                     className="flex h-[44px] items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-6 font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                   >

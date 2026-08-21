@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import type { TrajectoryPathOption } from '@/lib/trajectory-paths';
+import { fetchTrajectorySummary, type TrajectoryPathOption, type TrajectorySummary } from '@/lib/trajectory-paths';
 
 const COLUMN_LETTERS = ['Option A', 'Option B', 'Option C'];
 
@@ -15,12 +15,50 @@ type TrajectoryCompareOverlayProps = {
   /** Real generated path options — only the first 3 are shown, matching this
    * overlay's fixed 3-column Figma layout. */
   paths: TrajectoryPathOption[];
+  /** The path currently being viewed on the page that opened this overlay
+   * (e.g. trajectory-detail's `path.id`). Reordered to column 0 so the
+   * hardcoded Proceed button (which always acts on column 0) targets the
+   * path the user actually came from, regardless of `paths`' own order. */
+  currentPathId?: string;
 };
 
-export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCompareOverlayProps) {
+export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }: TrajectoryCompareOverlayProps) {
   const router = useRouter();
   const [selecting, setSelecting] = useState(false);
-  const columns = paths.slice(0, 3);
+  const orderedPaths = currentPathId
+    ? [...paths.filter((p) => p.id === currentPathId), ...paths.filter((p) => p.id !== currentPathId)]
+    : paths;
+  const columns = orderedPaths.slice(0, 3);
+  const columnIds = columns.map((p) => p.id).join('|');
+
+  // Weekly Effort / Success Rate / Learning Investment (below) mirror the
+  // real per-path summary already fetched and shown on trajectory-detail and
+  // your-trajectory-matches (fetchTrajectorySummary) — this overlay just
+  // never wired it in. Typical Salary Growth and Best-if-you have no real
+  // data source anywhere in the app and stay as explicitly mock-tagged
+  // placeholders below.
+  const [summaries, setSummaries] = useState<Record<string, TrajectorySummary | null>>({});
+
+  useEffect(() => {
+    if (!open || columns.length === 0) return;
+    const ac = new AbortController();
+    void Promise.all(
+      columns.map((path) =>
+        fetchTrajectorySummary(path.id, ac.signal)
+          .then((result) => [path.id, result.summary] as const)
+          .catch(() => [path.id, null] as const),
+      ),
+    ).then((results) => {
+      if (ac.signal.aborted) return;
+      setSummaries((prev) => {
+        const next = { ...prev };
+        for (const [id, summary] of results) next[id] = summary;
+        return next;
+      });
+    });
+    return () => ac.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, columnIds]);
 
   useEffect(() => {
     if (!open) return;
@@ -134,29 +172,26 @@ export function TrajectoryCompareOverlay({ open, onClose, paths }: TrajectoryCom
                 </span>
               ))}
 
-              <span className="flex items-center gap-2">
-                Weekly Effort
-                <span className="mock-tag">Mock</span>
-              </span>
-              <span className={colClass(0)}>6-8 hours a week</span>
-              <span className={colClass(1)}>5-7 hours a week</span>
-              <span className={colClass(2)}>7-9 hours a week</span>
+              <span>Weekly Effort</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {summaries[path.id]?.commitment.weeklyEffortLabel ?? '—'}
+                </span>
+              ))}
 
-              <span className="flex items-center gap-2">
-                Success Rate
-                <span className="mock-tag">Mock</span>
-              </span>
-              <span className={colClass(0)}>82 %</span>
-              <span className={colClass(1)}>78 %</span>
-              <span className={colClass(2)}>64 %</span>
+              <span>Success Rate</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {summaries[path.id]?.commitment.successRateLabel ?? '—'}
+                </span>
+              ))}
 
-              <span className="flex items-center gap-2">
-                Learning Investment
-                <span className="mock-tag">Mock</span>
-              </span>
-              <span className={colClass(0)}>Rs 5-10 K</span>
-              <span className={colClass(1)}>Rs 8-15 K</span>
-              <span className={colClass(2)}>Rs 10-18 K</span>
+              <span>Learning Investment</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {summaries[path.id]?.commitment.learningInvestmentLabel ?? '—'}
+                </span>
+              ))}
 
               <span className="flex items-center gap-2">
                 Best if you

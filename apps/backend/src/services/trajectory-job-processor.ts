@@ -1111,11 +1111,23 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     if (!actions || actions.length === 0) return;
 
+    // Only surface missions for the Riser's currently active stage — the AI
+    // curation step can return items scoped to other (e.g. upcoming) stages,
+    // which must not leak into "This Week's Missions".
+    const currentStageActions = actions.filter(
+      (a) => a.stageNumber === currentStageNumber,
+    );
+
+    if (currentStageActions.length === 0) return;
+
     await db
       .update(careerTrajectories)
       .set({
-        this_week_actions: actions,
-        details_cache: { ...detailsCache, thisWeekActions: actions },
+        this_week_actions: currentStageActions,
+        details_cache: {
+          ...detailsCache,
+          thisWeekActions: currentStageActions,
+        },
         this_week_actions_refresh_on: new Date(),
         updated_at: new Date(),
       })
@@ -1123,13 +1135,13 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     await publishTrajectoryUpd(userId, {
       type: 'focus_updated',
-      thisWeekActions: actions,
+      thisWeekActions: currentStageActions,
     });
 
     log.info({
       event: 'trajectory.focus.refreshed',
       userId,
-      actionCount: actions.length,
+      actionCount: currentStageActions.length,
     });
   } catch (err) {
     log.warn({
