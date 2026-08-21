@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { eq } from 'drizzle-orm';
+import pino from 'pino';
 import { getDb } from '../../db';
 import { users, profiles } from '../../db/schema';
 import { verifiedClerkUserId } from '../../lib/clerk-auth';
@@ -11,6 +12,11 @@ import {
 } from '../../services/auth/linkedin-profile.service';
 
 export const linkedinConnectRouter = Router();
+
+const log = pino({
+  level: process.env['LOG_LEVEL'] ?? 'info',
+  base: { component: 'linkedin-connect' },
+});
 
 // Same allow-list index.ts's CORS check uses — duplicated here (not imported from index.ts)
 // to avoid a circular import, since index.ts is what mounts this router.
@@ -88,12 +94,20 @@ linkedinConnectRouter.get('/callback', async (req, res) => {
   const fallbackRedirectBase = `${ALLOWED_ORIGINS[0]}/onboarding/lifter/step-1`;
 
   if (error || typeof code !== 'string' || typeof state !== 'string') {
+    log.error({
+      event: 'linkedin_callback_rejected',
+      linkedinError: error,
+      linkedinErrorDescription: req.query['error_description'],
+      hasCode: typeof code === 'string',
+      hasState: typeof state === 'string',
+    });
     res.redirect(`${fallbackRedirectBase}?linkedin=error`);
     return;
   }
 
   const entry = await linkedinConnectStateStore.consume(state);
   if (!entry) {
+    log.error({ event: 'linkedin_callback_state_invalid_or_expired' });
     res.redirect(`${fallbackRedirectBase}?linkedin=error`);
     return;
   }
@@ -108,7 +122,11 @@ linkedinConnectRouter.get('/callback', async (req, res) => {
       .values({ user_id: entry.userId, linkedin_url: profileUrl })
       .onConflictDoUpdate({ target: profiles.user_id, set: { linkedin_url: profileUrl } });
     res.redirect(`${redirectBase}?linkedin=connected`);
-  } catch {
+  } catch (err) {
+    log.error({
+      event: 'linkedin_callback_exchange_failed',
+      err: err instanceof Error ? { message: err.message, stack: err.stack } : String(err),
+    });
     res.redirect(`${redirectBase}?linkedin=error`);
   }
 });
