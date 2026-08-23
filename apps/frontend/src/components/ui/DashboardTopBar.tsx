@@ -1,19 +1,23 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
+import { TopBarNavPopup } from './TopBarNavPopup';
 import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
-import { usePlan } from '@/contexts/PlanContext';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
   { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: '/feeds-all' },
+  // Feeds isn't built yet — no backend route exists at all, so this is never
+  // a real link regardless of plan. Mirrors LifterTopBar's identical Feeds
+  // treatment (null href -> "Coming Soon" popup).
+  { label: 'Feeds', href: null },
   { label: 'Sessions', href: '/sessions-upcoming' },
 ] as const;
 
@@ -51,16 +55,7 @@ function navIsActive(pathname: string, href: string) {
     );
   }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/feeds-all') {
-    return (
-      pathname.startsWith('/feeds-all') ||
-      pathname.startsWith('/feeds-post') ||
-      pathname.startsWith('/feeds-articles') ||
-      pathname.startsWith('/feeds-details') ||
-      pathname.startsWith('/create-post') ||
-      pathname.startsWith('/create-article')
-    );
-  }  if (href === '/sessions-upcoming') {
+  if (href === '/sessions-upcoming') {
     return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
   }
   return pathname.startsWith(href);
@@ -78,9 +73,9 @@ function NavUnderline() {
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
   const { user } = useUser();
-  const { isAccelerate } = usePlan();
   const displayName = user?.fullName || user?.firstName || 'Alex Smith';
   const isBoth = user?.publicMetadata?.userType === 'both';
+  const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -93,29 +88,19 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         {!hideNav && (
           <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
             {NAV_LINKS.map((link) => {
-              const active = navIsActive(pathname, link.href);
-              // Feeds (Community access) is Accelerate-only. Until the plan is
-              // confirmed as Accelerate, render a locked, non-navigating label
-              // instead of a working link — never a clickable /feeds-all link
-              // for a Discover/Rise user, even momentarily while plan is loading.
-              if (link.href === '/feeds-all' && !isAccelerate) {
+              if (link.href === null) {
                 return (
-                  <span
+                  <button
                     key={link.label}
-                    className="flex cursor-not-allowed items-center gap-1.5 font-outfit text-sm font-medium text-text-secondary/50"
-                    title="Upgrade to Accelerate to unlock Feeds"
+                    type="button"
+                    onClick={() => setFeedsComingSoonOpen(true)}
+                    className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
                   >
                     {link.label}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/images/profile-metric-padlock-icon.png"
-                      alt=""
-                      className="h-3 w-3 object-contain opacity-60"
-                      aria-hidden
-                    />
-                  </span>
+                  </button>
                 );
               }
+              const active = navIsActive(pathname, link.href);
               return (
                 <Link
                   key={link.label}
@@ -138,6 +123,14 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>
+
+      <TopBarNavPopup
+        open={feedsComingSoonOpen}
+        onClose={() => setFeedsComingSoonOpen(false)}
+        title="Feeds — Coming Soon"
+      >
+        This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
+      </TopBarNavPopup>
     </header>
   );
 }
