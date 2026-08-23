@@ -651,15 +651,30 @@ lifterRouter.get(
   }),
 );
 
+// Only these ranges are exposed on the Earning Snapshot chart's range selector —
+// anything else (missing, malformed, or out of this set) falls back to 6.
+const EARNINGS_SNAPSHOT_MONTHS = [3, 6, 12] as const;
+type EarningsSnapshotMonths = (typeof EARNINGS_SNAPSHOT_MONTHS)[number];
+
+function parseSnapshotMonths(raw: unknown): EarningsSnapshotMonths {
+  const parsed = Number(raw);
+  return (EARNINGS_SNAPSHOT_MONTHS as readonly number[]).includes(parsed)
+    ? (parsed as EarningsSnapshotMonths)
+    : 6;
+}
+
 // ── GET /api/lifter/earnings ─────────────────────────────────────────────────
 // Earnings summary: total earned, in-escrow, paid out, per-session breakdown.
+// Optional ?months=3|6|12 controls the monthly_snapshot range for the Earning
+// Snapshot chart (defaults to 6, matching the prior hardcoded behavior).
 lifterRouter.get(
   '/earnings',
   asyncRoute(async (req, res) => {
     const lifter = await resolveLifter(req, res);
     if (!lifter) return;
 
-    const result = await getLifterEarnings(lifter.id);
+    const months = parseSnapshotMonths(req.query.months);
+    const result = await getLifterEarnings(lifter.id, months);
     res.json(result);
   }),
 );

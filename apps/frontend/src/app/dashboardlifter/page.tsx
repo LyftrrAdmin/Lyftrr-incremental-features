@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import { StatCard } from '@/components/ui/StatCard';
 import { EarningsAreaChart } from '@/components/ui/EarningsAreaChart';
@@ -16,7 +16,7 @@ import {
   type LifterDashboardSummary,
   type VerificationState,
 } from '@/lib/lifter-me';
-import { fetchLifterEarnings, type LifterEarnings } from '@/lib/lifter-earnings';
+import { fetchLifterEarnings, type LifterEarnings, type LifterEarningsMonthsRange } from '@/lib/lifter-earnings';
 import {
   fetchSkillsInDemand,
   fetchRecommendedRisers,
@@ -204,6 +204,80 @@ function SkillsInDemandPanel({ skills }: { skills: SkillInDemand[] }) {
   );
 }
 
+const SNAPSHOT_RANGE_OPTIONS: { value: LifterEarningsMonthsRange; label: string }[] = [
+  { value: 3, label: 'Last 3 Months' },
+  { value: 6, label: 'Last 6 Months' },
+  { value: 12, label: 'Last 12 Months' },
+];
+
+/** Hand-rolled dropdown (button + absolute panel + click-outside-to-close),
+ * following the same convention as components/ui/AccountMenu.tsx — this app
+ * doesn't use native <select> for pill-style pickers like this one. */
+function EarningsRangeDropdown({
+  value,
+  onChange,
+}: {
+  value: LifterEarningsMonthsRange;
+  onChange: (months: LifterEarningsMonthsRange) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const selected = SNAPSHOT_RANGE_OPTIONS.find((o) => o.value === value) ?? SNAPSHOT_RANGE_OPTIONS[1]!;
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Select earnings snapshot range"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full bg-dash-input-bg px-4 py-2 font-outfit text-sm text-dash-text-role"
+      >
+        {selected.label}
+        <svg
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden
+        >
+          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-40 rounded-xl border-[0.5px] border-dash-panel-border bg-dash-panel-bg py-1 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
+          {SNAPSHOT_RANGE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center px-4 py-2 text-left font-outfit text-sm transition-colors hover:bg-white/5 ${
+                option.value === value ? 'text-auth-text' : 'text-dash-text-quiet'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardLifterPage() {
   const { user } = useUser();
   const [data, setData] = useState<LifterMe | null>(null);
@@ -214,6 +288,7 @@ export default function DashboardLifterPage() {
   const [summaryLoading, setSummaryLoading] = useState(true);
 
   const [earnings, setEarnings] = useState<LifterEarnings | null>(null);
+  const [snapshotMonths, setSnapshotMonths] = useState<LifterEarningsMonthsRange>(6);
   const [skillsInDemand, setSkillsInDemand] = useState<SkillInDemand[] | null>(null);
   const [recommendedRisers, setRecommendedRisers] = useState<RecommendedRiser[] | null>(null);
   const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
@@ -251,14 +326,6 @@ export default function DashboardLifterPage() {
     })();
     void (async () => {
       try {
-        const result = await fetchLifterEarnings(ac.signal);
-        if (!ac.signal.aborted) setEarnings(result);
-      } catch {
-        // Non-fatal — the Earning Snapshot section just stays hidden.
-      }
-    })();
-    void (async () => {
-      try {
         const result = await fetchSkillsInDemand(4, ac.signal);
         if (!ac.signal.aborted) setSkillsInDemand(result);
       } catch {
@@ -275,6 +342,21 @@ export default function DashboardLifterPage() {
     })();
     return () => ac.abort();
   }, []);
+
+  // Separate effect (keyed on the range picker) so switching 3/6/12 months just
+  // refetches the Earning Snapshot section without re-running everything above.
+  useEffect(() => {
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const result = await fetchLifterEarnings(ac.signal, snapshotMonths);
+        if (!ac.signal.aborted) setEarnings(result);
+      } catch {
+        // Non-fatal — the Earning Snapshot section just stays hidden.
+      }
+    })();
+    return () => ac.abort();
+  }, [snapshotMonths]);
 
   async function handleConnect(riserId: string) {
     if (connectingRiserId) return;
@@ -320,7 +402,9 @@ export default function DashboardLifterPage() {
               </h1>
               <p className="mt-1 font-outfit text-[18px] text-dash-text-faint">
                 {isApproved && summary
-                  ? `You are helping ${summary.active_risers_this_month} riser${summary.active_risers_this_month === 1 ? '' : 's'} grow this month`
+                  ? summary.active_risers_this_month === 0
+                    ? 'Start helping Risers grow!'
+                    : `You are helping ${summary.active_risers_this_month} riser${summary.active_risers_this_month === 1 ? '' : 's'} grow this month`
                   : 'Welcome back'}
               </p>
             </div>
@@ -397,12 +481,7 @@ export default function DashboardLifterPage() {
                   <section className="mb-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
                     <div className="flex items-center justify-between">
                       <h2 className="font-outfit text-2xl font-semibold text-auth-text">Earning Snapshot</h2>
-                      <span className="flex items-center gap-1.5 rounded-full bg-dash-input-bg px-4 py-2 font-outfit text-sm text-dash-text-role">
-                        Last 6 Months
-                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden>
-                          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </span>
+                      <EarningsRangeDropdown value={snapshotMonths} onChange={setSnapshotMonths} />
                     </div>
                     <div className="mt-4">
                       <EarningsAreaChart

@@ -30,7 +30,13 @@ export const patchMilestoneRequestSchema = z
     skillRatings: z
       .array(
         z.object({
-          skillName: z.string().trim().min(1).max(200),
+          // Real catalog key (trajectory_activities.skill_key → skills.key),
+          // not the stage-level skill-gap display name — this is what lets a
+          // self-rating actually roll up into user_skills.proficiency.
+          skillKey: z.string().trim().min(1).max(200),
+          // Optional display/audit label; no longer the identifier used to
+          // resolve which skill this rating applies to.
+          skillName: z.string().trim().min(1).max(200).optional(),
           rating: z.number().int().min(1).max(4),
         }),
       )

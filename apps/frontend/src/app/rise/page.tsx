@@ -1,8 +1,10 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
@@ -126,7 +128,7 @@ function formatMonthsDuration(months: number): string {
 }
 
 export default function RisePage() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
   const [trajectory, setTrajectory] = useState<TrajectoryPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -145,37 +147,86 @@ export default function RisePage() {
   // home instead of leaving them on a dead-end.
   useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
 
+  // Named so the SSE handler below can trigger the same reload the initial
+  // mount effect performs, instead of hand-merging partial event payloads.
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [rm, trajRes] = await Promise.all([
+        fetchRoadmap(signal),
+        fetchTrajectory(signal).catch(() => null),
+      ]);
+      if (signal?.aborted) return;
+      setRoadmap(rm);
+      setTrajectory(trajRes?.trajectory ?? null);
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      if (err instanceof Error && err.message === 'no_trajectory') {
+        setError('no_trajectory');
+      } else if (err instanceof Error && err.message === 'riser_only') {
+        setError('riser_only');
+      } else if (err instanceof Error && err.message === 'unauthorized') {
+        setError('unauthorized');
+      } else {
+        setError('generic');
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    void (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [rm, trajRes] = await Promise.all([
-          fetchRoadmap(ac.signal),
-          fetchTrajectory(ac.signal).catch(() => null),
-        ]);
-        if (ac.signal.aborted) return;
-        setRoadmap(rm);
-        setTrajectory(trajRes?.trajectory ?? null);
-      } catch (err: unknown) {
-        if (ac.signal.aborted) return;
-        if (err instanceof Error && err.message === 'no_trajectory') {
-          setError('no_trajectory');
-        } else if (err instanceof Error && err.message === 'riser_only') {
-          setError('riser_only');
-        } else if (err instanceof Error && err.message === 'unauthorized') {
-          setError('unauthorized');
-        } else {
-          setError('generic');
-        }
-      } finally {
-        if (!ac.signal.aborted) setLoading(false);
-      }
-    })();
+    void load(ac.signal);
     return () => ac.abort();
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, load]);
+
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere, e.g. from stage-details or a backend job) —
+  // same fetchEventSource pattern trajectory/generating and roadmap-loading
+  // use for generation progress, pointed at the general-purpose updates
+  // channel instead. No REST-poll backstop: unlike generation, there is no
+  // "job in progress" terminal state to detect here, so a dropped connection
+  // reconnecting on its own (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void load();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, getToken, load]);
 
   // Real approved-lifter count (same query already backing /connect-lifter) —
   // independent of the roadmap/trajectory load above, since it's non-critical

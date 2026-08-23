@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EXPERIENCE_BANDS } from './connect';
+import { MentoringExperienceBandSchema, WhoDoYouHelpSchema } from '@lyftrr/types';
 
 export const certificationEntrySchema = z.object({
   name: z.string().min(1),
@@ -21,6 +22,8 @@ export const userProfileResponseSchema = z.object({
   skills: z.array(z.string()),
   expertiseAreas: z.array(z.string()),
   keyAchievements: z.string().nullable(),
+  whoDoYouHelp: z.array(WhoDoYouHelpSchema),
+  mentoringYearsExperience: MentoringExperienceBandSchema.nullable(),
   industry: z.string().nullable(),
   function: z.string().nullable(),
   targetRole: z.string().nullable(),
@@ -76,6 +79,8 @@ export const patchUserProfileRequestSchema = z
     skills: z.array(z.string()).optional(),
     expertiseAreas: z.array(z.string()).optional(),
     keyAchievements: z.string().max(1000).nullable().optional(),
+    whoDoYouHelp: z.array(WhoDoYouHelpSchema).optional(),
+    mentoringYearsExperience: MentoringExperienceBandSchema.nullable().optional(),
     industry: z.string().max(100).nullable().optional(),
     function: z.string().max(100).nullable().optional(),
     targetRole: z.string().max(200).nullable().optional(),

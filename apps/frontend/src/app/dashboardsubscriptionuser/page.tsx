@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
@@ -297,7 +299,7 @@ function SectionHeader({
 }
 
 export default function DashboardSubscriptionUserPage() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const firstName = user?.firstName ?? 'there';
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
@@ -316,26 +318,30 @@ export default function DashboardSubscriptionUserPage() {
   // real home instead of leaving them on a dead-end Riser shell.
   useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
 
+  // Named so the SSE handler below can trigger the same reload the initial
+  // mount effect performs, instead of hand-merging partial event payloads.
+  const loadDashboard = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const d = await fetchDashboard(signal);
+      if (!signal?.aborted) setData(d);
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      setError(
+        err instanceof Error && err.message === 'riser_only'
+          ? 'This dashboard is for Risers. Visit your Lifter home instead.'
+          : 'Could not load dashboard.',
+      );
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
-    void (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const d = await fetchDashboard(ac.signal);
-        if (!ac.signal.aborted) setData(d);
-      } catch (err: unknown) {
-        if (ac.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message === 'riser_only'
-            ? 'This dashboard is for Risers. Visit your Lifter home instead.'
-            : 'Could not load dashboard.',
-        );
-      } finally {
-        if (!ac.signal.aborted) setLoading(false);
-      }
-    })();
+    void loadDashboard(ac.signal);
     // Fetched separately from the dashboard payload — a Connect API failure must not blank
     // the whole dashboard. Uses the same Connect matching endpoint (GET /api/connect/lifters,
     // default relevance sort) as the /connect-lifter browse page: a real per-Riser skill and
@@ -370,7 +376,52 @@ export default function DashboardSubscriptionUserPage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, isLifter]);
+  }, [isLoaded, isSignedIn, isLifter, loadDashboard]);
+
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere) — same fetchEventSource pattern
+  // trajectory/generating and roadmap-loading use for generation progress,
+  // pointed at the general-purpose updates channel instead. No REST-poll
+  // backstop: unlike generation, there is no "job in progress" terminal state
+  // to detect here, so a dropped connection reconnecting on its own
+  // (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || isLifter) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void loadDashboard();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, isLifter, getToken, loadDashboard]);
 
   const updateMissionScroll = useCallback(() => {
     const el = missionsRef.current;

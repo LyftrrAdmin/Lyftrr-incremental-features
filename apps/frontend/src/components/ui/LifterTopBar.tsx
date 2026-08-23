@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
@@ -13,9 +14,8 @@ const NAV_LINKS = [
   { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
   { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
   { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: '/feeds-all' },
+  { label: 'Feeds', href: null },
   { label: 'My Risers', href: '/dashboardlifter/risers' },
-  { label: 'Profile & Settings', href: '/dashboardlifter/profile-settings' },
   { label: 'Payments', href: '/dashboardlifter/payments' },
 ] as const;
 
@@ -32,6 +32,7 @@ export function LifterTopBar() {
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
   const isBoth = user?.publicMetadata?.userType === 'both';
+  const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -43,6 +44,19 @@ export function LifterTopBar() {
 
         <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
           {NAV_LINKS.map((link) => {
+            if (link.href === null) {
+              return (
+                <button
+                  key={link.label}
+                  type="button"
+                  onClick={() => setFeedsComingSoonOpen(true)}
+                  className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+                >
+                  {link.label}
+                </button>
+              );
+            }
+
             const active = pathname ? navIsActive(pathname, link.href) : false;
             return (
               <Link
@@ -64,6 +78,26 @@ export function LifterTopBar() {
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>
+
+      {feedsComingSoonOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-sm rounded-[20px] bg-dash-card-bg p-6 text-center">
+            <h3 className="font-outfit text-lg font-semibold text-white">Feeds — Coming Soon</h3>
+            <p className="mt-2 font-urbanist text-sm text-dash-text-faint">
+              This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
+            </p>
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setFeedsComingSoonOpen(false)}
+                className="rounded-[10px] bg-dash-primary-btn-bg px-6 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

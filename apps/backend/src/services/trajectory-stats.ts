@@ -16,6 +16,51 @@ export function trajectoryProgressPct(stages: { milestoneCompletion: number }[])
   return Math.min(100, Math.round(sum / stages.length));
 }
 
+/**
+ * Shared "current stage" convention used across the dashboard, roadmap,
+ * trajectory detail and background-job code: the first stage that isn't yet
+ * at 100% completion, or — once every stage is done — the last stage.
+ *
+ * Takes per-stage completion percentages (in stage order) and returns the
+ * index into that same array; callers recover whatever richer shape they need
+ * (a stage number, the full stage row, etc.) via `stages[idx]`. Returns 0 for
+ * an empty input — callers with a real trajectory should never hit this since
+ * every trajectory has at least one stage, but it keeps the function total.
+ */
+export function resolveCurrentStageIndex(
+  stages: { completionPct: number }[],
+): number {
+  const idx = stages.findIndex((s) => s.completionPct < 100);
+  return idx === -1 ? Math.max(0, stages.length - 1) : idx;
+}
+
+/**
+ * Reconciles a (possibly stale) AI-cached `skillProgress` snapshot against the
+ * live `trajectory_skills` table that the milestone/skill PATCH endpoints
+ * actually update. `details_cache` is never rewritten when a Riser marks
+ * progress, so without this a served skillProgress list can silently disagree
+ * with what Rise/Stage Details show for the same skill. Matching is by
+ * normalised (trimmed, lowercased) name — the only link available until the
+ * worker emits stable skill IDs.
+ */
+export function reconcileSkillProgress<
+  T extends { skill: string; acquiredPct: number },
+>(
+  skillProgress: T[],
+  liveSkills: { skill_name: string; status: string }[],
+): T[] {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const acquiredSkillNames = new Set(
+    liveSkills
+      .filter((s) => s.status === 'acquired')
+      .map((s) => norm(s.skill_name)),
+  );
+  return skillProgress.map((s) => ({
+    ...s,
+    acquiredPct: acquiredSkillNames.has(norm(s.skill)) ? 100 : s.acquiredPct,
+  }));
+}
+
 function monthsForUnit(n: number, unit: string): number {
   const months = unit.startsWith('y') ? n * 12 : n;
   return Math.max(1, Math.round(months));

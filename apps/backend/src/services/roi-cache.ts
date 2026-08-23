@@ -45,6 +45,38 @@ export async function readRoiCache(
 }
 
 /**
+ * The shared "career value totals" computation — used both to refresh the
+ * cache on a milestone change (recalculateAndCacheRoi) and to prime it on a
+ * cold read (primeRoiCache). sessions/stage value is 0 today, so total ==
+ * milestone contribution.
+ */
+function computeRoiCacheTotals(
+  milestones: MilestoneRow[],
+  now: Date,
+): Omit<RoiCacheRecord, 'updatedAt'> {
+  const milestoneContributionInr = completedMilestoneValueInr(milestones);
+  const sessionsContributionInr = 0;
+  return {
+    totalValueInr: milestoneContributionInr + sessionsContributionInr,
+    thisMonthInr: thisMonthValueInr(milestones, now),
+    milestoneContributionInr,
+    sessionsContributionInr,
+  };
+}
+
+async function writeRoiCache(
+  userId: string,
+  record: RoiCacheRecord,
+): Promise<void> {
+  await getRedisClient().set(
+    roiCacheKey(userId),
+    JSON.stringify(record),
+    'EX',
+    ROI_CACHE_TTL_SECONDS,
+  );
+}
+
+/**
  * Recompute total career value from the user's milestones, refresh the Redis
  * ROI cache, and — only when the total actually changed — emit a `roi_updated`
  * SSE event so the dashboard ROI card refreshes live without a page reload.
@@ -59,14 +91,8 @@ export async function recalculateAndCacheRoi(
   milestones: MilestoneRow[],
   now: Date = new Date(),
 ): Promise<{ record: RoiCacheRecord; changed: boolean }> {
-  // sessions/stage value is 0 today, so total == milestone contribution.
-  const milestoneContributionInr = completedMilestoneValueInr(milestones);
-  const sessionsContributionInr = 0;
   const record: RoiCacheRecord = {
-    totalValueInr: milestoneContributionInr + sessionsContributionInr,
-    thisMonthInr: thisMonthValueInr(milestones, now),
-    milestoneContributionInr,
-    sessionsContributionInr,
+    ...computeRoiCacheTotals(milestones, now),
     updatedAt: now.toISOString(),
   };
 
@@ -77,12 +103,7 @@ export async function recalculateAndCacheRoi(
   // Nothing changed → leave the existing cache/TTL alone and stay silent.
   if (!changed) return { record, changed: false };
 
-  await getRedisClient().set(
-    roiCacheKey(userId),
-    JSON.stringify(record),
-    'EX',
-    ROI_CACHE_TTL_SECONDS,
-  );
+  await writeRoiCache(userId, record);
 
   await publishTrajectoryUpd(userId, {
     type: 'roi_updated',
@@ -93,4 +114,24 @@ export async function recalculateAndCacheRoi(
   });
 
   return { record, changed: true };
+}
+
+/**
+ * Write-through helper for the getRoi() read path: primes the cache with a
+ * freshly computed totals record on a cache miss, so the next read hits the
+ * cache. Deliberately does NOT emit `roi_updated` — that event is reserved for
+ * a genuine value change (see recalculateAndCacheRoi), not for a plain read
+ * warming an empty cache.
+ */
+export async function primeRoiCache(
+  userId: string,
+  milestones: MilestoneRow[],
+  now: Date = new Date(),
+): Promise<RoiCacheRecord> {
+  const record: RoiCacheRecord = {
+    ...computeRoiCacheTotals(milestones, now),
+    updatedAt: now.toISOString(),
+  };
+  await writeRoiCache(userId, record);
+  return record;
 }

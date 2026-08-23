@@ -1,6 +1,7 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { formatInr } from '@/lib/roi';
+import type { MentoringExperienceBand, WhoDoYouHelp } from '@lyftrr/types';
 
 export type ExperienceBand = '0-2' | '3-5' | '6-10' | '10-15' | '15+';
 export type UserType = 'riser' | 'lifter' | 'both';
@@ -43,6 +44,8 @@ export interface UserProfile {
   skills: string[];
   expertiseAreas: string[];
   keyAchievements: string | null;
+  whoDoYouHelp: WhoDoYouHelp[];
+  mentoringYearsExperience: MentoringExperienceBand | null;
   industry: string | null;
   function: string | null;
   targetRole: string | null;
@@ -65,6 +68,8 @@ export type PatchUserProfile = {
   skills?: string[];
   expertiseAreas?: string[];
   keyAchievements?: string | null;
+  whoDoYouHelp?: WhoDoYouHelp[];
+  mentoringYearsExperience?: MentoringExperienceBand | null;
   industry?: string | null;
   function?: string | null;
   targetRole?: string | null;

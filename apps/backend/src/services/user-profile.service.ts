@@ -5,6 +5,7 @@ import type {
   PatchUserProfileRequest,
   UserProfileResponse,
 } from '../contracts/user-profile';
+import type { MentoringExperienceBand, WhoDoYouHelp } from '@lyftrr/types';
 import {
   PROFILE_SKILLS_MIN,
   ProfileSkillValidationError,
@@ -52,6 +53,8 @@ const LIFTER_PATCH_KEYS = [
   'keyAchievements',
   'certifications',
   'expertiseAreas',
+  'whoDoYouHelp',
+  'mentoringYearsExperience',
 ] as const satisfies readonly (keyof PatchUserProfileRequest)[];
 
 export function getAllowedPatchKeys(
@@ -126,6 +129,9 @@ function mapToResponse(
     skills: (profile?.skills as string[] | null) ?? [],
     expertiseAreas: (profile?.expertise_areas as string[] | null) ?? [],
     keyAchievements: profile?.key_achievements ?? null,
+    whoDoYouHelp: (profile?.who_do_you_help as WhoDoYouHelp[] | null) ?? [],
+    mentoringYearsExperience:
+      (profile?.mentoring_years_experience as MentoringExperienceBand | null) ?? null,
     industry: profile?.industry ?? null,
     function: profile?.professional_function ?? null,
     targetRole: profile?.target_role ?? null,
@@ -255,6 +261,12 @@ export async function patchUserProfile(
   }
   if (patch.certifications !== undefined) {
     profileUpdates.certifications = patch.certifications;
+  }
+  if (patch.whoDoYouHelp !== undefined) {
+    profileUpdates.who_do_you_help = patch.whoDoYouHelp;
+  }
+  if (patch.mentoringYearsExperience !== undefined) {
+    profileUpdates.mentoring_years_experience = patch.mentoringYearsExperience;
   }
   if (patch.phone !== undefined) profileUpdates.phone = patch.phone;
   if (patch.dateOfBirth !== undefined) {

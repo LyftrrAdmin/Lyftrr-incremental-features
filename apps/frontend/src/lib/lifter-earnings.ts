@@ -66,8 +66,16 @@ export interface LifterPayouts {
   upcoming: LifterUpcomingPayoutRow[];
 }
 
-export async function fetchLifterEarnings(signal?: AbortSignal): Promise<LifterEarnings> {
-  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/earnings`, { signal });
+/** Range options for the Earning Snapshot chart's monthly_snapshot — must match
+ * the backend's EARNINGS_SNAPSHOT_MONTHS allowlist in routes/lifter.ts. */
+export type LifterEarningsMonthsRange = 3 | 6 | 12;
+
+export async function fetchLifterEarnings(
+  signal?: AbortSignal,
+  months?: LifterEarningsMonthsRange,
+): Promise<LifterEarnings> {
+  const qs = months ? `?months=${months}` : '';
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/lifter/earnings${qs}`, { signal });
   if (!res.ok) throw new Error(`lifter_earnings_${res.status}`);
   return res.json() as Promise<LifterEarnings>;
 }

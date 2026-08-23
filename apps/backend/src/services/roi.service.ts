@@ -15,6 +15,7 @@ import {
   previousMonthValueInr,
   thisMonthValueInr,
 } from './roi-formula';
+import { primeRoiCache, readRoiCache, type RoiCacheRecord } from './roi-cache';
 
 type MilestoneRow = typeof trajectoryMilestones.$inferSelect;
 
@@ -33,23 +34,36 @@ const BREAKDOWN_LABELS = {
  * day-bucketing rules for the 90-day history series.
  */
 
-/** Pure builder — exported for unit tests. `now` is injected for determinism. */
+/**
+ * Pure builder — exported for unit tests. `now` is injected for determinism.
+ *
+ * `cachedTotals`, when provided (a Redis ROI-cache hit), supplies the four
+ * top-line figures instead of recomputing them from `milestones` — the
+ * breakdown/history/period-comparison are still built fresh from `milestones`
+ * either way (see roi-cache.ts's module comment: the cache is only ever a
+ * totals accelerator, never a stand-in for the full detail).
+ */
 export function buildRoiPayload(input: {
   milestones: MilestoneRow[];
   plan: PlanSlug;
   now: Date;
+  cachedTotals?: RoiCacheRecord;
 }): RoiResponse {
-  const { milestones, plan, now } = input;
+  const { milestones, plan, now, cachedTotals } = input;
   const isGated = plan === 'discover';
 
-  // Every monetary figure routes through roi-formula. sessions/stage are 0 today.
-  const milestoneContributionInr = completedMilestoneValueInr(milestones);
-  const sessionsContributionInr = 0;
+  // Every monetary figure routes through roi-formula, unless a cache hit
+  // already supplies it. sessions/stage are 0 today.
+  const milestoneContributionInr =
+    cachedTotals?.milestoneContributionInr ??
+    completedMilestoneValueInr(milestones);
+  const sessionsContributionInr = cachedTotals?.sessionsContributionInr ?? 0;
   const stageContributionInr = 0;
   const totalValueInr =
+    cachedTotals?.totalValueInr ??
     milestoneContributionInr + sessionsContributionInr + stageContributionInr;
 
-  const currentInr = thisMonthValueInr(milestones, now);
+  const currentInr = cachedTotals?.thisMonthInr ?? thisMonthValueInr(milestones, now);
   const previousInr = previousMonthValueInr(milestones, now);
   const deltaInr = currentInr - previousInr;
 
@@ -152,5 +166,29 @@ export async function getRoi(
     .where(eq(trajectoryMilestones.trajectory_id, rt.id))
     .orderBy(asc(trajectoryMilestones.milestone_order));
 
-  return buildRoiPayload({ milestones, plan, now: new Date() });
+  const now = new Date();
+
+  // Check the Redis ROI cache (kept warm by recalculateAndCacheRoi on every
+  // milestone status change) before recomputing the top-line totals live. On
+  // a miss, prime it so the next read hits the cache (write-through).
+  let cachedTotals = await readRoiCache(userId);
+  if (!cachedTotals) {
+    cachedTotals = await primeRoiCache(userId, milestones, now).catch(
+      (err: unknown) => {
+        console.warn(
+          '[roi-cache] write-through failed for',
+          userId,
+          (err as Error).message,
+        );
+        return null;
+      },
+    );
+  }
+
+  return buildRoiPayload({
+    milestones,
+    plan,
+    now,
+    cachedTotals: cachedTotals ?? undefined,
+  });
 }

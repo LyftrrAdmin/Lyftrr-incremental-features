@@ -13,9 +13,13 @@ export const referralRewardStatusSchema = z.enum(['pending_credit', 'applied', '
 
 export const referredUserSummarySchema = z.object({
   name:        z.string(),
+  email:       z.string(),
   status:      referralStatusSchema,
   signedUpAt:  z.string(),
   convertedAt: z.string().nullable(),
+  // Lifter-only flat cash bonus earned on this specific referral (signup +
+  // conversion, additive). Always 0 for a Riser referrer's referrals.
+  earnedInr:   z.number().int().nonnegative(),
 });
 
 export const referralRewardSummarySchema = z.object({
@@ -41,6 +45,8 @@ export const referralStatsResponseSchema = z.object({
     signedUp:  z.number().int().nonnegative(),
     converted: z.number().int().nonnegative(),
     pending:   z.number().int().nonnegative(),
+    // Total Lifter cash bonus earned across all referrals (0 for a Riser).
+    earnedInr: z.number().int().nonnegative(),
   }),
   referredUsers: z.array(referredUserSummarySchema),
   rewards:       z.array(referralRewardSummarySchema),
