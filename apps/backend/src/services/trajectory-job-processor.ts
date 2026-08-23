@@ -41,7 +41,11 @@ import {
   insertActivitiesForMilestone,
   proficiencyTargetToInt,
 } from './trajectory-activity-rollup';
-import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  resolveCurrentStageIndex,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from './trajectory-stats';
 import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
 import type { z } from 'zod';
 
@@ -1048,8 +1052,6 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     const aiStages: unknown[] = [];
     const stagePcts: number[] = [];
-    let currentStageNumber = stageRows[stageRows.length - 1]!.stage_number;
-    let foundActive = false;
 
     for (const st of stageRows) {
       const milestones = await db
@@ -1071,11 +1073,6 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       );
       stagePcts.push(pct);
 
-      if (!foundActive && pct < 100) {
-        currentStageNumber = st.stage_number;
-        foundActive = true;
-      }
-
       aiStages.push({
         number: st.stage_number,
         name: st.name,
@@ -1088,6 +1085,15 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
         skills: skills.map((s) => ({ name: s.skill_name })),
       });
     }
+
+    // Same "first incomplete stage, else the last stage" convention used
+    // across the dashboard/roadmap/trajectory-detail reads.
+    const currentStageNumber =
+      stageRows[
+        resolveCurrentStageIndex(
+          stagePcts.map((pct) => ({ completionPct: pct })),
+        )
+      ]!.stage_number;
 
     const trajPct = trajectoryProgressPct(
       stagePcts.map((milestoneCompletion) => ({ milestoneCompletion })),
@@ -1456,7 +1462,8 @@ export async function triggerScopedRecalcForSessionFeedback(
       .orderBy(asc(trajectoryStages.stage_number));
     if (stageRows.length === 0) return;
 
-    let currentStage = stageRows[stageRows.length - 1]!;
+    const stagePcts: { stage: (typeof stageRows)[number]; completionPct: number }[] =
+      [];
     for (const st of stageRows) {
       const milestones = await db
         .select()
@@ -1468,11 +1475,9 @@ export async function triggerScopedRecalcForSessionFeedback(
           completionPercent: m.completion_percent,
         })),
       );
-      if (pct < 100) {
-        currentStage = st;
-        break;
-      }
+      stagePcts.push({ stage: st, completionPct: pct });
     }
+    const currentStage = stagePcts[resolveCurrentStageIndex(stagePcts)]!.stage;
 
     await applyScopedRecalc(userId, rt, currentStage, 'session_completed');
   } catch (err) {

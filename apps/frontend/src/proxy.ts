@@ -46,9 +46,20 @@ export default clerkMiddleware(async (auth, request) => {
   const { userId, sessionClaims } = await auth();
 
   if (!userId) {
-    // Send unauthenticated users to our custom auth page (not Clerk's hosted UI)
+    // Send unauthenticated users to our custom auth page (not Clerk's hosted UI).
+    // The redirect_url value must be a relative path, not an absolute URL built
+    // from request.url: behind this project's reverse proxy (without trusted
+    // forwarded headers), request.url's origin can resolve to the server's own
+    // internal container hostname/port rather than the real public site. Next.js's
+    // middleware layer already relativizes the outer /auth redirect target itself
+    // (see adapter.js's same-host Location normalization) — the leftover exposure
+    // is this embedded query value, which Next never touches. request.nextUrl's
+    // pathname/search are just path components, unaffected by that origin bug, and
+    // `redirect_url` here is Clerk's own convention (RedirectUrlProp is documented
+    // as "Full URL or path" — a relative path is an expected value), so this stays
+    // resolvable by whatever consumes it later.
     const authUrl = new URL('/auth', request.url);
-    authUrl.searchParams.set('redirect_url', request.url);
+    authUrl.searchParams.set('redirect_url', request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.redirect(authUrl);
   }
 

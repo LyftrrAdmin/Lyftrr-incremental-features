@@ -9,7 +9,11 @@ import {
 import type { PlanSlug } from '../contracts/trajectory';
 import { planSlugSchema } from '../contracts/trajectory';
 import type { RoadmapResponse } from '../contracts/roadmap';
-import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  resolveCurrentStageIndex,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from './trajectory-stats';
 import {
   completedMilestoneValueInr,
   milestoneValueInr,
@@ -120,7 +124,10 @@ export function buildRoadmapPayload(input: {
   }));
 
   const stageEntries = deriveStageStatuses(stagePcts);
-  const current = stagePcts.find((s) => s.pct < 100) ?? stagePcts[stagePcts.length - 1]!;
+  const current =
+    stagePcts[
+      resolveCurrentStageIndex(stagePcts.map((s) => ({ completionPct: s.pct })))
+    ]!;
 
   const milestonesComplete = milestones.filter((m) => m.status === 'done').length;
   const totalValueUnlockedInr = completedMilestoneValueInr(milestones);

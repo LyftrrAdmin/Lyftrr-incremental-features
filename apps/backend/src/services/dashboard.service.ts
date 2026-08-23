@@ -8,7 +8,12 @@ import {
   trajectoryStages,
   users,
 } from '../db/schema';
-import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  reconcileSkillProgress,
+  resolveCurrentStageIndex,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from './trajectory-stats';
 import {
   completedMilestoneValueInr,
   sumMilestoneValueInr,
@@ -108,7 +113,9 @@ async function loadTrajectoryCards(
 
   // Current stage = first not-yet-complete stage, else the final stage.
   const current =
-    stagePcts.find((s) => s.pct < 100) ?? stagePcts[stagePcts.length - 1];
+    stagePcts[
+      resolveCurrentStageIndex(stagePcts.map((s) => ({ completionPct: s.pct })))
+    ];
 
   // Next milestone = first outstanding milestone walking stages in order.
   let nextMilestone: { name: string; etaLabel: string } | null = null;
@@ -141,14 +148,6 @@ async function loadTrajectoryCards(
     (a) => currentStageNumber == null || a.stageNumber === currentStageNumber,
   );
 
-  // `details_cache` (AI snapshot) is never rewritten when the user marks
-  // progress, so reconcile the two cached lists against the live tables that
-  // the PATCH endpoints actually update. Matching is by normalised name — the
-  // only link available until the worker emits stable IDs.
-  const norm = (s: string) => s.trim().toLowerCase();
-  const acquiredSkills = new Set(
-    skills.filter((s) => s.status === 'acquired').map((s) => norm(s.skill_name)),
-  );
   const trajectoryProgress: TrajectoryProgress = {
     trajectoryId: formatTrajectoryId(rt.id),
     pathName: rt.path_name ?? '',
@@ -159,12 +158,12 @@ async function loadTrajectoryCards(
     valueUnlockedInr,
     valuePotentialInr,
     nextMilestone,
+    // `details_cache` (AI snapshot) is never rewritten when the user marks
+    // progress, so reconcile it against the live trajectory_skills table that
+    // the PATCH endpoints actually update.
     skillProgress: isGated
       ? []
-      : skillProgress.slice(0, 3).map((s) => ({
-          ...s,
-          acquiredPct: acquiredSkills.has(norm(s.skill)) ? 100 : s.acquiredPct,
-        })),
+      : reconcileSkillProgress(skillProgress.slice(0, 3), skills),
     thisWeekActions: isGated ? [] : thisWeekActions,
     thisWeekActionsRefreshOn:
       rt.this_week_actions_refresh_on?.toISOString() ??

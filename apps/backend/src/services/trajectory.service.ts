@@ -32,6 +32,8 @@ import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
   parseTimelineLabelToMonths,
+  reconcileSkillProgress,
+  resolveCurrentStageIndex,
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
@@ -50,7 +52,7 @@ import {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
 } from './role-resolution.service';
-import { loadUserSkillProficiency } from './user-skills.service';
+import { loadUserSkillProficiency, upsertUserSkillsMax } from './user-skills.service';
 import { patchUserProfile } from './user-profile.service';
 import { completeMilestoneActivitiesAndRollup } from './trajectory-activity-rollup';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
@@ -833,14 +835,14 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
 
   // Same "first incomplete stage, else the last stage" convention as
   // refreshThisWeekActions uses to decide which stage's missions to surface.
-  let currentStageNumber: number | null =
-    stageDtos.length > 0 ? stageDtos[stageDtos.length - 1]!.number : null;
-  for (const s of stageDtos) {
-    if (s._stagePct < 100) {
-      currentStageNumber = s.number;
-      break;
-    }
-  }
+  const currentStageNumber: number | null =
+    stageDtos.length > 0
+      ? stageDtos[
+          resolveCurrentStageIndex(
+            stageDtos.map((s) => ({ completionPct: s._stagePct })),
+          )
+        ]!.number
+      : null;
   const stats = aggregateTrajectoryStats({
     milestones: allMilestones.map((m) => ({ status: m.status })),
     skills: allSkills.map((s) => ({ status: s.status })),
@@ -907,7 +909,14 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
           },
-          skillProgress: isGated ? [] : skillProgress.slice(0, 3),
+          // `details_cache` (AI snapshot) is never rewritten when the user
+          // marks progress, so reconcile it against the live
+          // trajectory_skills table the PATCH endpoints actually update —
+          // same reconciliation the dashboard applies to its own copy of
+          // this field, so the two never disagree.
+          skillProgress: isGated
+            ? []
+            : reconcileSkillProgress(skillProgress.slice(0, 3), allSkills),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
@@ -1280,7 +1289,7 @@ export async function patchMilestone(
   evidence?: {
     evidenceLink?: string;
     evidenceNote?: string;
-    skillRatings?: { skillName: string; rating: number }[];
+    skillRatings?: { skillKey: string; skillName?: string; rating: number }[];
   },
 ) {
   const db = getDb();
@@ -1333,10 +1342,37 @@ export async function patchMilestone(
     await db.insert(trajectoryMilestoneSkillRatings).values(
       evidence.skillRatings.map((r) => ({
         milestone_id: msId,
-        skill_name: r.skillName,
+        // Free-text display/audit label for this table (see its own schema
+        // comment) — fall back to the catalog key when the caller has no
+        // separate display name.
+        skill_name: r.skillName ?? r.skillKey,
         rating: r.rating,
       })),
     );
+
+    // Feed the Riser's own self-rating into real user_skills proficiency,
+    // keyed by the catalog skill_key (trajectory_activities.skill_key), which
+    // is a different identifier space from the free-text skill_name above —
+    // that's why skillKey is required on the input. 1-4 self-rating scale →
+    // 0-3 proficiency scale: rating - 1. Tagged with a distinct source so it
+    // stays traceable from the automatic activity-completion rollup, which
+    // writes source: 'milestone' (see trajectory-activity-rollup.ts).
+    // upsertUserSkillsMax only ever raises proficiency, never lowers it, so a
+    // low self-rating can't undo a higher value already earned elsewhere.
+    await upsertUserSkillsMax(
+      ctx.userId,
+      evidence.skillRatings.map((r) => ({
+        skillKey: r.skillKey,
+        proficiency: r.rating - 1,
+        source: 'milestone_self_rating',
+      })),
+    ).catch((err: unknown) => {
+      console.warn(
+        '[user-skills] self-rating rollup failed for',
+        ctx.userId,
+        (err as Error).message,
+      );
+    });
   }
 
   // Close readiness loop: activity done → skill proficiency → next readiness.

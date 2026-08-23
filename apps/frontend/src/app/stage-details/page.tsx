@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import {
   CompleteMilestoneModal,
   type MilestoneCompletionInput,
@@ -10,6 +11,7 @@ import {
 import { MilestoneCompletedModal } from '@/components/ui/MilestoneCompletedModal';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { formatInr } from '@/lib/roi';
@@ -99,8 +101,19 @@ function milestoneStatusLabel(
 
 const SKILL_COLORS = ['#16F3A2', '#A78BFA', '#E8C547', '#0B9BC1'];
 
+/** Catalog skill_keys are snake_case (e.g. "system_design") with no separate
+ * display-name field returned by the trajectory API — this is the best
+ * available proxy until the backend contract adds a real one. */
+function humanizeSkillKey(skillKey: string): string {
+  return skillKey
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word[0]?.toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
 function StageDetailsContent() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const searchParams = useSearchParams();
   const stageIdParam = searchParams.get('stageId');
 
@@ -169,6 +182,51 @@ function StageDetailsContent() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn, stageIdParam, load]);
 
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere) — same fetchEventSource pattern
+  // trajectory/generating and roadmap-loading use for generation progress,
+  // pointed at the general-purpose updates channel instead. No REST-poll
+  // backstop: unlike generation, there is no "job in progress" terminal state
+  // to detect here, so a dropped connection reconnecting on its own
+  // (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void load();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, getToken, load]);
+
   const stage: RoadmapStage | null = useMemo(() => {
     if (!roadmap) return null;
     if (stageIdParam) {
@@ -202,6 +260,26 @@ function StageDetailsContent() {
     return [...have, ...need];
   }, [stage]);
 
+  // The specific milestone being completed's own skills — sourced from its
+  // trajectory_activities (each has a real catalog skill_key), not the
+  // stage-level skillGaps free text above (stageSkills is still used for the
+  // "Skills Progress in Current Stage" section elsewhere on this page). The
+  // API does not expose a human-readable display name for a skill_key, so
+  // the key itself is humanized for display; the raw skill_key is what's
+  // actually submitted in the rating.
+  const activeMilestoneSkills = useMemo(() => {
+    if (!activeMilestone) return [];
+    const activities = actionsByMilestoneId.get(activeMilestone.id)?.activities ?? [];
+    const seen = new Set<string>();
+    const skills: { skillKey: string; label: string }[] = [];
+    for (const activity of activities) {
+      if (!activity.skillKey || seen.has(activity.skillKey)) continue;
+      seen.add(activity.skillKey);
+      skills.push({ skillKey: activity.skillKey, label: humanizeSkillKey(activity.skillKey) });
+    }
+    return skills;
+  }, [activeMilestone, actionsByMilestoneId]);
+
   const nextMilestone = stage?.milestones.find((m) => m.status !== 'done') ?? null;
   const nextDetail = nextMilestone ? actionsByMilestoneId.get(nextMilestone.id) : null;
 
@@ -230,8 +308,8 @@ function StageDetailsContent() {
     const before = roadmap?.summary.progressPct ?? 0;
     try {
       const patchResult = await patchMilestoneStatus(activeMilestone.id, 'done', evidence);
-      const fresh = await fetchRoadmap();
-      setRoadmap(fresh);
+      const fresh = await load();
+      if (!fresh) return;
       const after = fresh.summary.progressPct;
       setProgressDelta(Math.max(0, after - before));
       setValueLabel(
@@ -304,7 +382,7 @@ function StageDetailsContent() {
         }}
         onComplete={handleComplete}
         milestoneTitle={activeMilestone?.name}
-        skillLabels={stageSkills}
+        skills={activeMilestoneSkills}
         submitting={submitting}
       />
 

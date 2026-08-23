@@ -41,10 +41,17 @@ function TrendIcon() {
   );
 }
 
+/** A milestone's own skill, keyed by its real catalog skill_key (from that
+ * milestone's trajectory_activities) — not free-text stage-level names. */
+export interface MilestoneSkillOption {
+  skillKey: string;
+  label: string;
+}
+
 export interface MilestoneCompletionInput {
   evidenceLink?: string;
   evidenceNote?: string;
-  skillRatings?: { skillName: string; rating: number }[];
+  skillRatings?: { skillKey: string; skillName: string; rating: number }[];
 }
 
 export function CompleteMilestoneModal({
@@ -52,25 +59,26 @@ export function CompleteMilestoneModal({
   onClose,
   onComplete,
   milestoneTitle = 'Author & Drive adoption of 2+ RFCs',
-  skillLabels = [],
+  skills = [],
   submitting = false,
 }: {
   open: boolean;
   onClose: () => void;
   onComplete?: (input: MilestoneCompletionInput) => void | Promise<void>;
   milestoneTitle?: string;
-  /** Optional skill names from API; falls back to Figma defaults. */
-  skillLabels?: string[];
+  /** The specific milestone's own skills (real skill_key + display label); falls back to Figma defaults. */
+  skills?: MilestoneSkillOption[];
   submitting?: boolean;
 }) {
   const skillRows =
-    skillLabels.length > 0
-      ? skillLabels.slice(0, 4).map((label, i) => ({
-          id: `skill-${i}`,
-          label,
+    skills.length > 0
+      ? skills.slice(0, 4).map((skill) => ({
+          id: skill.skillKey,
+          skillKey: skill.skillKey,
+          label: skill.label,
           initial: 2,
         }))
-      : [...DEFAULT_SKILL_ROWS];
+      : DEFAULT_SKILL_ROWS.map((s) => ({ ...s, skillKey: s.id }));
 
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
@@ -106,6 +114,7 @@ export function CompleteMilestoneModal({
       evidenceLink: link.trim() || undefined,
       evidenceNote: note.trim() || undefined,
       skillRatings: skillRows.map((s) => ({
+        skillKey: s.skillKey,
         skillName: s.label,
         rating: ratings[s.id] ?? s.initial,
       })),

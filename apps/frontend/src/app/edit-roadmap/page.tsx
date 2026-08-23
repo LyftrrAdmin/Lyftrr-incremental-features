@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
@@ -35,7 +37,7 @@ function DragHandleIcon() {
 type StageRow = { id: string; number: number; name: string };
 
 export default function EditRoadmapPage() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const router = useRouter();
 
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
@@ -59,57 +61,106 @@ export default function EditRoadmapPage() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [isDraggingTimeline, setIsDraggingTimeline] = useState(false);
 
+  // Named so the SSE handler below can trigger the same reload the initial
+  // mount effect performs, instead of hand-merging partial event payloads.
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [rm, ref, trajRes] = await Promise.all([
+        fetchRoadmap(signal),
+        fetchRefinementStatus(signal).catch(() => null),
+        fetchTrajectory(signal).catch(() => null),
+      ]);
+      if (signal?.aborted) return;
+      setRoadmap(rm);
+      setRefinement(ref);
+      setStages(
+        rm.stages.map((s) => ({
+          id: s.id,
+          name: s.name,
+          number: s.number,
+        })),
+      );
+      const est = trajRes?.trajectory?.stats.estCompletionMonths;
+      if (est != null) {
+        // Show the real estimate, never a fabricated stand-in. The
+        // MIN_MONTHS/MAX_MONTHS window is only a sensible default range for
+        // the slider control itself — if the real estimate falls outside
+        // it, widen the control's range to include it rather than
+        // discarding the real value.
+        setTimelineMonths(est);
+        setSliderMin(Math.min(MIN_MONTHS, est));
+        setSliderMax(Math.max(MAX_MONTHS, est));
+      } else {
+        // No estimate is available at all (not an out-of-range real value) —
+        // fall back to the default window's midpoint purely so the control
+        // has something to render.
+        setTimelineMonths(Math.round((MIN_MONTHS + MAX_MONTHS) / 2));
+        setSliderMin(MIN_MONTHS);
+        setSliderMax(MAX_MONTHS);
+      }
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      if (err instanceof Error && err.message === 'no_trajectory') setError('no_trajectory');
+      else if (err instanceof Error && err.message === 'riser_only') setError('riser_only');
+      else setError('generic');
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    void (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [rm, ref, trajRes] = await Promise.all([
-          fetchRoadmap(ac.signal),
-          fetchRefinementStatus(ac.signal).catch(() => null),
-          fetchTrajectory(ac.signal).catch(() => null),
-        ]);
-        if (ac.signal.aborted) return;
-        setRoadmap(rm);
-        setRefinement(ref);
-        setStages(
-          rm.stages.map((s) => ({
-            id: s.id,
-            name: s.name,
-            number: s.number,
-          })),
-        );
-        const est = trajRes?.trajectory?.stats.estCompletionMonths;
-        if (est != null) {
-          // Show the real estimate, never a fabricated stand-in. The
-          // MIN_MONTHS/MAX_MONTHS window is only a sensible default range for
-          // the slider control itself — if the real estimate falls outside
-          // it, widen the control's range to include it rather than
-          // discarding the real value.
-          setTimelineMonths(est);
-          setSliderMin(Math.min(MIN_MONTHS, est));
-          setSliderMax(Math.max(MAX_MONTHS, est));
-        } else {
-          // No estimate is available at all (not an out-of-range real value) —
-          // fall back to the default window's midpoint purely so the control
-          // has something to render.
-          setTimelineMonths(Math.round((MIN_MONTHS + MAX_MONTHS) / 2));
-          setSliderMin(MIN_MONTHS);
-          setSliderMax(MAX_MONTHS);
-        }
-      } catch (err: unknown) {
-        if (ac.signal.aborted) return;
-        if (err instanceof Error && err.message === 'no_trajectory') setError('no_trajectory');
-        else if (err instanceof Error && err.message === 'riser_only') setError('riser_only');
-        else setError('generic');
-      } finally {
-        if (!ac.signal.aborted) setLoading(false);
-      }
-    })();
+    void load(ac.signal);
     return () => ac.abort();
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, load]);
+
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere) — same fetchEventSource pattern
+  // trajectory/generating and roadmap-loading use for generation progress,
+  // pointed at the general-purpose updates channel instead. No REST-poll
+  // backstop: unlike generation, there is no "job in progress" terminal state
+  // to detect here, so a dropped connection reconnecting on its own
+  // (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void load();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, getToken, load]);
 
   const timelinePct = useMemo(
     () => ((timelineMonths - sliderMin) / (sliderMax - sliderMin)) * 100,
