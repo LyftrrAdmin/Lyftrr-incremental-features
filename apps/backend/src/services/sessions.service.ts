@@ -746,7 +746,7 @@ const EARNED_PAYMENT_STATUSES = ['in_escrow', 'released', 'payout_reversed'];
  * platform commission, net payout), plus a per-session breakdown with the
  * paying Riser's identity attached.
  */
-export async function getLifterEarnings(lifterId: string): Promise<LifterEarningsResult> {
+export async function getLifterEarnings(lifterId: string, months = 6): Promise<LifterEarningsResult> {
   const db = getDb();
 
   const rows = await db
@@ -797,7 +797,7 @@ export async function getLifterEarnings(lifterId: string): Promise<LifterEarning
       released_paise:             released,
       current_month_earned_paise: currentMonthEarned,
     },
-    monthly_snapshot: buildMonthlySnapshot(rows, now),
+    monthly_snapshot: buildMonthlySnapshot(rows, now, months),
     sessions: rows.map((r) => ({
       id:                  r.id,
       session_id:          r.session_id,

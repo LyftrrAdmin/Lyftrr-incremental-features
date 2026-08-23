@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { config } from '@/config';
 import {
@@ -244,12 +245,22 @@ function TrustItem({ icon, title, description }: { icon: string; title: string; 
 export default function SettingsSubscriptionPage() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
+  const router = useRouter();
   const { refresh: refreshPlan } = usePlan();
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
   const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
   const [paying, setPaying] = useState<PlanTier | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [paySuccess, setPaySuccess] = useState<'active' | 'stacked' | null>(null);
+
+  const userType = user?.publicMetadata?.userType as 'riser' | 'lifter' | 'both' | undefined;
+  const isLifterOnly = userType === 'lifter';
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn && isLifterOnly) {
+      router.replace('/settings-profile');
+    }
+  }, [isLoaded, isSignedIn, isLifterOnly, router]);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -333,6 +344,17 @@ export default function SettingsSubscriptionPage() {
   const isAccelerate = currentTier === 'accelerate';
   const currentPrice = isAccelerate ? livePrices.accelerate : isRise ? livePrices.rise : 0;
   const currentFeatures = FEATURES_BY_TIER[currentTier] ?? FEATURES_BY_TIER.discover;
+
+  if (!isLoaded || (isSignedIn && isLifterOnly)) {
+    return (
+      <div className="min-h-screen w-full bg-dash-header-bg">
+        <AccountTopBar />
+        <div className="flex h-[60vh] items-center justify-center">
+          <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">

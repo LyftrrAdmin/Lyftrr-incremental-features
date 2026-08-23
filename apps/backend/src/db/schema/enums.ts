@@ -249,6 +249,11 @@ export const referralRewardStatusEnum = pgEnum('referral_reward_status', [
   'expired',
 ]);
 
+// Flat cash bonus for a Lifter referrer only — parallel to, and independent of,
+// the Riser tier-based referralRewardTypeEnum above. Accrued-only ledger for v1:
+// there is no payout/RazorPayX wiring for these yet, "earned" just means "recorded".
+export const referralCashBonusTypeEnum = pgEnum('referral_cash_bonus_type', ['signup', 'conversion']);
+
 // Which side of a session the reliability event/reputation score is about —
 // a user_type='both' account has independent reliability as a mentee vs mentor.
 export const reliabilityRoleEnum = pgEnum('reliability_role', ['riser', 'lifter']);

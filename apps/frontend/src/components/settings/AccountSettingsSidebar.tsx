@@ -69,14 +69,20 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
   const pathname = usePathname();
   const { user } = useUser();
   const isRiserOnly = user?.publicMetadata?.userType === 'riser';
+  const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
 
   // Payouts is the Lifter payout-account manager — Risers have no saved-card feature
   // anywhere in this app (Razorpay checkout takes card details per-transaction), so
   // there's nothing real to show them here. My Sessions is Lifter/both-only too.
   const RISER_HIDDEN_LABELS = new Set(['Payouts', 'My Sessions']);
+  // Subscription is the Riser plan-upgrade page — Lifters have no subscription
+  // plan of their own to manage here.
+  const LIFTER_HIDDEN_LABELS = new Set(['Subscription']);
   const visibleNav = isRiserOnly
     ? ACCOUNT_SETTINGS_NAV.filter((navItem) => !RISER_HIDDEN_LABELS.has(navItem.label))
-    : ACCOUNT_SETTINGS_NAV;
+    : isLifterOnly
+      ? ACCOUNT_SETTINGS_NAV.filter((navItem) => !LIFTER_HIDDEN_LABELS.has(navItem.label))
+      : ACCOUNT_SETTINGS_NAV;
 
   return (
     <aside

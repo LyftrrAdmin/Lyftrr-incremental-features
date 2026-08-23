@@ -8,11 +8,16 @@ import {
   referralLinkClicks,
   referralRewardTiers,
   referralRewards,
+  referralCashBonuses,
   subscriptionRecords,
   auditLogs,
 } from '../db/schema';
 import { scheduleSubscriptionActivation } from '../workers/subscription-activation.queue';
 import { config } from '../config';
+import {
+  LIFTER_REFERRAL_SIGNUP_BONUS_INR,
+  LIFTER_REFERRAL_CONVERSION_BONUS_INR,
+} from '@lyftrr/constants';
 import type {
   ReferralStatsResponse,
   ReferralRewardTierResponse,
@@ -118,19 +123,35 @@ export async function attributeReferralSignup(params: {
     return { attributed: false, reason: 'cap_exceeded' };
   }
 
+  let newReferral: typeof referrals.$inferSelect;
   try {
-    await db.insert(referrals).values({
-      referrer_id: referrer.id,
-      referred_user_id: referredUserId,
-      code_used: code,
-      status: 'pending',
-    });
+    [newReferral] = await db
+      .insert(referrals)
+      .values({
+        referrer_id: referrer.id,
+        referred_user_id: referredUserId,
+        code_used: code,
+        status: 'pending',
+      })
+      .returning();
   } catch (err) {
     // Unique-violation on referred_user_id — this user is already attributed to
     // someone else (global dedup). Not an error worth surfacing, just a no-op.
     const pgCode = (err as { code?: string } | undefined)?.code;
     if (pgCode === '23505') return { attributed: false, reason: 'already_attributed' };
     throw err;
+  }
+
+  // Flat cash bonus, parallel to (not a replacement for) the Riser tier system
+  // below. Fires only for referrers whose user_type is exactly 'lifter' — a
+  // 'both' account keeps earning through the tier system only, unchanged.
+  if (referrer.user_type === 'lifter') {
+    await db.insert(referralCashBonuses).values({
+      referral_id: newReferral!.id,
+      referrer_id: referrer.id,
+      bonus_type: 'signup',
+      amount_inr: LIFTER_REFERRAL_SIGNUP_BONUS_INR,
+    });
   }
 
   await audit('REFERRAL_SIGNUP_ATTRIBUTED', referredUserId, referrer.id, { code });
@@ -147,9 +168,23 @@ export async function attributeReferralSignup(params: {
  */
 export async function checkReferralConversion(riserId: string): Promise<void> {
   const db = getDb();
+  // Joined (rather than a separate select) so this stays a single query — the
+  // referrer's user_type is only needed to decide the Lifter-only cash bonus below.
   const [referral] = await db
-    .select()
+    .select({
+      id: referrals.id,
+      referrer_id: referrals.referrer_id,
+      referred_user_id: referrals.referred_user_id,
+      code_used: referrals.code_used,
+      status: referrals.status,
+      signed_up_at: referrals.signed_up_at,
+      converted_at: referrals.converted_at,
+      created_at: referrals.created_at,
+      updated_at: referrals.updated_at,
+      referrerUserType: users.user_type,
+    })
     .from(referrals)
+    .innerJoin(users, eq(users.id, referrals.referrer_id))
     .where(and(eq(referrals.referred_user_id, riserId), eq(referrals.status, 'pending')))
     .limit(1);
   if (!referral) return;
@@ -160,6 +195,20 @@ export async function checkReferralConversion(riserId: string): Promise<void> {
     .where(eq(referrals.id, referral.id));
 
   await audit('REFERRAL_CONVERTED', referral.id, riserId, { referrer_id: referral.referrer_id });
+
+  // Flat cash bonus, parallel to (not a replacement for) the Riser tier system
+  // driven by checkAndGrantReferralRewards below. Fires only for referrers whose
+  // user_type is exactly 'lifter'. The (referral_id, bonus_type) unique index
+  // is the idempotency backstop — this function's own 'pending'-only lookup
+  // above already makes it unreachable twice for the same referral in practice.
+  if (referral.referrerUserType === 'lifter') {
+    await db.insert(referralCashBonuses).values({
+      referral_id: referral.id,
+      referrer_id: referral.referrer_id,
+      bonus_type: 'conversion',
+      amount_inr: LIFTER_REFERRAL_CONVERSION_BONUS_INR,
+    });
+  }
 
   await checkAndGrantReferralRewards(referral.referrer_id);
 }
@@ -391,11 +440,13 @@ export async function getReferralStats(userId: string): Promise<ReferralStatsRes
     await db.update(users).set({ referral_code: referralCode }).where(eq(users.id, userId));
   }
 
-  const [clickedRow, referredRows, tierRows, activeTierRows] = await Promise.all([
+  const [clickedRow, referredRows, tierRows, activeTierRows, cashBonusRows] = await Promise.all([
     db.select({ n: count() }).from(referralLinkClicks).where(eq(referralLinkClicks.code, referralCode)),
     db
       .select({
+        referralId: referrals.id,
         name: users.name,
+        email: users.email,
         status: referrals.status,
         signedUpAt: referrals.signed_up_at,
         convertedAt: referrals.converted_at,
@@ -424,11 +475,25 @@ export async function getReferralStats(userId: string): Promise<ReferralStatsRes
       .from(referralRewardTiers)
       .where(eq(referralRewardTiers.is_active, true))
       .orderBy(referralRewardTiers.conversions_required),
+    // Lifter cash-bonus ledger — fetched as raw rows and summed in JS below
+    // (per referral, and overall) rather than folded into the referredRows
+    // query above, which stays a plain per-referral join.
+    db
+      .select({ referralId: referralCashBonuses.referral_id, amountInr: referralCashBonuses.amount_inr })
+      .from(referralCashBonuses)
+      .where(eq(referralCashBonuses.referrer_id, userId)),
   ]);
 
   const converted = referredRows.filter((r) => r.status === 'converted').length;
   const pending = referredRows.length - converted;
   const frontendUrl = config.FRONTEND_URL.split(',')[0]?.trim() ?? config.FRONTEND_URL;
+
+  const earnedByReferralId = new Map<string, number>();
+  let totalEarnedInr = 0;
+  for (const bonus of cashBonusRows) {
+    earnedByReferralId.set(bonus.referralId, (earnedByReferralId.get(bonus.referralId) ?? 0) + bonus.amountInr);
+    totalEarnedInr += bonus.amountInr;
+  }
 
   return {
     code: referralCode,
@@ -438,12 +503,15 @@ export async function getReferralStats(userId: string): Promise<ReferralStatsRes
       signedUp: referredRows.length,
       converted,
       pending,
+      earnedInr: totalEarnedInr,
     },
     referredUsers: referredRows.map((r) => ({
       name: r.name,
+      email: r.email,
       status: r.status,
       signedUpAt: r.signedUpAt.toISOString(),
       convertedAt: r.convertedAt?.toISOString() ?? null,
+      earnedInr: earnedByReferralId.get(r.referralId) ?? 0,
     })),
     rewards: tierRows.map((r) => ({
       conversionsRequired: r.conversionsRequired,

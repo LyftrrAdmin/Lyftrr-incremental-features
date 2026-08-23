@@ -6,11 +6,18 @@ import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
+import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
+import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
+import { sendConnectRequest } from '@/lib/peer-connect';
 import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+
+// recommended-risers is a capped, non-paginated top-N (max 10) list — no
+// search/filter support server-side, so the Risers tab always requests the max.
+const RECOMMENDED_RISERS_LIMIT = 10;
 
 const PAGE_SIZE = 9;
 
@@ -188,11 +195,6 @@ function ConnectLifterContent() {
   const { user } = useUser();
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
-  // A Lifter should never actually see this page — this only happens when a
-  // role-blind redirect sends them here by mistake. Bounce them to their real
-  // home instead of leaving them on a dead-end Riser shell.
-  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
-
   // `category` arrives via URL (e.g. a declined session's "Explore other
   // lifters" link) rather than a filter control on this page, so it's seeded
   // once from the query string and stays active independent of the Apply
@@ -201,6 +203,20 @@ function ConnectLifterContent() {
   const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
 
   const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
+  // Default a Lifter to the Risers tab the first time role info resolves — the
+  // Lifters tab is Riser-browsing-Lifters and stays off-limits to a Lifter (see
+  // the guard below). Only runs once so a manual tab click afterwards sticks.
+  const [defaultTabResolved, setDefaultTabResolved] = useState(false);
+  useEffect(() => {
+    if (defaultTabResolved || !isLoaded) return;
+    if (isLifter) setActiveTab('risers');
+    setDefaultTabResolved(true);
+  }, [defaultTabResolved, isLoaded, isLifter]);
+
+  // The Lifters tab shows Risers' own competitors — a Lifter should never see
+  // that content, so the redirect only fires while a Lifter is actually on the
+  // Lifters tab, not for the page (and its Risers tab) as a whole.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter && activeTab === 'lifters'), LIFTER_HOME_URL);
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -273,6 +289,51 @@ function ConnectLifterContent() {
     })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, category, currentPage, sortHighToLow, sortLowToHigh]);
+
+  // Risers tab — reverse-direction discovery for a Lifter. The endpoint is
+  // capped/non-paginated (max 10, no search/filter), so this fetches once per
+  // page visit rather than reacting to any of the Lifters-tab filter state.
+  const [risers, setRisers] = useState<RecommendedRiser[]>([]);
+  const [risersLoading, setRisersLoading] = useState(false);
+  const [risersError, setRisersError] = useState<string | null>(null);
+  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
+  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !isLifter) return;
+    const ac = new AbortController();
+    void (async () => {
+      setRisersLoading(true);
+      setRisersError(null);
+      try {
+        const result = await fetchRecommendedRisers(RECOMMENDED_RISERS_LIMIT, ac.signal);
+        if (ac.signal.aborted) return;
+        setRisers(result);
+      } catch {
+        if (ac.signal.aborted) return;
+        setRisersError('Could not load recommended Risers.');
+      } finally {
+        if (!ac.signal.aborted) setRisersLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, isLifter]);
+
+  async function handleConnectRiser(riserId: string) {
+    if (connectingRiserId) return;
+    setConnectingRiserId(riserId);
+    try {
+      await sendConnectRequest(riserId);
+      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
+    } catch {
+      // Best-effort — the button just stays actionable so the Lifter can retry.
+      // (Peer-connect requests currently require a Riser/Both-type caller — a
+      // Lifter-only account will see this fail; same known limitation as the
+      // dashboardlifter "Recommended Risers" carousel, flagged separately.)
+    } finally {
+      setConnectingRiserId(null);
+    }
+  }
 
   const applyFilters = () => {
     setApplied({
@@ -531,13 +592,60 @@ function ConnectLifterContent() {
                   </>
                 )}
               </>
-            ) : (
+            ) : !isLifter ? (
+              // Recommended Risers is a Lifter-facing discovery feed (the backend
+              // resolves the caller as a Lifter) — a Riser who taps this tab out of
+              // curiosity still gets a neutral placeholder rather than a 403.
               <div className="flex flex-col items-center justify-center rounded-[20px] border border-dash-card-border bg-dash-card-bg py-24">
                 <p className="font-outfit text-lg font-medium text-auth-text">Risers coming soon</p>
                 <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
                   Connect with professionals at a similar career stage.
                 </p>
               </div>
+            ) : (
+              <>
+                <div>
+                  <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Recommended Risers</h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Risers whose goals and journey stage match your expertise
+                  </p>
+                </div>
+
+                {!isLoaded || risersLoading ? (
+                  <div className="flex justify-center py-24">
+                    <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+                  </div>
+                ) : risersError ? (
+                  <div className="flex justify-center py-24">
+                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{risersError}</p>
+                  </div>
+                ) : risers.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-24">
+                    <p className="font-outfit text-lg font-medium text-auth-text">No recommended Risers yet</p>
+                    <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
+                      Check back soon as more Risers join the platform.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                    {risers.map((riser) => (
+                      <RecommendedRiserCard
+                        key={riser.riser_id}
+                        riser={riser}
+                        viewProfileHref="/dashboardlifter/risers"
+                        onConnect={() => void handleConnectRiser(riser.riser_id)}
+                        connectionState={
+                          connectedRiserIds.has(riser.riser_id)
+                            ? 'connected'
+                            : connectingRiserId === riser.riser_id
+                              ? 'connecting'
+                              : 'idle'
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

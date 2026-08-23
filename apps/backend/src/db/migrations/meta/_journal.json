@@ -414,6 +414,13 @@
       "when": 1787174808049,
       "tag": "0058_subscription_upgrade_proration",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1787514427249,
+      "tag": "0059_lifter_referral_cash_bonuses",
+      "breakpoints": true
     }
   ]
 }

@@ -2,13 +2,13 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useAuth } from '@/lib/clerk-react';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
-import { fetchMyReferralStats, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
+import { fetchMyReferralStats, formatInr, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -29,6 +29,21 @@ function StatCard({ label, value, icon }: { label: string; value: string; icon: 
   );
 }
 
+/**
+ * Purely client-computed cash-progress figures for a Lifter's flat-bonus referral system —
+ * no dedicated tier data needed, just the running `earnedInr` total. Progress is tracked in
+ * ₹500 brackets (the conversion-bonus size): the bracket already banked, and how much of the
+ * current one is filled.
+ */
+function lifterCashProgress(earnedInr: number) {
+  const CASH_MILESTONE_INR = 500;
+  const bracketStart = Math.floor(earnedInr / CASH_MILESTONE_INR) * CASH_MILESTONE_INR;
+  const nextMilestone = earnedInr % CASH_MILESTONE_INR === 0 ? earnedInr + CASH_MILESTONE_INR : bracketStart + CASH_MILESTONE_INR;
+  const remaining = nextMilestone - earnedInr;
+  const progressPct = Math.round(((earnedInr - (nextMilestone - CASH_MILESTONE_INR)) / CASH_MILESTONE_INR) * 100);
+  return { nextMilestone, remaining, progressPct };
+}
+
 function StatusBadge({ status }: { status: 'Signed Up' | 'Subscribed' }) {
   return (
     <span className="inline-flex h-[25px] shrink-0 items-center justify-center rounded-md bg-dash-insight-tag-bg px-3">
@@ -39,6 +54,8 @@ function StatusBadge({ status }: { status: 'Signed Up' | 'Subscribed' }) {
 
 export default function ReferAndEarnPage() {
   const { isLoaded, isSignedIn } = useAuth();
+  const { user } = useUser();
+  const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
   const [stats, setStats] = useState<ReferralStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -63,13 +80,18 @@ export default function ReferAndEarnPage() {
 
   const rewardsEarned = stats?.rewards.filter((r) => r.status === 'applied').length ?? 0;
   const nextTier = stats?.tiers.find((t) => t.conversionsRequired > (stats.stats.converted ?? 0)) ?? null;
+  const cashProgress = stats ? lifterCashProgress(stats.stats.earnedInr) : null;
 
   const cards = stats
     ? [
         { label: 'Link Clicks', value: String(stats.stats.clicked), icon: '/images/refer-invite-friend-icon.png' },
         { label: 'SignUps', value: String(stats.stats.signedUp), icon: '/images/refer-signup-icon.png' },
         { label: 'Converted', value: String(stats.stats.converted), icon: '/images/refer-subscribed-icon.png' },
-        { label: 'Rewards Earned', value: String(rewardsEarned), icon: '/images/refer-earned-icon.png' },
+        {
+          label: 'Rewards Earned',
+          value: isLifterOnly ? formatInr(stats.stats.earnedInr) : String(rewardsEarned),
+          icon: '/images/refer-earned-icon.png',
+        },
       ]
     : [];
 
@@ -111,7 +133,39 @@ export default function ReferAndEarnPage() {
                 ))}
               </div>
 
-              {stats.tiers.length > 0 && (
+              {isLifterOnly ? (
+                <section aria-label="Reward progress" className="rounded-[24px] bg-dash-insight-tag-bg p-5 sm:p-8">
+                  <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+                    <h3 className="font-outfit text-lg font-medium text-dash-label-text">Reward Progress</h3>
+                    <span className="inline-flex h-[37px] items-center justify-center rounded-[10px] border border-dash-refer-badge-border bg-dash-refer-icon-bg px-5">
+                      <span className="brand-gradient-text font-outfit text-[16px]">
+                        {formatInr(stats.stats.earnedInr)} earned
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="h-[7px] w-full overflow-hidden rounded-[100px] bg-dash-track-bg">
+                    <div
+                      className="brand-gradient-bg h-full rounded-[100px]"
+                      style={{ width: `${cashProgress?.progressPct ?? 0}%` }}
+                    />
+                  </div>
+
+                  <p className="mt-8 flex flex-col gap-1.5 rounded-[10px] bg-dash-refer-status-bg p-5">
+                    <span className="font-outfit text-[16px] font-semibold text-dash-payment-tab-text">
+                      {formatInr(stats.stats.earnedInr)} earned
+                    </span>
+                    {cashProgress && (
+                      <span className="font-outfit text-sm font-light text-dash-payment-subtitle">
+                        {cashProgress.remaining === 500
+                          ? `1 more successful referral conversion to unlock ${formatInr(cashProgress.nextMilestone)}`
+                          : `${formatInr(cashProgress.remaining)} more to unlock ${formatInr(cashProgress.nextMilestone)}`}
+                      </span>
+                    )}
+                  </p>
+                </section>
+              ) : (
+                stats.tiers.length > 0 && (
                 <section aria-label="Reward progress" className="rounded-[24px] bg-dash-insight-tag-bg p-5 sm:p-8">
                   <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
                     <h3 className="font-outfit text-lg font-medium text-dash-label-text">Reward Progress</h3>
@@ -186,6 +240,7 @@ export default function ReferAndEarnPage() {
                     )}
                   </p>
                 </section>
+                )
               )}
 
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -226,10 +281,18 @@ export default function ReferAndEarnPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-outfit text-[16px] font-medium text-white">{user.name}</p>
+                            {isLifterOnly && user.email && (
+                              <p className="truncate font-outfit text-[13px] text-dash-text-quiet">{user.email}</p>
+                            )}
                             <p className="font-outfit text-[13px] text-dash-text-quiet">{formatDate(user.signedUpAt)}</p>
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-3">
+                          {isLifterOnly && (
+                            <span className="font-outfit text-[16px] font-medium text-white">
+                              {user.earnedInr > 0 ? formatInr(user.earnedInr) : '—'}
+                            </span>
+                          )}
                           <StatusBadge status={user.status === 'converted' ? 'Subscribed' : 'Signed Up'} />
                         </div>
                       </div>

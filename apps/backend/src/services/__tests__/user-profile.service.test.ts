@@ -34,6 +34,8 @@ const mockProfile = {
   resume_parsed: false,
   expertise_areas: [],
   key_achievements: 'Led migration of 3 legacy systems',
+  who_do_you_help: [],
+  mentoring_years_experience: null,
   certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
   riser_draft: null,
   riser_draft_step: null,
@@ -112,6 +114,8 @@ describe('getUserProfile', () => {
       skills: ['product_strategy', 'user_research', 'agile_scrum'],
       expertiseAreas: [],
       keyAchievements: 'Led migration of 3 legacy systems',
+      whoDoYouHelp: [],
+      mentoringYearsExperience: null,
       industry: 'Technology',
       function: 'Product Management',
       targetRole: 'Senior Product Manager',
@@ -322,6 +326,7 @@ describe('getAllowedPatchKeys', () => {
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
         'yearsExperience', 'industry', 'phone', 'dateOfBirth', 'gender', 'linkedinUrl',
         'keyAchievements', 'certifications', 'expertiseAreas',
+        'whoDoYouHelp', 'mentoringYearsExperience',
       ]),
     );
     expect(findForbiddenPatchKeys('riser', { skills: ['sql'] })).toEqual([]);
