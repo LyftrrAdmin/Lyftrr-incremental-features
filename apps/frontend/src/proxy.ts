@@ -25,11 +25,20 @@ const isPublicRoute = createRouteMatcher([
 // list rather than a blanket rule, matched against known pages that already had
 // their own client-side riser_only/isLifter guard — see the e2e bug writeup this
 // list was extracted from for the full inventory.
+// NOTE: /connect-lifter was removed from this list — it's no longer Riser-only.
+// The page now legitimately serves Lifters too (a "Risers" discovery tab,
+// alongside the original Riser-facing "Lifters" tab); its own client-side guard
+// already correctly blocks a Lifter from the Lifters-tab content specifically.
 const isRiserOnlyRoute = createRouteMatcher([
   '/dashboardsubscriptionuser(.*)',
   '/rise(.*)',
-  '/connect-lifter(.*)',
-  '/connect(.*)',
+  // Split into an exact match + a slash-prefixed wildcard rather than
+  // '/connect(.*)': that pattern's bare (.*) suffix has no separator
+  // requirement, so it also matches '/connect-lifter' (a different,
+  // unrelated route) — the exact regression this route list exists to
+  // avoid. '/connect/(.*)' only matches real sub-paths of /connect.
+  '/connect',
+  '/connect/(.*)',
   '/roi(.*)',
   '/stage-details(.*)',
   '/edit-roadmap(.*)',

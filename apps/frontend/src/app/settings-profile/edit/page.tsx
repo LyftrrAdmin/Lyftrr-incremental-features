@@ -530,25 +530,27 @@ export default function SettingsProfileEditPage() {
                     </div>
 
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                      <div className="relative">
+                      <div>
                         <label htmlFor="dob" className={FIELD_LABEL_CLASS}>
                           DOB
                         </label>
-                        <input
-                          id="dob"
-                          type="date"
-                          max={new Date().toISOString().slice(0, 10)}
-                          className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
-                          value={dob}
-                          onChange={(e) => setDob(e.target.value)}
-                        />
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/images/profile-dob-calendar-icon.png"
-                          alt=""
-                          className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
-                          aria-hidden
-                        />
+                        <div className="relative">
+                          <input
+                            id="dob"
+                            type="date"
+                            max={new Date().toISOString().slice(0, 10)}
+                            className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
+                            value={dob}
+                            onChange={(e) => setDob(e.target.value)}
+                          />
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/images/profile-dob-calendar-icon.png"
+                            alt=""
+                            className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
+                            aria-hidden
+                          />
+                        </div>
                         {isDobUnderage && (
                           <p className="mt-1 font-outfit text-xs text-accent-red">You must be 18 or older.</p>
                         )}

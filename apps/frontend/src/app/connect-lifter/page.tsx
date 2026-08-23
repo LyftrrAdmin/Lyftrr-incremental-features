@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
@@ -202,16 +202,15 @@ function ConnectLifterContent() {
   const searchParams = useSearchParams();
   const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
 
-  const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
-  // Default a Lifter to the Risers tab the first time role info resolves — the
-  // Lifters tab is Riser-browsing-Lifters and stays off-limits to a Lifter (see
-  // the guard below). Only runs once so a manual tab click afterwards sticks.
-  const [defaultTabResolved, setDefaultTabResolved] = useState(false);
-  useEffect(() => {
-    if (defaultTabResolved || !isLoaded) return;
-    if (isLifter) setActiveTab('risers');
-    setDefaultTabResolved(true);
-  }, [defaultTabResolved, isLoaded, isLifter]);
+  // `activeTab` is derived at render time rather than corrected after the fact —
+  // a Lifter's role can resolve after this component has already rendered once,
+  // and a separate effect nudging state a tick later raced with the redirect
+  // guard below (both read the same stale value in the same flush). Deriving it
+  // means it's already correct in the very render where `isLifter` becomes true.
+  // `manualTab` stays null until the viewer explicitly clicks a tab, at which
+  // point their choice overrides the derived default for the rest of the visit.
+  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(null);
+  const activeTab: 'lifters' | 'risers' = manualTab ?? (isLifter ? 'risers' : 'lifters');
 
   // The Lifters tab shows Risers' own competitors — a Lifter should never see
   // that content, so the redirect only fires while a Lifter is actually on the
@@ -364,7 +363,7 @@ function ConnectLifterContent() {
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
-      <DashboardTopBar />
+      <AccountTopBar />
 
       <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
@@ -398,7 +397,7 @@ function ConnectLifterContent() {
             type="button"
             role="tab"
             aria-selected={activeTab === 'lifters'}
-            onClick={() => setActiveTab('lifters')}
+            onClick={() => setManualTab('lifters')}
             className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
               activeTab === 'lifters' ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
             }`}
@@ -409,7 +408,7 @@ function ConnectLifterContent() {
             type="button"
             role="tab"
             aria-selected={activeTab === 'risers'}
-            onClick={() => setActiveTab('risers')}
+            onClick={() => setManualTab('risers')}
             className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
               activeTab === 'risers' ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
             }`}
