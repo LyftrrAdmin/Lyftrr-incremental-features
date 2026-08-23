@@ -477,6 +477,10 @@ export default function RisePage() {
                     </span>
                   </Link>
                 </div>
+              ) : roadmap.isGated ? (
+                <div className="min-h-[72px] w-full">
+                  <UpgradePrompt message="Upgrade to Rise to see your active stage and next steps." />
+                </div>
               ) : null}
 
               <div className="-mr-[37px] mt-[36px] h-0 w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />

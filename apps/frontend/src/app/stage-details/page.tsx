@@ -470,7 +470,11 @@ function StageDetailsContent() {
             <p className="font-outfit text-[16px] font-normal capitalize leading-4 tracking-normal text-brand-green">
               Next Milestone
             </p>
-            {nextMilestone ? (
+            {roadmap.isGated ? (
+              <div className="mt-6">
+                <UpgradePrompt message="Your next milestone unlocks on the Rise plan." />
+              </div>
+            ) : nextMilestone ? (
               <>
                 <div className="mt-[21px] flex items-end justify-between gap-4">
                   <div className="max-w-full">
@@ -518,6 +522,11 @@ function StageDetailsContent() {
               Your Milestones
             </h2>
 
+            {roadmap.isGated ? (
+              <div className="mt-12">
+                <UpgradePrompt message="Detailed milestones and skill gaps unlock on the Rise plan." />
+              </div>
+            ) : (
             <div className="relative mt-12 flex flex-col gap-2">
               <span
                 className="pointer-events-none absolute bottom-[27px] left-[26px] top-[27px] z-0 w-[2px]"
@@ -603,13 +612,7 @@ function StageDetailsContent() {
                         </p>
                       ) : null}
 
-                      {expanded && roadmap.isGated && (
-                        <div className="mt-7 box-border flex w-full max-w-full flex-col rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-question-card-bg px-5 pb-6 pt-[28px] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                          <UpgradePrompt message="Detailed milestones and skill gaps unlock on the Rise plan." />
-                        </div>
-                      )}
-
-                      {expanded && !roadmap.isGated && (
+                      {expanded && (
                         <div className="mt-7 box-border flex w-full max-w-full flex-col overflow-hidden rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-question-card-bg pt-[28px] shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
                           {activities.length > 0 ? (
                             <ul className="mx-5 mb-4 flex max-w-full flex-col gap-4">
@@ -768,6 +771,7 @@ function StageDetailsContent() {
                 );
               })}
             </div>
+            )}
           </section>
 
           <div className="flex w-full flex-col gap-[52px]">

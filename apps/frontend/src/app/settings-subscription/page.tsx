@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
@@ -49,25 +49,20 @@ const FEATURES_BY_TIER: Record<PlanTier, readonly PlanFeature[]> = {
   ],
 } as const;
 
-// Accelerate-exclusive callouts — shown to Discover/Rise users, hidden once already on Accelerate.
-const MISSING_FEATURES = [
-  {
-    title: 'Unlimited Lifter Sessions',
-    description: 'Book as many expert sessions as you need.',
-  },
-  {
-    title: 'Community Access',
-    description: 'Join 2800+ professionals on similar career paths.',
-  },
-  {
-    title: 'Unlimited AI Insights',
-    description: 'Get personalised market signals & insights everyday.',
-  },
-  {
-    title: 'Priority AI Regeneration',
-    description: 'Refresh your roadmap instantly with priority processing.',
-  },
-] as const;
+// Descriptions for each `included: false` label that can appear in
+// FEATURES_BY_TIER — "What you are missing" derives its cards from that same
+// per-tier feature list (via missingFeatures below) instead of a separately
+// hand-maintained list, so the two can no longer drift out of sync.
+const MISSING_FEATURE_DESCRIPTIONS: Record<string, string> = {
+  'No Milestone Tracking': 'Track every milestone and see your ROI as you progress.',
+  'No Lifter Browsing': 'Browse and connect with expert Lifters on your path.',
+  'No Pulse Insights': 'Get regular AI-powered pulse insights on your progress.',
+  'No Session Booking': 'Book live sessions with expert Lifters.',
+};
+
+function missingFeatureTitle(label: string): string {
+  return label.replace(/^No\s+/, '');
+}
 
 const TRUST_ITEMS = [
   {
@@ -117,7 +112,15 @@ function tierLabel(tier: string): string {
   return tier.charAt(0).toUpperCase() + tier.slice(1);
 }
 
-function MissingCard({ title, description }: { title: string; description: string }) {
+function MissingCard({
+  title,
+  description,
+  onUpgradeClick,
+}: {
+  title: string;
+  description: string;
+  onUpgradeClick: () => void;
+}) {
   return (
     <article className="dash-session-card group relative flex flex-col overflow-hidden rounded-[22px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_11px_0px_rgba(0,0,0,0.08)] transition-[border-color,box-shadow] hover:border-transparent hover:shadow-[0px_0px_11px_0px_rgba(90,90,90,0.3)]">
       <div className="relative mb-6 flex h-[51px] w-[51px] items-center justify-center rounded-full bg-dash-tag-purple-bg transition-colors group-hover:bg-dash-tag-teal-bg">
@@ -139,12 +142,13 @@ function MissingCard({ title, description }: { title: string; description: strin
       <p className="mt-2 flex-1 font-outfit text-sm text-dash-text-body-muted transition-colors group-hover:text-white">
         {description}
       </p>
-      <Link
-        href="/settings-subscription"
+      <button
+        type="button"
+        onClick={onUpgradeClick}
         className="mt-4 flex h-[32px] items-center justify-center gap-1.5 self-start rounded-[7px] bg-auth-btn px-4 font-outfit text-xs text-white transition-colors group-hover:bg-white group-hover:text-dash-tab-active-text"
       >
         Upgrade
-      </Link>
+      </button>
     </article>
   );
 }
@@ -252,6 +256,7 @@ export default function SettingsSubscriptionPage() {
   const [paying, setPaying] = useState<PlanTier | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [paySuccess, setPaySuccess] = useState<'active' | 'stacked' | null>(null);
+  const comparePlansRef = useRef<HTMLElement>(null);
 
   const userType = user?.publicMetadata?.userType as 'riser' | 'lifter' | 'both' | undefined;
   const isLifterOnly = userType === 'lifter';
@@ -344,6 +349,12 @@ export default function SettingsSubscriptionPage() {
   const isAccelerate = currentTier === 'accelerate';
   const currentPrice = isAccelerate ? livePrices.accelerate : isRise ? livePrices.rise : 0;
   const currentFeatures = FEATURES_BY_TIER[currentTier] ?? FEATURES_BY_TIER.discover;
+  const missingFeatures = currentFeatures
+    .filter((f) => !f.included)
+    .map((f) => ({
+      title: missingFeatureTitle(f.label),
+      description: MISSING_FEATURE_DESCRIPTIONS[f.label] ?? f.label,
+    }));
 
   if (!isLoaded || (isSignedIn && isLifterOnly)) {
     return (
@@ -436,22 +447,28 @@ export default function SettingsSubscriptionPage() {
               </section>
 
               {/* What you are missing */}
-              {!isAccelerate && (
+              {missingFeatures.length > 0 && (
                 <section aria-label="What you are missing">
                   <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">What you are missing</h2>
                   <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
                     Upgrade to Accelerate and unlock your full potential
                   </p>
                   <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                    {MISSING_FEATURES.map((feature) => (
-                      <MissingCard key={feature.title} {...feature} />
+                    {missingFeatures.map((feature) => (
+                      <MissingCard
+                        key={feature.title}
+                        {...feature}
+                        onUpgradeClick={() =>
+                          comparePlansRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                      />
                     ))}
                   </div>
                 </section>
               )}
 
               {/* Compare plans */}
-              <section aria-label="Compare plans">
+              <section aria-label="Compare plans" ref={comparePlansRef}>
                 <h2 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Compare Plans</h2>
                 <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
                   Choose the plan that fits your goals
