@@ -84,8 +84,12 @@ export class ClerkAuthAdapter implements AuthAdapter {
     const clerk = await getClerkClient();
     const clerkUser = await clerk.users.getUser(userId);
     // Clerk deep-merges metadata — omitting a key does not remove it; null deletes the key.
+    // userType/onboarding_phase must be cleared here too: setOnboardingComplete and
+    // setOnboardingPhase write them elsewhere, and if this reset only cleared
+    // onboardingComplete, a stale userType/onboarding_phase from a prior run would
+    // outlive a DB-level role reset (DRIFT-062) and mis-route the next onboarding pass.
     await clerk.users.updateUserMetadata(clerkUser.id, {
-      publicMetadata: { onboardingComplete: null },
+      publicMetadata: { onboardingComplete: null, userType: null, onboarding_phase: null },
     });
   }
 

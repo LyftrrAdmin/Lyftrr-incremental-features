@@ -8,6 +8,7 @@ import { LIFTER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
+import { TopBarNavPopup } from './TopBarNavPopup';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
@@ -79,25 +80,13 @@ export function LifterTopBar() {
         </div>
       </div>
 
-      {feedsComingSoonOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-sm rounded-[20px] bg-dash-card-bg p-6 text-center">
-            <h3 className="font-outfit text-lg font-semibold text-white">Feeds — Coming Soon</h3>
-            <p className="mt-2 font-urbanist text-sm text-dash-text-faint">
-              This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
-            </p>
-            <div className="mt-5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setFeedsComingSoonOpen(false)}
-                className="rounded-[10px] bg-dash-primary-btn-bg px-6 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <TopBarNavPopup
+        open={feedsComingSoonOpen}
+        onClose={() => setFeedsComingSoonOpen(false)}
+        title="Feeds — Coming Soon"
+      >
+        This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
+      </TopBarNavPopup>
     </header>
   );
 }

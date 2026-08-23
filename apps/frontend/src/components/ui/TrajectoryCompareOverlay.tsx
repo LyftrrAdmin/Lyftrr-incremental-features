@@ -7,13 +7,30 @@ import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { fetchTrajectorySummary, type TrajectoryPathOption, type TrajectorySummary } from '@/lib/trajectory-paths';
 
-const COLUMN_LETTERS = ['Option A', 'Option B', 'Option C'];
+function columnLetter(i: number): string {
+  return `Option ${String.fromCharCode(65 + i)}`;
+}
+
+const BADGE_TONE_CLASSES = {
+  purple: 'bg-dash-tag-purple-bg text-dash-tag-purple-text',
+  green: 'border border-brand-green bg-brand-green/10 text-brand-green',
+} as const;
+
+function Badge({ tone, children }: { tone: keyof typeof BADGE_TONE_CLASSES; children: string }) {
+  return (
+    <span
+      className={`inline-flex h-[19px] items-center whitespace-nowrap rounded-[8.09px] px-2 font-outfit text-[11px] font-normal leading-[19px] tracking-normal ${BADGE_TONE_CLASSES[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
 
 type TrajectoryCompareOverlayProps = {
   open: boolean;
   onClose: () => void;
-  /** Real generated path options — only the first 3 are shown, matching this
-   * overlay's fixed 3-column Figma layout. */
+  /** Real generated path options — every path is shown as its own column;
+   * the grid sizes itself to however many the user actually has. */
   paths: TrajectoryPathOption[];
   /** The path currently being viewed on the page that opened this overlay
    * (e.g. trajectory-detail's `path.id`). Reordered to column 0 so the
@@ -28,15 +45,13 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
   const orderedPaths = currentPathId
     ? [...paths.filter((p) => p.id === currentPathId), ...paths.filter((p) => p.id !== currentPathId)]
     : paths;
-  const columns = orderedPaths.slice(0, 3);
+  const columns = orderedPaths;
   const columnIds = columns.map((p) => p.id).join('|');
 
-  // Weekly Effort / Success Rate / Learning Investment (below) mirror the
-  // real per-path summary already fetched and shown on trajectory-detail and
+  // Weekly Effort / Success Rate / Learning Investment mirror the real
+  // per-path summary already fetched and shown on trajectory-detail and
   // your-trajectory-matches (fetchTrajectorySummary) — this overlay just
-  // never wired it in. Typical Salary Growth and Best-if-you have no real
-  // data source anywhere in the app and stay as explicitly mock-tagged
-  // placeholders below.
+  // never wired it in.
   const [summaries, setSummaries] = useState<Record<string, TrajectorySummary | null>>({});
 
   useEffect(() => {
@@ -136,16 +151,31 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
           </button>
 
           <div className="overflow-x-auto pt-8">
-            <div className="grid min-w-[720px] grid-cols-[175px_repeat(3,minmax(180px,1fr))] items-start gap-x-6 gap-y-5 font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading">
+            <div
+              className="grid items-start gap-x-6 gap-y-5 font-outfit text-[14px] font-light leading-5 tracking-normal text-dash-text-heading"
+              style={{
+                minWidth: `${175 + columns.length * 190}px`,
+                gridTemplateColumns: `175px repeat(${columns.length}, minmax(180px, 1fr))`,
+              }}
+            >
               {/* Header row */}
               <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal text-auth-text">
                 Trajectory Overview
               </p>
               {columns.map((path, i) => (
-                <p key={path.id} className={`font-outfit text-[16px] font-semibold leading-5 tracking-normal ${colClass(i)}`}>
-                  <span className="text-brand-green">{COLUMN_LETTERS[i]}</span>
-                  <span className="text-auth-text"> - {path.pathName}</span>
-                </p>
+                <div key={path.id} className={colClass(i)}>
+                  <p className="font-outfit text-[16px] font-semibold leading-5 tracking-normal">
+                    <span className="text-brand-green">{columnLetter(i)}</span>
+                    <span className="text-auth-text"> - {path.pathName}</span>
+                  </p>
+                  {(i === 0 || path.isBestMatch || path.catalogTrajectoryId) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {i === 0 && currentPathId && <Badge tone="purple">Currently Viewing</Badge>}
+                      {path.isBestMatch && <Badge tone="green">Best Match</Badge>}
+                      {path.catalogTrajectoryId && <Badge tone="purple">Curated</Badge>}
+                    </div>
+                  )}
+                </div>
               ))}
 
               <div className="col-span-full h-0 border-t-[0.5px] border-dash-divider-alt" aria-hidden />
@@ -157,18 +187,24 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
                 </span>
               ))}
 
-              <span className="flex items-center gap-2">
-                Typical Salary Growth
-                <span className="mock-tag">Mock</span>
-              </span>
-              <span className={colClass(0)}>107 %</span>
-              <span className={colClass(1)}>118 %</span>
-              <span className={colClass(2)}>83 %</span>
-
               <span>Expected Timeline</span>
               {columns.map((path, i) => (
                 <span key={path.id} className={colClass(i)}>
                   {path.timelineLabel}
+                </span>
+              ))}
+
+              <span>ROI Indicator</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {path.roiIndicator}
+                </span>
+              ))}
+
+              <span>Skill Gaps</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {path.skillGapCount}
                 </span>
               ))}
 
@@ -193,13 +229,19 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
                 </span>
               ))}
 
-              <span className="flex items-center gap-2">
-                Best if you
-                <span className="mock-tag">Mock</span>
-              </span>
-              <span className={colClass(0)}>Love deep technical work</span>
-              <span className={colClass(1)}>Enjoy leading people &amp; driving team success</span>
-              <span className={colClass(2)}>Enjoy product thinking</span>
+              <span>Skills You&apos;ll Build</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {summaries[path.id]?.skillsYouWillBuild.map((s) => s.name).join(', ') || '—'}
+                </span>
+              ))}
+
+              <span>The Reason This Fits You</span>
+              {columns.map((path, i) => (
+                <span key={path.id} className={colClass(i)}>
+                  {path.whyThisPath || '—'}
+                </span>
+              ))}
 
               <div className="col-span-full h-0 border-t-[0.5px] border-dash-divider-alt" aria-hidden />
 
