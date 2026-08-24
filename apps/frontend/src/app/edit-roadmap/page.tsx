@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
@@ -10,12 +10,18 @@ import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import {
   fetchRefinementStatus,
+  fetchRefinePreviewStatus,
   fetchRoadmap,
   fetchTrajectory,
+  postCommitRefinePreview,
+  postRefinePreview,
   postRefineTrajectory,
+  type RefinementPreviewSummary,
   type RefinementStatus,
+  type RefineTrajectoryBody,
   type RoadmapData,
 } from '@/lib/rise-api';
+import { RefinementPreviewModal } from '@/components/ui/RefinementPreviewModal';
 
 const MIN_MONTHS = 36;
 const MAX_MONTHS = 52;
@@ -55,11 +61,32 @@ export default function EditRoadmapPage() {
   const [timelineMonths, setTimelineMonths] = useState(44);
   const [sliderMin, setSliderMin] = useState(MIN_MONTHS);
   const [sliderMax, setSliderMax] = useState(MAX_MONTHS);
-  const [weeklyEffort, setWeeklyEffort] = useState<(typeof WEEKLY_HOURS)[number]>(5);
+  // null = no real committed value on record yet — never a fabricated
+  // default. Only ever sent to the backend once the Riser actually picks one.
+  const [weeklyEffort, setWeeklyEffort] = useState<(typeof WEEKLY_HOURS)[number] | null>(null);
   const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [isDraggingTimeline, setIsDraggingTimeline] = useState(false);
+  const [editingStageId, setEditingStageId] = useState<string | null>(null);
+  // Baselines from the last load — timelineMonths/weeklyEffort are only sent
+  // on save if they actually differ from these, so an unrelated edit (e.g.
+  // just reordering stages) can't silently overwrite either with whatever
+  // the control happens to be showing.
+  const baselineTimelineMonthsRef = useRef<number | null>(null);
+  const baselineWeeklyEffortRef = useRef<number | null>(null);
+  const baselineStagesRef = useRef<StageRow[]>([]);
+  // Lets "Keep Editing" stop an in-flight preview poll from re-enabling
+  // Save Changes late — the poll itself keeps running harmlessly in the
+  // background (nothing to cancel server-side, it's just a status read),
+  // this only stops it from writing into state once the modal is gone.
+  const previewAbortedRef = useRef(false);
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewSummary, setPreviewSummary] = useState<RefinementPreviewSummary | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [confirmingCommit, setConfirmingCommit] = useState(false);
 
   // Named so the SSE handler below can trigger the same reload the initial
   // mount effect performs, instead of hand-merging partial event payloads.
@@ -75,31 +102,45 @@ export default function EditRoadmapPage() {
       if (signal?.aborted) return;
       setRoadmap(rm);
       setRefinement(ref);
-      setStages(
-        rm.stages.map((s) => ({
-          id: s.id,
-          name: s.name,
-          number: s.number,
-        })),
-      );
+      const loadedStages = rm.stages.map((s) => ({
+        id: s.id,
+        name: s.name,
+        number: s.number,
+      }));
+      setStages(loadedStages);
+      baselineStagesRef.current = loadedStages;
       const est = trajRes?.trajectory?.stats.estCompletionMonths;
+      let loadedTimelineMonths: number;
       if (est != null) {
         // Show the real estimate, never a fabricated stand-in. The
         // MIN_MONTHS/MAX_MONTHS window is only a sensible default range for
         // the slider control itself — if the real estimate falls outside
         // it, widen the control's range to include it rather than
         // discarding the real value.
-        setTimelineMonths(est);
+        loadedTimelineMonths = est;
         setSliderMin(Math.min(MIN_MONTHS, est));
         setSliderMax(Math.max(MAX_MONTHS, est));
       } else {
         // No estimate is available at all (not an out-of-range real value) —
         // fall back to the default window's midpoint purely so the control
         // has something to render.
-        setTimelineMonths(Math.round((MIN_MONTHS + MAX_MONTHS) / 2));
+        loadedTimelineMonths = Math.round((MIN_MONTHS + MAX_MONTHS) / 2);
         setSliderMin(MIN_MONTHS);
         setSliderMax(MAX_MONTHS);
       }
+      setTimelineMonths(loadedTimelineMonths);
+      baselineTimelineMonthsRef.current = loadedTimelineMonths;
+
+      // Real committed weekly-hours pace, if the Riser has ever set one via
+      // a refine — never a fabricated default (see the state comment above).
+      const rawWeeklyCommitment = trajRes?.trajectory?.stats.weeklyHoursCommitment ?? null;
+      const weeklyCommitment =
+        rawWeeklyCommitment != null &&
+        (WEEKLY_HOURS as readonly number[]).includes(rawWeeklyCommitment)
+          ? (rawWeeklyCommitment as (typeof WEEKLY_HOURS)[number])
+          : null;
+      setWeeklyEffort(weeklyCommitment);
+      baselineWeeklyEffortRef.current = weeklyCommitment;
     } catch (err: unknown) {
       if (signal?.aborted) return;
       if (err instanceof Error && err.message === 'no_trajectory') setError('no_trajectory');
@@ -187,6 +228,70 @@ export default function EditRoadmapPage() {
     setDragIndex(null);
   }
 
+  function removeStage(index: number) {
+    setStages((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
+  }
+
+  // True only when the saved stage list is the loaded one reordered — same
+  // ids, same names, nothing added/removed/renamed. Nothing new needs
+  // generating in that case, so it commits immediately like today rather
+  // than opening a review screen with nothing substantive to review.
+  function isPureStageReorder(current: StageRow[], baseline: StageRow[]): boolean {
+    if (current.length !== baseline.length) return false;
+    const remaining = new Map(baseline.map((s) => [s.id, s.name]));
+    for (const s of current) {
+      const baseName = remaining.get(s.id);
+      if (baseName === undefined) return false;
+      if (baseName.trim().toLowerCase() !== s.name.trim().toLowerCase()) return false;
+      remaining.delete(s.id);
+    }
+    return remaining.size === 0;
+  }
+
+  function reportRefineError(err: unknown) {
+    const msg = err instanceof Error ? err.message : 'refine_failed';
+    if (msg.startsWith('cooldown:')) {
+      setSubmitMsg(`Cooldown active until ${new Date(msg.slice(9)).toLocaleString('en-IN')}.`);
+    } else if (msg === 'PLAN_CANNOT_REFINE') {
+      setSubmitMsg('Your plan cannot refine the roadmap.');
+    } else {
+      setSubmitMsg('Could not apply changes. Try again.');
+    }
+  }
+
+  async function pollPreview(id: string) {
+    const maxAttempts = 45; // ~90s at 2s intervals — matches typical AI refine latency
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (previewAbortedRef.current) return;
+      let status;
+      try {
+        status = await fetchRefinePreviewStatus(id);
+      } catch {
+        continue; // transient network hiccup — keep polling, never give up on our own
+      }
+      if (previewAbortedRef.current) return;
+      if (status.status === 'ready') {
+        setPreviewSummary(status.summary);
+        return;
+      }
+      if (status.status === 'failed' || status.status === 'expired') {
+        setPreviewError(
+          status.status === 'expired'
+            ? 'This preview expired. Close this and try Save Changes again.'
+            : 'Could not generate a preview. Close this and try again.',
+        );
+        return;
+      }
+      // 'pending' — keep polling.
+    }
+    if (!previewAbortedRef.current) {
+      setPreviewError(
+        "Still working — this is taking longer than usual. You can close this and check back on Edit Roadmap shortly; nothing has been saved yet.",
+      );
+    }
+  }
+
   async function handleApplyChanges() {
     if (submitting) return;
     if (refinement && !refinement.canRefine) {
@@ -199,37 +304,92 @@ export default function EditRoadmapPage() {
     }
     setSubmitting(true);
     setSubmitMsg(null);
-    try {
-      const body = {
-        timelineMonths,
-        weeklyHours: weeklyEffort,
-        stageOrder: stages.map((s) => s.name),
-        ...(feedback.trim() ? { freeTextRequest: feedback.trim() } : {}),
-      };
-      const result = await postRefineTrajectory(body);
-      if (result.reset) {
-        setSubmitMsg('Roadmap reset applied.');
+    const body: RefineTrajectoryBody = {
+      stages: stages.map((s) => ({ id: s.id, name: s.name })),
+      ...(feedback.trim() ? { freeTextRequest: feedback.trim() } : {}),
+      // Only sent when actually changed from what was loaded — an
+      // unrelated edit (reorder/rename/add/delete a stage) must not
+      // silently re-stamp the timeline/effort pacing nothing here touched.
+      ...(timelineMonths !== baselineTimelineMonthsRef.current ? { timelineMonths } : {}),
+      ...(weeklyEffort !== null && weeklyEffort !== baselineWeeklyEffortRef.current
+        ? { weeklyHours: weeklyEffort }
+        : {}),
+    };
+    const pureReorder =
+      isPureStageReorder(stages, baselineStagesRef.current) &&
+      body.timelineMonths === undefined &&
+      body.weeklyHours === undefined &&
+      body.freeTextRequest === undefined;
+
+    if (pureReorder) {
+      try {
+        const result = await postRefineTrajectory(body);
+        if (result.reset) {
+          setSubmitMsg('Roadmap reset applied.');
+          router.push('/rise');
+          return;
+        }
+        setSubmitMsg(
+          result.estimatedSeconds
+            ? `Changes queued. Estimated ~${result.estimatedSeconds}s.`
+            : 'Changes submitted.',
+        );
         router.push('/rise');
-        return;
+      } catch (err) {
+        reportRefineError(err);
+      } finally {
+        setSubmitting(false);
       }
-      setSubmitMsg(
-        result.estimatedSeconds
-          ? `Changes queued. Estimated ~${result.estimatedSeconds}s.`
-          : 'Changes submitted.',
-      );
-      router.push('/rise');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'refine_failed';
-      if (msg.startsWith('cooldown:')) {
-        setSubmitMsg(`Cooldown active until ${new Date(msg.slice(9)).toLocaleString('en-IN')}.`);
-      } else if (msg === 'PLAN_CANNOT_REFINE') {
-        setSubmitMsg('Your plan cannot refine the roadmap.');
-      } else {
-        setSubmitMsg('Could not apply changes. Try again.');
-      }
+      return;
+    }
+
+    // Anything substantive (new/renamed stage, timeline/effort change, or a
+    // free-text request) gets reviewed before it's committed. The header
+    // button's own "submitting" state only covers kicking the preview job
+    // off — the modal's own generating/confirming state takes over once
+    // it's open, so "Keep Editing" isn't stuck waiting on a ~90s poll.
+    previewAbortedRef.current = false;
+    try {
+      const { previewId: newPreviewId } = await postRefinePreview(body);
+      setPreviewId(newPreviewId);
+      setPreviewSummary(null);
+      setPreviewError(null);
+      setPreviewOpen(true);
+      void pollPreview(newPreviewId);
+    } catch (err) {
+      reportRefineError(err);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleConfirmPreview() {
+    if (!previewId || confirmingCommit) return;
+    setConfirmingCommit(true);
+    setPreviewError(null);
+    try {
+      await postCommitRefinePreview(previewId);
+      setPreviewOpen(false);
+      router.push('/rise');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'commit_failed';
+      setPreviewError(
+        msg === 'preview_expired'
+          ? 'This preview expired. Close this and try Save Changes again.'
+          : 'Could not save your changes. Try again.',
+      );
+    } finally {
+      setConfirmingCommit(false);
+    }
+  }
+
+  function handleClosePreview() {
+    if (confirmingCommit) return;
+    previewAbortedRef.current = true;
+    setPreviewOpen(false);
+    setPreviewId(null);
+    setPreviewSummary(null);
+    setPreviewError(null);
   }
 
   if (!isLoaded || (isSignedIn && loading && !roadmap)) {
@@ -269,6 +429,15 @@ export default function EditRoadmapPage() {
         <div className="absolute left-[922px] top-[1127px] h-[545px] w-[545px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[400px]" />
       </div>
 
+      <RefinementPreviewModal
+        open={previewOpen}
+        onClose={handleClosePreview}
+        summary={previewSummary}
+        onConfirm={() => void handleConfirmPreview()}
+        confirming={confirmingCommit}
+        error={previewError}
+      />
+
       <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="mt-[53px] flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -290,7 +459,7 @@ export default function EditRoadmapPage() {
           <button
             type="button"
             onClick={() => void handleApplyChanges()}
-            disabled={submitting || (refinement != null && !refinement.canRefine)}
+            disabled={submitting || previewOpen || (refinement != null && !refinement.canRefine)}
             className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <span className="flex h-[13px] min-w-[123px] items-center justify-center text-center">
@@ -416,35 +585,75 @@ export default function EditRoadmapPage() {
               Drag to reorder the stages
             </p>
             <div className="mt-8 flex flex-col gap-4">
-              {stages.map((stage, index) => (
-                <div
-                  key={stage.id}
-                  draggable
-                  onDragStart={() => handleStageDragStart(index)}
-                  onDragOver={(event) => handleStageDragOver(event, index)}
-                  onDragEnd={handleStageDragEnd}
-                  className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] active:cursor-grabbing ${
-                    dragIndex === index ? 'opacity-70' : ''
-                  }`}
-                >
-                  <DragHandleIcon />
-                  <span className="flex h-6 shrink-0 items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
-                    Stage {stage.number}-
-                  </span>
-                  <input
-                    type="text"
-                    value={stage.name}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setStages((prev) =>
-                        prev.map((s, i) => (i === index ? { ...s, name: value } : s)),
-                      );
-                    }}
-                    aria-label={`Stage ${stage.number} name`}
-                    className="h-6 min-w-0 flex-1 border-none bg-transparent font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray outline-none focus:outline-none"
-                  />
-                </div>
-              ))}
+              {stages.map((stage, index) => {
+                const isEditing = editingStageId === stage.id;
+                return (
+                  <div
+                    key={stage.id}
+                    draggable={!isEditing}
+                    onDragStart={() => handleStageDragStart(index)}
+                    onDragOver={(event) => handleStageDragOver(event, index)}
+                    onDragEnd={handleStageDragEnd}
+                    className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] active:cursor-grabbing ${
+                      dragIndex === index ? 'opacity-70' : ''
+                    }`}
+                  >
+                    <DragHandleIcon />
+                    <span className="flex h-6 shrink-0 items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
+                      Stage {stage.number}-
+                    </span>
+                    {isEditing ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={stage.name}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setStages((prev) =>
+                            prev.map((s, i) => (i === index ? { ...s, name: value } : s)),
+                          );
+                        }}
+                        onBlur={() => setEditingStageId(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') setEditingStageId(null);
+                        }}
+                        aria-label={`Stage ${stage.number} name`}
+                        className="h-6 min-w-0 flex-1 border-none bg-transparent font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray outline-none focus:outline-none"
+                      />
+                    ) : (
+                      <span className="h-6 min-w-0 flex-1 truncate font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
+                        {stage.name}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingStageId(isEditing ? null : stage.id)}
+                      aria-label={isEditing ? 'Done editing stage name' : `Edit stage ${stage.number} name`}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5"
+                    >
+                      {isEditing ? (
+                        <svg viewBox="0 0 12 12" fill="none" className="h-3 w-3" aria-hidden>
+                          <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src="/images/edit-icon.png" alt="" className="h-3.5 w-3.5 object-contain" aria-hidden />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeStage(index)}
+                      disabled={stages.length <= 1}
+                      aria-label={`Delete stage ${stage.number}`}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      <svg viewBox="0 0 14 14" fill="none" className="h-3.5 w-3.5" aria-hidden>
+                        <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" />
+                      </svg>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
             <button
               type="button"
@@ -491,7 +700,7 @@ export default function EditRoadmapPage() {
                 progress so far.
               </p>
               <Link
-                href="/rise"
+                href="/change-career-goal"
                 className="mt-4 inline-flex h-[50px] w-full max-w-[589px] items-center justify-center gap-2.5 rounded-[10px] border border-transparent px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-dash-view-profile-text transition-opacity hover:opacity-90"
                 style={{
                   backgroundImage:

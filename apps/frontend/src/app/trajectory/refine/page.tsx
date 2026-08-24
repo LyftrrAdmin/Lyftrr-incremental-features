@@ -224,7 +224,7 @@ export default function TrajectoryRefinePage() {
       const body: Record<string, unknown> = {
         freeTextRequest: freeText.trim() || undefined,
         timelineMonths,
-        stageOrder: stages.map(s => s.name),
+        stages: stages.map(s => ({ id: s.id, name: s.name })),
         skillPriorities,
         resetToOriginal: false,
       };

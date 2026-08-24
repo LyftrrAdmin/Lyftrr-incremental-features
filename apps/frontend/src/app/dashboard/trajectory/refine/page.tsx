@@ -225,7 +225,7 @@ export default function DashboardTrajectoryRefinePage() {
         body: JSON.stringify({
           freeTextRequest: freeText.trim() || undefined,
           timelineMonths,
-          stageOrder: stages.map(s => s.name),
+          stages: stages.map(s => ({ id: s.id, name: s.name })),
           skillPriorities,
           resetToOriginal: false,
         }),

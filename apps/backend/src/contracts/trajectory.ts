@@ -233,7 +233,9 @@ export const refineTrajectoryRequestSchema = z
     freeTextRequest: z.string().optional(),
     timelineMonths: z.number().int().positive().optional(),
     weeklyHours: z.number().int().positive().optional(),
-    stageOrder: z.array(z.string()).optional(),
+    stages: z
+      .array(z.object({ id: z.string(), name: z.string() }))
+      .optional(),
     skillPriorities: z
       .array(
         z.object({
@@ -243,6 +245,12 @@ export const refineTrajectoryRequestSchema = z
       )
       .optional(),
     resetToOriginal: z.boolean().optional(),
+  })
+  .strict();
+
+export const changeCareerGoalRequestSchema = z
+  .object({
+    targetRole: z.string().trim().min(1).max(200),
   })
   .strict();
 

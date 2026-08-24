@@ -30,7 +30,15 @@ export interface AuthAdapter {
   getSession(request: Request): Promise<Session | null>;
   setOnboardingComplete(userId: string, userType?: 'riser' | 'lifter' | 'both'): Promise<void>;
   clearOnboardingComplete(userId: string): Promise<void>;
-  setOnboardingPhase(userId: string, phase: 'both_lifter_phase'): Promise<void>;
+  setOnboardingPhase(
+    userId: string,
+    phase: 'both_lifter_phase' | 'adding_lifter_role' | 'adding_riser_role',
+  ): Promise<void>;
+  /** Updates publicMetadata.userType alone, without touching onboardingComplete
+   * or onboarding_phase — used when a role is merged (e.g. Add a Role) so
+   * client-side userType-gated UI reflects it immediately, ahead of whatever
+   * onboarding step still needs completing for that new role. */
+  setUserType(userId: string, userType: 'riser' | 'lifter' | 'both'): Promise<void>;
   logAuthEvent(event: AuthEventPayload): Promise<void>;
 }
 
@@ -66,7 +74,14 @@ export class StubAuthAdapter implements AuthAdapter {
     // no-op in stub
   }
 
-  async setOnboardingPhase(_userId: string, _phase: 'both_lifter_phase'): Promise<void> {
+  async setOnboardingPhase(
+    _userId: string,
+    _phase: 'both_lifter_phase' | 'adding_lifter_role' | 'adding_riser_role',
+  ): Promise<void> {
+    // no-op in stub
+  }
+
+  async setUserType(_userId: string, _userType: 'riser' | 'lifter' | 'both'): Promise<void> {
     // no-op in stub
   }
 

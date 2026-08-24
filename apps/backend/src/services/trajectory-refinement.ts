@@ -114,6 +114,23 @@ export class TrajectoryNotReadyForRefineError extends Error {
   }
 }
 
+/** `POST /api/trajectory/refine/commit` — no preview row with that id for this caller. */
+export class PreviewNotFoundError extends Error {
+  constructor() {
+    super('preview_not_found');
+    this.name = 'PreviewNotFoundError';
+  }
+}
+
+/** `POST /api/trajectory/refine/commit` — preview's TTL has passed; the caller must
+ * generate a fresh preview rather than commit something possibly stale. */
+export class PreviewExpiredError extends Error {
+  constructor() {
+    super('preview_expired');
+    this.name = 'PreviewExpiredError';
+  }
+}
+
 export function assertCanRefine(status: RefinementStatus): void {
   if (!status.canRefine) {
     throw new CooldownActiveError(
