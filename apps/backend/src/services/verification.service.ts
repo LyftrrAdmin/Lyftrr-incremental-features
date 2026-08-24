@@ -2,7 +2,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { getDb } from '../db';
 import { users, verificationStatus, auditLogs } from '../db/schema';
 import { VERIFICATION_DECISIONS, VERIFICATION_ACTIVE_STATES } from '@lyftrr/constants';
-import { isEmailConfigured, sendEmail } from '../lib/postmark';
+import { getEmailProvider } from '../lib/email';
 
 const LIFTER_TYPES = or(eq(users.user_type, 'lifter'), eq(users.user_type, 'both'))!;
 
@@ -127,7 +127,7 @@ export async function recordVerificationDecision(
   // email delivery failing must not fail a decision that has already been
   // recorded and audit-logged; caught and logged, not surfaced as an error.
   if ((decision === 'reject' || decision === 'request_changes') && feedback) {
-    if (isEmailConfigured()) {
+    if (getEmailProvider().isConfigured()) {
       const subject =
         decision === 'reject'
           ? 'Your Lyftrr Lifter application was not approved'
@@ -137,7 +137,7 @@ export async function recordVerificationDecision(
           ? `Thanks for applying to become a Lifter on Lyftrr. After review, we're not able to approve your application at this time.\n\nReason: ${feedback}\n\nYou're welcome to re-apply after addressing this feedback.`
           : `Thanks for applying to become a Lifter on Lyftrr. Our team reviewed your application and needs a few changes before it can be approved.\n\nFeedback: ${feedback}\n\nPlease update your application and resubmit.`;
       try {
-        await sendEmail({ to: lifter.email, subject, textBody });
+        await getEmailProvider().send({ to: lifter.email, subject, textBody });
       } catch (err) {
         console.error('[verification.service] verification decision email failed to send', {
           lifterId,

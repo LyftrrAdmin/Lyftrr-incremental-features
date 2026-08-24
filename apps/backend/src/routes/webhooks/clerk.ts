@@ -7,6 +7,7 @@ import * as schema from '../../db/schema';
 import { incomingRequestCorrelationId } from '../../lib/correlation-id';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
 import { generateUniqueReferralCode } from '../../services/referral.service';
+import { enqueueClerkEmailDelivery } from '../../workers/clerk-email-delivery.queue';
 import {
   getPrimaryEmail,
   getFullName,
@@ -32,6 +33,22 @@ type ClerkUserPayload = ClerkUserLike;
 interface ClerkSessionPayload {
   user_id: string;
   user?: ClerkUserPayload;
+}
+
+// Raw webhook shape of Clerk's Email resource — snake_case, matching @clerk/backend's
+// EmailJSON (see node_modules/@clerk/backend/dist/api/resources/JSON.d.ts). Only
+// fires for a template that has "Delivered by Clerk" toggled off in the Dashboard.
+interface ClerkEmailPayload {
+  id: string;
+  to_email_address?: string;
+  subject?: string;
+  /** Rendered HTML body. */
+  body?: string;
+  /** Rendered plain-text body. */
+  body_plain?: string | null;
+  /** Template slug, e.g. "password_changed", "verification_code". */
+  slug?: string | null;
+  delivered_by_clerk?: boolean;
 }
 
 clerkWebhookRouter.post('/', async (req, res) => {
@@ -245,6 +262,47 @@ clerkWebhookRouter.post('/', async (req, res) => {
         entity_type: 'session',
         metadata: { clerk_id: sessionData.user_id },
       });
+    }
+
+    if (event.type === 'email.created') {
+      const emailData = event.data as unknown as ClerkEmailPayload;
+      const svixId = typeof req.headers['svix-id'] === 'string' ? req.headers['svix-id'] : undefined;
+
+      if (emailData.delivered_by_clerk) {
+        // email.created fires for every email Clerk generates, not just
+        // self-delivered ones — this is the normal case for any template that
+        // still has "Delivered by Clerk" on (currently: verification code,
+        // reset password code, magic link sign-in, invitation). Never
+        // self-deliver something Clerk already sent.
+        webhookLog.debug({
+          event: 'webhook.clerk.email_created_skipped_still_delivered_by_clerk',
+          correlationId,
+          clerkEmailId: emailData.id,
+          templateSlug: emailData.slug,
+        });
+      } else if (!svixId || !emailData.to_email_address || (!emailData.body && !emailData.body_plain)) {
+        webhookLog.warn({
+          event: 'webhook.clerk.email_created_missing_fields',
+          correlationId,
+          clerkEmailId: emailData.id,
+          templateSlug: emailData.slug,
+        });
+      } else {
+        await enqueueClerkEmailDelivery(svixId, {
+          to: emailData.to_email_address,
+          subject: emailData.subject ?? '',
+          htmlBody: emailData.body,
+          textBody: emailData.body_plain ?? undefined,
+          templateSlug: emailData.slug,
+          clerkEmailId: emailData.id,
+        });
+        webhookLog.info({
+          event: 'webhook.clerk.email_created_enqueued',
+          correlationId,
+          clerkEmailId: emailData.id,
+          templateSlug: emailData.slug,
+        });
+      }
     }
 
     res.json({ received: true });
