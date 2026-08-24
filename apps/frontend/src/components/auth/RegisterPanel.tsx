@@ -6,6 +6,7 @@ import { CalendarIcon, ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from ".
 import { SubmitButton } from "./SubmitButton";
 import { useSignUp } from "@/lib/clerk-react";
 import { LANGUAGE_OPTIONS } from "@/lib/user-profile";
+import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
 
@@ -102,6 +103,13 @@ export function RegisterPanel() {
     return d.toISOString().slice(0, 10);
   }, []);
 
+  const phoneLoginEnabled = config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN;
+  const cleanPhone = phone.replace(/\D/g, "");
+  // Phone stays optional; once entered under the feature flag it must be a real
+  // 10-digit number since it gets attached to signUp.create() and OTP-verified.
+  const isPhoneIncomplete = phoneLoginEnabled && cleanPhone.length > 0 && cleanPhone.length !== 10;
+  const willVerifyPhone = phoneLoginEnabled && cleanPhone.length === 10;
+
   const isReady =
     firstName.trim().length > 0 &&
     lastName.trim().length > 0 &&
@@ -121,14 +129,19 @@ export function RegisterPanel() {
   }
 
   async function handleRegister() {
-    if (!isReady || !isLoaded || !signUp) return;
+    if (!isReady || isPhoneIncomplete || !isLoaded || !signUp) return;
     setIsSubmitting(true);
     setError("");
     try {
       // Profile fields Clerk has no first-class schema for travel in unsafeMetadata;
       // the backend Clerk webhook (user.created) validates and syncs them into profiles.
+      // Phone is the one exception once it's being Clerk-verified (willVerifyPhone):
+      // it's attached as a real signUp phoneNumber instead, and the backend prefers
+      // that verified identity over any unsafeMetadata string (see getVerifiedPhone
+      // in user-provisioning.service.ts) — so it's deliberately left out here to
+      // avoid two divergent representations of the same fact.
       const unsafeMetadata: Record<string, unknown> = {};
-      if (phone.trim()) unsafeMetadata['phone'] = `+91${phone.trim()}`;
+      if (phone.trim() && !willVerifyPhone) unsafeMetadata['phone'] = `+91${phone.trim()}`;
       if (dob) unsafeMetadata['date_of_birth'] = dob;
       if (gender) unsafeMetadata['gender'] = gender;
       if (languages.length > 0) unsafeMetadata['languages'] = languages;
@@ -140,6 +153,7 @@ export function RegisterPanel() {
         password,
         firstName: firstName || undefined,
         lastName: lastName || undefined,
+        ...(willVerifyPhone ? { phoneNumber: `+91${cleanPhone}` } : {}),
         ...(Object.keys(unsafeMetadata).length > 0 ? { unsafeMetadata } : {}),
       });
       if (result.status === "complete" && setActive) {
@@ -148,13 +162,27 @@ export function RegisterPanel() {
         router.push("/onboarding");
         return;
       }
+      if (willVerifyPhone) {
+        // Verify phone first, while the signUp is unambiguously still in progress;
+        // VerifyPhonePanel chains on to the existing /auth/verify-email step next.
+        await signUp.preparePhoneNumberVerification({ strategy: "phone_code" });
+        router.push(
+          `/auth/verify-phone?phone=${encodeURIComponent(`+91${cleanPhone}`)}&email=${encodeURIComponent(email)}`
+        );
+        return;
+      }
       await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
       router.push(`/auth/verify-email?email=${encodeURIComponent(email)}`);
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: { code: string }[] };
+      const clerkErr = err as { errors?: { code: string; meta?: { paramName?: string } }[] };
       const code = clerkErr?.errors?.[0]?.code;
       if (code === "form_identifier_exists") {
-        setError("An account with this email already exists");
+        const paramName = clerkErr?.errors?.[0]?.meta?.paramName;
+        setError(
+          paramName === "phone_number"
+            ? "An account with this phone number already exists"
+            : "An account with this email already exists"
+        );
       } else if (code === "form_password_pwned" || code === "form_password_not_strong_enough" || code === "form_password_length_too_short") {
         setError("Please choose a stronger password");
       } else {
@@ -233,7 +261,7 @@ export function RegisterPanel() {
             </Field>
           </div>
 
-          {/* Phone — Verify link is not wired yet, see drift-log.md */}
+          {/* Phone — optional; verified by OTP right after submit when phone login is enabled */}
           <div className="flex gap-2.5">
             <div
               className="w-[75px] h-[46px] xl:w-[83px] xl:h-[48px] 2xl:h-[56px] backdrop-blur-sm rounded-xl shrink-0 flex items-center justify-center gap-1.5"
@@ -242,20 +270,18 @@ export function RegisterPanel() {
               <span className="text-[16px]">🇮🇳</span>
               <span className="font-urbanist font-normal text-[16px]" style={{ color: C.placeholder }}>+91</span>
             </div>
-            <div className="relative flex-1">
-              <input
-                type="tel"
-                placeholder="Phone number"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className={`${INPUT_CLASS} pr-16`}
-                style={{ background: C.inputBg }}
-              />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 font-outfit font-semibold text-sm text-brand-green">
-                Verify
-              </span>
-            </div>
+            <input
+              type="tel"
+              placeholder="Phone number"
+              value={phone}
+              onChange={(e) => setPhone(phoneLoginEnabled ? e.target.value.replace(/\D/g, "").slice(0, 10) : e.target.value)}
+              className={`${INPUT_CLASS} ${isPhoneIncomplete ? "border-red-500" : ""}`}
+              style={{ background: C.inputBg }}
+            />
           </div>
+          {isPhoneIncomplete && (
+            <p className="font-outfit text-xs text-red-500 m-0">Enter a valid 10-digit phone number, or leave blank</p>
+          )}
 
           {/* Email */}
           <input
@@ -404,12 +430,12 @@ export function RegisterPanel() {
 
         <SubmitButton
           onClick={handleRegister}
-          disabled={!isReady || isSubmitting || !isLoaded}
+          disabled={!isReady || isPhoneIncomplete || isSubmitting || !isLoaded}
           loading={isSubmitting}
           label="Proceed"
           loadingLabel="Creating account…"
           className="mt-2 mb-3 2xl:mt-4"
-          style={{ background: (!isReady || isSubmitting) ? `${C.btnBg}66` : C.btnBg }}
+          style={{ background: (!isReady || isPhoneIncomplete || isSubmitting) ? `${C.btnBg}66` : C.btnBg }}
         />
 
         {/* Terms of Service */}

@@ -8,6 +8,7 @@ import { SubmitButton } from "./SubmitButton";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
+import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
 
@@ -95,8 +96,13 @@ export function AuthPanel() {
         return;
       }
       if (result.status === "needs_second_factor") {
+        // Phone-code 2FA falls under the same single feature switch as the rest of
+        // phone-based login — with it off, only email_code 2FA is ever attempted,
+        // even if Clerk's instance config would otherwise offer phone_code here.
         const factor = result.supportedSecondFactors?.find((f) => f.strategy === "email_code")
-          ?? result.supportedSecondFactors?.find((f) => f.strategy === "phone_code");
+          ?? (config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN
+            ? result.supportedSecondFactors?.find((f) => f.strategy === "phone_code")
+            : undefined);
         if (!factor || (factor.strategy !== "email_code" && factor.strategy !== "phone_code")) {
           setEmailError("Two-factor verification is required but not supported here. Please contact support.");
           return;
@@ -159,7 +165,7 @@ export function AuthPanel() {
             <button
               key={t}
               onClick={() => setTab(t)}
-              disabled={t === "phone"}
+              disabled={t === "phone" && !config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN}
               className="flex flex-col gap-[3px] bg-transparent border-none p-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span
