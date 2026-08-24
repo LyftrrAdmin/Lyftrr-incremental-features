@@ -11,6 +11,7 @@ import {
   getPrimaryEmail,
   getFullName,
   extractRegistrationProfile,
+  getVerifiedPhone,
   isRegistrationDobUnderage,
   extractReferralCode,
   tryAttributeReferral,
@@ -88,7 +89,7 @@ clerkWebhookRouter.post('/', async (req, res) => {
         });
         await insertDefaultUserSettings(newUser.id);
 
-        const registrationProfile = extractRegistrationProfile(data.unsafe_metadata);
+        const registrationProfile = extractRegistrationProfile(data.unsafe_metadata, getVerifiedPhone(data));
         if (Object.keys(registrationProfile).length > 0) {
           await db
             .insert(schema.profiles)

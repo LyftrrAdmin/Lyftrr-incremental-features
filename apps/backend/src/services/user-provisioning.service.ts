@@ -20,6 +20,19 @@ export interface ClerkUserLike {
   last_name: string | null;
   image_url: string | null;
   unsafe_metadata?: Record<string, unknown>;
+  phone_numbers?: { id: string; phone_number: string; verification?: { status: string } | null }[];
+  primary_phone_number_id?: string | null;
+}
+
+/**
+ * A verified Clerk phone identity, if any. Preferred over the unsafe_metadata
+ * phone string (client-writable, never verified) by extractRegistrationProfile
+ * below once phone-based login has actually verified one via OTP.
+ */
+export function getVerifiedPhone(data: ClerkUserLike): string | null {
+  const phones = data.phone_numbers ?? [];
+  const primary = phones.find((p) => p.id === data.primary_phone_number_id) ?? phones[0];
+  return primary?.verification?.status === 'verified' ? primary.phone_number : null;
 }
 
 export function getPrimaryEmail(data: ClerkUserLike): string {
@@ -85,13 +98,18 @@ export function isRegistrationDobUnderage(meta: Record<string, unknown> | undefi
  */
 export function extractRegistrationProfile(
   meta: Record<string, unknown> | undefined,
+  verifiedPhone?: string | null,
 ): Partial<typeof schema.profiles.$inferInsert> {
-  if (!meta) return {};
   const profile: Partial<typeof schema.profiles.$inferInsert> = {};
 
-  if (typeof meta['phone'] === 'string' && /^\+?[0-9][0-9 -]{5,17}$/.test(meta['phone'].trim())) {
+  if (verifiedPhone) {
+    profile.phone = verifiedPhone;
+  } else if (typeof meta?.['phone'] === 'string' && /^\+?[0-9][0-9 -]{5,17}$/.test(meta['phone'].trim())) {
     profile.phone = meta['phone'].trim();
   }
+
+  if (!meta) return profile;
+
   if (
     typeof meta['date_of_birth'] === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(meta['date_of_birth']) &&
@@ -202,6 +220,12 @@ export async function ensureUserFromClerk(
     last_name: clerkUser.lastName,
     image_url: clerkUser.imageUrl,
     unsafe_metadata: clerkUser.unsafeMetadata as Record<string, unknown>,
+    phone_numbers: clerkUser.phoneNumbers.map((p) => ({
+      id: p.id,
+      phone_number: p.phoneNumber,
+      verification: p.verification ? { status: p.verification.status ?? '' } : null,
+    })),
+    primary_phone_number_id: clerkUser.primaryPhoneNumberId ?? null,
   };
 
   const email = getPrimaryEmail(data);
@@ -226,7 +250,7 @@ export async function ensureUserFromClerk(
     });
     await insertDefaultUserSettings(newUser.id);
 
-    const registrationProfile = extractRegistrationProfile(data.unsafe_metadata);
+    const registrationProfile = extractRegistrationProfile(data.unsafe_metadata, getVerifiedPhone(data));
     if (Object.keys(registrationProfile).length > 0) {
       await database
         .insert(schema.profiles)

@@ -13,6 +13,10 @@ const FrontendConfigSchema = z.object({
   NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: z.string().default('/dashboardsubscriptionuser'),
   NEXT_PUBLIC_API_URL:                z.string().url().default('http://localhost:3001'),
   NEXT_PUBLIC_RAZORPAY_KEY_ID:        z.string().optional(),
+  // Single switch for the entire phone-based login/verification feature (tab,
+  // 2FA fallback, registration-time verification) — off until Clerk's Phone
+  // attribute + India SMS allowlist are enabled in the Clerk Dashboard.
+  NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   NODE_ENV:                           z.enum(['development', 'test', 'production']).default('development'),
   // Server-side only — never exposed to the client bundle (no NEXT_PUBLIC_ prefix).
   // Optional so client-side imports of config.ts don't fail validation.
@@ -28,6 +32,7 @@ export const config = FrontendConfigSchema.parse({
   NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: process.env.NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL,
   NEXT_PUBLIC_API_URL:                 process.env.NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_RAZORPAY_KEY_ID:         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+  NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      process.env.NEXT_PUBLIC_ENABLE_PHONE_LOGIN,
   NODE_ENV:                            process.env.NODE_ENV,
   CLERK_SECRET_KEY:                    process.env.CLERK_SECRET_KEY,
 });
