@@ -186,7 +186,10 @@ def resolve_role_with_skills(
     industry: str | None = None,
     professional_function: str | None = None,
 ) -> ResolvedLevel | None:
-    """Resolve a free-text role title to a taxonomy level using skills and optional YoE."""
+    """Resolve a free-text role title to a taxonomy level using skills and optional YoE.
+
+    Unknown titles that do not alias and do not hint a known track stay unresolved.
+    """
     settings = get_settings()
     skill_min_score = float(settings.role_resolution_skill_min_score or _SKILL_MIN_SCORE_DEFAULT)
     track_hint = _infer_track_id(
@@ -268,7 +271,15 @@ def resolve_role_with_skills(
         _emit_resolved(title, resolved)
         return resolved
 
-    if profile_keys and best_skill_level is not None and best_skill_score >= skill_min_score:
+    if (
+        track_hint is not None
+        and profile_keys
+        and best_skill_level is not None
+        and best_skill_score >= skill_min_score
+    ):
+        # Skills may pick a level only when the title itself points at a known
+        # track (e.g. "Senior Engineer"). Unknown titles (CFO, CEO) stay
+        # unresolved so generation and reality-check use the raw goal.
         resolved = ResolvedLevel(
             level=best_skill_level,
             confidence=_confidence_from_score(best_skill_score, method="skill_overlap"),

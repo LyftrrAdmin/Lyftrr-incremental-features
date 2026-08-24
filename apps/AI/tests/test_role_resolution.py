@@ -81,6 +81,18 @@ def test_unresolved_without_alias_or_skills() -> None:
     assert resolve_role_with_skills("Chief Banana Officer", []) is None
 
 
+def test_unknown_exec_title_is_not_guessed_from_engineering_skills() -> None:
+    """CFO/CEO are not in the tech taxonomy — do not map them to Systems Engineer."""
+    for title in ("CFO", "Chief Financial Officer", "CEO"):
+        resolved = resolve_role_with_skills(
+            title,
+            ["java", "python", "react"],
+            years_experience=3,
+            industry="Technology",
+        )
+        assert resolved is None, title
+
+
 def test_profile_roles_passes_skills_to_both_legs() -> None:
     roles = resolve_profile_roles(
         "Senior Engineer",
