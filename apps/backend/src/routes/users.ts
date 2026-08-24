@@ -42,12 +42,15 @@ import {
 import { computeReputationScore } from '../services/reputation.service';
 import { reliabilityRoleSchema, reputationScoreResponseSchema } from '../contracts/reputation';
 import { getUserBadges } from '../services/badge.service';
+import { ClerkAuthAdapter } from '@lyftrr/auth';
 import {
   resetUserData,
   resolveUserByIdentifier,
   UserNotFoundForResetError,
 } from '../services/user-reset.service';
 import { signalSessionRefresh } from '../lib/session-refresh-signal';
+
+const clerkAdapter = new ClerkAuthAdapter();
 
 function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -548,6 +551,26 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
         id: schema.users.id,
         user_type: schema.users.user_type,
       });
+
+    // Push the merged role to Clerk immediately — otherwise userType-gated
+    // client UI (the Riser/Lifter dashboard toggle, proxy.ts's route guards)
+    // stays wrong for the entire duration of the new role's onboarding, which
+    // is still pending at this point. onboarding_phase is what actually lets
+    // proxy.ts allow the caller back into that role's /onboarding/** subtree —
+    // see proxy.ts's isOnboardingRoute handling — and gets cleared once that
+    // onboarding completes (setOnboardingComplete does this unconditionally).
+    try {
+      await clerkAdapter.setUserType(clerkUserId, newRole);
+      if (requestedRole === 'lifter' || requestedRole === 'riser') {
+        await clerkAdapter.setOnboardingPhase(
+          clerkUserId,
+          requestedRole === 'lifter' ? 'adding_lifter_role' : 'adding_riser_role',
+        );
+      }
+      signalSessionRefresh(res);
+    } catch (err) {
+      console.warn('[users] failed to sync merged role to Clerk metadata', err);
+    }
 
     res.status(200).json({
       success: true,

@@ -36,6 +36,8 @@ export function AccountMenu({
   }, []);
 
   const email = user?.primaryEmailAddress?.emailAddress;
+  const userType = user?.publicMetadata?.userType as 'riser' | 'lifter' | 'both' | undefined;
+  const addRoleLabel = userType === 'riser' ? 'Add Lifter role' : userType === 'lifter' ? 'Add Riser role' : null;
 
   return (
     <div ref={menuRef} className="relative">
@@ -75,6 +77,18 @@ export function AccountMenu({
                 </svg>
                 Settings
               </Link>
+              {addRoleLabel && (
+                <Link
+                  href="/settings-add-role"
+                  onClick={() => setOpen(false)}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left font-outfit text-sm text-dash-text-quiet transition-colors hover:bg-white/5 hover:text-white"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                  {addRoleLabel}
+                </Link>
+              )}
             </div>
           )}
 
