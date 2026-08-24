@@ -3,6 +3,7 @@ import { inAppNotifications } from '../db/schema';
 import { shouldDeliverNotification } from './user-settings.service';
 import { publishNotification } from './notification-redis';
 import { getNotificationDispatchQueue } from '../workers/notification-dispatch.queue';
+import { isEmailEventEnabled } from '../lib/email/event-registry';
 import type { NotificationCategory } from '../contracts/user-settings';
 
 /**
@@ -41,6 +42,14 @@ export const NOTIFICATION_TYPES = {
     category: 'communityActivity' as NotificationCategory,
     title:    'New message',
   },
+  verification_rejected: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Your Lyftrr Lifter application was not approved',
+  },
+  verification_request_changes: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Action needed on your Lyftrr Lifter application',
+  },
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
@@ -65,11 +74,16 @@ export async function dispatchNotification(input: DispatchNotificationInput): Pr
   const { category, title } = NOTIFICATION_TYPES[type];
   const db = getDb();
 
-  const [inAppEnabled, pushEnabled, emailEnabled] = await Promise.all([
+  const [inAppEnabled, pushEnabled, emailPreferenceEnabled] = await Promise.all([
     shouldDeliverNotification(userId, category, 'inApp'),
     shouldDeliverNotification(userId, category, 'push'),
     shouldDeliverNotification(userId, category, 'email'),
   ]);
+  // The user's own preference AND the platform-wide ops switch both have to
+  // allow it — the latter is the single, ops-controllable kill switch per
+  // email event type (see lib/email/event-registry.ts), independent of and
+  // layered on top of per-user opt-out.
+  const emailEnabled = emailPreferenceEnabled && isEmailEventEnabled(type);
 
   if (inAppEnabled) {
     const [row] = await db
