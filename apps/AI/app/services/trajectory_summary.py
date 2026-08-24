@@ -362,12 +362,7 @@ def project_things_to_know(doc: Dict[str, Any]) -> Dict[str, Any]:
         or "medium"
     ).strip().lower()
     detail = str(ai.get("description") or ai.get("adaptation_needed") or "").strip()
-    if level in ("low", "very_low"):
-        summary = "This role is resilient. AI tools to adopt are listed inside."
-    elif level in ("high", "critical", "very_high"):
-        summary = "AI disruption risk is elevated for parts of this path — plan adaptations early."
-    else:
-        summary = "AI will reshape some tasks on this path; architecture and leadership remain high-demand."
+    summary = _ai_impact_summary(level, detail)
 
     return {
         "bullets": bullets[:MAX_THINGS_BULLETS],
@@ -377,6 +372,20 @@ def project_things_to_know(doc: Dict[str, Any]) -> Dict[str, Any]:
             "detail": detail,
         },
     }
+
+
+def _ai_impact_summary(level: str, detail: str) -> str:
+    cleaned = " ".join(detail.split())
+    if cleaned:
+        first = cleaned.split(". ")[0].strip()
+        if first and not first.endswith("."):
+            first += "."
+        return first[:220]
+    if level in ("low", "very_low"):
+        return "This role is resilient. AI tools to adopt are listed inside."
+    if level in ("high", "critical", "very_high"):
+        return "AI disruption risk is elevated for parts of this path — plan adaptations early."
+    return "AI will reshape some tasks on this path; judgment and domain expertise remain in demand."
 
 
 def project_decision_points(doc: Dict[str, Any]) -> List[Dict[str, Any]]:

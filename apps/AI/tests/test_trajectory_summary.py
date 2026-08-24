@@ -10,6 +10,7 @@ from app.main import app
 from app.services.bff_trajectory_catalog import ProfileFields
 from app.services.trajectory_summary import (
     CatalogNotFoundError,
+    project_things_to_know,
     project_trajectory_summary_from_doc,
 )
 
@@ -143,10 +144,35 @@ def test_project_summary_populates_all_sections() -> None:
     ttk = payload["thingsToKnow"]
     assert len(ttk["bullets"]) >= 2
     assert ttk["aiImpact"]["level"] == "low"
+    assert ttk["aiImpact"]["summary"] == "AI coding assistants automate routine implementation."
 
     assert len(payload["decisionPoints"]) == 1
     assert payload["decisionPoints"][0]["afterStage"] == 2
     assert payload["decisionPoints"][0]["badge"] == "Coming Later"
+
+
+def test_ai_impact_uses_catalog_description_not_generic_copy() -> None:
+    ttk = project_things_to_know(
+        {
+            "future_proofing": {
+                "ai_impact_on_trajectory": {
+                    "impact_level": "medium",
+                    "description": (
+                        "Finance judgment, reporting ownership, and stakeholder "
+                        "trust stay human as AI automates reconciliation."
+                    ),
+                }
+            }
+        }
+    )
+    assert ttk["aiImpact"]["level"] == "medium"
+    assert "Finance judgment" in ttk["aiImpact"]["summary"]
+    assert "architecture and leadership" not in ttk["aiImpact"]["summary"].lower()
+
+
+def test_ai_impact_medium_fallback_is_path_neutral() -> None:
+    ttk = project_things_to_know({"future_proofing": {"ai_impact_on_trajectory": {"impact_level": "medium"}}})
+    assert "architecture and leadership" not in ttk["aiImpact"]["summary"].lower()
 
 
 def test_empty_branching_yields_empty_decision_points() -> None:

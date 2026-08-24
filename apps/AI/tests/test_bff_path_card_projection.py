@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from app.services.bff_trajectory_catalog import (
     ProfileFields,
+    _catalog_item_to_path_dict,
     _effort_from_doc,
     _roi_from_doc,
     _salary_lpa_from_doc,
     _skill_gap_count,
+    compose_requested_and_catalog_cards,
 )
+from tests.conftest import make_trajectory_item
 
 
 def _doc_with_salary(
@@ -64,6 +67,24 @@ def test_salary_lpa_no_duration_fallback() -> None:
     assert _salary_lpa_from_doc(doc) == "—"
 
 
+def test_salary_lpa_from_median_only() -> None:
+    doc = {
+        "target_role": {
+            "salary_range_inr": {"tier_2": {"median": 4_500_000}},
+        }
+    }
+    assert _salary_lpa_from_doc(doc) == "45"
+
+
+def test_salary_lpa_from_final_stage_when_target_missing() -> None:
+    doc = {
+        "stages": [
+            {"salary_at_stage_end_inr": {"tier_2": {"min": 3_000_000, "max": 6_000_000}}},
+        ]
+    }
+    assert _salary_lpa_from_doc(doc) == "30-60"
+
+
 def test_effort_challenging_is_high() -> None:
     assert _effort_from_doc({"difficulty": "challenging"}) == "high"
 
@@ -86,7 +107,101 @@ def test_roi_derived_from_salary_medians() -> None:
     assert _roi_from_doc(doc) == "2.4x"
 
 
-def test_skill_gap_count_uses_catalog_keys() -> None:
+def test_skill_gap_count_is_missing_target_skills() -> None:
     doc = _doc_with_salary()
     profile = ProfileFields(skills=("python", "fintech"))
-    assert _skill_gap_count(doc, profile) == 2
+    assert _skill_gap_count(doc, profile) == 1
+
+
+def test_skill_gap_count_matches_skills_you_will_build() -> None:
+    doc = {
+        "stages": [
+            {
+                "skills_to_acquire": [
+                    {"skill_name": "Financial Modeling"},
+                    {"skill_name": "Accounting Principles"},
+                    {"skill_name": "Budgeting & Forecasting"},
+                    {"skill_name": "Stakeholder Management", "skill_key": "stakeholder_mgmt"},
+                ]
+            }
+        ],
+        "target_role": {
+            "key_skills": [{"skill": "System Design", "skill_key": "system_design"}],
+        },
+    }
+    profile = ProfileFields(skills=("python", "system_design", "stakeholder_mgmt"))
+    assert _skill_gap_count(doc, profile) == 3
+
+
+def test_generated_path_card_uses_ai_source() -> None:
+    item = make_trajectory_item(
+        trajectory_id="traj_gen_cfo",
+        title="Software Development Engineer to Chief Financial Officer",
+        start_title="Software Development Engineer",
+        target_title="Chief Financial Officer",
+        document={
+            "source_attribution": ["AI-generated on demand"],
+            "is_generated": True,
+            "difficulty": "challenging",
+            "target_role": {
+                "salary_range_inr": {"tier_2": {"min": 4_000_000, "max": 8_000_000}},
+            },
+        },
+    )
+    card = _catalog_item_to_path_dict(
+        item,
+        score=66.0,
+        is_best=False,
+        profile=ProfileFields(current_role="SDE", target_role="CFO"),
+    )
+    assert card["source"] == "ai"
+
+
+def test_compose_puts_requested_ai_path_first_at_100_with_curated_neighbors() -> None:
+    generated = make_trajectory_item(
+        trajectory_id="traj_gen_cfo",
+        title="SDE to Chief Financial Officer",
+        start_title="SDE",
+        target_title="Chief Financial Officer",
+        document={
+            "source_attribution": ["AI-generated on demand"],
+            "is_generated": True,
+            "difficulty": "challenging",
+            "target_role": {
+                "salary_range_inr": {"tier_2": {"min": 4_000_000, "max": 8_000_000}},
+            },
+        },
+    )
+    curated_a = make_trajectory_item(
+        trajectory_id="traj_em",
+        title="SDE to Engineering Team Lead",
+        start_title="SDE",
+        target_title="Engineering Team Lead",
+        document={"source_attribution": ["Expert review"], "difficulty": "challenging"},
+    )
+    curated_dup = make_trajectory_item(
+        trajectory_id="traj_cfo_stub",
+        title="Software Development Engineer to Chief Financial Officer",
+        start_title="SDE",
+        target_title="Chief Financial Officer",
+        document={"source_attribution": ["Expert review"], "difficulty": "moderate"},
+    )
+    profile = ProfileFields(
+        current_role="SDE",
+        target_role="Chief Financial Officer",
+        movement_type="switch_careers",
+    )
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(generated, 54.0)],
+        catalog=[(curated_a, 67.0), (curated_dup, 66.0)],
+    )
+    assert cards[0]["catalogTrajectoryId"] == "traj_gen_cfo"
+    assert cards[0]["matchScorePct"] == 100
+    assert cards[0]["source"] == "ai"
+    assert cards[0]["isBestMatch"] is True
+    assert cards[0]["effortLevel"] == "high"
+    neighbor_ids = [c["catalogTrajectoryId"] for c in cards[1:]]
+    assert "traj_em" in neighbor_ids
+    assert "traj_cfo_stub" not in neighbor_ids
+    assert all(c["source"] == "curated" for c in cards[1:])

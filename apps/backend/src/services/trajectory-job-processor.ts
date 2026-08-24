@@ -120,6 +120,8 @@ function normalizeAiPaths(
     const dataConfidenceScore = Number.isFinite(rawConfidence)
       ? Math.max(0, Math.min(1, rawConfidence))
       : null;
+    const rawSource = o['source'];
+    const source = rawSource === 'ai' || rawSource === 'curated' ? rawSource : undefined;
     out.push({
       pathName,
       matchScorePct: Number(o['matchScorePct'] ?? 80),
@@ -133,6 +135,7 @@ function normalizeAiPaths(
         typeof o['whyThisPath'] === 'string' ? o['whyThisPath'] : undefined,
       isSelected: Boolean(o['isSelected']),
       catalogTrajectoryId,
+      source,
       dataConfidenceScore,
     });
   }
@@ -820,6 +823,7 @@ export async function processTrajectoryJob(
             is_selected: false,
             catalog_trajectory_id: p.catalogTrajectoryId ?? null,
             data_confidence_score: p.dataConfidenceScore ?? null,
+            source: p.source ?? null,
             start_level_id: freshSnapshot.resolved_current_level_id ?? null,
             target_level_id: freshSnapshot.resolved_target_level_id ?? null,
           })
