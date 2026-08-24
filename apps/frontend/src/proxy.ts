@@ -42,6 +42,7 @@ const isRiserOnlyRoute = createRouteMatcher([
   '/roi(.*)',
   '/stage-details(.*)',
   '/edit-roadmap(.*)',
+  '/change-career-goal',
 ]);
 
 // Mirror of the above for the one Lifter-only page — a pure Riser (not "both")
@@ -143,7 +144,21 @@ export default clerkMiddleware(async (auth, request) => {
     // Already onboarded — every /onboarding/** page is a pre-completion wizard/status
     // screen with no legitimate reason to be freshly reached again; never let a
     // completed user re-enter it and resubmit over their existing profile.
-    return NextResponse.redirect(new URL(getPostAuthRedirect(onboardingComplete, false, userType), request.url));
+    //
+    // Exception: an already-onboarded single-role account that just started
+    // "Add a Role" (/settings-add-role) — POST /api/users/:id/role sets this
+    // phase flag the moment it merges the DB role, specifically so this guard
+    // can let them into the *other* role's onboarding subtree instead of
+    // bouncing them straight back to their existing dashboard. Cleared by
+    // setOnboardingComplete once that role's onboarding actually finishes, so
+    // this exception only ever applies while it's genuinely in progress.
+    const isAddingLifterRole =
+      onboardingPhase === 'adding_lifter_role' && request.nextUrl.pathname.startsWith('/onboarding/lifter');
+    const isAddingRiserRole =
+      onboardingPhase === 'adding_riser_role' && request.nextUrl.pathname.startsWith('/onboarding/riser');
+    if (!isAddingLifterRole && !isAddingRiserRole) {
+      return NextResponse.redirect(new URL(getPostAuthRedirect(onboardingComplete, false, userType), request.url));
+    }
   }
 
   // Server-side backstop for the Riser/Lifter equivalent of the Admin Routing

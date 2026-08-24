@@ -141,6 +141,11 @@ export type AiStageRow = {
   milestones: AiMilestoneRow[];
   skills: { name: string }[];
   blockers?: AiStageBlocker[];
+  /** Real `trajectory_stages.id` — backend-internal only, never sent to the
+   * AI service. Used to identify a stage by identity instead of by name, so
+   * renaming an existing stage doesn't get misread as deleting one stage and
+   * adding a brand-new one. */
+  dbId?: string;
 };
 
 export type AiMilestonesPayload = {

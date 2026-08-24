@@ -38,8 +38,8 @@ import {
   trajectoryProgressPct,
 } from './trajectory-stats';
 import {
+  assertCanRefine,
   buildRefinementStatus,
-  CooldownActiveError,
   NoRefinementSnapshotError,
   PlanCannotRefineError,
   TrajectoryNotReadyForRefineError,
@@ -353,6 +353,70 @@ export async function regeneratePathsForRealityCheckResolution(
     publicJobId: result.publicJobId,
     estimatedSeconds: result.estimatedSeconds,
   };
+}
+
+/** `POST /api/trajectory/change-goal` — "Change Career Goal" on
+ * /edit-roadmap used to be a dead `<Link href="/rise">`; this is what it
+ * actually does now: update the profile's target role, archive the current
+ * trajectory (recoverable, same mechanism `previous_snapshot` already
+ * provides for a normal refine reset — not auto-restorable here since a
+ * goal change has no "undo" flow, but not silently discarded either), and
+ * kick off a fresh path generation exactly like first-time onboarding does. */
+export async function regenerateTrajectoryForNewGoal(
+  ctx: TrajectoryAuthContext,
+  targetRole: string,
+): Promise<{ jobId: string; estimatedSeconds: number }> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!existing) throw new Error('no_trajectory');
+
+  // Same "is a job actually in flight" check regeneratePathsForRealityCheckResolution
+  // uses, for the same reason documented on it — career_trajectories.status
+  // alone can't tell "generating paths" apart from "already ready".
+  const [activeJob] = await db
+    .select({ id: trajectoryGenerationJobs.id })
+    .from(trajectoryGenerationJobs)
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.user_id, ctx.userId),
+        sql`${trajectoryGenerationJobs.status} IN ('queued', 'processing')`,
+      ),
+    )
+    .limit(1);
+  if (activeJob) throw new GenerationInProgressError();
+
+  await patchUserProfile(ctx.userId, { targetRole });
+
+  const snapshot = await captureTrajectorySnapshotV1(existing);
+  await db
+    .update(careerTrajectories)
+    .set({
+      previous_snapshot: snapshot as unknown as Record<string, unknown>,
+      selected_path_id: null,
+      path_name: null,
+      match_score_pct: null,
+      roi_indicator: null,
+      salary_lpa: null,
+      timeline_label: null,
+      updated_at: new Date(),
+    })
+    .where(eq(careerTrajectories.id, existing.id));
+  // Real stage/milestone content is already preserved in previous_snapshot
+  // above — safe to clear the live rows, same convention persistMilestonesPayload
+  // already uses (delete-then-repopulate) once a new goal's milestones exist.
+  await db
+    .delete(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, existing.id));
+
+  const result = await enqueueGenerationJob(
+    ctx.userId,
+    { ...existing, selected_path_id: null },
+  );
+  return { jobId: result.publicJobId, estimatedSeconds: result.estimatedSeconds };
 }
 
 export async function getPathsResponse(userId: string) {
@@ -908,6 +972,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             totalMilestones: stats.totalMilestones,
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
+            weeklyHoursCommitment: rt.weekly_hours_commitment ?? null,
           },
           // `details_cache` (AI snapshot) is never rewritten when the user
           // marks progress, so reconcile it against the live
@@ -962,14 +1027,6 @@ function parseMilestoneExternalId(id: string): string | null {
   const hex = id.slice(3);
   if (hex.length !== 32) return null;
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-function assertRefinementAllowed(status: RefinementStatus): void {
-  if (!status.canRefine) {
-    throw new CooldownActiveError(
-      status.nextRefineAt ?? new Date().toISOString(),
-    );
-  }
 }
 
 export async function captureTrajectorySnapshotV1(
@@ -1149,7 +1206,7 @@ export async function refineTrajectory(
     freeTextRequest?: string;
     timelineMonths?: number;
     weeklyHours?: number;
-    stageOrder?: string[];
+    stages?: { id: string; name: string }[];
     skillPriorities?: { skill: string; priority: string }[];
     resetToOriginal?: boolean;
   },
@@ -1158,7 +1215,7 @@ export async function refineTrajectory(
   const refinementStatus = await getRefinementStatusDto(ctx);
 
   if (body.resetToOriginal) {
-    assertRefinementAllowed(refinementStatus);
+    assertCanRefine(refinementStatus);
     const [rt] = await db
       .select()
       .from(careerTrajectories)
@@ -1180,7 +1237,7 @@ export async function refineTrajectory(
     throw new PlanCannotRefineError();
   }
 
-  assertRefinementAllowed(refinementStatus);
+  assertCanRefine(refinementStatus);
 
   const [rt] = await db
     .select()
@@ -1212,6 +1269,12 @@ export async function refineTrajectory(
       status: 'generating',
       refinement_count: sql`${careerTrajectories.refinement_count} + 1`,
       updated_at: new Date(),
+      // Only persist when the caller actually included it — this is the
+      // real, durable weekly-hours commitment (see the new column's
+      // comment), not something to null out on a save that didn't touch it.
+      ...(body.weeklyHours != null
+        ? { weekly_hours_commitment: body.weeklyHours }
+        : {}),
     })
     .where(eq(careerTrajectories.id, rt.id));
 
@@ -1249,7 +1312,7 @@ export async function refineTrajectory(
         freeTextRequest: body.freeTextRequest,
         timelineMonths: body.timelineMonths,
         weeklyHours: body.weeklyHours,
-        stageOrder: body.stageOrder,
+        stages: body.stages,
         skillPriorities: body.skillPriorities as
           | Array<{ skill: string; priority: 'priority' | 'normal' }>
           | undefined,

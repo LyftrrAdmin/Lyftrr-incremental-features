@@ -40,6 +40,10 @@ export const careerTrajectories = pgTable('user_trajectories', {
     .notNull()
     .default(false),
   previous_snapshot: jsonb('previous_snapshot'),
+  /** Riser's real committed weekly-hours pace, set whenever a refine request
+   * includes `weeklyHours` (edit-roadmap's Weekly Effort control). Null until
+   * the first time it's explicitly set — never a fabricated default. */
+  weekly_hours_commitment: integer('weekly_hours_commitment'),
 
   // Set by worker when trajectory changes significantly; cleared by backend on user dismiss
   trajectory_updated: boolean('trajectory_updated').notNull().default(false),

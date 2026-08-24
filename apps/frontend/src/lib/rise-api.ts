@@ -75,6 +75,10 @@ export interface TrajectoryPayload {
     totalMilestones: number;
     milestonesDone: number;
     estCompletionMonths: number;
+    /** Riser's real committed weekly-hours pace — null until explicitly set
+     * via a refine that included weeklyHours (edit-roadmap's Weekly Effort
+     * control). Never a fabricated default. */
+    weeklyHoursCommitment: number | null;
   };
   skillProgress: TrajectorySkillProgress[];
   thisWeekActions: TrajectoryThisWeekAction[];
@@ -105,7 +109,7 @@ export interface RefineTrajectoryBody {
   freeTextRequest?: string;
   timelineMonths?: number;
   weeklyHours?: number;
-  stageOrder?: string[];
+  stages?: { id: string; name: string }[];
   resetToOriginal?: boolean;
 }
 
@@ -152,6 +156,78 @@ export async function postRefineTrajectory(body: RefineTrajectoryBody): Promise<
   }
   if (!res.ok) throw new Error(`refine_${res.status}`);
   return res.json() as Promise<{ jobId?: string; reset?: boolean; estimatedSeconds?: number }>;
+}
+
+export interface RefinementPreviewStageSummary {
+  name: string;
+  milestoneCount: number;
+  isNew: boolean;
+}
+
+export interface RefinementPreviewSummary {
+  significant: boolean;
+  changes: string[];
+  stages: RefinementPreviewStageSummary[];
+}
+
+export type RefinementPreviewStatus =
+  | { status: 'pending' }
+  | { status: 'ready'; previewId: string; summary: RefinementPreviewSummary; expiresAt: string }
+  | { status: 'expired' }
+  | { status: 'failed' };
+
+async function throwOnRefineError(res: Response): Promise<never> {
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(j.error ?? 'forbidden');
+  }
+  if (res.status === 429) {
+    const j = (await res.json().catch(() => ({}))) as { nextRefineAt?: string };
+    throw new Error(j.nextRefineAt ? `cooldown:${j.nextRefineAt}` : 'COOLDOWN_ACTIVE');
+  }
+  if (res.status === 409) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(j.error ?? 'conflict');
+  }
+  throw new Error(`refine_${res.status}`);
+}
+
+export async function postRefinePreview(
+  body: RefineTrajectoryBody,
+): Promise<{ previewId: string; estimatedSeconds: number }> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/refine/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) return throwOnRefineError(res);
+  return res.json() as Promise<{ previewId: string; estimatedSeconds: number }>;
+}
+
+export async function fetchRefinePreviewStatus(
+  previewId: string,
+  signal?: AbortSignal,
+): Promise<RefinementPreviewStatus> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/trajectory/refine/preview/${encodeURIComponent(previewId)}`,
+    { signal },
+  );
+  if (res.status === 404) throw new Error('preview_not_found');
+  if (!res.ok) throw new Error(`refine_preview_status_${res.status}`);
+  return res.json() as Promise<RefinementPreviewStatus>;
+}
+
+export async function postCommitRefinePreview(previewId: string): Promise<{ trajectoryId: string }> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/refine/commit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ previewId }),
+  });
+  if (res.status === 410) throw new Error('preview_expired');
+  if (res.status === 404) throw new Error('preview_not_found');
+  if (!res.ok) return throwOnRefineError(res);
+  return res.json() as Promise<{ trajectoryId: string }>;
 }
 
 /** Set one activity's status (triggers backend proficiency + milestone % rollup). */

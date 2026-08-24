@@ -122,6 +122,7 @@ export const trajectoryJobKindEnum = pgEnum('trajectory_job_kind', [
   'generate_paths',
   'generate_milestones',
   'refine',
+  'refine_preview',
 ]);
 
 export const trajectoryJobStatusEnum = pgEnum('trajectory_job_status', [
