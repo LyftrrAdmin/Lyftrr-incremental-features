@@ -12,6 +12,7 @@ import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker
 import { startSessionResponseExpiryWorker } from './workers/session-response-expiry.worker';
 import { scheduleSessionResponseExpirySweep } from './workers/session-response-expiry.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
+import { startClerkEmailDeliveryWorker } from './workers/clerk-email-delivery.worker';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
@@ -54,6 +55,9 @@ function main() {
 
   workers.push(startNotificationDispatchWorker() as Worker);
   console.log('[lyftrr-worker] notification dispatch worker started');
+
+  workers.push(startClerkEmailDeliveryWorker() as Worker);
+  console.log('[lyftrr-worker] clerk email delivery worker started');
 
   workers.push(startPeerMatchCacheWorker() as Worker);
   console.log('[lyftrr-worker] peer match cache worker started');

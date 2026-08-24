@@ -21,7 +21,7 @@ export async function processClerkEmailDeliveryJob(data: ClerkEmailDeliveryJobDa
   });
 }
 
-export function startClerkEmailDeliveryWorker(): void {
+export function startClerkEmailDeliveryWorker(): Worker<ClerkEmailDeliveryJobData> {
   const worker = new Worker<ClerkEmailDeliveryJobData>(
     'clerk_email_delivery',
     (job) => processClerkEmailDeliveryJob(job.data),
@@ -37,4 +37,6 @@ export function startClerkEmailDeliveryWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }
