@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, integer, boolean, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { plans } from './plans';
 import { subscriptionRecords } from './subscriptions';
@@ -7,6 +7,7 @@ import {
   referralRewardTypeEnum,
   referralNoSubscriptionBehaviorEnum,
   referralRewardStatusEnum,
+  referralCashBonusTypeEnum,
 } from './enums';
 
 // Anonymous, high-volume, pre-signup — not FK-constrained to a user. Purely for
@@ -67,4 +68,22 @@ export const referralRewards = pgTable('referral_rewards', {
   updated_at:                    timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   referrerTierIdx: index('referral_rewards_referrer_tier_idx').on(table.referrer_id, table.tier_id),
+}));
+
+// Flat cash-bonus ledger for Lifter referrers only (Risers earn nothing here —
+// they stay on the tier-based referralRewards system above, untouched). v1 is
+// accrued-only: a row here just means "earned", with no payout/RazorPayX wiring
+// yet. The (referral_id, bonus_type) unique index is the idempotency mechanism —
+// at most one signup bonus and one conversion bonus per referral, ever.
+export const referralCashBonuses = pgTable('referral_cash_bonuses', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  referral_id: uuid('referral_id').notNull().references(() => referrals.id, { onDelete: 'cascade' }),
+  // Denormalized for cheap aggregation, matching referralRewards.referrer_id above.
+  referrer_id: uuid('referrer_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
+  bonus_type:  referralCashBonusTypeEnum('bonus_type').notNull(),
+  amount_inr:  integer('amount_inr').notNull(),
+  created_at:  timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  referralTypeUnique: uniqueIndex('referral_cash_bonuses_referral_type_unique').on(table.referral_id, table.bonus_type),
+  referrerIdx:         index('referral_cash_bonuses_referrer_idx').on(table.referrer_id),
 }));

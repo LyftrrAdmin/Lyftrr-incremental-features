@@ -91,7 +91,11 @@ const BackendConfigSchema = z.object({
    * (callers must handle the "not configured" case, e.g. an admin decision still
    * completes — the email is best-effort, not a precondition for the decision). */
   POSTMARK_SERVER_TOKEN: z.string().optional(),
-  POSTMARK_FROM_EMAIL: z.string().email().default('notifications@lyftrr.ai'),
+  // Must be an address at a domain actually verified in Postmark's Sender Signatures
+  // (lyftrr.com, DKIM + Return-Path verified — lyftrr.ai is NOT verified there and
+  // will hard-fail every send). If this is already overridden on a deployed host,
+  // confirm that value points at a verified domain too — this default alone can't fix it.
+  POSTMARK_FROM_EMAIL: z.string().email().default('notifications@lyftrr.com'),
   /** APNs (Apple Push Notification service) — token-based auth key ("Auth Key .p8"),
    * generated at developer.apple.com -> Certificates, IDs & Profiles -> Keys. All four
    * must be set for push to send; omit any of them to leave push disabled (dispatch

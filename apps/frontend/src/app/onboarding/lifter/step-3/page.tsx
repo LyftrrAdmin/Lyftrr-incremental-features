@@ -194,7 +194,7 @@ export default function LifterStep3Page() {
       title: o.title.trim(),
       category: o.category,
       duration_minutes: o.duration_minutes,
-      price_inr: Math.min(SESSION_VALUE_MAX_INR, Math.max(SESSION_VALUE_MIN_INR, parseInt(o.price_inr, 10) || 0)),
+      price_inr: parseInt(o.price_inr, 10) || 0,
       description: o.description.trim(),
       delivery_format: o.delivery_format,
       helping_with_tags: o.helping_with_tags,
@@ -229,13 +229,18 @@ export default function LifterStep3Page() {
 
   const canContinue =
     offerings.some((o) => o.title.trim() && o.description.trim() && o.price_inr) &&
+    offerings.every(
+      (o) =>
+        !o.price_inr.trim() ||
+        (Number(o.price_inr) >= SESSION_VALUE_MIN_INR && Number(o.price_inr) <= SESSION_VALUE_MAX_INR),
+    ) &&
     availBlocks.every((b) => b.days.length === 0 || b.start < b.end);
 
   return (
     <div className="flex flex-col flex-1 px-6 py-5 sm:px-8 sm:py-6 lg:px-10 xl:px-12 2xl:px-[59px] 2xl:py-8">
 
       {/* Logo */}
-      <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
+      <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
       <OnboardingStepBar currentStep={4} />
 
@@ -307,6 +312,12 @@ export default function LifterStep3Page() {
                   <p className="font-urbanist text-xs text-auth-muted">
                     ₹{SESSION_VALUE_MIN_INR.toLocaleString('en-IN')}–₹{SESSION_VALUE_MAX_INR.toLocaleString('en-IN')} per session
                   </p>
+                  {offering.price_inr.trim() &&
+                    (Number(offering.price_inr) < SESSION_VALUE_MIN_INR || Number(offering.price_inr) > SESSION_VALUE_MAX_INR) && (
+                      <p className="font-urbanist text-xs text-red-400">
+                        Must be between ₹{SESSION_VALUE_MIN_INR.toLocaleString('en-IN')} and ₹{SESSION_VALUE_MAX_INR.toLocaleString('en-IN')}.
+                      </p>
+                    )}
                 </div>
               </div>
 

@@ -12,6 +12,8 @@ const isPublicRoute = createRouteMatcher([
   '/sso-callback(.*)',
   '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
   '/status',          // system health / db-status page — no auth required
+  '/terms(.*)',       // legal pages — linked from the pre-auth Register screen
+  '/privacy(.*)',
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',
@@ -23,14 +25,24 @@ const isPublicRoute = createRouteMatcher([
 // list rather than a blanket rule, matched against known pages that already had
 // their own client-side riser_only/isLifter guard — see the e2e bug writeup this
 // list was extracted from for the full inventory.
+// NOTE: /connect-lifter was removed from this list — it's no longer Riser-only.
+// The page now legitimately serves Lifters too (a "Risers" discovery tab,
+// alongside the original Riser-facing "Lifters" tab); its own client-side guard
+// already correctly blocks a Lifter from the Lifters-tab content specifically.
 const isRiserOnlyRoute = createRouteMatcher([
   '/dashboardsubscriptionuser(.*)',
   '/rise(.*)',
-  '/connect-lifter(.*)',
-  '/connect(.*)',
+  // Split into an exact match + a slash-prefixed wildcard rather than
+  // '/connect(.*)': that pattern's bare (.*) suffix has no separator
+  // requirement, so it also matches '/connect-lifter' (a different,
+  // unrelated route) — the exact regression this route list exists to
+  // avoid. '/connect/(.*)' only matches real sub-paths of /connect.
+  '/connect',
+  '/connect/(.*)',
   '/roi(.*)',
   '/stage-details(.*)',
   '/edit-roadmap(.*)',
+  '/change-career-goal',
 ]);
 
 // Mirror of the above for the one Lifter-only page — a pure Riser (not "both")
@@ -44,9 +56,20 @@ export default clerkMiddleware(async (auth, request) => {
   const { userId, sessionClaims } = await auth();
 
   if (!userId) {
-    // Send unauthenticated users to our custom auth page (not Clerk's hosted UI)
+    // Send unauthenticated users to our custom auth page (not Clerk's hosted UI).
+    // The redirect_url value must be a relative path, not an absolute URL built
+    // from request.url: behind this project's reverse proxy (without trusted
+    // forwarded headers), request.url's origin can resolve to the server's own
+    // internal container hostname/port rather than the real public site. Next.js's
+    // middleware layer already relativizes the outer /auth redirect target itself
+    // (see adapter.js's same-host Location normalization) — the leftover exposure
+    // is this embedded query value, which Next never touches. request.nextUrl's
+    // pathname/search are just path components, unaffected by that origin bug, and
+    // `redirect_url` here is Clerk's own convention (RedirectUrlProp is documented
+    // as "Full URL or path" — a relative path is an expected value), so this stays
+    // resolvable by whatever consumes it later.
     const authUrl = new URL('/auth', request.url);
-    authUrl.searchParams.set('redirect_url', request.url);
+    authUrl.searchParams.set('redirect_url', request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.redirect(authUrl);
   }
 
@@ -121,7 +144,21 @@ export default clerkMiddleware(async (auth, request) => {
     // Already onboarded — every /onboarding/** page is a pre-completion wizard/status
     // screen with no legitimate reason to be freshly reached again; never let a
     // completed user re-enter it and resubmit over their existing profile.
-    return NextResponse.redirect(new URL(getPostAuthRedirect(onboardingComplete, false, userType), request.url));
+    //
+    // Exception: an already-onboarded single-role account that just started
+    // "Add a Role" (/settings-add-role) — POST /api/users/:id/role sets this
+    // phase flag the moment it merges the DB role, specifically so this guard
+    // can let them into the *other* role's onboarding subtree instead of
+    // bouncing them straight back to their existing dashboard. Cleared by
+    // setOnboardingComplete once that role's onboarding actually finishes, so
+    // this exception only ever applies while it's genuinely in progress.
+    const isAddingLifterRole =
+      onboardingPhase === 'adding_lifter_role' && request.nextUrl.pathname.startsWith('/onboarding/lifter');
+    const isAddingRiserRole =
+      onboardingPhase === 'adding_riser_role' && request.nextUrl.pathname.startsWith('/onboarding/riser');
+    if (!isAddingLifterRole && !isAddingRiserRole) {
+      return NextResponse.redirect(new URL(getPostAuthRedirect(onboardingComplete, false, userType), request.url));
+    }
   }
 
   // Server-side backstop for the Riser/Lifter equivalent of the Admin Routing

@@ -407,6 +407,41 @@
       "when": 1786800000000,
       "tag": "0057_pulse_checkins",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1787174808049,
+      "tag": "0058_subscription_upgrade_proration",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1787514427249,
+      "tag": "0059_lifter_referral_cash_bonuses",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1787531896743,
+      "tag": "0060_add_weekly_hours_commitment",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1787532531249,
+      "tag": "0061_refine_preview_and_previews_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1787560000000,
+      "tag": "0062_path_option_source",
+      "breakpoints": true
     }
   ]
 }

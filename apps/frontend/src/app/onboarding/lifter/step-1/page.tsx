@@ -218,6 +218,8 @@ function LifterStep1Content() {
   }
 
   const currentRole = useWatch({ control, name: 'current_role', defaultValue: '' }) ?? '';
+  const currentCompany = useWatch({ control, name: 'current_company', defaultValue: '' }) ?? '';
+  const industry = useWatch({ control, name: 'industry', defaultValue: '' }) ?? '';
   const achievement = useWatch({ control, name: 'key_achievements', defaultValue: '' }) ?? '';
 
   function toggleCert(name: string) {
@@ -251,13 +253,17 @@ function LifterStep1Content() {
   if (!store || !userId) return null;
 
   const canContinue =
-    !!String(currentRole).trim() && !!String(achievement).trim() && !!linkedinUrl;
+    !!String(currentRole).trim() &&
+    !!String(currentCompany).trim() &&
+    !!String(industry).trim() &&
+    !!String(achievement).trim() &&
+    !!linkedinUrl;
 
   return (
     <div className="flex flex-col flex-1 px-6 py-5 sm:px-8 sm:py-6 lg:px-10 xl:px-12 2xl:px-[59px] 2xl:py-8">
 
       {/* Logo */}
-      <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
+      <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
       <OnboardingStepBar currentStep={2} />
 
@@ -286,11 +292,11 @@ function LifterStep1Content() {
               with the fixed filter list. */}
           <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-5">
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <label className={LABEL_CLASS}>Company</label>
-                <span className="font-outfit text-xs text-auth-muted">Optional</span>
-              </div>
+              <label className={LABEL_CLASS}>Company</label>
               <input {...register('current_company')} placeholder="Enter" className={INPUT_CLASS} />
+              {!String(currentCompany).trim() && (
+                <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
+              )}
             </div>
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <label className={LABEL_CLASS}>Industry</label>
@@ -300,6 +306,9 @@ function LifterStep1Content() {
                   <option key={opt} value={opt} style={{ background: '#1c1c1e', color: '#fff' }}>{opt}</option>
                 ))}
               </select>
+              {!String(industry).trim() && (
+                <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
+              )}
             </div>
           </div>
 

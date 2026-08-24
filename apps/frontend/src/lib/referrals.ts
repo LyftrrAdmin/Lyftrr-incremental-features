@@ -8,9 +8,12 @@ export type ReferralRewardStatus = 'pending_credit' | 'applied' | 'expired';
 
 export interface ReferredUserSummary {
   name: string;
+  email: string;
   status: ReferralStatus;
   signedUpAt: string;
   convertedAt: string | null;
+  /** This referral's own flat cash bonus earned so far (Lifter referrers only — always 0 for a Riser). */
+  earnedInr: number;
 }
 
 export interface ReferralRewardSummary {
@@ -34,6 +37,8 @@ export interface ReferralStats {
     signedUp: number;
     converted: number;
     pending: number;
+    /** Total flat cash bonus earned (Lifter referrers only — always 0 for a Riser). */
+    earnedInr: number;
   };
   referredUsers: ReferredUserSummary[];
   rewards: ReferralRewardSummary[];
@@ -45,6 +50,11 @@ export function formatRewardLabel(rewardType: ReferralRewardType, rewardValue: n
   if (rewardType === 'free_month') return '1 month free';
   if (rewardType === 'discount_pct') return `${rewardValue ?? 0}% off`;
   return `₹${(rewardValue ?? 0).toLocaleString('en-IN')} off`;
+}
+
+/** "₹2,000" — used for the Lifter flat-cash referral figures (earnedInr, per-referral bonuses). */
+export function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN')}`;
 }
 
 async function throwApiError(res: Response, fallback: string): Promise<never> {

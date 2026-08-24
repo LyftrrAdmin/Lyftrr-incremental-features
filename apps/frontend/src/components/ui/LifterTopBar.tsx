@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
@@ -7,15 +8,15 @@ import { LIFTER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
+import { TopBarNavPopup } from './TopBarNavPopup';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
   { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
   { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
   { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: '/feeds-all' },
+  { label: 'Feeds', href: null },
   { label: 'My Risers', href: '/dashboardlifter/risers' },
-  { label: 'Profile & Settings', href: '/dashboardlifter/profile-settings' },
   { label: 'Payments', href: '/dashboardlifter/payments' },
 ] as const;
 
@@ -32,6 +33,7 @@ export function LifterTopBar() {
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
   const isBoth = user?.publicMetadata?.userType === 'both';
+  const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -43,6 +45,19 @@ export function LifterTopBar() {
 
         <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
           {NAV_LINKS.map((link) => {
+            if (link.href === null) {
+              return (
+                <button
+                  key={link.label}
+                  type="button"
+                  onClick={() => setFeedsComingSoonOpen(true)}
+                  className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+                >
+                  {link.label}
+                </button>
+              );
+            }
+
             const active = pathname ? navIsActive(pathname, link.href) : false;
             return (
               <Link
@@ -64,6 +79,14 @@ export function LifterTopBar() {
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>
+
+      <TopBarNavPopup
+        open={feedsComingSoonOpen}
+        onClose={() => setFeedsComingSoonOpen(false)}
+        title="Feeds — Coming Soon"
+      >
+        This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
+      </TopBarNavPopup>
     </header>
   );
 }

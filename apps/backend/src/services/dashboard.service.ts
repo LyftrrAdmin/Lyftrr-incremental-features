@@ -8,7 +8,12 @@ import {
   trajectoryStages,
   users,
 } from '../db/schema';
-import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
+import {
+  reconcileSkillProgress,
+  resolveCurrentStageIndex,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from './trajectory-stats';
 import {
   completedMilestoneValueInr,
   sumMilestoneValueInr,
@@ -108,7 +113,9 @@ async function loadTrajectoryCards(
 
   // Current stage = first not-yet-complete stage, else the final stage.
   const current =
-    stagePcts.find((s) => s.pct < 100) ?? stagePcts[stagePcts.length - 1];
+    stagePcts[
+      resolveCurrentStageIndex(stagePcts.map((s) => ({ completionPct: s.pct })))
+    ];
 
   // Next milestone = first outstanding milestone walking stages in order.
   let nextMilestone: { name: string; etaLabel: string } | null = null;
@@ -131,16 +138,16 @@ async function loadTrajectoryCards(
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
       | undefined) ?? [];
-  const thisWeekActions = rt.this_week_actions ?? [];
-
-  // `details_cache` (AI snapshot) is never rewritten when the user marks
-  // progress, so reconcile the two cached lists against the live tables that
-  // the PATCH endpoints actually update. Matching is by normalised name — the
-  // only link available until the worker emits stable IDs.
-  const norm = (s: string) => s.trim().toLowerCase();
-  const acquiredSkills = new Set(
-    skills.filter((s) => s.status === 'acquired').map((s) => norm(s.skill_name)),
+  // Defensive filter at read time, not just at refreshThisWeekActions' write
+  // time — a stored value can predate that fix, or the background refresh
+  // meant to keep it current can itself be silently failing, leaving a stale
+  // multi-stage blob served indefinitely. If filtering leaves nothing, show
+  // none rather than leak another stage's missions.
+  const currentStageNumber = current?.stage.stage_number ?? null;
+  const thisWeekActions = (rt.this_week_actions ?? []).filter(
+    (a) => currentStageNumber == null || a.stageNumber === currentStageNumber,
   );
+
   const trajectoryProgress: TrajectoryProgress = {
     trajectoryId: formatTrajectoryId(rt.id),
     pathName: rt.path_name ?? '',
@@ -151,12 +158,12 @@ async function loadTrajectoryCards(
     valueUnlockedInr,
     valuePotentialInr,
     nextMilestone,
+    // `details_cache` (AI snapshot) is never rewritten when the user marks
+    // progress, so reconcile it against the live trajectory_skills table that
+    // the PATCH endpoints actually update.
     skillProgress: isGated
       ? []
-      : skillProgress.slice(0, 3).map((s) => ({
-          ...s,
-          acquiredPct: acquiredSkills.has(norm(s.skill)) ? 100 : s.acquiredPct,
-        })),
+      : reconcileSkillProgress(skillProgress.slice(0, 3), skills),
     thisWeekActions: isGated ? [] : thisWeekActions,
     thisWeekActionsRefreshOn:
       rt.this_week_actions_refresh_on?.toISOString() ??

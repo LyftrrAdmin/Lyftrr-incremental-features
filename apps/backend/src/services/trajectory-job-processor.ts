@@ -8,11 +8,18 @@ import {
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
+  trajectoryRefinementLog,
+  trajectoryRefinementPreviews,
   trajectorySkills,
   trajectoryStages,
 } from '../db/schema';
 import { dispatchNotification } from './notification-dispatch.service';
-import { formatGenerationId, formatTrajectoryId } from '../lib/trajectory-ids';
+import {
+  bullMqJobIdFromPublicJobId,
+  formatGenerationId,
+  formatJobId,
+  formatTrajectoryId,
+} from '../lib/trajectory-ids';
 import {
   effortLevelSchema,
   milestoneStatusSchema,
@@ -32,17 +39,32 @@ import {
 import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
   buildPathOptionsForSse,
+  captureTrajectorySnapshotV1,
+  getRefinementStatusDto,
   loadProfileSnapshot,
   upsertRealityCheck,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
+import {
+  assertCanRefine,
+  PlanCannotRefineError,
+  PreviewExpiredError,
+  PreviewNotFoundError,
+  TrajectoryNotReadyForRefineError,
+} from './trajectory-refinement';
+import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
 import {
   insertActivitiesForMilestone,
   proficiencyTargetToInt,
 } from './trajectory-activity-rollup';
-import { stageCompletionPct, trajectoryProgressPct } from './trajectory-stats';
-import type { TrajectoryJobPayload } from '../workers/trajectory.queue';
+import {
+  resolveCurrentStageIndex,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from './trajectory-stats';
+import { enqueueTrajectoryJob, type TrajectoryJobPayload } from '../workers/trajectory.queue';
 import type { z } from 'zod';
 
 const log = pino({
@@ -98,6 +120,8 @@ function normalizeAiPaths(
     const dataConfidenceScore = Number.isFinite(rawConfidence)
       ? Math.max(0, Math.min(1, rawConfidence))
       : null;
+    const rawSource = o['source'];
+    const source = rawSource === 'ai' || rawSource === 'curated' ? rawSource : undefined;
     out.push({
       pathName,
       matchScorePct: Number(o['matchScorePct'] ?? 80),
@@ -111,6 +135,7 @@ function normalizeAiPaths(
         typeof o['whyThisPath'] === 'string' ? o['whyThisPath'] : undefined,
       isSelected: Boolean(o['isSelected']),
       catalogTrajectoryId,
+      source,
       dataConfidenceScore,
     });
   }
@@ -282,6 +307,7 @@ async function loadCurrentTrajectoryForRefine(
       })),
       skills: sk.map((s) => ({ name: s.skill_name })),
       blockers: st.blockers ?? [],
+      dbId: st.id,
     });
   }
   return {
@@ -289,6 +315,84 @@ async function loadCurrentTrajectoryForRefine(
     detailsCache: (rt.details_cache as Record<string, unknown>) ?? {},
     stages: outStages,
   };
+}
+
+/**
+ * Builds what the AI service should see for this refine — real stage
+ * identity (by `dbId`) is resolved entirely here, in our own code, so the
+ * AI (read-only, apps/AI) never has to understand renames or deletions; it
+ * keeps seeing exactly the by-name contract it always has.
+ *
+ * - An incoming `{id, name}` whose `id` matches a real DB stage is sent to
+ *   the AI under its CURRENT db name (never the possibly-renamed one) so the
+ *   AI's own by-name matching keeps recognizing it as existing and leaves
+ *   its real milestones/skills alone. The desired new name is recorded and
+ *   overlaid onto the AI's response afterward — see `renameByDbName` below.
+ * - An incoming id with no DB match (the frontend's synthetic
+ *   `custom-<timestamp>` ids) is genuinely new — sent as an empty stub, same
+ *   as before, so the AI's existing "stage needs content" enrichment fills
+ *   it in.
+ * - A real DB stage whose id is missing from the incoming list entirely was
+ *   deleted by the user — simply excluded from what's sent, so it can never
+ *   reappear in the AI's response or the final persisted payload.
+ */
+export function buildRefinementAiInput(
+  refinement: TrajectoryJobPayload['refinementRequest'],
+  current: CurrentTrajectoryForRefine,
+): {
+  stagesForAi: AiStageRow[];
+  stageOrderForAi: string[] | undefined;
+  renameByDbName: Map<string, string>;
+} {
+  const incomingStages = refinement?.stages ?? [];
+  if (incomingStages.length === 0) {
+    return {
+      stagesForAi: current.stages,
+      stageOrderForAi: undefined,
+      renameByDbName: new Map(),
+    };
+  }
+
+  const dbIdToStage = new Map(
+    current.stages.filter((s) => s.dbId).map((s) => [s.dbId as string, s]),
+  );
+  const renameByDbName = new Map<string, string>();
+  const keptDbIds = new Set<string>();
+  const stageOrderForAi: string[] = [];
+  const newStubsByName = new Map<string, AiStageRow>();
+
+  for (const incoming of incomingStages) {
+    const existing = dbIdToStage.get(incoming.id);
+    if (existing) {
+      keptDbIds.add(existing.dbId as string);
+      const existingNameTrimmed = existing.name.trim();
+      stageOrderForAi.push(existingNameTrimmed);
+      const desired = incoming.name?.trim();
+      if (desired && desired.toLowerCase() !== existingNameTrimmed.toLowerCase()) {
+        renameByDbName.set(existingNameTrimmed.toLowerCase(), desired);
+      }
+    } else {
+      const name = incoming.name?.trim();
+      if (!name) continue;
+      stageOrderForAi.push(name);
+      if (!newStubsByName.has(name.toLowerCase())) {
+        newStubsByName.set(name.toLowerCase(), {
+          number: 0,
+          name,
+          timelineLabel: '',
+          milestones: [],
+          skills: [],
+        });
+      }
+    }
+  }
+
+  const stagesForAi = current.stages
+    .filter((s) => s.dbId && keptDbIds.has(s.dbId))
+    .concat([...newStubsByName.values()])
+    .map((s, i) => ({ ...s, number: i + 1 }));
+
+  return { stagesForAi, stageOrderForAi, renameByDbName };
 }
 
 async function fetchRefinedTrajectoryFromAi(
@@ -301,23 +405,20 @@ async function fetchRefinedTrajectoryFromAi(
   const key = config.AI_INTERNAL_API_KEY;
   if (!base || !key) return null;
 
-  // Inject custom stage names (present in stageOrder but not in DB) as stub stages
-  // so the AI's title_to_stage lookup finds them without requiring AI-layer changes.
-  const existingNames = new Set(
-    current.stages.map((s) => s.name.trim().toLowerCase()),
-  );
-  const augmentedStages: AiStageRow[] = [...current.stages];
-  for (const stageName of refinement?.stageOrder ?? []) {
-    if (stageName && !existingNames.has(stageName.trim().toLowerCase())) {
-      augmentedStages.push({
-        number: augmentedStages.length + 1,
-        name: stageName.trim(),
-        timelineLabel: '',
-        milestones: [],
-        skills: [],
-      });
-    }
-  }
+  const { stagesForAi, stageOrderForAi, renameByDbName } =
+    buildRefinementAiInput(refinement, current);
+
+  // `dbId` is backend-internal bookkeeping only — never leaves this process.
+  const stagesForAiSanitized = stagesForAi.map(({ dbId: _dbId, ...rest }) => rest);
+
+  const refinementForAi = {
+    freeTextRequest: refinement?.freeTextRequest,
+    timelineMonths: refinement?.timelineMonths,
+    weeklyHours: refinement?.weeklyHours,
+    stageOrder: stageOrderForAi,
+    skillPriorities: refinement?.skillPriorities,
+    resetToOriginal: refinement?.resetToOriginal,
+  };
 
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
@@ -332,11 +433,11 @@ async function fetchRefinedTrajectoryFromAi(
       headers,
       body: JSON.stringify({
         profile,
-        refinementRequest: refinement,
+        refinementRequest: refinementForAi,
         currentTrajectory: {
           catalogTrajectoryId: current.catalogTrajectoryId,
           detailsCache: current.detailsCache,
-          stages: augmentedStages,
+          stages: stagesForAiSanitized,
         },
       }),
       signal: ctrl.signal,
@@ -353,8 +454,17 @@ async function fetchRefinedTrajectoryFromAi(
       detailsCache?: Record<string, unknown>;
     };
     if (!json.stages?.length) return null;
+    // Apply renames the AI never saw — it only ever operated on stable,
+    // DB-original names for anything it should treat as existing.
+    const renamedStages =
+      renameByDbName.size === 0
+        ? json.stages
+        : json.stages.map((st) => {
+            const desired = renameByDbName.get(st.name.trim().toLowerCase());
+            return desired ? { ...st, name: desired } : st;
+          });
     return {
-      stages: json.stages,
+      stages: renamedStages,
       detailsCache: json.detailsCache ?? {},
     };
   } catch (e) {
@@ -365,7 +475,7 @@ async function fetchRefinedTrajectoryFromAi(
   }
 }
 
-async function persistMilestonesPayload(
+export async function persistMilestonesPayload(
   db: ReturnType<typeof getDb>,
   trajectoryRowId: string,
   payload: AiMilestonesPayload,
@@ -713,6 +823,7 @@ export async function processTrajectoryJob(
             is_selected: false,
             catalog_trajectory_id: p.catalogTrajectoryId ?? null,
             data_confidence_score: p.dataConfidenceScore ?? null,
+            source: p.source ?? null,
             start_level_id: freshSnapshot.resolved_current_level_id ?? null,
             target_level_id: freshSnapshot.resolved_target_level_id ?? null,
           })
@@ -781,6 +892,17 @@ export async function processTrajectoryJob(
       attachProgressFromSnapshotToAiPayload(aiPayload, data.preRefineSnapshot);
       await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
 
+      // A refine that changed the stage structure leaves This Week's
+      // Missions referencing the old structure — persistMilestonesPayload
+      // only bumps this_week_actions_refresh_on (marking it "fresh") when
+      // the AI's own response happens to include a thisWeekActions block,
+      // which a stage-edit-focused refine often doesn't. Force a real
+      // regeneration against the new stages now, rather than leaving stale
+      // content that a staleness-timer won't catch since the timestamp was
+      // already bumped. Fire-and-forget: same non-blocking convention as
+      // every other refreshThisWeekActions call site.
+      void refreshThisWeekActions(data.userId).catch(() => undefined);
+
       const { significant, changes } = classifyRefinementAgainstSnapshot(
         data.preRefineSnapshot,
         aiPayload,
@@ -809,6 +931,89 @@ export async function processTrajectoryJob(
           })
           .where(eq(careerTrajectories.id, data.trajectoryId));
       }
+
+      await publishTrajectoryGen(data.userId, {
+        type: 'complete',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        trajectoryId: formatTrajectoryId(data.trajectoryId),
+      });
+
+      await db
+        .update(trajectoryGenerationJobs)
+        .set({
+          status: 'completed',
+          updated_at: new Date(),
+          last_event_at: new Date(),
+        })
+        .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+    } else if (data.kind === 'refine_preview') {
+      // Generates and stores the proposed result WITHOUT touching the real
+      // trajectory (no persistMilestonesPayload, no career_trajectories
+      // update) — the whole point is the user reviews this before anything
+      // real changes. Committing it later (trajectory.service.ts's
+      // commitTrajectoryRefinementPreview) persists this exact stored
+      // payload rather than calling the AI a second time, since its output
+      // isn't deterministic.
+      assertWithinDeadline(jobStarted);
+      if (!data.refinementRequest || !data.preRefineSnapshot || !data.previewId) {
+        throw new Error('refine_preview_job_invalid_payload');
+      }
+      await publishTrajectoryGen(data.userId, {
+        type: 'progress',
+        jobId: data.publicJobId,
+        generationId: genIdStr,
+        message: 'Preparing your preview…',
+        pct: 45,
+      });
+
+      const current = await loadCurrentTrajectoryForRefine(db, data);
+      let aiPayload = await fetchRefinedTrajectoryFromAi(
+        data.profileSnapshot,
+        data.refinementRequest,
+        current,
+        data.correlationId,
+      );
+      if (!aiPayload?.stages?.length && current.stages.length) {
+        aiPayload = {
+          stages: current.stages,
+          detailsCache: { ...current.detailsCache },
+        };
+      }
+      if (!aiPayload?.stages?.length) {
+        throw new Error('refine_preview_empty_payload');
+      }
+      assertWithinDeadline(jobStarted);
+      attachProgressFromSnapshotToAiPayload(aiPayload, data.preRefineSnapshot);
+
+      const { significant, changes } = classifyRefinementAgainstSnapshot(
+        data.preRefineSnapshot,
+        aiPayload,
+      );
+      const stageSummaries = aiPayload.stages.map((st) => {
+        const oldStage = data.preRefineSnapshot!.stages.find(
+          (s) => s.name.trim().toLowerCase() === st.name.trim().toLowerCase(),
+        );
+        return {
+          name: st.name,
+          milestoneCount: st.milestones.length,
+          isNew: !oldStage,
+        };
+      });
+
+      const PREVIEW_TTL_MS = 30 * 60 * 1000;
+      await db.insert(trajectoryRefinementPreviews).values({
+        id: data.previewId,
+        user_id: data.userId,
+        trajectory_id: data.trajectoryId,
+        payload: aiPayload as unknown as Record<string, unknown>,
+        summary: { significant, changes, stages: stageSummaries } as unknown as Record<
+          string,
+          unknown
+        >,
+        request: data.refinementRequest as unknown as Record<string, unknown>,
+        expires_at: new Date(Date.now() + PREVIEW_TTL_MS),
+      });
 
       await publishTrajectoryGen(data.userId, {
         type: 'complete',
@@ -1048,8 +1253,6 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     const aiStages: unknown[] = [];
     const stagePcts: number[] = [];
-    let currentStageNumber = stageRows[stageRows.length - 1]!.stage_number;
-    let foundActive = false;
 
     for (const st of stageRows) {
       const milestones = await db
@@ -1071,11 +1274,6 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       );
       stagePcts.push(pct);
 
-      if (!foundActive && pct < 100) {
-        currentStageNumber = st.stage_number;
-        foundActive = true;
-      }
-
       aiStages.push({
         number: st.stage_number,
         name: st.name,
@@ -1088,6 +1286,15 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
         skills: skills.map((s) => ({ name: s.skill_name })),
       });
     }
+
+    // Same "first incomplete stage, else the last stage" convention used
+    // across the dashboard/roadmap/trajectory-detail reads.
+    const currentStageNumber =
+      stageRows[
+        resolveCurrentStageIndex(
+          stagePcts.map((pct) => ({ completionPct: pct })),
+        )
+      ]!.stage_number;
 
     const trajPct = trajectoryProgressPct(
       stagePcts.map((milestoneCompletion) => ({ milestoneCompletion })),
@@ -1111,11 +1318,23 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     if (!actions || actions.length === 0) return;
 
+    // Only surface missions for the Riser's currently active stage — the AI
+    // curation step can return items scoped to other (e.g. upcoming) stages,
+    // which must not leak into "This Week's Missions".
+    const currentStageActions = actions.filter(
+      (a) => a.stageNumber === currentStageNumber,
+    );
+
+    if (currentStageActions.length === 0) return;
+
     await db
       .update(careerTrajectories)
       .set({
-        this_week_actions: actions,
-        details_cache: { ...detailsCache, thisWeekActions: actions },
+        this_week_actions: currentStageActions,
+        details_cache: {
+          ...detailsCache,
+          thisWeekActions: currentStageActions,
+        },
         this_week_actions_refresh_on: new Date(),
         updated_at: new Date(),
       })
@@ -1123,13 +1342,13 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
 
     await publishTrajectoryUpd(userId, {
       type: 'focus_updated',
-      thisWeekActions: actions,
+      thisWeekActions: currentStageActions,
     });
 
     log.info({
       event: 'trajectory.focus.refreshed',
       userId,
-      actionCount: actions.length,
+      actionCount: currentStageActions.length,
     });
   } catch (err) {
     log.warn({
@@ -1444,7 +1663,8 @@ export async function triggerScopedRecalcForSessionFeedback(
       .orderBy(asc(trajectoryStages.stage_number));
     if (stageRows.length === 0) return;
 
-    let currentStage = stageRows[stageRows.length - 1]!;
+    const stagePcts: { stage: (typeof stageRows)[number]; completionPct: number }[] =
+      [];
     for (const st of stageRows) {
       const milestones = await db
         .select()
@@ -1456,11 +1676,9 @@ export async function triggerScopedRecalcForSessionFeedback(
           completionPercent: m.completion_percent,
         })),
       );
-      if (pct < 100) {
-        currentStage = st;
-        break;
-      }
+      stagePcts.push({ stage: st, completionPct: pct });
     }
+    const currentStage = stagePcts[resolveCurrentStageIndex(stagePcts)]!.stage;
 
     await applyScopedRecalc(userId, rt, currentStage, 'session_completed');
   } catch (err) {
@@ -1470,4 +1688,225 @@ export async function triggerScopedRecalcForSessionFeedback(
       err: String(err),
     });
   }
+}
+
+// ─── Refine preview / commit ────────────────────────────────────────────────
+// Any refine request that would actually regenerate content (a new/renamed
+// stage, or a free-text request) goes through a preview first: generated
+// once by the AI here (kind: 'refine_preview' above), reviewed by the Riser,
+// then committed byte-for-byte below — never re-calling the AI, since its
+// output isn't deterministic and the Riser must get exactly what they saw.
+
+export async function createTrajectoryRefinementPreview(
+  ctx: TrajectoryAuthContext,
+  body: {
+    freeTextRequest?: string;
+    timelineMonths?: number;
+    weeklyHours?: number;
+    stages?: { id: string; name: string }[];
+    skillPriorities?: { skill: string; priority: string }[];
+  },
+): Promise<{ previewId: string; estimatedSeconds: number }> {
+  const db = getDb();
+  const refinementStatus = await getRefinementStatusDto(ctx);
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  if (plan === 'discover') throw new PlanCannotRefineError();
+  // Gate at preview time too — no point spending an AI call on a preview
+  // the caller won't be allowed to commit anyway. Generating a preview
+  // does NOT itself consume a refinement/cooldown slot; only commit does,
+  // exactly like today's direct refine.
+  assertCanRefine(refinementStatus);
+
+  const [rt] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!rt) throw new Error('no_trajectory');
+  if (!rt.selected_path_id || rt.status !== 'ready' || !rt.generation_id) {
+    throw new TrajectoryNotReadyForRefineError();
+  }
+
+  const preRefineSnapshot = await captureTrajectorySnapshotV1(rt);
+  const previewId = formatJobId();
+  const profile = await loadProfileSnapshot(ctx.userId);
+
+  await publishTrajectoryGen(ctx.userId, {
+    type: 'progress',
+    jobId: previewId,
+    generationId: formatGenerationId(rt.generation_id),
+    message: 'Preparing your preview…',
+    pct: 10,
+  });
+
+  await enqueueTrajectoryJob(
+    {
+      userId: ctx.userId,
+      publicJobId: previewId,
+      generationUuid: rt.generation_id,
+      trajectoryId: rt.id,
+      kind: 'refine_preview',
+      previewId,
+      profileSnapshot: profile,
+      preRefineSnapshot,
+      refinementRequest: {
+        freeTextRequest: body.freeTextRequest,
+        timelineMonths: body.timelineMonths,
+        weeklyHours: body.weeklyHours,
+        stages: body.stages,
+        skillPriorities: body.skillPriorities as
+          | Array<{ skill: string; priority: 'priority' | 'normal' }>
+          | undefined,
+      },
+    },
+    bullMqJobIdFromPublicJobId(previewId),
+  );
+
+  return { previewId, estimatedSeconds: 10 };
+}
+
+export type RefinementPreviewStatus =
+  | { status: 'pending' }
+  | {
+      status: 'ready';
+      previewId: string;
+      summary: Record<string, unknown>;
+      expiresAt: string;
+    }
+  | { status: 'expired' }
+  | { status: 'failed' };
+
+export async function getTrajectoryRefinementPreviewStatus(
+  ctx: TrajectoryAuthContext,
+  previewId: string,
+): Promise<RefinementPreviewStatus> {
+  const db = getDb();
+  const [row] = await db
+    .select()
+    .from(trajectoryRefinementPreviews)
+    .where(
+      and(
+        eq(trajectoryRefinementPreviews.id, previewId),
+        eq(trajectoryRefinementPreviews.user_id, ctx.userId),
+      ),
+    )
+    .limit(1);
+  if (row) {
+    if (row.expires_at.getTime() < Date.now()) return { status: 'expired' };
+    return {
+      status: 'ready',
+      previewId: row.id,
+      summary: row.summary,
+      expiresAt: row.expires_at.toISOString(),
+    };
+  }
+
+  const [job] = await db
+    .select()
+    .from(trajectoryGenerationJobs)
+    .where(eq(trajectoryGenerationJobs.public_job_id, previewId))
+    .limit(1);
+  if (!job || job.user_id !== ctx.userId) throw new PreviewNotFoundError();
+  if (job.status === 'failed') return { status: 'failed' };
+  return { status: 'pending' };
+}
+
+export async function commitTrajectoryRefinementPreview(
+  ctx: TrajectoryAuthContext,
+  previewId: string,
+): Promise<{ trajectoryId: string }> {
+  const db = getDb();
+  const refinementStatus = await getRefinementStatusDto(ctx);
+  // Re-checked here, not just at preview time — time has passed since the
+  // preview was generated, and the caller's refine allowance could have
+  // changed (e.g. the monthly cap or cooldown window) in the meantime.
+  assertCanRefine(refinementStatus);
+
+  const [row] = await db
+    .select()
+    .from(trajectoryRefinementPreviews)
+    .where(
+      and(
+        eq(trajectoryRefinementPreviews.id, previewId),
+        eq(trajectoryRefinementPreviews.user_id, ctx.userId),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new PreviewNotFoundError();
+  if (row.expires_at.getTime() < Date.now()) {
+    await db
+      .delete(trajectoryRefinementPreviews)
+      .where(eq(trajectoryRefinementPreviews.id, previewId));
+    throw new PreviewExpiredError();
+  }
+
+  const [rt] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.id, row.trajectory_id))
+    .limit(1);
+  if (!rt) throw new Error('no_trajectory');
+
+  const preRefineSnapshot = await captureTrajectorySnapshotV1(rt);
+  const aiPayload = row.payload as unknown as AiMilestonesPayload;
+  const request = row.request as { weeklyHours?: number };
+
+  await db.insert(trajectoryRefinementLog).values({
+    user_id: ctx.userId,
+    trajectory_id: rt.id,
+  });
+
+  await db
+    .update(careerTrajectories)
+    .set({
+      previous_snapshot: preRefineSnapshot as unknown as Record<string, unknown>,
+      last_refined_at: new Date(),
+      is_first_refinement_used: true,
+      refinement_count: sql`${careerTrajectories.refinement_count} + 1`,
+      updated_at: new Date(),
+      ...(request.weeklyHours != null
+        ? { weekly_hours_commitment: request.weeklyHours }
+        : {}),
+    })
+    .where(eq(careerTrajectories.id, rt.id));
+
+  await persistMilestonesPayload(db, rt.id, aiPayload);
+  void refreshThisWeekActions(ctx.userId).catch(() => undefined);
+
+  const { significant, changes } = classifyRefinementAgainstSnapshot(
+    preRefineSnapshot,
+    aiPayload,
+  );
+  if (significant && changes.length > 0) {
+    await db
+      .update(careerTrajectories)
+      .set({
+        trajectory_updated: true,
+        trajectory_update_changes: changes,
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, rt.id));
+    await dispatchNotification({
+      userId: ctx.userId,
+      type: 'trajectory_updated',
+      payload: { message: 'Your career trajectory was updated.', changes },
+    });
+  } else {
+    await db
+      .update(careerTrajectories)
+      .set({
+        trajectory_updated: false,
+        trajectory_update_changes: null,
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, rt.id));
+  }
+
+  await db
+    .delete(trajectoryRefinementPreviews)
+    .where(eq(trajectoryRefinementPreviews.id, previewId));
+
+  return { trajectoryId: formatTrajectoryId(rt.id) };
 }

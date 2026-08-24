@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatSalaryLpa,
+  pathSourceBadge,
+} from '@/lib/trajectory-card-display';
+
+describe('pathSourceBadge', () => {
+  it('uses explicit source when present', () => {
+    expect(pathSourceBadge({ source: 'ai', catalogTrajectoryId: 'traj_x' })).toBe('ai');
+    expect(pathSourceBadge({ source: 'curated' })).toBe('curated');
+  });
+
+  it('falls back to catalog id only when source is missing', () => {
+    expect(pathSourceBadge({ catalogTrajectoryId: 'traj_x' })).toBe('curated');
+    expect(pathSourceBadge({})).toBe('ai');
+  });
+});
+
+describe('formatSalaryLpa', () => {
+  it('omits Typ/LPA when salary is missing', () => {
+    expect(formatSalaryLpa('—')).toBe('—');
+    expect(formatSalaryLpa('')).toBe('—');
+  });
+
+  it('prefixes a numeric range with Typ and LPA', () => {
+    expect(formatSalaryLpa('8-25')).toBe('Typ 8-25 LPA');
+    expect(formatSalaryLpa('45')).toBe('Typ 45 LPA');
+  });
+});

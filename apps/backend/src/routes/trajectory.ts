@@ -29,6 +29,7 @@ import {
   patchSkill,
   postGenerate,
   refineTrajectory,
+  regenerateTrajectoryForNewGoal,
   selectPath,
   GenerationInProgressError,
 } from '../services/trajectory.service';
@@ -36,9 +37,13 @@ import {
   refreshThisWeekActions,
   runScopedRecalc,
   maybeStaleFocusRefresh,
+  createTrajectoryRefinementPreview,
+  getTrajectoryRefinementPreviewStatus,
+  commitTrajectoryRefinementPreview,
 } from '../services/trajectory-job-processor';
 import {
   activityStatusSchema,
+  changeCareerGoalRequestSchema,
   patchMilestoneRequestSchema,
   refineTrajectoryRequestSchema,
   skillStatusSchema,
@@ -48,6 +53,8 @@ import {
   CooldownActiveError,
   NoRefinementSnapshotError,
   PlanCannotRefineError,
+  PreviewExpiredError,
+  PreviewNotFoundError,
   TrajectoryNotReadyForRefineError,
 } from '../services/trajectory-refinement';
 import { patchActivityStatus } from '../services/trajectory-activity-rollup';
@@ -119,6 +126,39 @@ trajectoryRouter.post('/generate', async (req, res) => {
     generationId: formatGenerationId(result.genUuid),
     estimatedSeconds: result.estimatedSeconds,
   });
+});
+
+// POST /api/trajectory/change-goal — "Change Career Goal" on /edit-roadmap.
+// Updates the target role, archives the current trajectory, and enqueues a
+// fresh generate_paths job — the client then follows the exact same
+// /trajectory/generating -> /your-trajectory-matches -> baseline-assessment
+// flow a first-time onboarding does.
+trajectoryRouter.post('/change-goal', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = changeCareerGoalRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const result = await regenerateTrajectoryForNewGoal(ctx, parsed.data.targetRole);
+    businessLogger(req)?.info({
+      event: 'trajectory.change_goal_enqueued',
+      userId: ctx.userId,
+      jobId: result.jobId,
+    });
+    res.status(202).json(result);
+  } catch (err) {
+    if (err instanceof GenerationInProgressError) {
+      res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    throw err;
+  }
 });
 
 /** Compatibility: frontend polls ``GET /api/trajectory/status``. */
@@ -392,6 +432,108 @@ trajectoryRouter.post('/refine', async (req, res) => {
     }
     if (e instanceof TrajectoryNotReadyForRefineError) {
       res.status(409).json({ error: 'TRAJECTORY_NOT_READY_FOR_REFINE' });
+      return;
+    }
+    if (e instanceof CooldownActiveError) {
+      res
+        .status(429)
+        .json({ error: 'COOLDOWN_ACTIVE', nextRefineAt: e.nextRefineAt });
+      return;
+    }
+    throw e;
+  }
+});
+
+// POST /api/trajectory/refine/preview — generates (via AI, async job) and
+// stores a proposed refinement without touching the real trajectory. The
+// frontend polls GET /refine/preview/:jobId until it's ready, then either
+// commits it (POST /refine/commit) or discards it and keeps editing.
+trajectoryRouter.post('/refine/preview', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = refineTrajectoryRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const out = await createTrajectoryRefinementPreview(ctx, parsed.data);
+    businessLogger(req)?.info({
+      event: 'trajectory.refine_preview_enqueued',
+      userId: ctx.userId,
+      jobId: out.previewId,
+    });
+    res.status(202).json(out);
+  } catch (e) {
+    if (e instanceof PlanCannotRefineError) {
+      res.status(403).json({ error: 'PLAN_CANNOT_REFINE' });
+      return;
+    }
+    if (e instanceof TrajectoryNotReadyForRefineError) {
+      res.status(409).json({ error: 'TRAJECTORY_NOT_READY_FOR_REFINE' });
+      return;
+    }
+    if (e instanceof CooldownActiveError) {
+      res
+        .status(429)
+        .json({ error: 'COOLDOWN_ACTIVE', nextRefineAt: e.nextRefineAt });
+      return;
+    }
+    throw e;
+  }
+});
+
+trajectoryRouter.get('/refine/preview/:jobId', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  try {
+    const out = await getTrajectoryRefinementPreviewStatus(ctx, req.params.jobId!);
+    res.status(200).json(out);
+  } catch (e) {
+    if (e instanceof PreviewNotFoundError) {
+      res.status(404).json({ error: 'preview_not_found' });
+      return;
+    }
+    throw e;
+  }
+});
+
+// POST /api/trajectory/refine/commit — persists a previously-generated
+// preview exactly as shown (no second AI call — see the module comment on
+// createTrajectoryRefinementPreview for why).
+trajectoryRouter.post('/refine/commit', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const bodySchema = z.object({ previewId: z.string() });
+  const parsed = bodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const out = await commitTrajectoryRefinementPreview(ctx, parsed.data.previewId);
+    businessLogger(req)?.info({
+      event: 'trajectory.refine_preview_committed',
+      userId: ctx.userId,
+      trajectoryId: out.trajectoryId,
+    });
+    res.status(200).json(out);
+  } catch (e) {
+    if (e instanceof PreviewNotFoundError) {
+      res.status(404).json({ error: 'preview_not_found' });
+      return;
+    }
+    if (e instanceof PreviewExpiredError) {
+      res.status(410).json({ error: 'preview_expired' });
       return;
     }
     if (e instanceof CooldownActiveError) {

@@ -30,7 +30,13 @@ export const patchMilestoneRequestSchema = z
     skillRatings: z
       .array(
         z.object({
-          skillName: z.string().trim().min(1).max(200),
+          // Real catalog key (trajectory_activities.skill_key → skills.key),
+          // not the stage-level skill-gap display name — this is what lets a
+          // self-rating actually roll up into user_skills.proficiency.
+          skillKey: z.string().trim().min(1).max(200),
+          // Optional display/audit label; no longer the identifier used to
+          // resolve which skill this rating applies to.
+          skillName: z.string().trim().min(1).max(200).optional(),
           rating: z.number().int().min(1).max(4),
         }),
       )
@@ -54,6 +60,8 @@ export const trajectoryPathOptionSchema = z.object({
   whyThisPath: z.string().optional(),
   /** ``career_trajectories.trajectory_id`` when this path came from catalog retrieval; omit when absent. */
   catalogTrajectoryId: z.string().optional(),
+  /** Generated requested path vs expert-reviewed catalog neighbor. */
+  source: z.enum(['curated', 'ai']).optional(),
   isSelected: z.boolean(),
 });
 
@@ -227,7 +235,9 @@ export const refineTrajectoryRequestSchema = z
     freeTextRequest: z.string().optional(),
     timelineMonths: z.number().int().positive().optional(),
     weeklyHours: z.number().int().positive().optional(),
-    stageOrder: z.array(z.string()).optional(),
+    stages: z
+      .array(z.object({ id: z.string(), name: z.string() }))
+      .optional(),
     skillPriorities: z
       .array(
         z.object({
@@ -237,6 +247,12 @@ export const refineTrajectoryRequestSchema = z
       )
       .optional(),
     resetToOriginal: z.boolean().optional(),
+  })
+  .strict();
+
+export const changeCareerGoalRequestSchema = z
+  .object({
+    targetRole: z.string().trim().min(1).max(200),
   })
   .strict();
 

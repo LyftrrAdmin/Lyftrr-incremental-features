@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth, useUser } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
@@ -245,21 +247,6 @@ function CommunityComingSoonCard() {
   );
 }
 
-function InsightsComingSoonCard() {
-  return (
-    <ComingSoonCard
-      className="max-w-[300px] rounded-[24px] p-6"
-      icon={
-        <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="currentColor" aria-hidden>
-          <path d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z" />
-        </svg>
-      }
-      heading="Coming Soon"
-      body="AI-powered insights are on their way."
-    />
-  );
-}
-
 function CarouselRow({ children }: { children: React.ReactNode }) {
   return (
     <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth px-4 pb-2 sm:gap-5 lg:gap-6 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -297,7 +284,7 @@ function SectionHeader({
 }
 
 export default function DashboardSubscriptionUserPage() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const firstName = user?.firstName ?? 'there';
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
@@ -316,26 +303,30 @@ export default function DashboardSubscriptionUserPage() {
   // real home instead of leaving them on a dead-end Riser shell.
   useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
 
+  // Named so the SSE handler below can trigger the same reload the initial
+  // mount effect performs, instead of hand-merging partial event payloads.
+  const loadDashboard = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const d = await fetchDashboard(signal);
+      if (!signal?.aborted) setData(d);
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      setError(
+        err instanceof Error && err.message === 'riser_only'
+          ? 'This dashboard is for Risers. Visit your Lifter home instead.'
+          : 'Could not load dashboard.',
+      );
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn || isLifter) return;
     const ac = new AbortController();
-    void (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const d = await fetchDashboard(ac.signal);
-        if (!ac.signal.aborted) setData(d);
-      } catch (err: unknown) {
-        if (ac.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message === 'riser_only'
-            ? 'This dashboard is for Risers. Visit your Lifter home instead.'
-            : 'Could not load dashboard.',
-        );
-      } finally {
-        if (!ac.signal.aborted) setLoading(false);
-      }
-    })();
+    void loadDashboard(ac.signal);
     // Fetched separately from the dashboard payload — a Connect API failure must not blank
     // the whole dashboard. Uses the same Connect matching endpoint (GET /api/connect/lifters,
     // default relevance sort) as the /connect-lifter browse page: a real per-Riser skill and
@@ -370,7 +361,52 @@ export default function DashboardSubscriptionUserPage() {
       }
     })();
     return () => ac.abort();
-  }, [isLoaded, isSignedIn, isLifter]);
+  }, [isLoaded, isSignedIn, isLifter, loadDashboard]);
+
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere) — same fetchEventSource pattern
+  // trajectory/generating and roadmap-loading use for generation progress,
+  // pointed at the general-purpose updates channel instead. No REST-poll
+  // backstop: unlike generation, there is no "job in progress" terminal state
+  // to detect here, so a dropped connection reconnecting on its own
+  // (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || isLifter) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void loadDashboard();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, isLifter, getToken, loadDashboard]);
 
   const updateMissionScroll = useCallback(() => {
     const el = missionsRef.current;
@@ -693,18 +729,13 @@ export default function DashboardSubscriptionUserPage() {
                 </div>
               </div>
             ) : (
-              <div className="relative mt-4 min-h-[160px]">
-                <div className="pointer-events-none blur-[6px]" aria-hidden>
-                  <h3 className="font-outfit text-xl font-semibold leading-snug text-auth-text">
-                    Insights coming soon
-                  </h3>
-                  <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
-                    Personalized career insights will appear here.
-                  </p>
-                </div>
-                <div className="absolute inset-0 z-[2] flex items-center justify-center p-2">
-                  <InsightsComingSoonCard />
-                </div>
+              <div className="mt-4">
+                <h3 className="font-outfit text-xl font-semibold leading-snug text-auth-text">
+                  Insights coming soon
+                </h3>
+                <p className="mt-3 font-urbanist text-sm leading-relaxed text-dash-insight-body">
+                  AI-powered insights are on their way — check back soon.
+                </p>
               </div>
             )}
 

@@ -5,15 +5,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
+import { config } from '@/config';
+import { authedFetch } from '@/lib/authed-fetch';
+import { formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
-  useTrajectoryPathGeneration,
   fetchTrajectorySummary,
+  type RealityCheckChoice,
   type TrajectoryPathOption,
   type TrajectorySummary,
-  type RealityCheckChoice,
+  useTrajectoryPathGeneration,
 } from '@/lib/trajectory-paths';
-import { authedFetch } from '@/lib/authed-fetch';
-import { config } from '@/config';
 
 type SourceBadge = 'curated' | 'ai';
 
@@ -27,7 +28,7 @@ const EFFORT_LABEL: Record<TrajectoryPathOption['effortLevel'], string> = {
 };
 
 function sourceFor(path: TrajectoryPathOption): SourceBadge {
-  return path.catalogTrajectoryId ? 'curated' : 'ai';
+  return pathSourceBadge(path);
 }
 
 function SourceBadgePill({ source }: { source: SourceBadge }) {
@@ -118,7 +119,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
       <div className="mt-[17px] h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
       <div className="mt-[18px] grid grid-cols-2 gap-y-[18px]">
-        <StatCell label="Salary" value={`Typ ${path.salaryLpa} LPA`} />
+        <StatCell label="Salary" value={formatSalaryLpa(path.salaryLpa)} />
         <StatCell label="Timeline" value={path.timelineLabel} />
         <StatCell label="Difficulty" value={EFFORT_LABEL[path.effortLevel] ?? path.effortLevel} />
         <StatCell label="Skill Gaps" value={String(path.skillGapCount)} />

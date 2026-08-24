@@ -41,10 +41,17 @@ function TrendIcon() {
   );
 }
 
+/** A milestone's own skill, keyed by its real catalog skill_key (from that
+ * milestone's trajectory_activities) — not free-text stage-level names. */
+export interface MilestoneSkillOption {
+  skillKey: string;
+  label: string;
+}
+
 export interface MilestoneCompletionInput {
   evidenceLink?: string;
   evidenceNote?: string;
-  skillRatings?: { skillName: string; rating: number }[];
+  skillRatings?: { skillKey: string; skillName: string; rating: number }[];
 }
 
 export function CompleteMilestoneModal({
@@ -52,25 +59,26 @@ export function CompleteMilestoneModal({
   onClose,
   onComplete,
   milestoneTitle = 'Author & Drive adoption of 2+ RFCs',
-  skillLabels = [],
+  skills = [],
   submitting = false,
 }: {
   open: boolean;
   onClose: () => void;
   onComplete?: (input: MilestoneCompletionInput) => void | Promise<void>;
   milestoneTitle?: string;
-  /** Optional skill names from API; falls back to Figma defaults. */
-  skillLabels?: string[];
+  /** The specific milestone's own skills (real skill_key + display label); falls back to Figma defaults. */
+  skills?: MilestoneSkillOption[];
   submitting?: boolean;
 }) {
   const skillRows =
-    skillLabels.length > 0
-      ? skillLabels.slice(0, 4).map((label, i) => ({
-          id: `skill-${i}`,
-          label,
+    skills.length > 0
+      ? skills.slice(0, 4).map((skill) => ({
+          id: skill.skillKey,
+          skillKey: skill.skillKey,
+          label: skill.label,
           initial: 2,
         }))
-      : [...DEFAULT_SKILL_ROWS];
+      : DEFAULT_SKILL_ROWS.map((s) => ({ ...s, skillKey: s.id }));
 
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
@@ -106,6 +114,7 @@ export function CompleteMilestoneModal({
       evidenceLink: link.trim() || undefined,
       evidenceNote: note.trim() || undefined,
       skillRatings: skillRows.map((s) => ({
+        skillKey: s.skillKey,
         skillName: s.label,
         rating: ratings[s.id] ?? s.initial,
       })),
@@ -232,9 +241,15 @@ export function CompleteMilestoneModal({
                           onClick={() =>
                             setRatings((prev) => ({ ...prev, [skill.id]: level }))
                           }
-                          className="flex h-[28.93px] w-[40.5px] items-center justify-center rounded-[6.94px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90 disabled:opacity-50"
+                          className={`flex h-[28.93px] w-[40.5px] items-center justify-center rounded-[6.94px] transition-opacity hover:opacity-90 disabled:opacity-50 ${
+                            selected ? 'brand-gradient-bg' : 'bg-dash-insight-tag-bg'
+                          }`}
                         >
-                          <span className="flex h-[24.3px] w-[36.13px] items-center justify-center dash-ai-badge-gradient-bg bg-clip-text text-center font-outfit text-[14px] font-normal leading-[23.14px] tracking-normal text-transparent">
+                          <span
+                            className={`flex h-[24.3px] w-[36.13px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[23.14px] tracking-normal ${
+                              selected ? 'text-white' : 'brand-gradient-text'
+                            }`}
+                          >
                             {level}
                           </span>
                         </button>

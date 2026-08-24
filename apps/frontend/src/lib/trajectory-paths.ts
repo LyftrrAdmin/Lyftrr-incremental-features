@@ -25,6 +25,7 @@ export interface TrajectoryPathOption {
   effortLevel: 'low' | 'medium' | 'high' | 'very_high';
   whyThisPath?: string;
   catalogTrajectoryId?: string;
+  source?: 'curated' | 'ai';
   isSelected: boolean;
 }
 

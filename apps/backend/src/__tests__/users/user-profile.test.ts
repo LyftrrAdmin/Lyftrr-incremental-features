@@ -48,6 +48,8 @@ const sampleProfile = {
   skills: ['product_strategy', 'user_research', 'agile_scrum'],
   expertiseAreas: [],
   keyAchievements: null,
+  whoDoYouHelp: [],
+  mentoringYearsExperience: null,
   industry: 'Technology',
   function: 'Product Management',
   targetRole: 'Senior Product Manager',

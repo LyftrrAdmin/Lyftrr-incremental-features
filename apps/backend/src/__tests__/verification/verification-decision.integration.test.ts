@@ -4,9 +4,11 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 // email dispatch is verifiable without hitting the network.
 const sendEmailMock = vi.fn(async (_opts: { to: string; subject: string; textBody: string }) => undefined);
 let emailConfigured = true;
-vi.mock('../../lib/postmark', () => ({
-  isEmailConfigured: () => emailConfigured,
-  sendEmail: (opts: { to: string; subject: string; textBody: string }) => sendEmailMock(opts),
+vi.mock('../../lib/email', () => ({
+  getEmailProvider: () => ({
+    isConfigured: () => emailConfigured,
+    send: (opts: { to: string; subject: string; textBody: string }) => sendEmailMock(opts),
+  }),
 }));
 
 import {

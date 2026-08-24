@@ -45,6 +45,7 @@ import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
+import { startClerkEmailDeliveryWorker } from './workers/clerk-email-delivery.worker';
 import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { gamificationRouter } from './routes/gamification';
@@ -293,6 +294,16 @@ async function bootstrap() {
     } catch (err) {
       console.warn(
         '[lyftrr-api] notification dispatch worker failed to start (Redis may not be running)',
+        err,
+      );
+    }
+
+    try {
+      startClerkEmailDeliveryWorker();
+      console.log('[lyftrr-api] clerk email delivery worker started');
+    } catch (err) {
+      console.warn(
+        '[lyftrr-api] clerk email delivery worker failed to start (Redis may not be running)',
         err,
       );
     }

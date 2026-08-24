@@ -1,12 +1,16 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
+import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { PulseCheckinModal } from '@/components/ui/PulseCheckinModal';
 import { fetchLifters } from '@/lib/connect';
+import { fetchLatestPulseCheckin, isPulseCheckinDue, type PulseCheckin } from '@/lib/pulse-checkin';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -114,68 +118,182 @@ function missionIcon(index: number): { src: string; size: number } {
     : { src: '/images/mission-code-icon.png', size: 19.33 };
 }
 
+/** Durations over 24 months read as years (+ leftover months) instead of a
+ * raw month count — e.g. 30 -> "2 years 6 months" rather than "30 months". */
+function formatMonthsDuration(months: number): string {
+  if (months <= 24) return `${months} month${months === 1 ? '' : 's'}`;
+  const years = Math.floor(months / 12);
+  const remainderMonths = months % 12;
+  const yearsLabel = `${years} year${years === 1 ? '' : 's'}`;
+  if (remainderMonths === 0) return yearsLabel;
+  return `${yearsLabel} ${remainderMonths} month${remainderMonths === 1 ? '' : 's'}`;
+}
+
+/** pathName is consistently formatted as "<current role> to <target role>"
+ * (e.g. "Software Tester to Senior Software Developer") — used to phrase the
+ * Pulse Checkin's energy question around the target role instead of the
+ * whole path name. Falls back to the full name if the separator isn't found. */
+function extractTargetRole(pathName: string | undefined): string | null {
+  if (!pathName) return null;
+  const idx = pathName.lastIndexOf(' to ');
+  return idx === -1 ? pathName : pathName.slice(idx + 4).trim();
+}
+
 export default function RisePage() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
   const [trajectory, setTrajectory] = useState<TrajectoryPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lifterCount, setLifterCount] = useState<number | null>(null);
+  const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
+  const [pulseCheckin, setPulseCheckin] = useState<PulseCheckin | null>(null);
+  const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
+  const [pulseModalOpen, setPulseModalOpen] = useState(false);
+
+  // Hoisted above the lifter-recommendation effect below so that effect can
+  // vary its query by the Riser's *current* active stage/skill gap instead of
+  // always fetching the same generic, stage-blind result.
+  const stages = roadmap?.stages ?? [];
+  const activeStage = stages.find((s) => s.status === 'active') ?? stages[0] ?? null;
 
   // A Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real
   // home instead of leaving them on a dead-end.
   useRedirectAwayIfWrongRole(error === 'riser_only', LIFTER_HOME_URL);
 
+  // Named so the SSE handler below can trigger the same reload the initial
+  // mount effect performs, instead of hand-merging partial event payloads.
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [rm, trajRes] = await Promise.all([
+        fetchRoadmap(signal),
+        fetchTrajectory(signal).catch(() => null),
+      ]);
+      if (signal?.aborted) return;
+      setRoadmap(rm);
+      setTrajectory(trajRes?.trajectory ?? null);
+    } catch (err: unknown) {
+      if (signal?.aborted) return;
+      if (err instanceof Error && err.message === 'no_trajectory') {
+        setError('no_trajectory');
+      } else if (err instanceof Error && err.message === 'riser_only') {
+        setError('riser_only');
+      } else if (err instanceof Error && err.message === 'unauthorized') {
+        setError('unauthorized');
+      } else {
+        setError('generic');
+      }
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    void (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [rm, trajRes] = await Promise.all([
-          fetchRoadmap(ac.signal),
-          fetchTrajectory(ac.signal).catch(() => null),
-        ]);
-        if (ac.signal.aborted) return;
-        setRoadmap(rm);
-        setTrajectory(trajRes?.trajectory ?? null);
-      } catch (err: unknown) {
-        if (ac.signal.aborted) return;
-        if (err instanceof Error && err.message === 'no_trajectory') {
-          setError('no_trajectory');
-        } else if (err instanceof Error && err.message === 'riser_only') {
-          setError('riser_only');
-        } else if (err instanceof Error && err.message === 'unauthorized') {
-          setError('unauthorized');
-        } else {
-          setError('generic');
-        }
-      } finally {
-        if (!ac.signal.aborted) setLoading(false);
-      }
-    })();
+    void load(ac.signal);
     return () => ac.abort();
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, load]);
+
+  // Live updates for already-committed DB state (milestone/stats/roi/focus/
+  // skill changes made elsewhere, e.g. from stage-details or a backend job) —
+  // same fetchEventSource pattern trajectory/generating and roadmap-loading
+  // use for generation progress, pointed at the general-purpose updates
+  // channel instead. No REST-poll backstop: unlike generation, there is no
+  // "job in progress" terminal state to detect here, so a dropped connection
+  // reconnecting on its own (fetchEventSource's built-in retry) is enough.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ctrl = new AbortController();
+
+    void (async () => {
+      // Native EventSource cannot send an Authorization header, so we use a
+      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
+
+      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        signal: ctrl.signal,
+        openWhenHidden: true,
+        onmessage: (ev) => {
+          let msg: Record<string, unknown>;
+          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+          catch { return; }
+          const type = msg['type'] as string;
+          if (
+            type === 'milestone_updated' ||
+            type === 'stats_updated' ||
+            type === 'roi_updated' ||
+            type === 'focus_updated' ||
+            type === 'skill_updated'
+          ) {
+            void load();
+          }
+        },
+        onerror: () => {
+          // Returning (not throwing) lets the client retry with backoff.
+        },
+      }).catch(() => { /* aborted on unmount */ });
+    })();
+
+    return () => ctrl.abort();
+  }, [isLoaded, isSignedIn, getToken, load]);
 
   // Real approved-lifter count (same query already backing /connect-lifter) —
   // independent of the roadmap/trajectory load above, since it's non-critical
-  // and shouldn't fail or block the rest of the page.
+  // and shouldn't fail or block the rest of the page. Scoped to the current
+  // active stage's top unmet skill so the recommendation actually changes as
+  // the Riser progresses, instead of always surfacing the same lifter — reruns
+  // whenever `activeStage` changes (i.e. once the roadmap loads/advances).
+  const activeStageSkill = activeStage?.skillGaps.need[0]?.name ?? null;
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
-    fetchLifters({ page: 1, limit: 1 }, ac.signal)
+    fetchLifters(
+      { page: 1, limit: 1, ...(activeStageSkill ? { q: activeStageSkill } : {}) },
+      ac.signal,
+    )
       .then((res) => {
-        if (!ac.signal.aborted) setLifterCount(res.total);
+        if (!ac.signal.aborted) {
+          setLifterCount(res.total);
+          setRecommendedLifterId(res.lifters[0]?.lifter_id ?? null);
+        }
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        // Non-critical stat — never blocks the page, but a Discover-plan user
+        // hitting the now-plan-gated /api/connect/lifters (see connect.ts's
+        // "plan_upgrade_required" gate) will always land here. Log so a real
+        // failure isn't indistinguishable from the expected gated case.
+        if (!ac.signal.aborted) {
+          console.warn('[rise] failed to load lifter count', err);
+        }
+      });
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, activeStageSkill]);
+
+  // Independent of the roadmap/trajectory load — determines whether this
+  // month's Pulse Checkin is still due, so the CTA below can reflect real
+  // state instead of always reading "Due".
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    fetchLatestPulseCheckin(ac.signal)
+      .then((checkin) => {
+        if (ac.signal.aborted) return;
+        setPulseCheckin(checkin);
+        setPulseCheckinLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (!ac.signal.aborted) console.warn('[rise] failed to load pulse checkin status', err);
+      });
     return () => ac.abort();
   }, [isLoaded, isSignedIn]);
 
   const summary = roadmap?.summary;
-  const stages = roadmap?.stages ?? [];
-  const activeStage = stages.find((s) => s.status === 'active') ?? stages[0] ?? null;
   const nextMilestone = useMemo(() => nextIncompleteMilestone(stages), [stages]);
 
   const missions: TrajectoryThisWeekAction[] = trajectory?.thisWeekActions ?? [];
@@ -217,7 +335,7 @@ export default function RisePage() {
       },
       {
         label: 'Estimate Completion',
-        value: estMonths != null ? `${estMonths} months` : '—',
+        value: estMonths != null ? formatMonthsDuration(estMonths) : '—',
         icon: 'calendar' as const,
         long: false,
       },
@@ -285,6 +403,13 @@ export default function RisePage() {
         <div className="absolute left-[903px] top-[1112px] h-[765px] w-[765px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
       </div>
 
+      <PulseCheckinModal
+        open={pulseModalOpen}
+        onClose={() => setPulseModalOpen(false)}
+        roleTitle={extractTargetRole(roadmap.pathName)}
+        onSubmitted={setPulseCheckin}
+      />
+
       <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="animate-fade-up flex flex-col gap-4 pt-[53px] lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -318,11 +443,11 @@ export default function RisePage() {
           </Link>
         </header>
 
-        <div className="mt-[59px] grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="mt-[59px] grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6 xl:gap-8 2xl:gap-[49px]">
           {metrics.map((metric) => (
             <div
               key={metric.label}
-              className="dash-mission-gradient-bg flex min-h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted px-5 py-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
+              className="dash-mission-gradient-bg flex min-h-[135px] flex-col justify-center gap-2 rounded-[30px] border-[0.5px] border-dash-calendar-muted p-4 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10"
             >
               <div className="flex h-[50.65px] items-center gap-[10px]">
                 <span className="flex h-[50.65px] w-[50.65px] shrink-0 items-center justify-center rounded-full bg-dash-refer-icon-bg">
@@ -346,7 +471,26 @@ export default function RisePage() {
         <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[639fr_697fr] xl:gap-[54px]">
           <div className="flex flex-col gap-6">
             <section className="min-h-[744px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              {activeStage ? (
+              {allStagesComplete ? (
+                <div
+                  className="flex h-[72px] w-full items-center gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent py-[16.18px] pl-[26.55px] pr-[26.54px]"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(#232C3A, #232C3A), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+                    backgroundOrigin: 'border-box',
+                    backgroundClip: 'padding-box, border-box',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <h2 className="flex h-[33px] items-center whitespace-nowrap font-outfit text-[16px] font-normal leading-[32.36px] tracking-normal text-auth-text">
+                      Roadmap Complete
+                    </h2>
+                    <p className="-mt-1.5 flex h-5 max-w-full items-center truncate font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-text-role">
+                      You&rsquo;ve finished every stage — congratulations!
+                    </p>
+                  </div>
+                </div>
+              ) : activeStage ? (
                 <div
                   className="flex h-[72px] w-full items-center justify-between gap-[10.79px] rounded-[13.49px] border-[0.67px] border-transparent py-[16.18px] pl-[26.55px] pr-[26.54px]"
                   style={{
@@ -373,6 +517,10 @@ export default function RisePage() {
                     </span>
                   </Link>
                 </div>
+              ) : roadmap.isGated ? (
+                <div className="min-h-[72px] w-full">
+                  <UpgradePrompt message="Upgrade to Rise to see your active stage and next steps." />
+                </div>
               ) : null}
 
               <div className="-mr-[37px] mt-[36px] h-0 w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
@@ -381,6 +529,15 @@ export default function RisePage() {
                 Your Roadmap
               </h2>
 
+              {stages.length === 0 && roadmap.isGated ? (
+                <div className="mt-6 min-h-[401px] w-full">
+                  <UpgradePrompt message="Upgrade to Rise to unlock your full milestone roadmap." />
+                </div>
+              ) : stages.length === 0 ? (
+                <p className="mt-6 min-h-[401px] font-outfit text-[14px] text-dash-text-quiet">
+                  Your milestones will appear here once your roadmap finishes generating.
+                </p>
+              ) : (
               <ol className="relative mt-6 min-h-[401px] w-full space-y-0">
                 {stages.map((stage, index) => {
                   const ui = stageUiStatus(stage, stages);
@@ -483,14 +640,10 @@ export default function RisePage() {
                             <p className="mt-[9px] w-[297px] max-w-full font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-body-muted">
                               {insightRationale}
                             </p>
-                            <Link
-                              href={`/stage-details?stageId=${encodeURIComponent(stage.id)}`}
-                              className="absolute bottom-[22px] right-[25px] inline-flex h-[34px] w-[117px] items-center justify-center gap-2 rounded-[12px] bg-auth-btn py-3 pl-[19.69px] pr-[19.68px] font-outfit text-[16px] font-normal leading-6 text-dash-btn-text-bright transition-colors hover:bg-white hover:text-dash-tab-active-text"
-                            >
-                              <span className="flex h-6 w-[85px] items-center justify-center whitespace-nowrap text-center">
-                                Open Stage
-                              </span>
-                            </Link>
+                          </div>
+                        ) : stage.status === 'active' && stage.milestones.length === 0 && trajectory?.isGated ? (
+                          <div className="relative mt-4 min-h-[103px] w-full rounded-[21.47px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg p-4 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                            <UpgradePrompt message="AI insights for this stage unlock on the Rise plan." />
                           </div>
                         ) : null}
                       </div>
@@ -498,6 +651,7 @@ export default function RisePage() {
                   );
                 })}
               </ol>
+              )}
 
               <div className="-mr-[37px] mt-[22px] h-0 w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
 
@@ -513,13 +667,16 @@ export default function RisePage() {
               </Link>
             </section>
 
-            {/* Pulse — static Figma UI (no API yet) */}
-            <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+            <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10">
               <h2 className="mt-2 flex min-h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-tight tracking-normal text-auth-text">
-                Monthly Pulse Checkin Due
+                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                  ? 'Pulse Checkin Complete'
+                  : 'Monthly Pulse Checkin Due'}
               </h2>
               <p className="flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                3 quick questions! Keep your roadmap honest &amp; personalised
+                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                  ? "You're all set for this month — see you next month!"
+                  : '3 quick questions! Keep your roadmap honest & personalised'}
               </p>
               <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
                 <div className="flex items-center gap-3">
@@ -538,14 +695,24 @@ export default function RisePage() {
                   It only takes 2 minutes of your day!
                 </p>
               </div>
-              <button
-                type="button"
-                className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
-              >
-                <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
-                  Take Pulse (2 mins)
-                </span>
-              </button>
+              {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
+                <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
+                  <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
+                    <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPulseModalOpen(true)}
+                  className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+                >
+                  <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
+                    Take Pulse (2 mins)
+                  </span>
+                </button>
+              )}
             </section>
           </div>
 
@@ -608,6 +775,10 @@ export default function RisePage() {
                         </div>
                       </Fragment>
                     ))
+                ) : allStagesComplete ? (
+                  <p className="font-outfit text-[14px] text-dash-text-quiet">
+                    You&rsquo;ve completed every stage of your roadmap — no missions left. Congratulations!
+                  </p>
                 ) : trajectory?.isGated ? (
                   <UpgradePrompt message="Your personalized weekly missions unlock on the Rise plan." />
                 ) : (
@@ -639,7 +810,7 @@ export default function RisePage() {
                   </span>
                 </p>
                 <Link
-                  href="/connect-lifter"
+                  href={recommendedLifterId ? `/lifter/${recommendedLifterId}` : '/connect-lifter'}
                   className="ml-auto flex h-[34px] w-[200px] shrink-0 items-center justify-center rounded-[12px] bg-auth-btn font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright transition-opacity hover:opacity-90"
                 >
                   Find a matching Lifter
@@ -725,6 +896,10 @@ export default function RisePage() {
                       </li>
                     ))}
                 </ol>
+              ) : allStagesComplete ? (
+                <p className="mt-6 font-outfit text-[14px] text-dash-text-quiet">
+                  You&rsquo;ve completed your entire roadmap — congratulations on unlocking your full earning potential!
+                </p>
               ) : trajectory?.isGated ? (
                 <UpgradePrompt message="Your year-by-year earning outlook unlocks on the Rise plan." />
               ) : (

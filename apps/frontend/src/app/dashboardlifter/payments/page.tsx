@@ -210,7 +210,7 @@ function EarningsOverview({ earnings, payouts }: { earnings: LifterEarnings; pay
 
       <div className="mt-6 rounded-[10px] bg-dash-earnings-banner-bg px-5 py-4">
         <p className="font-outfit text-sm font-semibold text-dash-tag-teal-text">
-          Per-session: Gross ₹2,500 − Platform fee 15% (₹375) = Net payout ₹2,125
+          Example: Gross ₹2,500 − Platform fee 15% (₹375) = Net payout ₹2,125
         </p>
         <p className="mt-1 font-outfit text-xs text-dash-earnings-caption">
           Funds held in escrow for 48 hours after session completion before release.

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { useAuth } from '@/lib/clerk-react';
-import { SKILLS } from '@lyftrr/constants';
+import { SKILLS, LIFTER_EXPERTISE_MIN_AREAS } from '@lyftrr/constants';
 import { WHO_DO_YOU_HELP_OPTIONS, MENTORING_EXPERIENCE_BANDS, type WhoDoYouHelp, type MentoringExperienceBand } from '@lyftrr/types';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
@@ -22,7 +22,7 @@ function labelForKey(key: string): string {
   return (SKILLS as Record<string, { label?: string }>)[key]?.label ?? key;
 }
 
-const MIN_EXPERTISE = 2;
+const MIN_EXPERTISE = LIFTER_EXPERTISE_MIN_AREAS;
 const MAX_EXPERTISE = 5;
 
 const INPUT_CLASS =
@@ -139,7 +139,7 @@ export default function LifterStep2Page() {
   }
 
   function handleContinue() {
-    if (!store || !userId || expertise.length < MIN_EXPERTISE) return;
+    if (!store || !userId || expertise.length < MIN_EXPERTISE || !mentoringExp) return;
     store.updateLifterData({
       expertise_areas: expertise.map((e) => e.key),
       who_do_you_help: whoDoYouHelp,
@@ -154,13 +154,13 @@ export default function LifterStep2Page() {
 
   if (!store || !userId) return null;
 
-  const canContinue = expertise.length >= MIN_EXPERTISE;
+  const canContinue = expertise.length >= MIN_EXPERTISE && !!mentoringExp;
 
   return (
     <div className="flex flex-col flex-1 px-6 py-5 sm:px-8 sm:py-6 lg:px-10 xl:px-12 2xl:px-[59px] 2xl:py-8">
 
       {/* Logo */}
-      <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
+      <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
       <OnboardingStepBar currentStep={3} />
 
@@ -177,7 +177,11 @@ export default function LifterStep2Page() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <label className={LABEL_CLASS}>Choose your top {MAX_EXPERTISE} areas of expertise</label>
-              <span className="font-outfit text-xs text-brand-green">{expertise.length} selected</span>
+              <span
+                className={`font-outfit text-xs ${expertise.length < MIN_EXPERTISE ? 'text-amber-500' : 'text-brand-green'}`}
+              >
+                {expertise.length}/{MIN_EXPERTISE} selected
+              </span>
             </div>
 
             {expertise.length > 0 && (
@@ -264,6 +268,9 @@ export default function LifterStep2Page() {
                 <option key={band} value={band} style={{ background: '#1c1c1e', color: '#fff' }}>{band} years</option>
               ))}
             </select>
+            {!mentoringExp && (
+              <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
+            )}
           </div>
         </div>
       </div>

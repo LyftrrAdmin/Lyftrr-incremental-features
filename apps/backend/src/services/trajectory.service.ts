@@ -32,12 +32,14 @@ import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
   parseTimelineLabelToMonths,
+  reconcileSkillProgress,
+  resolveCurrentStageIndex,
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
 import {
+  assertCanRefine,
   buildRefinementStatus,
-  CooldownActiveError,
   NoRefinementSnapshotError,
   PlanCannotRefineError,
   TrajectoryNotReadyForRefineError,
@@ -50,7 +52,7 @@ import {
   buildRoleResolutionInput,
   computeRoleResolutionInputHash,
 } from './role-resolution.service';
-import { loadUserSkillProficiency } from './user-skills.service';
+import { loadUserSkillProficiency, upsertUserSkillsMax } from './user-skills.service';
 import { patchUserProfile } from './user-profile.service';
 import { completeMilestoneActivitiesAndRollup } from './trajectory-activity-rollup';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
@@ -353,6 +355,70 @@ export async function regeneratePathsForRealityCheckResolution(
   };
 }
 
+/** `POST /api/trajectory/change-goal` — "Change Career Goal" on
+ * /edit-roadmap used to be a dead `<Link href="/rise">`; this is what it
+ * actually does now: update the profile's target role, archive the current
+ * trajectory (recoverable, same mechanism `previous_snapshot` already
+ * provides for a normal refine reset — not auto-restorable here since a
+ * goal change has no "undo" flow, but not silently discarded either), and
+ * kick off a fresh path generation exactly like first-time onboarding does. */
+export async function regenerateTrajectoryForNewGoal(
+  ctx: TrajectoryAuthContext,
+  targetRole: string,
+): Promise<{ jobId: string; estimatedSeconds: number }> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!existing) throw new Error('no_trajectory');
+
+  // Same "is a job actually in flight" check regeneratePathsForRealityCheckResolution
+  // uses, for the same reason documented on it — career_trajectories.status
+  // alone can't tell "generating paths" apart from "already ready".
+  const [activeJob] = await db
+    .select({ id: trajectoryGenerationJobs.id })
+    .from(trajectoryGenerationJobs)
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.user_id, ctx.userId),
+        sql`${trajectoryGenerationJobs.status} IN ('queued', 'processing')`,
+      ),
+    )
+    .limit(1);
+  if (activeJob) throw new GenerationInProgressError();
+
+  await patchUserProfile(ctx.userId, { targetRole });
+
+  const snapshot = await captureTrajectorySnapshotV1(existing);
+  await db
+    .update(careerTrajectories)
+    .set({
+      previous_snapshot: snapshot as unknown as Record<string, unknown>,
+      selected_path_id: null,
+      path_name: null,
+      match_score_pct: null,
+      roi_indicator: null,
+      salary_lpa: null,
+      timeline_label: null,
+      updated_at: new Date(),
+    })
+    .where(eq(careerTrajectories.id, existing.id));
+  // Real stage/milestone content is already preserved in previous_snapshot
+  // above — safe to clear the live rows, same convention persistMilestonesPayload
+  // already uses (delete-then-repopulate) once a new goal's milestones exist.
+  await db
+    .delete(trajectoryStages)
+    .where(eq(trajectoryStages.trajectory_id, existing.id));
+
+  const result = await enqueueGenerationJob(
+    ctx.userId,
+    { ...existing, selected_path_id: null },
+  );
+  return { jobId: result.publicJobId, estimatedSeconds: result.estimatedSeconds };
+}
+
 export async function getPathsResponse(userId: string) {
   const db = getDb();
   const [rt] = await db
@@ -522,9 +588,13 @@ export function mapTrajectoryPathOptionRow(
     whyThisPath: r.why_this_path ?? undefined,
     isSelected: r.is_selected,
   };
+  const source = r.source === 'ai' || r.source === 'curated' ? r.source : undefined;
   const cid = r.catalog_trajectory_id?.trim();
-  if (cid) return { ...dto, catalogTrajectoryId: cid };
-  return dto;
+  return {
+    ...dto,
+    ...(cid ? { catalogTrajectoryId: cid } : {}),
+    ...(source ? { source } : {}),
+  };
 }
 
 /** Same shape as AI/stub payloads before IDs are assigned (used by worker + SSE). */
@@ -556,8 +626,12 @@ export function buildPathOptionsForSse(
       isSelected: false,
     };
     const cid = p.catalogTrajectoryId?.trim();
-    if (cid) return { ...dto, catalogTrajectoryId: cid };
-    return dto;
+    const source = p.source === 'ai' || p.source === 'curated' ? p.source : undefined;
+    return {
+      ...dto,
+      ...(cid ? { catalogTrajectoryId: cid } : {}),
+      ...(source ? { source } : {}),
+    };
   });
 }
 
@@ -830,6 +904,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
   const trajProg = trajectoryProgressPct(
     stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
   );
+
+  // Same "first incomplete stage, else the last stage" convention as
+  // refreshThisWeekActions uses to decide which stage's missions to surface.
+  const currentStageNumber: number | null =
+    stageDtos.length > 0
+      ? stageDtos[
+          resolveCurrentStageIndex(
+            stageDtos.map((s) => ({ completionPct: s._stagePct })),
+          )
+        ]!.number
+      : null;
   const stats = aggregateTrajectoryStats({
     milestones: allMilestones.map((m) => ({ status: m.status })),
     skills: allSkills.map((s) => ({ status: s.status })),
@@ -851,7 +936,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       | undefined) ?? [];
   // Prefer the dedicated column (kept in sync by refreshThisWeekActions).
   // Fall back to details_cache for trajectories that pre-date the column.
-  const thisWeekActions =
+  const thisWeekActionsRaw =
     (rt.this_week_actions as
       | { action: string; stageName: string; stageNumber: number }[]
       | null) ??
@@ -859,6 +944,18 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       | { action: string; stageName: string; stageNumber: number }[]
       | undefined) ??
     [];
+  // Defensive filter at read time, not just at refreshThisWeekActions'
+  // write time — a stored value can predate that fix, or the background
+  // refresh that's supposed to keep it current can itself be silently
+  // failing (e.g. the AI curate-focus call erroring every time), leaving a
+  // stale multi-stage blob served indefinitely with no self-correction. If
+  // filtering leaves nothing, show none rather than leak another stage's
+  // missions — the frontend already has an honest "still building" fallback
+  // for an empty list.
+  const thisWeekActions =
+    currentStageNumber != null
+      ? thisWeekActionsRaw.filter((a) => a.stageNumber === currentStageNumber)
+      : thisWeekActionsRaw;
 
   const isGated = plan === 'discover';
   const trajectoryDto =
@@ -883,8 +980,16 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             totalMilestones: stats.totalMilestones,
             milestonesDone: stats.milestonesDone,
             estCompletionMonths: stats.estCompletionMonths,
+            weeklyHoursCommitment: rt.weekly_hours_commitment ?? null,
           },
-          skillProgress: isGated ? [] : skillProgress.slice(0, 3),
+          // `details_cache` (AI snapshot) is never rewritten when the user
+          // marks progress, so reconcile it against the live
+          // trajectory_skills table the PATCH endpoints actually update —
+          // same reconciliation the dashboard applies to its own copy of
+          // this field, so the two never disagree.
+          skillProgress: isGated
+            ? []
+            : reconcileSkillProgress(skillProgress.slice(0, 3), allSkills),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
@@ -930,14 +1035,6 @@ function parseMilestoneExternalId(id: string): string | null {
   const hex = id.slice(3);
   if (hex.length !== 32) return null;
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-function assertRefinementAllowed(status: RefinementStatus): void {
-  if (!status.canRefine) {
-    throw new CooldownActiveError(
-      status.nextRefineAt ?? new Date().toISOString(),
-    );
-  }
 }
 
 export async function captureTrajectorySnapshotV1(
@@ -1117,7 +1214,7 @@ export async function refineTrajectory(
     freeTextRequest?: string;
     timelineMonths?: number;
     weeklyHours?: number;
-    stageOrder?: string[];
+    stages?: { id: string; name: string }[];
     skillPriorities?: { skill: string; priority: string }[];
     resetToOriginal?: boolean;
   },
@@ -1126,6 +1223,7 @@ export async function refineTrajectory(
   const refinementStatus = await getRefinementStatusDto(ctx);
 
   if (body.resetToOriginal) {
+    assertCanRefine(refinementStatus);
     const [rt] = await db
       .select()
       .from(careerTrajectories)
@@ -1147,7 +1245,7 @@ export async function refineTrajectory(
     throw new PlanCannotRefineError();
   }
 
-  assertRefinementAllowed(refinementStatus);
+  assertCanRefine(refinementStatus);
 
   const [rt] = await db
     .select()
@@ -1179,6 +1277,12 @@ export async function refineTrajectory(
       status: 'generating',
       refinement_count: sql`${careerTrajectories.refinement_count} + 1`,
       updated_at: new Date(),
+      // Only persist when the caller actually included it — this is the
+      // real, durable weekly-hours commitment (see the new column's
+      // comment), not something to null out on a save that didn't touch it.
+      ...(body.weeklyHours != null
+        ? { weekly_hours_commitment: body.weeklyHours }
+        : {}),
     })
     .where(eq(careerTrajectories.id, rt.id));
 
@@ -1216,7 +1320,7 @@ export async function refineTrajectory(
         freeTextRequest: body.freeTextRequest,
         timelineMonths: body.timelineMonths,
         weeklyHours: body.weeklyHours,
-        stageOrder: body.stageOrder,
+        stages: body.stages,
         skillPriorities: body.skillPriorities as
           | Array<{ skill: string; priority: 'priority' | 'normal' }>
           | undefined,
@@ -1256,7 +1360,7 @@ export async function patchMilestone(
   evidence?: {
     evidenceLink?: string;
     evidenceNote?: string;
-    skillRatings?: { skillName: string; rating: number }[];
+    skillRatings?: { skillKey: string; skillName?: string; rating: number }[];
   },
 ) {
   const db = getDb();
@@ -1309,10 +1413,37 @@ export async function patchMilestone(
     await db.insert(trajectoryMilestoneSkillRatings).values(
       evidence.skillRatings.map((r) => ({
         milestone_id: msId,
-        skill_name: r.skillName,
+        // Free-text display/audit label for this table (see its own schema
+        // comment) — fall back to the catalog key when the caller has no
+        // separate display name.
+        skill_name: r.skillName ?? r.skillKey,
         rating: r.rating,
       })),
     );
+
+    // Feed the Riser's own self-rating into real user_skills proficiency,
+    // keyed by the catalog skill_key (trajectory_activities.skill_key), which
+    // is a different identifier space from the free-text skill_name above —
+    // that's why skillKey is required on the input. 1-4 self-rating scale →
+    // 0-3 proficiency scale: rating - 1. Tagged with a distinct source so it
+    // stays traceable from the automatic activity-completion rollup, which
+    // writes source: 'milestone' (see trajectory-activity-rollup.ts).
+    // upsertUserSkillsMax only ever raises proficiency, never lowers it, so a
+    // low self-rating can't undo a higher value already earned elsewhere.
+    await upsertUserSkillsMax(
+      ctx.userId,
+      evidence.skillRatings.map((r) => ({
+        skillKey: r.skillKey,
+        proficiency: r.rating - 1,
+        source: 'milestone_self_rating',
+      })),
+    ).catch((err: unknown) => {
+      console.warn(
+        '[user-skills] self-rating rollup failed for',
+        ctx.userId,
+        (err as Error).message,
+      );
+    });
   }
 
   // Close readiness loop: activity done → skill proficiency → next readiness.

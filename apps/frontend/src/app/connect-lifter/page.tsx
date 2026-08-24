@@ -4,12 +4,20 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
+import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
+import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
+import { sendConnectRequest } from '@/lib/peer-connect';
 import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+
+// recommended-risers is a capped, non-paginated top-N (max 10) list — no
+// search/filter support server-side, so the Risers tab always requests the max.
+const RECOMMENDED_RISERS_LIMIT = 10;
 
 const PAGE_SIZE = 9;
 
@@ -76,8 +84,18 @@ function FilterCheckbox({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex w-full cursor-pointer items-center justify-between gap-3 py-1.5">
-      <span className="truncate font-outfit text-sm font-light text-dash-filter-label">{label}</span>
+    <label
+      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-1.5 transition-colors ${
+        checked ? 'brand-gradient-bg' : 'bg-transparent'
+      }`}
+    >
+      <span
+        className={`truncate font-outfit text-sm ${
+          checked ? 'font-semibold text-white' : 'font-light text-dash-filter-label'
+        }`}
+      >
+        {label}
+      </span>
       <input
         type="checkbox"
         checked={checked}
@@ -85,8 +103,8 @@ function FilterCheckbox({
         className="sr-only"
       />
       <span
-        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border ${
-          checked ? 'border-accent-cyan bg-accent-cyan' : 'border-dash-checkbox-border bg-transparent'
+        className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border-2 ${
+          checked ? 'border-white/70 bg-white/25' : 'border-dash-panel-border bg-transparent'
         }`}
       >
         {checked && <CheckIcon />}
@@ -177,11 +195,6 @@ function ConnectLifterContent() {
   const { user } = useUser();
   const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
-  // A Lifter should never actually see this page — this only happens when a
-  // role-blind redirect sends them here by mistake. Bounce them to their real
-  // home instead of leaving them on a dead-end Riser shell.
-  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter), LIFTER_HOME_URL);
-
   // `category` arrives via URL (e.g. a declined session's "Explore other
   // lifters" link) rather than a filter control on this page, so it's seeded
   // once from the query string and stays active independent of the Apply
@@ -189,7 +202,20 @@ function ConnectLifterContent() {
   const searchParams = useSearchParams();
   const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
 
-  const [activeTab, setActiveTab] = useState<'lifters' | 'risers'>('lifters');
+  // `activeTab` is derived at render time rather than corrected after the fact —
+  // a Lifter's role can resolve after this component has already rendered once,
+  // and a separate effect nudging state a tick later raced with the redirect
+  // guard below (both read the same stale value in the same flush). Deriving it
+  // means it's already correct in the very render where `isLifter` becomes true.
+  // `manualTab` stays null until the viewer explicitly clicks a tab, at which
+  // point their choice overrides the derived default for the rest of the visit.
+  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(null);
+  const activeTab: 'lifters' | 'risers' = manualTab ?? (isLifter ? 'risers' : 'lifters');
+
+  // The Lifters tab shows Risers' own competitors — a Lifter should never see
+  // that content, so the redirect only fires while a Lifter is actually on the
+  // Lifters tab, not for the page (and its Risers tab) as a whole.
+  useRedirectAwayIfWrongRole(!!(isLoaded && isSignedIn && isLifter && activeTab === 'lifters'), LIFTER_HOME_URL);
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -210,6 +236,7 @@ function ConnectLifterContent() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [planGated, setPlanGated] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -225,6 +252,7 @@ function ConnectLifterContent() {
     void (async () => {
       setLoading(true);
       setError(null);
+      setPlanGated(false);
       try {
         const res = await fetchLifters(
           {
@@ -245,17 +273,66 @@ function ConnectLifterContent() {
         setTotal(res.total);
       } catch (err: unknown) {
         if (ac.signal.aborted) return;
-        setError(
-          err instanceof Error && err.message === 'riser_only'
-            ? 'Connect is for Risers. Your Lifter home is coming soon.'
-            : 'Could not load lifters.',
-        );
+        if (err instanceof Error && err.message === 'plan_upgrade_required') {
+          setPlanGated(true);
+        } else {
+          setError(
+            err instanceof Error && err.message === 'riser_only'
+              ? 'Connect is for Risers. Your Lifter home is coming soon.'
+              : 'Could not load lifters.',
+          );
+        }
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
     })();
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isLifter, debouncedQuery, applied, category, currentPage, sortHighToLow, sortLowToHigh]);
+
+  // Risers tab — reverse-direction discovery for a Lifter. The endpoint is
+  // capped/non-paginated (max 10, no search/filter), so this fetches once per
+  // page visit rather than reacting to any of the Lifters-tab filter state.
+  const [risers, setRisers] = useState<RecommendedRiser[]>([]);
+  const [risersLoading, setRisersLoading] = useState(false);
+  const [risersError, setRisersError] = useState<string | null>(null);
+  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
+  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !isLifter) return;
+    const ac = new AbortController();
+    void (async () => {
+      setRisersLoading(true);
+      setRisersError(null);
+      try {
+        const result = await fetchRecommendedRisers(RECOMMENDED_RISERS_LIMIT, ac.signal);
+        if (ac.signal.aborted) return;
+        setRisers(result);
+      } catch {
+        if (ac.signal.aborted) return;
+        setRisersError('Could not load recommended Risers.');
+      } finally {
+        if (!ac.signal.aborted) setRisersLoading(false);
+      }
+    })();
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn, isLifter]);
+
+  async function handleConnectRiser(riserId: string) {
+    if (connectingRiserId) return;
+    setConnectingRiserId(riserId);
+    try {
+      await sendConnectRequest(riserId);
+      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
+    } catch {
+      // Best-effort — the button just stays actionable so the Lifter can retry.
+      // (Peer-connect requests currently require a Riser/Both-type caller — a
+      // Lifter-only account will see this fail; same known limitation as the
+      // dashboardlifter "Recommended Risers" carousel, flagged separately.)
+    } finally {
+      setConnectingRiserId(null);
+    }
+  }
 
   const applyFilters = () => {
     setApplied({
@@ -286,7 +363,7 @@ function ConnectLifterContent() {
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
-      <DashboardTopBar />
+      <AccountTopBar />
 
       <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
@@ -320,7 +397,7 @@ function ConnectLifterContent() {
             type="button"
             role="tab"
             aria-selected={activeTab === 'lifters'}
-            onClick={() => setActiveTab('lifters')}
+            onClick={() => setManualTab('lifters')}
             className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
               activeTab === 'lifters' ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
             }`}
@@ -331,7 +408,7 @@ function ConnectLifterContent() {
             type="button"
             role="tab"
             aria-selected={activeTab === 'risers'}
-            onClick={() => setActiveTab('risers')}
+            onClick={() => setManualTab('risers')}
             className={`relative z-10 flex-1 font-outfit text-sm font-medium transition-colors ${
               activeTab === 'risers' ? 'text-dash-tab-active-text' : 'text-dash-tab-inactive-text'
             }`}
@@ -355,17 +432,7 @@ function ConnectLifterContent() {
           <aside className="w-full shrink-0 rounded-[20px] bg-dash-input-bg p-6 lg:w-[300px]">
             <h2 className="font-urbanist text-xl font-bold text-white">Filters</h2>
 
-            <h3 className="mt-5 font-outfit text-[16px] font-semibold text-white">Sort By Rating</h3>
-            <div className="mt-3 flex flex-col">
-              <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
-              <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
-            </div>
-
-            <div className="my-5">
-              <FilterDivider />
-            </div>
-
-            <h3 className="font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
+            <h3 className="mt-5 font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
             <div className="mt-4">
               <PriceRangeSlider
                 valueMin={priceMin}
@@ -421,10 +488,21 @@ function ConnectLifterContent() {
           <div className="min-w-0 flex-1">
             {activeTab === 'lifters' ? (
               <>
-                <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Browse Lifters</h2>
-                <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                  Search and filter mentors by experience, industry and price
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Browse Lifters</h2>
+                    <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                      Search and filter mentors by experience, industry and price
+                    </p>
+                  </div>
+                  <div className="rounded-[16px] bg-dash-input-bg px-5 py-4">
+                    <h3 className="font-outfit text-[13px] font-semibold text-white">Sort By Rating</h3>
+                    <div className="mt-2 flex items-center gap-5">
+                      <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
+                      <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
+                    </div>
+                  </div>
+                </div>
 
                 {!isLoaded || loading ? (
                   <div className="flex justify-center py-24">
@@ -439,6 +517,10 @@ function ConnectLifterContent() {
                   // ever renders for the brief moment before it completes.
                   <div className="flex justify-center py-24">
                     <p className="font-outfit text-sm text-dash-text-quiet">Redirecting…</p>
+                  </div>
+                ) : planGated ? (
+                  <div className="flex flex-col items-center py-24 text-center">
+                    <UpgradePrompt message="Browsing Lifters is a Rise plan feature." />
                   </div>
                 ) : error ? (
                   <div className="flex justify-center py-24">
@@ -509,13 +591,60 @@ function ConnectLifterContent() {
                   </>
                 )}
               </>
-            ) : (
+            ) : !isLifter ? (
+              // Recommended Risers is a Lifter-facing discovery feed (the backend
+              // resolves the caller as a Lifter) — a Riser who taps this tab out of
+              // curiosity still gets a neutral placeholder rather than a 403.
               <div className="flex flex-col items-center justify-center rounded-[20px] border border-dash-card-border bg-dash-card-bg py-24">
                 <p className="font-outfit text-lg font-medium text-auth-text">Risers coming soon</p>
                 <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
                   Connect with professionals at a similar career stage.
                 </p>
               </div>
+            ) : (
+              <>
+                <div>
+                  <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Recommended Risers</h2>
+                  <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                    Risers whose goals and journey stage match your expertise
+                  </p>
+                </div>
+
+                {!isLoaded || risersLoading ? (
+                  <div className="flex justify-center py-24">
+                    <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+                  </div>
+                ) : risersError ? (
+                  <div className="flex justify-center py-24">
+                    <p className="max-w-md text-center font-outfit text-sm text-dash-text-quiet">{risersError}</p>
+                  </div>
+                ) : risers.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-24">
+                    <p className="font-outfit text-lg font-medium text-auth-text">No recommended Risers yet</p>
+                    <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
+                      Check back soon as more Risers join the platform.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                    {risers.map((riser) => (
+                      <RecommendedRiserCard
+                        key={riser.riser_id}
+                        riser={riser}
+                        viewProfileHref="/dashboardlifter/risers"
+                        onConnect={() => void handleConnectRiser(riser.riser_id)}
+                        connectionState={
+                          connectedRiserIds.has(riser.riser_id)
+                            ? 'connected'
+                            : connectingRiserId === riser.riser_id
+                              ? 'connecting'
+                              : 'idle'
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

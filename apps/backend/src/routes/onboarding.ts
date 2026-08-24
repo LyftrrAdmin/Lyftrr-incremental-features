@@ -24,6 +24,7 @@ import {
 } from '../services/resume-parser.service';
 import { StubAuthAdapter, ClerkAuthAdapter } from '@lyftrr/auth';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
+import { LifterStepDataSchema, type LifterStepData, type ServiceOfferingInput } from '@lyftrr/types';
 import { handleOnboardingError } from '../lib/onboarding-errors';
 import { sanitizeDraftSkillFields } from '../services/skills-validation.service';
 import { businessLogger } from '../lib/business-log';
@@ -53,6 +54,35 @@ const resumeUpload = multer({
 
 function parseDraftFlow(value: string): OnboardingDraftFlow | null {
   return value === 'riser' || value === 'lifter' ? value : null;
+}
+
+/**
+ * Validates the Lifter onboarding payload — `service_offerings` and the rest
+ * of `lifterData` — against the shared `LifterStepDataSchema` (libs/types),
+ * the same schema apps/backend/src/routes/lifter.ts uses to bound `price_inr`
+ * for post-onboarding offering edits (closes BUG-ONB-LIFTER-01 AC-8 for the
+ * onboarding-completion path, which previously only checked the offerings
+ * array was non-empty and let unbounded prices straight through to
+ * `completeLifterOnboarding`). Both the 'lifter' and 'both_lifter_phase'
+ * completion paths share this so the bounds are enforced once, not
+ * re-implemented per branch.
+ */
+function validateLifterOnboardingPayload(
+  lifterData: Record<string, unknown> | undefined,
+):
+  | { ok: true; data: LifterStepData & { service_offerings: ServiceOfferingInput[] } }
+  | { ok: false; error: string; details?: unknown } {
+  const parsed = LifterStepDataSchema.safeParse(lifterData ?? {});
+  if (!parsed.success) {
+    return { ok: false, error: 'invalid_lifter_data', details: parsed.error.flatten() };
+  }
+  if (!parsed.data.service_offerings || parsed.data.service_offerings.length === 0) {
+    return { ok: false, error: 'At least one service offering is required' };
+  }
+  return {
+    ok: true,
+    data: parsed.data as LifterStepData & { service_offerings: ServiceOfferingInput[] },
+  };
 }
 
 async function resolveDbUserIdFromClerkId(
@@ -382,20 +412,21 @@ onboardingRouter.post('/complete', async (req, res) => {
       });
       res.json({ success: true, redirectTo: '/your-trajectory-matches' });
     } else if (path === 'lifter') {
-      if (
-        !lifterData?.service_offerings ||
-        (lifterData.service_offerings as unknown[]).length === 0
-      ) {
+      const lifterValidation = validateLifterOnboardingPayload(lifterData);
+      if (!lifterValidation.ok) {
         res.status(400).json({
           success: false,
-          error: 'At least one service offering is required',
+          error: lifterValidation.error,
+          ...(lifterValidation.details !== undefined
+            ? { details: lifterValidation.details }
+            : {}),
         });
         return;
       }
       await completeLifterOnboarding(
         db,
         dbUserId,
-        lifterData as never,
+        lifterValidation.data,
         adapter,
       );
       await markOnboardingCompleteInClerk(res, userId, dbUserId);
@@ -416,20 +447,21 @@ onboardingRouter.post('/complete', async (req, res) => {
       });
       res.json({ success: true, redirectTo: '/onboarding/1' });
     } else if (path === 'both_lifter_phase') {
-      if (
-        !lifterData?.service_offerings ||
-        (lifterData.service_offerings as unknown[]).length === 0
-      ) {
+      const lifterValidation = validateLifterOnboardingPayload(lifterData);
+      if (!lifterValidation.ok) {
         res.status(400).json({
           success: false,
-          error: 'At least one service offering is required',
+          error: lifterValidation.error,
+          ...(lifterValidation.details !== undefined
+            ? { details: lifterValidation.details }
+            : {}),
         });
         return;
       }
       await completeLifterOnboarding(
         db,
         dbUserId,
-        lifterData as never,
+        lifterValidation.data,
         adapter,
       );
       await markOnboardingCompleteInClerk(res, userId, dbUserId);

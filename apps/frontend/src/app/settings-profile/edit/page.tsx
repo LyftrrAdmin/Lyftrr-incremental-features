@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { computeAge } from '@/lib/age';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
@@ -22,6 +23,12 @@ import {
   type UserProfile,
 } from '@/lib/user-profile';
 import { initialsFromName } from '@/lib/connect';
+import {
+  WHO_DO_YOU_HELP_OPTIONS,
+  MENTORING_EXPERIENCE_BANDS,
+  type WhoDoYouHelp,
+  type MentoringExperienceBand,
+} from '@lyftrr/types';
 
 type SkillSuggestion = { key: string; label: string; category: string };
 
@@ -34,6 +41,14 @@ const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15p
 
 // Mirrors apps/backend/src/services/skills-validation.service.ts's PROFILE_SKILLS_MIN.
 const PROFILE_SKILLS_MIN = 3;
+
+// Mirrors MIN_SIGNUP_AGE in RegisterPanel.tsx / user-provisioning.service.ts's
+// signup age-gate — this screen needs the same 18+ minimum on DOB edits.
+const MIN_PROFILE_AGE = 18;
+
+// Mirrors onboarding/lifter/step-2's MAX_EXPERTISE cap for the "Top 5 areas
+// of expertise" field — the PATCH contract itself doesn't enforce a max.
+const MAX_EXPERTISE_AREAS = 5;
 
 const EXPERIENCE_BANDS: { value: ExperienceBand; label: string }[] = [
   { value: '0-2', label: 'Early career (0-2 years)' },
@@ -113,6 +128,31 @@ export default function SettingsProfileEditPage() {
   const [gender, setGender] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
 
+  const [keyAchievements, setKeyAchievements] = useState('');
+  const [certifications, setCertifications] = useState<string[]>([]);
+  const [certDraft, setCertDraft] = useState('');
+  const [expertiseAreas, setExpertiseAreas] = useState<string[]>([]);
+  const [expertiseDraft, setExpertiseDraft] = useState('');
+  const [expertiseSuggestions, setExpertiseSuggestions] = useState<SkillSuggestion[]>([]);
+  const [expertiseSuggestionsOpen, setExpertiseSuggestionsOpen] = useState(false);
+  const [expertiseHighlightIndex, setExpertiseHighlightIndex] = useState(0);
+  const [mentoringYearsExperience, setMentoringYearsExperience] = useState<MentoringExperienceBand | ''>('');
+  const [whoDoYouHelp, setWhoDoYouHelp] = useState<WhoDoYouHelp[]>([]);
+
+  const dobAge = dob ? computeAge(dob) : null;
+  const isDobUnderage = dobAge !== null && dobAge < MIN_PROFILE_AGE;
+
+  // Skills / Target Role / Career Goal are Riser-only server-side (RISER_PATCH_KEYS
+  // in apps/backend/src/services/user-profile.service.ts) — hide them for pure Lifters
+  // and omit them from the save payload so a Lifter save doesn't 403.
+  const isRiserOrBoth = profile?.userType === 'riser' || profile?.userType === 'both';
+
+  // Biggest Achievement / Certifications / Top areas of expertise / Mentoring
+  // experience / Who do you help are Lifter-only server-side (LIFTER_PATCH_KEYS
+  // in apps/backend/src/services/user-profile.service.ts) — hide them for pure
+  // Risers and omit them from the save payload so a Riser save doesn't 403.
+  const isLifterOrBoth = profile?.userType === 'lifter' || profile?.userType === 'both';
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
@@ -138,6 +178,11 @@ export default function SettingsProfileEditPage() {
         setDob(p.dateOfBirth ?? '');
         setGender(p.gender ?? '');
         setLanguages(p.languages ?? []);
+        setKeyAchievements(p.keyAchievements ?? '');
+        setCertifications(p.certifications.map((c) => c.name));
+        setExpertiseAreas(p.expertiseAreas);
+        setMentoringYearsExperience(p.mentoringYearsExperience ?? '');
+        setWhoDoYouHelp(p.whoDoYouHelp ?? []);
       } catch {
         if (!ac.signal.aborted) setError(true);
       } finally {
@@ -180,6 +225,38 @@ export default function SettingsProfileEditPage() {
     };
   }, [skillDraft]);
 
+  // Same catalog-backed typeahead as Skills above, reused for the Lifter-only
+  // "Top 5 areas of expertise" field.
+  useEffect(() => {
+    const q = expertiseDraft.trim();
+    if (q.length < 2) {
+      setExpertiseSuggestions([]);
+      setExpertiseSuggestionsOpen(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authedFetch(
+          `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(q)}&limit=8`,
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { results?: SkillSuggestion[] };
+        if (!cancelled && data.results) {
+          setExpertiseSuggestions(data.results);
+          setExpertiseSuggestionsOpen(data.results.length > 0);
+          setExpertiseHighlightIndex(0);
+        }
+      } catch {
+        // suggestions are best-effort
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [expertiseDraft]);
+
   function addSkill(value: string) {
     const trimmed = value.trim();
     if (trimmed && !skills.includes(trimmed)) setSkills((prev) => [...prev, trimmed]);
@@ -210,6 +287,57 @@ export default function SettingsProfileEditPage() {
     if (event.key === 'Escape') setSkillSuggestionsOpen(false);
   }
 
+  function addExpertiseArea(value: string) {
+    const trimmed = value.trim();
+    if (trimmed && !expertiseAreas.includes(trimmed) && expertiseAreas.length < MAX_EXPERTISE_AREAS) {
+      setExpertiseAreas((prev) => [...prev, trimmed]);
+    }
+    setExpertiseDraft('');
+    setExpertiseSuggestions([]);
+    setExpertiseSuggestionsOpen(false);
+  }
+
+  function handleExpertiseKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const visible = expertiseSuggestionsOpen
+      ? expertiseSuggestions.filter((s) => !expertiseAreas.includes(s.label))
+      : [];
+
+    if (event.key === 'ArrowDown' && visible.length > 0) {
+      event.preventDefault();
+      setExpertiseHighlightIndex((i) => (i + 1) % visible.length);
+      return;
+    }
+    if (event.key === 'ArrowUp' && visible.length > 0) {
+      event.preventDefault();
+      setExpertiseHighlightIndex((i) => (i - 1 + visible.length) % visible.length);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const picked = visible[Math.min(expertiseHighlightIndex, visible.length - 1)];
+      addExpertiseArea(picked ? picked.label : expertiseDraft);
+      return;
+    }
+    if (event.key === 'Escape') setExpertiseSuggestionsOpen(false);
+  }
+
+  function addCertification(value: string) {
+    const trimmed = value.trim();
+    if (trimmed && !certifications.includes(trimmed)) setCertifications((prev) => [...prev, trimmed]);
+    setCertDraft('');
+  }
+
+  function handleCertKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addCertification(certDraft);
+    }
+  }
+
+  function toggleWhoDoYouHelp(option: WhoDoYouHelp) {
+    setWhoDoYouHelp((prev) => (prev.includes(option) ? prev.filter((o) => o !== option) : [...prev, option]));
+  }
+
   function addLanguage(lang: string) {
     if (lang && !languages.includes(lang)) setLanguages((prev) => [...prev, lang]);
   }
@@ -227,6 +355,10 @@ export default function SettingsProfileEditPage() {
   }
 
   async function handleSave() {
+    if (isDobUnderage) {
+      setSaveError('You must be 18 or older.');
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -237,9 +369,27 @@ export default function SettingsProfileEditPage() {
         bio: aboutMe.trim() || null,
         industry: industry.trim() || null,
         yearsExperience: experience || null,
-        targetRole: targetRole.trim() || null,
-        careerAmbition: careerGoal.trim() || null,
-        skills,
+        // targetRole / careerAmbition / skills are Riser-only server-side — omit them
+        // entirely for a pure Lifter so the PATCH doesn't send a forbidden key and 403.
+        ...(isRiserOrBoth
+          ? {
+              targetRole: targetRole.trim() || null,
+              careerAmbition: careerGoal.trim() || null,
+              skills,
+            }
+          : {}),
+        // keyAchievements / certifications / expertiseAreas / mentoringYearsExperience /
+        // whoDoYouHelp are Lifter-only server-side — omit them entirely for a pure Riser
+        // so the PATCH doesn't send a forbidden key and 403.
+        ...(isLifterOrBoth
+          ? {
+              keyAchievements: keyAchievements.trim() || null,
+              certifications: certifications.map((name) => ({ name })),
+              expertiseAreas,
+              mentoringYearsExperience: mentoringYearsExperience || null,
+              whoDoYouHelp,
+            }
+          : {}),
         dateOfBirth: dob || null,
         gender: gender || null,
         languages,
@@ -374,29 +524,36 @@ export default function SettingsProfileEditPage() {
                         className={FIELD_TEXTAREA_CLASS}
                         value={aboutMe}
                         onChange={(e) => setAboutMe(e.target.value)}
+                        maxLength={500}
                       />
+                      <p className="mt-1 text-right font-outfit text-xs text-dash-text-faint">{aboutMe.length}/500</p>
                     </div>
 
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                      <div className="relative">
+                      <div>
                         <label htmlFor="dob" className={FIELD_LABEL_CLASS}>
                           DOB
                         </label>
-                        <input
-                          id="dob"
-                          type="date"
-                          max={new Date().toISOString().slice(0, 10)}
-                          className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
-                          value={dob}
-                          onChange={(e) => setDob(e.target.value)}
-                        />
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/images/profile-dob-calendar-icon.png"
-                          alt=""
-                          className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
-                          aria-hidden
-                        />
+                        <div className="relative">
+                          <input
+                            id="dob"
+                            type="date"
+                            max={new Date().toISOString().slice(0, 10)}
+                            className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
+                            value={dob}
+                            onChange={(e) => setDob(e.target.value)}
+                          />
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/images/profile-dob-calendar-icon.png"
+                            alt=""
+                            className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
+                            aria-hidden
+                          />
+                        </div>
+                        {isDobUnderage && (
+                          <p className="mt-1 font-outfit text-xs text-accent-red">You must be 18 or older.</p>
+                        )}
                       </div>
                       <div>
                         <label htmlFor="gender" className={FIELD_LABEL_CLASS}>
@@ -479,6 +636,172 @@ export default function SettingsProfileEditPage() {
                 </div>
               </section>
 
+              {/* Professional details — Lifter/both only, mirrors LIFTER_PATCH_KEYS server-side */}
+              {isLifterOrBoth && (
+                <section
+                  aria-label="Professional details"
+                  className="rounded-[24px] border border-dash-panel-border bg-dash-panel-bg p-5 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]"
+                >
+                  <h2 className="mb-5 font-outfit text-lg font-semibold text-white">Professional Details</h2>
+
+                  <div>
+                    <label htmlFor="key-achievements" className={FIELD_LABEL_CLASS}>
+                      Biggest Achievement
+                    </label>
+                    <textarea
+                      id="key-achievements"
+                      className={FIELD_TEXTAREA_CLASS}
+                      value={keyAchievements}
+                      onChange={(e) => setKeyAchievements(e.target.value)}
+                      maxLength={500}
+                    />
+                    <p className="mt-1 text-right font-outfit text-xs text-dash-text-faint">
+                      {keyAchievements.length}/500
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    <label htmlFor="certifications" className={FIELD_LABEL_CLASS}>
+                      Certifications
+                    </label>
+                    <input
+                      id="certifications"
+                      className={FIELD_INPUT_CLASS}
+                      placeholder="Add New"
+                      value={certDraft}
+                      onChange={(e) => setCertDraft(e.target.value)}
+                      onKeyDown={handleCertKeyDown}
+                      autoComplete="off"
+                    />
+                    {certifications.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {certifications.map((cert) => (
+                          <EditableTag
+                            key={cert}
+                            label={cert}
+                            onRemove={() => setCertifications((items) => items.filter((item) => item !== cert))}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-6">
+                    <label htmlFor="expertise-areas" className={FIELD_LABEL_CLASS}>
+                      Top {MAX_EXPERTISE_AREAS} areas of expertise{' '}
+                      <span className="font-normal text-dash-text-faint">
+                        ({expertiseAreas.length}/{MAX_EXPERTISE_AREAS})
+                      </span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="expertise-areas"
+                        className={`${FIELD_INPUT_CLASS} disabled:opacity-40`}
+                        placeholder="Add New"
+                        value={expertiseDraft}
+                        onChange={(e) => setExpertiseDraft(e.target.value)}
+                        onKeyDown={handleExpertiseKeyDown}
+                        onBlur={() => setExpertiseSuggestionsOpen(false)}
+                        disabled={expertiseAreas.length >= MAX_EXPERTISE_AREAS}
+                        autoComplete="off"
+                      />
+                      {expertiseSuggestionsOpen && (
+                        <ul className="absolute left-0 right-0 top-[54px] z-10 max-h-56 overflow-y-auto rounded-[12px] border border-dash-panel-border bg-dash-panel-bg py-1 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.2)]">
+                          {expertiseSuggestions
+                            .filter((s) => !expertiseAreas.includes(s.label))
+                            .map((suggestion, index) => (
+                              <li key={suggestion.key}>
+                                <button
+                                  type="button"
+                                  // onMouseDown (not onClick) fires before the input's onBlur closes the dropdown.
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    addExpertiseArea(suggestion.label);
+                                  }}
+                                  className={`flex w-full items-center justify-between px-4 py-2 text-left font-outfit text-sm ${
+                                    index === expertiseHighlightIndex
+                                      ? 'bg-dash-insight-tag-bg text-white'
+                                      : 'text-auth-placeholder'
+                                  }`}
+                                >
+                                  {suggestion.label}
+                                  <span className="text-xs text-dash-text-faint">{suggestion.category}</span>
+                                </button>
+                              </li>
+                            ))}
+                        </ul>
+                      )}
+                    </div>
+                    {expertiseAreas.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {expertiseAreas.map((area) => (
+                          <EditableTag
+                            key={area}
+                            label={prettifySkillKey(area)}
+                            onRemove={() => setExpertiseAreas((items) => items.filter((item) => item !== area))}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-6">
+                    <label htmlFor="mentoring-experience" className={FIELD_LABEL_CLASS}>
+                      Years of Mentoring Experience
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="mentoring-experience"
+                        value={mentoringYearsExperience}
+                        onChange={(e) => setMentoringYearsExperience(e.target.value as MentoringExperienceBand)}
+                        className={`${FIELD_INPUT_CLASS} cursor-pointer appearance-none pr-10`}
+                      >
+                        <option value="">Not set</option>
+                        {MENTORING_EXPERIENCE_BANDS.map((band) => (
+                          <option key={band} value={band}>
+                            {band} years
+                          </option>
+                        ))}
+                      </select>
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden
+                        className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-auth-placeholder"
+                      >
+                        <path
+                          d="M4 6l4 4 4-4"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <div className="mt-6">
+                    <label className={FIELD_LABEL_CLASS}>Who do you help?</label>
+                    <div className="flex flex-wrap gap-2">
+                      {WHO_DO_YOU_HELP_OPTIONS.map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => toggleWhoDoYouHelp(option)}
+                          className={`rounded-lg border px-3 py-1.5 font-outfit text-sm font-medium transition-colors ${
+                            whoDoYouHelp.includes(option)
+                              ? 'brand-gradient-bg border-transparent text-white'
+                              : 'border-dash-panel-border text-dash-text-faint hover:text-white'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {/* Professional information */}
               <section
                 aria-label="Professional information"
@@ -504,86 +827,92 @@ export default function SettingsProfileEditPage() {
                       ))}
                     </select>
                   </div>
-                  <Field
-                    id="target-role"
-                    label="Target Role"
-                    value={targetRole}
-                    onChange={(e) => setTargetRole(e.target.value)}
-                  />
-                </div>
-
-                <div className="mt-6">
-                  <label htmlFor="career-goal" className={FIELD_LABEL_CLASS}>
-                    Career Goal
-                  </label>
-                  <textarea
-                    id="career-goal"
-                    rows={4}
-                    className={FIELD_TEXTAREA_CLASS}
-                    value={careerGoal}
-                    onChange={(e) => setCareerGoal(e.target.value)}
-                  />
-                </div>
-
-                <div className="mt-6">
-                  <label htmlFor="skills" className={FIELD_LABEL_CLASS}>
-                    Skills <span className="font-normal text-dash-text-faint">(minimum {PROFILE_SKILLS_MIN})</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="skills"
-                      className={FIELD_INPUT_CLASS}
-                      placeholder="Add New"
-                      value={skillDraft}
-                      onChange={(e) => setSkillDraft(e.target.value)}
-                      onKeyDown={handleSkillKeyDown}
-                      onBlur={() => setSkillSuggestionsOpen(false)}
-                      autoComplete="off"
+                  {isRiserOrBoth && (
+                    <Field
+                      id="target-role"
+                      label="Target Role"
+                      value={targetRole}
+                      onChange={(e) => setTargetRole(e.target.value)}
                     />
-                    {skillSuggestionsOpen && (
-                      <ul className="absolute left-0 right-0 top-[54px] z-10 max-h-56 overflow-y-auto rounded-[12px] border border-dash-panel-border bg-dash-panel-bg py-1 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.2)]">
-                        {skillSuggestions
-                          .filter((s) => !skills.includes(s.label))
-                          .map((suggestion, index) => (
-                            <li key={suggestion.key}>
-                              <button
-                                type="button"
-                                // onMouseDown (not onClick) fires before the input's onBlur closes the dropdown.
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  addSkill(suggestion.label);
-                                }}
-                                className={`flex w-full items-center justify-between px-4 py-2 text-left font-outfit text-sm ${
-                                  index === skillHighlightIndex ? 'bg-dash-insight-tag-bg text-white' : 'text-auth-placeholder'
-                                }`}
-                              >
-                                {suggestion.label}
-                                <span className="text-xs text-dash-text-faint">{suggestion.category}</span>
-                              </button>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                  </div>
-                  {skills.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {skills.map((skill) => (
-                        <EditableTag
-                          key={skill}
-                          label={prettifySkillKey(skill)}
-                          onRemove={() => setSkills((items) => items.filter((item) => item !== skill))}
-                        />
-                      ))}
-                    </div>
                   )}
                 </div>
+
+                {isRiserOrBoth && (
+                  <div className="mt-6">
+                    <label htmlFor="career-goal" className={FIELD_LABEL_CLASS}>
+                      Career Goal
+                    </label>
+                    <textarea
+                      id="career-goal"
+                      rows={4}
+                      className={FIELD_TEXTAREA_CLASS}
+                      value={careerGoal}
+                      onChange={(e) => setCareerGoal(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {isRiserOrBoth && (
+                  <div className="mt-6">
+                    <label htmlFor="skills" className={FIELD_LABEL_CLASS}>
+                      Skills <span className="font-normal text-dash-text-faint">(minimum {PROFILE_SKILLS_MIN})</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="skills"
+                        className={FIELD_INPUT_CLASS}
+                        placeholder="Add New"
+                        value={skillDraft}
+                        onChange={(e) => setSkillDraft(e.target.value)}
+                        onKeyDown={handleSkillKeyDown}
+                        onBlur={() => setSkillSuggestionsOpen(false)}
+                        autoComplete="off"
+                      />
+                      {skillSuggestionsOpen && (
+                        <ul className="absolute left-0 right-0 top-[54px] z-10 max-h-56 overflow-y-auto rounded-[12px] border border-dash-panel-border bg-dash-panel-bg py-1 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.2)]">
+                          {skillSuggestions
+                            .filter((s) => !skills.includes(s.label))
+                            .map((suggestion, index) => (
+                              <li key={suggestion.key}>
+                                <button
+                                  type="button"
+                                  // onMouseDown (not onClick) fires before the input's onBlur closes the dropdown.
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    addSkill(suggestion.label);
+                                  }}
+                                  className={`flex w-full items-center justify-between px-4 py-2 text-left font-outfit text-sm ${
+                                    index === skillHighlightIndex ? 'bg-dash-insight-tag-bg text-white' : 'text-auth-placeholder'
+                                  }`}
+                                >
+                                  {suggestion.label}
+                                  <span className="text-xs text-dash-text-faint">{suggestion.category}</span>
+                                </button>
+                              </li>
+                            ))}
+                        </ul>
+                      )}
+                    </div>
+                    {skills.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {skills.map((skill) => (
+                          <EditableTag
+                            key={skill}
+                            label={prettifySkillKey(skill)}
+                            onRemove={() => setSkills((items) => items.filter((item) => item !== skill))}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {saveError && <p className="mt-6 font-outfit text-sm text-accent-red">{saveError}</p>}
 
                 <div className="mt-8 flex justify-end">
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || isDobUnderage}
                     onClick={() => void handleSave()}
                     className="flex h-[44px] items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-6 font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                   >

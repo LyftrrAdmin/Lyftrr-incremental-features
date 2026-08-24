@@ -1,18 +1,23 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
+import { TopBarNavPopup } from './TopBarNavPopup';
 import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
   { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: '/feeds-all' },
+  // Feeds isn't built yet — no backend route exists at all, so this is never
+  // a real link regardless of plan. Mirrors LifterTopBar's identical Feeds
+  // treatment (null href -> "Coming Soon" popup).
+  { label: 'Feeds', href: null },
   { label: 'Sessions', href: '/sessions-upcoming' },
 ] as const;
 
@@ -50,16 +55,7 @@ function navIsActive(pathname: string, href: string) {
     );
   }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/feeds-all') {
-    return (
-      pathname.startsWith('/feeds-all') ||
-      pathname.startsWith('/feeds-post') ||
-      pathname.startsWith('/feeds-articles') ||
-      pathname.startsWith('/feeds-details') ||
-      pathname.startsWith('/create-post') ||
-      pathname.startsWith('/create-article')
-    );
-  }  if (href === '/sessions-upcoming') {
+  if (href === '/sessions-upcoming') {
     return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
   }
   return pathname.startsWith(href);
@@ -79,6 +75,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Alex Smith';
   const isBoth = user?.publicMetadata?.userType === 'both';
+  const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -91,6 +88,18 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         {!hideNav && (
           <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
             {NAV_LINKS.map((link) => {
+              if (link.href === null) {
+                return (
+                  <button
+                    key={link.label}
+                    type="button"
+                    onClick={() => setFeedsComingSoonOpen(true)}
+                    className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+                  >
+                    {link.label}
+                  </button>
+                );
+              }
               const active = navIsActive(pathname, link.href);
               return (
                 <Link
@@ -114,6 +123,14 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
         </div>
       </div>
+
+      <TopBarNavPopup
+        open={feedsComingSoonOpen}
+        onClose={() => setFeedsComingSoonOpen(false)}
+        title="Feeds — Coming Soon"
+      >
+        This feature isn&apos;t available yet. We&apos;re working on it — check back soon.
+      </TopBarNavPopup>
     </header>
   );
 }

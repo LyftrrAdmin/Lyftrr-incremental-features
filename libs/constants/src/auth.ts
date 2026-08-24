@@ -5,6 +5,16 @@ export const PLAN_TIERS = ['discover', 'rise', 'accelerate'] as const;
 export type PlanTier = typeof PLAN_TIERS[number];
 
 /**
+ * Ordinal rank for comparing plan tiers (higher = more capable/expensive).
+ * Single source of truth for tier comparisons — e.g. detecting a genuine
+ * upgrade vs. a same-tier renewal or a downgrade during billing. Reuse this
+ * instead of re-deriving `PLAN_TIERS.indexOf(...)` inline at call sites.
+ */
+export function planTierRank(tier: PlanTier): number {
+  return PLAN_TIERS.indexOf(tier);
+}
+
+/**
  * Per-tier feature limits. Single source of truth for tier gating so the
  * numbers (sourced from the product spec) live in one place rather than as
  * magic values scattered across routes.

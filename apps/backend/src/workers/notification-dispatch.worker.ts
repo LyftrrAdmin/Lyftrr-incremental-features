@@ -2,7 +2,7 @@ import { Worker } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import { devicePushTokens, users } from '../db/schema';
-import { isEmailConfigured, sendEmail } from '../lib/postmark';
+import { getEmailProvider } from '../lib/email';
 import { isPushConfigured, sendPush, PushTokenInvalidError } from '../lib/push';
 import { isFcmConfigured, sendFcmPush, FcmTokenInvalidError } from '../lib/fcm';
 import { getRedisConnection } from './redis-connection';
@@ -78,13 +78,13 @@ export async function processNotificationDispatchJob(data: NotificationDispatchJ
   }
 
   if (channels.email) {
-    if (!isEmailConfigured()) {
-      console.warn('[notification-dispatch-worker] Postmark not configured — skipped email', { userId });
+    if (!getEmailProvider().isConfigured()) {
+      console.warn('[notification-dispatch-worker] email provider not configured — skipped email', { userId });
     } else {
       const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
       if (user) {
         try {
-          await sendEmail({ to: user.email, subject: title, textBody: message });
+          await getEmailProvider().send({ to: user.email, subject: title, textBody: message });
         } catch (err) {
           console.error('[notification-dispatch-worker] email send failed', {
             userId,

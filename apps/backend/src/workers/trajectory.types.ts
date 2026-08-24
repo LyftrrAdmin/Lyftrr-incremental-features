@@ -28,7 +28,7 @@ export interface TrajectoryJobPayload {
     freeTextRequest?: string
     timelineMonths?: number
     weeklyHours?: number
-    stageOrder?: string[]
+    stages?: Array<{ id: string; name: string }>
     skillPriorities?: Array<{ skill: string; priority: 'priority' | 'normal' }>
     resetToOriginal?: boolean
   }

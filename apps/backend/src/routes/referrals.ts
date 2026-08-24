@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { z } from 'zod';
-import { authenticateTrajectoryRequest, requireRiserOrBoth } from '../middleware/trajectory-auth';
+import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { createRateLimitMiddleware } from '../middleware/rate-limit';
 import { sendValidationError } from '../lib/api-errors';
 import { referralStatsResponseSchema } from '../contracts/referrals';
@@ -47,10 +47,6 @@ referralsRouter.post('/click', createRateLimitMiddleware('referral-click'), asyn
 referralsRouter.get('/me', asyncRoute(async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
-  if (!requireRiserOrBoth(ctx)) {
-    res.status(403).json({ error: 'riser_only' });
-    return;
-  }
 
   const stats = await getReferralStats(ctx.userId);
   const validated = referralStatsResponseSchema.safeParse(stats);

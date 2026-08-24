@@ -34,7 +34,6 @@ from .movement_classify import (
 )
 from .profile_skill_match import (
     profile_skill_overlap_score,
-    profile_skill_unmatched_count,
 )
 from .skills.loader import (
     catalog_skill_keys,
@@ -351,15 +350,43 @@ def _role_tier2_median(role: Any) -> int | None:
     return None
 
 
+def _tier_to_lpa_label(tier: Any) -> str | None:
+    if not isinstance(tier, dict):
+        return None
+    lo = tier.get("min")
+    hi = tier.get("max")
+    med = tier.get("median")
+    if lo and hi:
+        return f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}"
+    if med:
+        return str(int(int(med) / 100_000))
+    if lo:
+        return str(int(int(lo) / 100_000))
+    if hi:
+        return str(int(int(hi) / 100_000))
+    return None
+
+
+def _salary_block_to_lpa(block: Any) -> str | None:
+    if not isinstance(block, dict):
+        return None
+    return _tier_to_lpa_label(block.get("tier_2")) or _tier_to_lpa_label(block.get("tier_1"))
+
+
 def _salary_lpa_from_doc(doc: Dict[str, Any]) -> str:
     tr = doc.get("target_role")
     if isinstance(tr, dict):
-        sr = tr.get("salary_range_inr") or {}
-        tier2 = sr.get("tier_2") or sr.get("tier_1") or {}
-        lo = tier2.get("min")
-        hi = tier2.get("max")
-        if lo and hi:
-            return f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}"
+        label = _salary_block_to_lpa(tr.get("salary_range_inr"))
+        if label:
+            return label
+    stages = doc.get("stages")
+    if isinstance(stages, list):
+        for stage in reversed(stages):
+            if not isinstance(stage, dict):
+                continue
+            label = _salary_block_to_lpa(stage.get("salary_at_stage_end_inr"))
+            if label:
+                return label
     return "—"
 
 
@@ -463,15 +490,147 @@ def _target_role_skill_gaps(
     return skill_gaps[:6]
 
 
+def _skills_you_will_build_names(doc: Dict[str, Any]) -> List[str]:
+    names: List[str] = []
+    seen: set[str] = set()
+
+    def add(name: str) -> bool:
+        text = name.strip()
+        if not text:
+            return False
+        key = text.lower()
+        if key in seen:
+            return False
+        seen.add(key)
+        names.append(text)
+        return len(names) >= 12
+
+    for stage in doc.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        for item in stage.get("skills_to_acquire") or []:
+            if not isinstance(item, dict):
+                continue
+            if add(str(item.get("skill_name") or item.get("skill") or item.get("skill_key") or "")):
+                return names
+
+    if names:
+        return names
+
+    tr = doc.get("target_role")
+    if isinstance(tr, dict):
+        for item in tr.get("key_skills") or []:
+            if not isinstance(item, dict):
+                continue
+            if add(str(item.get("skill") or item.get("skill_name") or item.get("skill_key") or "")):
+                break
+    return names
+
+
 def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
+    names = _skills_you_will_build_names(doc)
+    if not names:
+        return 0
     profile_keys = _profile_resolved_skill_keys(profile)
-    if not profile_keys:
-        return 3
-    catalog_keys = catalog_skill_keys(doc)
-    if not catalog_keys:
-        return 3
-    missing = profile_skill_unmatched_count(profile_keys, catalog_keys)
+    missing = 0
+    for name in names:
+        catalog_key = lookup_skill_key(name)
+        if catalog_key and catalog_key in profile_keys:
+            continue
+        missing += 1
     return max(0, min(12, missing))
+
+
+def _path_source(doc: Dict[str, Any]) -> str:
+    status = str(doc.get("status") or doc.get("provenance") or "").strip().lower()
+    if status in ("ai_generated", "generated"):
+        return "ai"
+    if doc.get("is_generated"):
+        return "ai"
+    sources = doc.get("source_attribution") or []
+    joined = " ".join(str(s) for s in sources).lower()
+    if "expert review" in joined or "curated" in joined:
+        return "curated"
+    if "ai-generated" in joined or "ai generated" in joined:
+        return "ai"
+    if doc.get("profile_fingerprint") or doc.get("rag_query_fingerprint"):
+        return "ai"
+    return "curated"
+
+
+def _is_near_duplicate(left: TrajectorySearchItem, right: TrajectorySearchItem) -> bool:
+    if str(left.trajectory_id) == str(right.trajectory_id):
+        return True
+    left_start = (left.start_title or "").strip()
+    right_start = (right.start_title or "").strip()
+    left_target = (left.target_title or "").strip()
+    right_target = (right.target_title or "").strip()
+    if left_target and right_target and _best_wratio(left_target, [right_target]) >= 86:
+        if not left_start or not right_start or _best_wratio(left_start, [right_start]) >= 80:
+            return True
+    left_title = (left.title or "").strip()
+    right_title = (right.title or "").strip()
+    if left_title and right_title and _best_wratio(left_title, [right_title]) >= 90:
+        return True
+    return False
+
+
+def _should_include_requested_ai_path(profile: ProfileFields) -> bool:
+    if not (profile.current_role or "").strip() or not (profile.target_role or "").strip():
+        return False
+    if (profile.movement_type or "").strip() == "switch_careers":
+        return True
+    roles = resolve_roles_for_profile(profile)
+    return _stated_movement(profile, roles) == Movement.HORIZONTAL
+
+
+def _requested_effort(doc: Dict[str, Any], profile: ProfileFields, current: str) -> str:
+    if current not in ("low", "medium"):
+        return current
+    if (profile.movement_type or "").strip() == "switch_careers":
+        return "high"
+    roles = resolve_roles_for_profile(profile)
+    if _stated_movement(profile, roles) == Movement.HORIZONTAL:
+        return "high"
+    return current
+
+
+def compose_requested_and_catalog_cards(
+    profile: ProfileFields,
+    *,
+    requested: List[Tuple[TrajectorySearchItem, float]],
+    catalog: List[Tuple[TrajectorySearchItem, float]],
+) -> List[Dict[str, Any]]:
+    """Requested AI path at 100% first, then distinct nearby curated cards."""
+    out: List[Dict[str, Any]] = []
+    used_ids: set[str] = set()
+    for item, _score in requested:
+        card = _catalog_item_to_path_dict(item, score=100.0, is_best=not out, profile=profile)
+        card["matchScorePct"] = 100
+        card["source"] = "ai"
+        card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
+        out.append(card)
+        used_ids.add(str(item.trajectory_id))
+    for item, score in catalog:
+        tid = str(item.trajectory_id)
+        if tid in used_ids:
+            continue
+        if any(_is_near_duplicate(item, req) for req, _ in requested):
+            continue
+        out.append(
+            _catalog_item_to_path_dict(
+                item,
+                score=score,
+                is_best=False,
+                profile=profile,
+            )
+        )
+        used_ids.add(tid)
+        if len(out) >= MAX_PATH_CARDS:
+            break
+    for index, card in enumerate(out):
+        card["isBestMatch"] = index == 0
+    return out
 
 
 def _why_path(item: TrajectorySearchItem, profile: ProfileFields) -> str:
@@ -506,6 +665,7 @@ def _catalog_item_to_path_dict(
         "isSelected": False,
         "catalogTrajectoryId": str(item.trajectory_id),
         "dataConfidenceScore": doc.get("data_confidence_score"),
+        "source": _path_source(doc),
     }
 
 
@@ -711,6 +871,7 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "effortLevel": "medium",
             "whyThisPath": f"Aligns experience in {cur} toward {role} (fallback — seed the catalog).",
             "isSelected": False,
+            "source": "ai",
         },
         {
             "pathName": f"{role} — IC depth track",
@@ -723,6 +884,7 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "effortLevel": "high",
             "whyThisPath": "Technical leadership path with lighter people management.",
             "isSelected": False,
+            "source": "ai",
         },
     ]
 
@@ -881,45 +1043,59 @@ async def _build_path_cards_with_merged(
             expected_transition=movement_to_transition_type(movement, roles),
             target_level=roles.target,
         )
-    if not assessment.sufficient:
-        emit_json(
-            log,
-            logging.INFO,
-            "bff.fallback_gate",
-            reason=assessment.reason.value if assessment.reason else None,
-            top_retrieval_score=assessment.top_retrieval_score,
-            top_profile_fit=assessment.top_profile_fit,
-            top_combined_fit=round(gate_dual.combined_fit, 2) if gate_dual else None,
-            top_role_fit=round(gate_dual.role_fit, 2) if gate_dual else None,
-            top_skill_fit=round(gate_dual.skill_fit, 2)
-            if gate_dual and gate_dual.skill_fit is not None
-            else None,
-            profile_skill_key_count=len(_profile_resolved_skill_keys(profile)),
-            target_taxonomy_resolved=assessment.target_taxonomy_resolved,
-            merged_count=len(merged),
-        )
-        near_miss = collect_near_miss_titles(merged)
-        gate_reason = assessment.reason.value if assessment.reason else None
-        llm_merged = await _try_llm_catalog_fallback(
-            profile,
-            near_miss_titles=near_miss,
-            gate_reason=gate_reason,
-        )
-        if llm_merged:
-            merged = llm_merged
-        else:
-            merged = []
-
-    if not merged:
-        if assessment.reason == FallbackReason.UNKNOWN_TARGET_ROLE:
+    want_requested = _should_include_requested_ai_path(profile) or not assessment.sufficient
+    requested: List[Tuple[TrajectorySearchItem, float]] = []
+    if want_requested:
+        if not assessment.sufficient:
             emit_json(
                 log,
                 logging.INFO,
-                "bff.paths.stub_fallback",
-                reason="unknown_target_llm_failed",
-                target_role=(profile.target_role or "").strip(),
+                "bff.fallback_gate",
+                reason=assessment.reason.value if assessment.reason else None,
+                top_retrieval_score=assessment.top_retrieval_score,
+                top_profile_fit=assessment.top_profile_fit,
+                top_combined_fit=round(gate_dual.combined_fit, 2) if gate_dual else None,
+                top_role_fit=round(gate_dual.role_fit, 2) if gate_dual else None,
+                top_skill_fit=round(gate_dual.skill_fit, 2)
+                if gate_dual and gate_dual.skill_fit is not None
+                else None,
+                profile_skill_key_count=len(_profile_resolved_skill_keys(profile)),
+                target_taxonomy_resolved=assessment.target_taxonomy_resolved,
+                merged_count=len(merged),
             )
-            return stub_paths_from_profile(profile), []
+        requested = await _try_llm_catalog_fallback(
+            profile,
+            near_miss_titles=collect_near_miss_titles(merged),
+            gate_reason=assessment.reason.value if assessment.reason else "stated_target",
+        )
+
+    if requested:
+        out = compose_requested_and_catalog_cards(
+            profile,
+            requested=requested,
+            catalog=merged,
+        )
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.cards_built",
+            path_count=len(out),
+            from_catalog=True,
+            mixed_requested=True,
+        )
+        return out, [item for item, _ in requested + merged]
+
+    if assessment.reason == FallbackReason.UNKNOWN_TARGET_ROLE:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.stub_fallback",
+            reason="unknown_target_llm_failed",
+            target_role=(profile.target_role or "").strip(),
+        )
+        return stub_paths_from_profile(profile), []
+
+    if not merged:
         try:
             slice_paths = await paths_from_catalog_slice(
                 profile, limit=max(MAX_PATH_CARDS, 2)
@@ -944,7 +1120,7 @@ async def _build_path_cards_with_merged(
         return stub_paths_from_profile(profile), []
     top = merged[:MAX_PATH_CARDS]
     best_tid = str(top[0][0].trajectory_id)
-    out: List[Dict[str, Any]] = []
+    out = []
     for item, score in top:
         out.append(
             _catalog_item_to_path_dict(

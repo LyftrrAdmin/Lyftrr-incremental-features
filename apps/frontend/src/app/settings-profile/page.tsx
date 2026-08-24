@@ -271,12 +271,14 @@ export default function SettingsProfilePage() {
                     </p>
                   </div>
 
-                  <div>
-                    <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Career Goal</h3>
-                    <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
-                      {profile.careerAmbition || 'No career goal added yet.'}
-                    </p>
-                  </div>
+                  {(profile.userType === 'riser' || profile.userType === 'both') && (
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Career Goal</h3>
+                      <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
+                        {profile.careerAmbition || 'No career goal added yet.'}
+                      </p>
+                    </div>
+                  )}
 
                   <div>
                     <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Skills</h3>
@@ -298,12 +300,88 @@ export default function SettingsProfilePage() {
                 </div>
               </section>
 
-              {/* Metrics */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {metrics.map((metric) => (
-                  <MetricCard key={metric.title} {...metric} />
-                ))}
-              </div>
+              {/* Professional details — Lifter/both only, mirrors the edit page's gated section */}
+              {(profile.userType === 'lifter' || profile.userType === 'both') && (
+                <section className="rounded-[24px] border border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]">
+                  <div className="flex flex-col gap-8">
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                        Biggest Achievement
+                      </h3>
+                      <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
+                        {profile.keyAchievements || 'No achievement added yet.'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                        Certifications
+                      </h3>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {profile.certifications.length > 0 ? (
+                          profile.certifications.map((cert) => (
+                            <Tag key={cert.name} label={cert.name} size="sm" />
+                          ))
+                        ) : (
+                          <p className="font-outfit text-sm text-dash-text-body-muted">
+                            No certifications added yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                        Top 5 areas of expertise
+                      </h3>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {profile.expertiseAreas.length > 0 ? (
+                          profile.expertiseAreas.map((area) => (
+                            <Tag key={area} label={prettifySkillKey(area)} size="sm" />
+                          ))
+                        ) : (
+                          <p className="font-outfit text-sm text-dash-text-body-muted">
+                            No expertise areas added yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                        Years of Mentoring Experience
+                      </h3>
+                      <p className="mt-3 font-outfit text-sm text-dash-text-body-muted">
+                        {profile.mentoringYearsExperience ? `${profile.mentoringYearsExperience} years` : 'Not added yet.'}
+                      </p>
+                    </div>
+
+                    <div>
+                      <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">
+                        Who do you help?
+                      </h3>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {(profile.whoDoYouHelp ?? []).length > 0 ? (
+                          (profile.whoDoYouHelp ?? []).map((option) => (
+                            <Tag key={option} label={option} size="sm" />
+                          ))
+                        ) : (
+                          <p className="font-outfit text-sm text-dash-text-body-muted">Not added yet.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Metrics — Riser trajectory concepts (Career Value/Trajectory/Milestones), not applicable to a Lifter */}
+              {(profile.userType === 'riser' || profile.userType === 'both') && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {metrics.map((metric) => (
+                    <MetricCard key={metric.title} {...metric} />
+                  ))}
+                </div>
+              )}
 
               <section className="rounded-[24px] border border-accent-red/30 bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]">
                 <div className="mb-1 flex items-center gap-2">

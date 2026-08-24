@@ -3,14 +3,20 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { useAuth } from '@/lib/clerk-react';
+import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
-import { fetchMyReferralStats, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
+import { fetchMyReferralStats, formatInr, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
+import { LIFTER_REFERRAL_CONVERSION_BONUS_INR, LIFTER_REFERRAL_SIGNUP_BONUS_INR } from '@lyftrr/constants';
+
+const LIFTER_CASH_BONUSES = [
+  { title: 'Friends Join', description: 'A referral counts once your friend signs up with your link.', amountInr: LIFTER_REFERRAL_SIGNUP_BONUS_INR },
+  { title: 'Friends Subscribe', description: 'A bonus counts once your friend converts to a paid subscription.', amountInr: LIFTER_REFERRAL_CONVERSION_BONUS_INR },
+] as const;
 
 const SHARE_CHANNELS = ['whatsapp', 'instagram', 'linkedin', 'twitter'] as const;
 type ShareChannel = (typeof SHARE_CHANNELS)[number];
@@ -24,8 +30,12 @@ const SHARE_LABEL: Record<ShareChannel, string> = {
   twitter: 'Twitter/X',
 };
 
+function shareMessage(link: string): string {
+  return `Join me on LYFTRR — ${link}`;
+}
+
 function shareUrl(channel: ShareChannel, link: string): string | null {
-  const text = encodeURIComponent(`Join me on LYFTRR — ${link}`);
+  const text = encodeURIComponent(shareMessage(link));
   const url = encodeURIComponent(link);
   switch (channel) {
     case 'whatsapp':
@@ -108,6 +118,8 @@ async function copyText(value: string) {
 
 export default function InviteFriendsPage() {
   const { isLoaded, isSignedIn } = useAuth();
+  const { user } = useUser();
+  const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
   const [stats, setStats] = useState<ReferralStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -168,9 +180,15 @@ export default function InviteFriendsPage() {
     const url = shareUrl(channel, stats.link);
     if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
-    } else {
-      void handleCopy('link', stats.link, channel);
+      return;
     }
+    // Instagram has no share-intent URL to prepopulate a post — open a new
+    // tab synchronously (within this click, so popup blockers allow it)
+    // and copy the link, so the user lands on Instagram ready to paste.
+    if (channel === 'instagram') {
+      window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    }
+    void handleCopy('link', shareMessage(stats.link), channel);
   }
 
   return (
@@ -254,7 +272,7 @@ export default function InviteFriendsPage() {
                     type="button"
                     className="flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-80"
                     aria-label={copied === 'link' ? 'Copied referral link' : 'Copy referral link'}
-                    onClick={() => void handleCopy('link', stats.link)}
+                    onClick={() => void handleCopy('link', shareMessage(stats.link))}
                   >
                     <CopyIcon />
                   </button>
@@ -315,7 +333,31 @@ export default function InviteFriendsPage() {
               )}
 
               {/* How you earn */}
-              {stats.tiers.length > 0 && (
+              {isLifterOnly ? (
+                <section
+                  aria-label="How you earn"
+                  className="flex flex-col items-center gap-8 rounded-[24px] bg-dash-card-bg p-6 sm:p-8 lg:rounded-[40px]"
+                >
+                  <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">How you Earn</h3>
+
+                  <div className="flex flex-col items-center gap-8 sm:flex-row sm:flex-wrap sm:items-start sm:justify-center">
+                    {LIFTER_CASH_BONUSES.map((bonus) => (
+                      <div key={bonus.title} className="flex w-[280px] flex-col items-center text-center">
+                        <p className="font-outfit text-lg font-medium text-auth-text">{bonus.title}</p>
+                        <p className="mt-1 font-outfit text-[16px] font-light text-dash-text-description">
+                          {bonus.description}
+                        </p>
+                        <span className="mt-3 inline-flex h-[29px] items-center justify-center rounded-md bg-dash-insight-tag-bg px-4">
+                          <span className="brand-gradient-text font-outfit text-lg font-semibold">
+                            {formatInr(bonus.amountInr)}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                stats.tiers.length > 0 && (
                 <section
                   aria-label="How you earn"
                   className="flex flex-col items-center gap-8 rounded-[24px] bg-dash-card-bg p-6 sm:p-8 lg:rounded-[40px]"
@@ -340,6 +382,7 @@ export default function InviteFriendsPage() {
                     ))}
                   </div>
                 </section>
+                )
               )}
             </div>
           )}

@@ -8,6 +8,7 @@ import { SubmitButton } from "./SubmitButton";
 import { encodePlanInState } from "../../lib/plan-selection";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
+import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
 
@@ -95,8 +96,13 @@ export function AuthPanel() {
         return;
       }
       if (result.status === "needs_second_factor") {
+        // Phone-code 2FA falls under the same single feature switch as the rest of
+        // phone-based login — with it off, only email_code 2FA is ever attempted,
+        // even if Clerk's instance config would otherwise offer phone_code here.
         const factor = result.supportedSecondFactors?.find((f) => f.strategy === "email_code")
-          ?? result.supportedSecondFactors?.find((f) => f.strategy === "phone_code");
+          ?? (config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN
+            ? result.supportedSecondFactors?.find((f) => f.strategy === "phone_code")
+            : undefined);
         if (!factor || (factor.strategy !== "email_code" && factor.strategy !== "phone_code")) {
           setEmailError("Two-factor verification is required but not supported here. Please contact support.");
           return;
@@ -128,7 +134,7 @@ export function AuthPanel() {
     <div className="flex flex-col flex-1 px-6 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12 xl:px-12 xl:py-16 2xl:px-[59px] 2xl:py-[87px]">
 
       {/* Logo */}
-      <img src="/logo.svg" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
+      <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
       {/* Form — consistent top anchor so heading stays at the same position across all auth pages */}
       <div className="flex flex-col flex-1 pt-14 xl:pt-[72px] 2xl:pt-20">
@@ -159,7 +165,7 @@ export function AuthPanel() {
             <button
               key={t}
               onClick={() => setTab(t)}
-              disabled={t === "phone"}
+              disabled={t === "phone" && !config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN}
               className="flex flex-col gap-[3px] bg-transparent border-none p-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span

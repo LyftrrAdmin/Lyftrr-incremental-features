@@ -12,7 +12,7 @@ export type TrajectoryRefinementRequestPayload = {
   freeTextRequest?: string;
   timelineMonths?: number;
   weeklyHours?: number;
-  stageOrder?: string[];
+  stages?: Array<{ id: string; name: string }>;
   skillPriorities?: Array<{ skill: string; priority: 'priority' | 'normal' }>;
   resetToOriginal?: boolean;
 };
@@ -22,12 +22,15 @@ export interface TrajectoryJobPayload {
   publicJobId: string;
   generationUuid: string;
   trajectoryId: string;
-  kind: 'generate_paths' | 'generate_milestones' | 'refine';
+  kind: 'generate_paths' | 'generate_milestones' | 'refine' | 'refine_preview';
   correlationId?: string;
   pathOptionId?: string;
-  /** Present for ``kind: 'refine'`` — state captured before enqueue for merge + reset. */
+  /** Present for ``kind: 'refine'`` / ``'refine_preview'`` — state captured before enqueue for merge + reset. */
   preRefineSnapshot?: TrajectorySnapshotV1;
   refinementRequest?: TrajectoryRefinementRequestPayload;
+  /** Present for ``kind: 'refine_preview'`` — id of the row this job writes
+   * its result into (same value as `publicJobId`, generated once at enqueue). */
+  previewId?: string;
   profileSnapshot: {
     current_role: string;
     target_role: string;

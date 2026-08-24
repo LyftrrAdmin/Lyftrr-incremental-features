@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR, LIFTER_EXPERTISE_MIN_AREAS } from '@lyftrr/constants';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -228,7 +228,7 @@ export const LifterStepDataSchema = z.object({
   key_achievements:            z.string().max(1000).optional(),
   accomplishment_tags:         z.array(z.string()).optional(),
   certifications:              z.array(CertificationEntrySchema).optional(),
-  expertise_areas:             z.array(z.string()).min(2).max(5).optional(),
+  expertise_areas:             z.array(z.string()).min(LIFTER_EXPERTISE_MIN_AREAS).max(5).optional(),
   who_do_you_help:             z.array(WhoDoYouHelpSchema).optional(),
   mentoring_years_experience:  MentoringExperienceBandSchema.optional(),
   service_offerings:           z.array(ServiceOfferingInputSchema).optional(),

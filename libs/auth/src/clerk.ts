@@ -74,9 +74,17 @@ export class ClerkAuthAdapter implements AuthAdapter {
     const clerkUser = await clerk.users.getUser(userId);
     // Persist userType in public metadata so the client can branch on it (e.g.
     // route Lifters to their own experience). Clerk deep-merges, so passing only
-    // these keys keeps existing metadata intact.
+    // these keys keeps existing metadata intact. onboarding_phase is explicitly
+    // cleared here — it only ever tracks an in-progress multi-phase flow (fresh
+    // dual signup, or an existing account Adding a Role), and once onboarding is
+    // actually complete there's nothing left for it to gate; leaving it set would
+    // let proxy.ts keep allowing re-entry into an onboarding sub-flow that's done.
     await clerk.users.updateUserMetadata(clerkUser.id, {
-      publicMetadata: { onboardingComplete: true, ...(userType ? { userType } : {}) },
+      publicMetadata: {
+        onboardingComplete: true,
+        onboarding_phase: null,
+        ...(userType ? { userType } : {}),
+      },
     });
   }
 
@@ -84,16 +92,35 @@ export class ClerkAuthAdapter implements AuthAdapter {
     const clerk = await getClerkClient();
     const clerkUser = await clerk.users.getUser(userId);
     // Clerk deep-merges metadata — omitting a key does not remove it; null deletes the key.
+    // userType/onboarding_phase must be cleared here too: setOnboardingComplete and
+    // setOnboardingPhase write them elsewhere, and if this reset only cleared
+    // onboardingComplete, a stale userType/onboarding_phase from a prior run would
+    // outlive a DB-level role reset (DRIFT-062) and mis-route the next onboarding pass.
     await clerk.users.updateUserMetadata(clerkUser.id, {
-      publicMetadata: { onboardingComplete: null },
+      publicMetadata: { onboardingComplete: null, userType: null, onboarding_phase: null },
     });
   }
 
-  async setOnboardingPhase(userId: string, phase: 'both_lifter_phase'): Promise<void> {
+  async setOnboardingPhase(
+    userId: string,
+    phase: 'both_lifter_phase' | 'adding_lifter_role' | 'adding_riser_role',
+  ): Promise<void> {
     const clerk = await getClerkClient();
     const clerkUser = await clerk.users.getUser(userId);
     await clerk.users.updateUserMetadata(clerkUser.id, {
       publicMetadata: { onboarding_phase: phase },
+    });
+  }
+
+  /** Updates userType alone — used when Add a Role merges the DB role, so
+   * userType-gated UI (e.g. the Riser/Lifter dashboard toggle) reflects the
+   * merge immediately rather than waiting for the new role's onboarding
+   * (still pending at this point) to finish. */
+  async setUserType(userId: string, userType: 'riser' | 'lifter' | 'both'): Promise<void> {
+    const clerk = await getClerkClient();
+    const clerkUser = await clerk.users.getUser(userId);
+    await clerk.users.updateUserMetadata(clerkUser.id, {
+      publicMetadata: { userType },
     });
   }
 
