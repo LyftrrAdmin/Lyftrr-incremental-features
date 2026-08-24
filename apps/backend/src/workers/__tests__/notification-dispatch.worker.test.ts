@@ -50,9 +50,11 @@ vi.mock('../../lib/fcm', () => ({
 
 const isEmailConfigured = vi.fn().mockReturnValue(false);
 const sendEmail = vi.fn().mockResolvedValue(undefined);
-vi.mock('../../lib/postmark', () => ({
-  isEmailConfigured: (...args: unknown[]) => isEmailConfigured(...args),
-  sendEmail: (...args: unknown[]) => sendEmail(...args),
+vi.mock('../../lib/email', () => ({
+  getEmailProvider: () => ({
+    isConfigured: (...args: unknown[]) => isEmailConfigured(...args),
+    send: (...args: unknown[]) => sendEmail(...args),
+  }),
 }));
 
 import { processNotificationDispatchJob } from '../notification-dispatch.worker';
