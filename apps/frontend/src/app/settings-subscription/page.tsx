@@ -317,7 +317,14 @@ export default function SettingsSubscriptionPage() {
               response.razorpay_payment_id,
               response.razorpay_signature,
             );
-            const fresh = await fetchMyPlanStatus(token).catch(() => null);
+            // Fetch a fresh token here rather than reusing the one captured
+            // before openOrderCheckout — the Razorpay modal can keep the user
+            // busy well past a Clerk session token's ~60s lifetime, and a
+            // stale token here 401s, gets silently swallowed below, and
+            // leaves this page showing the old plan despite the payment (and
+            // the success message) having gone through correctly.
+            const freshToken = await getToken();
+            const fresh = freshToken ? await fetchMyPlanStatus(freshToken).catch(() => null) : null;
             if (fresh) setPlanStatus(fresh);
             // Broadcast the new plan to every other mounted component reading
             // it via usePlan() (e.g. the gated Feeds nav item) — not just this

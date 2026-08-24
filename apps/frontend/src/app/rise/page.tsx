@@ -8,7 +8,9 @@ import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { PulseCheckinModal } from '@/components/ui/PulseCheckinModal';
 import { fetchLifters } from '@/lib/connect';
+import { fetchLatestPulseCheckin, isPulseCheckinDue, type PulseCheckin } from '@/lib/pulse-checkin';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -127,6 +129,16 @@ function formatMonthsDuration(months: number): string {
   return `${yearsLabel} ${remainderMonths} month${remainderMonths === 1 ? '' : 's'}`;
 }
 
+/** pathName is consistently formatted as "<current role> to <target role>"
+ * (e.g. "Software Tester to Senior Software Developer") — used to phrase the
+ * Pulse Checkin's energy question around the target role instead of the
+ * whole path name. Falls back to the full name if the separator isn't found. */
+function extractTargetRole(pathName: string | undefined): string | null {
+  if (!pathName) return null;
+  const idx = pathName.lastIndexOf(' to ');
+  return idx === -1 ? pathName : pathName.slice(idx + 4).trim();
+}
+
 export default function RisePage() {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
@@ -135,6 +147,9 @@ export default function RisePage() {
   const [error, setError] = useState<string | null>(null);
   const [lifterCount, setLifterCount] = useState<number | null>(null);
   const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
+  const [pulseCheckin, setPulseCheckin] = useState<PulseCheckin | null>(null);
+  const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
+  const [pulseModalOpen, setPulseModalOpen] = useState(false);
 
   // Hoisted above the lifter-recommendation effect below so that effect can
   // vary its query by the Riser's *current* active stage/skill gap instead of
@@ -260,6 +275,24 @@ export default function RisePage() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn, activeStageSkill]);
 
+  // Independent of the roadmap/trajectory load — determines whether this
+  // month's Pulse Checkin is still due, so the CTA below can reflect real
+  // state instead of always reading "Due".
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const ac = new AbortController();
+    fetchLatestPulseCheckin(ac.signal)
+      .then((checkin) => {
+        if (ac.signal.aborted) return;
+        setPulseCheckin(checkin);
+        setPulseCheckinLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (!ac.signal.aborted) console.warn('[rise] failed to load pulse checkin status', err);
+      });
+    return () => ac.abort();
+  }, [isLoaded, isSignedIn]);
+
   const summary = roadmap?.summary;
   const nextMilestone = useMemo(() => nextIncompleteMilestone(stages), [stages]);
 
@@ -369,6 +402,13 @@ export default function RisePage() {
         <div className="absolute left-[-172px] top-[531px] h-[763px] w-[763px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
         <div className="absolute left-[903px] top-[1112px] h-[765px] w-[765px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
       </div>
+
+      <PulseCheckinModal
+        open={pulseModalOpen}
+        onClose={() => setPulseModalOpen(false)}
+        roleTitle={extractTargetRole(roadmap.pathName)}
+        onSubmitted={setPulseCheckin}
+      />
 
       <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8">
         <header className="animate-fade-up flex flex-col gap-4 pt-[53px] lg:flex-row lg:items-start lg:justify-between">
@@ -627,13 +667,16 @@ export default function RisePage() {
               </Link>
             </section>
 
-            {/* Pulse — static Figma UI (no API yet) */}
             <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10">
               <h2 className="mt-2 flex min-h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-tight tracking-normal text-auth-text">
-                Monthly Pulse Checkin Due
+                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                  ? 'Pulse Checkin Complete'
+                  : 'Monthly Pulse Checkin Due'}
               </h2>
               <p className="flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                3 quick questions! Keep your roadmap honest &amp; personalised
+                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                  ? "You're all set for this month — see you next month!"
+                  : '3 quick questions! Keep your roadmap honest & personalised'}
               </p>
               <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
                 <div className="flex items-center gap-3">
@@ -652,14 +695,24 @@ export default function RisePage() {
                   It only takes 2 minutes of your day!
                 </p>
               </div>
-              <button
-                type="button"
-                className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
-              >
-                <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
-                  Take Pulse (2 mins)
-                </span>
-              </button>
+              {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
+                <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
+                  <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
+                    <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPulseModalOpen(true)}
+                  className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+                >
+                  <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
+                    Take Pulse (2 mins)
+                  </span>
+                </button>
+              )}
             </section>
           </div>
 
