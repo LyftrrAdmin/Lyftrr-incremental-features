@@ -46,6 +46,7 @@ import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
 import { startTransactionalEmailWorker } from './workers/transactional-email.worker';
+import { startSessionReminderWorker } from './workers/session-reminder.worker';
 import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { gamificationRouter } from './routes/gamification';
@@ -290,6 +291,16 @@ async function bootstrap() {
   } catch (err) {
     console.warn(
       '[lyftrr-api] transactional email worker failed to start (Redis may not be running)',
+      err,
+    );
+  }
+
+  try {
+    startSessionReminderWorker();
+    console.log('[lyftrr-api] session reminder worker started');
+  } catch (err) {
+    console.warn(
+      '[lyftrr-api] session reminder worker failed to start (Redis may not be running)',
       err,
     );
   }

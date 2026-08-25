@@ -1,12 +1,14 @@
 import { Queue } from 'bullmq';
 import { getRedisConnection } from './redis-connection';
 import type { EmailEventKey } from '../lib/email/event-registry';
+import type { EmailAttachment } from '../lib/email/types';
 
 export interface TransactionalEmailJobData {
   to: string;
   subject: string;
   htmlBody?: string;
   textBody?: string;
+  attachments?: EmailAttachment[];
   /** Checked against EMAIL_EVENT_REGISTRY inside the worker before sending. */
   eventKey: EmailEventKey;
   /** Clerk's own Email resource id, a sessionPaymentId, etc. — logging/traceability only. */

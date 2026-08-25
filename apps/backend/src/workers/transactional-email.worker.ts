@@ -29,6 +29,7 @@ export async function processTransactionalEmailJob(data: TransactionalEmailJobDa
     subject: data.subject,
     htmlBody: data.htmlBody,
     textBody: data.textBody,
+    attachments: data.attachments,
   });
 }
 

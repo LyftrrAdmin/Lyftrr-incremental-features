@@ -1,9 +1,17 @@
+export interface EmailAttachment {
+  name: string;
+  /** Base64-encoded file content. */
+  content: string;
+  contentType: string;
+}
+
 export interface OutboundEmail {
   to: string;
   subject: string;
   /** Rendered HTML body. At least one of htmlBody/textBody must be set. */
   htmlBody?: string;
   textBody?: string;
+  attachments?: EmailAttachment[];
 }
 
 /**

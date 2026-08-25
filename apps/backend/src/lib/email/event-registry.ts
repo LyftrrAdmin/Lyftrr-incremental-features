@@ -20,6 +20,13 @@ export const EMAIL_EVENT_REGISTRY = {
   verification_rejected:         { enabled: true },
   verification_request_changes:  { enabled: true },
   session_payment_receipt:       { enabled: true },
+  session_booking_confirmed:     { enabled: true },
+  session_cancelled:             { enabled: true },
+  session_reschedule_confirmed:  { enabled: true },
+  session_feedback_requested:    { enabled: true },
+  session_reminder_24h:          { enabled: true },
+  session_reminder_1h:           { enabled: true },
+  session_reminder_15m:          { enabled: true },
   // Clerk-generated notifications self-delivered via the transactional-email
   // queue — keys match Clerk's own template slugs exactly, see
   // routes/webhooks/clerk.ts. OTP/credential templates (verification_code,
