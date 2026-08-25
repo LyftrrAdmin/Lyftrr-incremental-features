@@ -7,7 +7,8 @@ import * as schema from '../../db/schema';
 import { incomingRequestCorrelationId } from '../../lib/correlation-id';
 import { insertDefaultUserSettings } from '../../services/user-settings.service';
 import { generateUniqueReferralCode } from '../../services/referral.service';
-import { enqueueClerkEmailDelivery } from '../../workers/clerk-email-delivery.queue';
+import { enqueueTransactionalEmail } from '../../workers/transactional-email.queue';
+import { isKnownEmailEventKey } from '../../lib/email/event-registry';
 import {
   getPrimaryEmail,
   getFullName,
@@ -287,14 +288,24 @@ clerkWebhookRouter.post('/', async (req, res) => {
           clerkEmailId: emailData.id,
           templateSlug: emailData.slug,
         });
+      } else if (!emailData.slug || !isKnownEmailEventKey(emailData.slug)) {
+        // A template slug we haven't registered — e.g. a new Clerk template
+        // toggled to self-delivery before this codebase knows about it. Skip
+        // rather than enqueue with an ungoverned event key.
+        webhookLog.warn({
+          event: 'webhook.clerk.email_created_unknown_template_slug',
+          correlationId,
+          clerkEmailId: emailData.id,
+          templateSlug: emailData.slug,
+        });
       } else {
-        await enqueueClerkEmailDelivery(svixId, {
+        await enqueueTransactionalEmail(svixId, {
           to: emailData.to_email_address,
           subject: emailData.subject ?? '',
           htmlBody: emailData.body,
           textBody: emailData.body_plain ?? undefined,
-          templateSlug: emailData.slug,
-          clerkEmailId: emailData.id,
+          eventKey: emailData.slug,
+          sourceId: emailData.id,
         });
         webhookLog.info({
           event: 'webhook.clerk.email_created_enqueued',

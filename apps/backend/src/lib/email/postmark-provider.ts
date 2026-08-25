@@ -29,6 +29,12 @@ export const postmarkEmailProvider: EmailProvider = {
       HtmlBody: email.htmlBody,
       TextBody: email.textBody,
       MessageStream: 'outbound',
+      Attachments: email.attachments?.map((a) => ({
+        Name: a.name,
+        Content: a.content,
+        ContentType: a.contentType,
+        ContentID: null,
+      })),
     });
   },
 };

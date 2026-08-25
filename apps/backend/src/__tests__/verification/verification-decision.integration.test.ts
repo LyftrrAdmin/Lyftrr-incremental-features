@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
-// Stub Postmark so the test suite doesn't need a real server token, and so
-// email dispatch is verifiable without hitting the network.
-const sendEmailMock = vi.fn(async (_opts: { to: string; subject: string; textBody: string }) => undefined);
-let emailConfigured = true;
-vi.mock('../../lib/email', () => ({
-  getEmailProvider: () => ({
-    isConfigured: () => emailConfigured,
-    send: (opts: { to: string; subject: string; textBody: string }) => sendEmailMock(opts),
-  }),
+// verification.service.ts hands the applicant email off to the governed
+// notification system (dispatchNotification) rather than sending directly —
+// stub that hand-off here and assert on it. dispatchNotification's own
+// preference-resolution/queueing/email-sending correctness is covered by
+// notification-dispatch.integration.test.ts; this suite only needs to verify
+// verification.service.ts calls it with the right type/payload per decision.
+const dispatchNotificationMock = vi.fn(async (_input: unknown) => undefined);
+vi.mock('../../services/notification-dispatch.service', () => ({
+  dispatchNotification: (input: unknown) => dispatchNotificationMock(input),
 }));
 
 import {
@@ -103,9 +103,8 @@ d('verification decision (integration)', () => {
     ).rejects.toBeInstanceOf(VerificationClaimedByAnotherReviewerError);
   });
 
-  it('allows the claiming admin to continue deciding (request_changes) and dispatches email', async () => {
-    emailConfigured = true;
-    sendEmailMock.mockClear();
+  it('allows the claiming admin to continue deciding (request_changes) and dispatches a notification', async () => {
+    dispatchNotificationMock.mockClear();
 
     const result = await recordVerificationDecision({
       adminUserId: adminAId,
@@ -116,16 +115,16 @@ d('verification decision (integration)', () => {
 
     expect(result.status).toBe('changes_requested');
     expect(result.feedback).toBe('Please add two more references.');
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendEmailMock.mock.calls[0][0]).toMatchObject({
-      to: 'it-verif-lifter@x.com',
-      subject: expect.stringContaining('Action needed'),
+    expect(dispatchNotificationMock).toHaveBeenCalledTimes(1);
+    expect(dispatchNotificationMock.mock.calls[0][0]).toMatchObject({
+      userId: lifterId,
+      type:   'verification_request_changes',
+      payload: { message: expect.stringContaining('Please add two more references.') },
     });
   });
 
-  it('skips email dispatch silently when Postmark is not configured', async () => {
-    emailConfigured = false;
-    sendEmailMock.mockClear();
+  it('dispatches the reject-specific notification type on a reject decision', async () => {
+    dispatchNotificationMock.mockClear();
 
     const result = await recordVerificationDecision({
       adminUserId: adminAId,
@@ -135,7 +134,8 @@ d('verification decision (integration)', () => {
     });
 
     expect(result.status).toBe('rejected');
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(dispatchNotificationMock).toHaveBeenCalledTimes(1);
+    expect(dispatchNotificationMock.mock.calls[0][0]).toMatchObject({ type: 'verification_rejected' });
   });
 
   it('throws VerificationAlreadyReviewedError once the application reaches a terminal state', async () => {
