@@ -39,6 +39,8 @@ import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
 import { dispatchNotification } from './notification-dispatch.service';
 import { aggregateTrajectoryStats } from './trajectory-stats';
+import { notifyRescheduleConfirmed } from './session-lifecycle-notifications';
+import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
 const DEFAULT_MAX_SESSIONS_PER_WEEK = 2;
@@ -1270,6 +1272,19 @@ export async function respondToReschedule(
   await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_CONFIRMED', sessionId, {
     scheduled_at: proposedTime.toISOString(),
   });
+
+  // Fire-and-forget, same convention as elsewhere — must not block the
+  // reschedule-accept flow itself. Cancel the reminders scheduled off the old
+  // time before scheduling fresh ones off the new proposedTime.
+  notifyRescheduleConfirmed(sessionId, ctx.userId).catch((err) => {
+    console.error('[sessions.service] failed to notify reschedule confirmed', err);
+  });
+  cancelSessionReminders(sessionId)
+    .then(() => scheduleSessionReminders(sessionId, proposedTime))
+    .catch((err) => {
+      console.error('[sessions.service] failed to reschedule session reminders', err);
+    });
+
   return { session: toSessionView(updated!), alternatives: [] };
 }
 

@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 tmp/
+.env
 
 # GCP service account keys — never commit
 *-sa.json

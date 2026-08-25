@@ -164,6 +164,15 @@ def _generation_observation(
                 "llm.tracing.observation_exit_failed",
                 error=str(exit_exc),
             )
+        try:
+            client.flush()
+        except Exception as flush_exc:
+            emit_json(
+                log,
+                logging.WARNING,
+                "llm.tracing.flush_failed",
+                error=str(flush_exc),
+            )
 
 
 class TracedChatProvider:

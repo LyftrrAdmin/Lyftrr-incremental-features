@@ -1,11 +1,13 @@
 import crypto from 'crypto';
 import { and, desc, eq } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { getDb } from '../db';
 import {
   sessionPayments,
   lifterPayouts,
   sessionDisputes,
   sessions,
+  serviceOfferings,
   profiles,
   auditLogs,
   users,
@@ -14,6 +16,8 @@ import { getRazorpay } from '../lib/razorpay';
 import { createPayout, getFundAccounts } from '../lib/razorpayx';
 import { uploadPrivateObject, getSignedReadUrl, isPrivateGcsConfigured } from '../lib/gcs';
 import { dispatchNotification } from './notification-dispatch.service';
+import { enqueueTransactionalEmail } from '../workers/transactional-email.queue';
+import { renderSessionPaymentReceiptEmail } from '../lib/email/templates/session-payment-receipt';
 import {
   scheduleEscrowRelease,
   cancelEscrowRelease,
@@ -152,6 +156,8 @@ export async function handlePaymentCaptured(
     to_status: 'paid',
   });
 
+  await sendPaymentReceiptEmail(sp.id, razorpayOrderId);
+
   // If session already completed (edge case), start escrow immediately
   const [session] = await db
     .select({ status: sessions.status })
@@ -161,6 +167,63 @@ export async function handlePaymentCaptured(
 
   if (session?.status === 'COMPLETED') {
     await startEscrow(sp.id, null);
+  }
+}
+
+// FR-027: an HTML receipt email MUST be sent to the Riser after a successful
+// session payment (session date, Lifter name, amount paid, order ID). Gathering
+// the data and rendering happens here, at the enqueue site, so the shared
+// transactional-email worker stays a uniform "send this" step for every
+// producer (see transactional-email.worker.ts). Never lets a failure here
+// (a DB hiccup, Redis being down) fail the payment capture that already
+// succeeded and was recorded above — best-effort, logged, not rethrown.
+async function sendPaymentReceiptEmail(sessionPaymentId: string, razorpayOrderId: string): Promise<void> {
+  try {
+    const db = getDb();
+    const riser = alias(users, 'riser');
+    const lifter = alias(users, 'lifter');
+
+    const [row] = await db
+      .select({
+        amountPaise:    sessionPayments.amount_paise,
+        riserEmail:     riser.email,
+        riserName:      riser.name,
+        lifterName:     lifter.name,
+        sessionDate:    sessions.scheduled_at,
+        offeringTitle:  serviceOfferings.title,
+      })
+      .from(sessionPayments)
+      .innerJoin(sessions, eq(sessions.id, sessionPayments.session_id))
+      .innerJoin(riser, eq(riser.id, sessionPayments.riser_id))
+      .innerJoin(lifter, eq(lifter.id, sessionPayments.lifter_id))
+      .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
+      .where(eq(sessionPayments.id, sessionPaymentId))
+      .limit(1);
+
+    if (!row) return;
+
+    const { html, text } = renderSessionPaymentReceiptEmail({
+      riserName:      row.riserName,
+      lifterName:     row.lifterName,
+      sessionDateIso: row.sessionDate?.toISOString() ?? null,
+      offeringTitle:  row.offeringTitle,
+      amountInr:      row.amountPaise / 100,
+      orderId:        razorpayOrderId,
+    });
+
+    await enqueueTransactionalEmail(sessionPaymentId, {
+      to:       row.riserEmail,
+      subject:  'Your Lyftrr payment receipt',
+      htmlBody: html,
+      textBody: text,
+      eventKey: 'session_payment_receipt',
+      sourceId: sessionPaymentId,
+    });
+  } catch (err) {
+    console.error('[session-payment] failed to enqueue payment receipt email', {
+      sessionPaymentId,
+      err: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 

@@ -15,6 +15,8 @@ import {
 } from './sessions.service';
 import { handleSessionCompleted } from './session-payment';
 import { refreshReputationScore } from './reputation.service';
+import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
+import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
@@ -337,6 +339,17 @@ export async function acceptSessionAndCreateRoom(
     .where(eq(sessions.id, sessionId))
     .returning();
 
+  // Fire-and-forget, same convention as refreshReputationScore below — a
+  // notification/scheduling hiccup must never block the accept flow itself.
+  notifyBookingConfirmed(sessionId).catch((err) => {
+    console.error('[video.service] failed to notify booking confirmed', err);
+  });
+  if (scheduled.scheduled_at) {
+    scheduleSessionReminders(sessionId, scheduled.scheduled_at).catch((err) => {
+      console.error('[video.service] failed to schedule session reminders', err);
+    });
+  }
+
   return toSessionView(scheduled);
 }
 
@@ -413,6 +426,15 @@ export async function cancelSessionAndDisableRoom(
       video_room_id: row.video_room_id ?? null,
       video_room_disabled: Boolean(row.video_room_id),
     },
+  });
+
+  // A cancelled session must not still buzz someone with a T-24h/1h/15m
+  // reminder for a session that no longer exists.
+  cancelSessionReminders(sessionId).catch((err) => {
+    console.error('[video.service] failed to cancel session reminders', err);
+  });
+  notifyCancelled(sessionId, ctx.userId).catch((err) => {
+    console.error('[video.service] failed to notify cancellation', err);
   });
 
   // Reliability event only for a real confirmed booking (SCHEDULED) — cancelling
@@ -570,6 +592,9 @@ export async function handleHmsWebhookEvent(
       });
       refreshReputationScore(completed.lifter_id, 'lifter').catch((err) => {
         console.error('[video.service] failed to refresh lifter reputation on completion', err);
+      });
+      notifyFeedbackRequested(completed.id).catch((err) => {
+        console.error('[video.service] failed to notify feedback requested', err);
       });
     }
     return { handled: true, eventType, roomId };

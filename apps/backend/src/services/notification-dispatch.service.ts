@@ -3,6 +3,7 @@ import { inAppNotifications } from '../db/schema';
 import { shouldDeliverNotification } from './user-settings.service';
 import { publishNotification } from './notification-redis';
 import { getNotificationDispatchQueue } from '../workers/notification-dispatch.queue';
+import { isEmailEventEnabled } from '../lib/email/event-registry';
 import type { NotificationCategory } from '../contracts/user-settings';
 
 /**
@@ -41,6 +42,42 @@ export const NOTIFICATION_TYPES = {
     category: 'communityActivity' as NotificationCategory,
     title:    'New message',
   },
+  verification_rejected: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Your Lyftrr Lifter application was not approved',
+  },
+  verification_request_changes: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Action needed on your Lyftrr Lifter application',
+  },
+  session_booking_confirmed: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your session is confirmed',
+  },
+  session_cancelled: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your session was cancelled',
+  },
+  session_reschedule_confirmed: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your proposed time was accepted',
+  },
+  session_feedback_requested: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'How was your session?',
+  },
+  session_reminder_24h: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your session is tomorrow',
+  },
+  session_reminder_1h: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your session starts in 1 hour',
+  },
+  session_reminder_15m: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'Your session starts in 15 minutes',
+  },
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
@@ -51,6 +88,12 @@ export interface DispatchNotificationInput {
   /** Structured data for the notification centre / in-app client. Must include
    * a human-readable `message: string` — it's reused as the push/email body. */
   payload: Record<string, unknown> & { message: string };
+  /** Set when the caller is sending a richer version of this notification's
+   * email itself (e.g. via the transactional-email queue, for HTML/attachments
+   * this pipeline doesn't carry) — dispatchNotification still handles in-app +
+   * push normally, it just skips queuing its own plain-text email so the user
+   * doesn't get two. */
+  skipEmailChannel?: boolean;
 }
 
 /**
@@ -61,15 +104,22 @@ export interface DispatchNotificationInput {
  * category; a user who disabled a channel simply never gets dispatched on it.
  */
 export async function dispatchNotification(input: DispatchNotificationInput): Promise<void> {
-  const { userId, type, payload } = input;
+  const { userId, type, payload, skipEmailChannel } = input;
   const { category, title } = NOTIFICATION_TYPES[type];
   const db = getDb();
 
-  const [inAppEnabled, pushEnabled, emailEnabled] = await Promise.all([
+  const [inAppEnabled, pushEnabled, emailPreferenceEnabled] = await Promise.all([
     shouldDeliverNotification(userId, category, 'inApp'),
     shouldDeliverNotification(userId, category, 'push'),
     shouldDeliverNotification(userId, category, 'email'),
   ]);
+  // The user's own preference AND the platform-wide ops switch both have to
+  // allow it — the latter is the single, ops-controllable kill switch per
+  // email event type (see lib/email/event-registry.ts), independent of and
+  // layered on top of per-user opt-out. skipEmailChannel overrides both when
+  // the caller is sending a richer version of this email through a different
+  // pipeline (see DispatchNotificationInput's doc comment).
+  const emailEnabled = !skipEmailChannel && emailPreferenceEnabled && isEmailEventEnabled(type);
 
   if (inAppEnabled) {
     const [row] = await db
