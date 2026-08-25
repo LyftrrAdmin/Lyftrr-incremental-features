@@ -31,6 +31,18 @@ const LIMITS = {
 
 export type RateLimitCategory = keyof typeof LIMITS;
 
+// Temporary, explicitly-scoped bypass for coordinated load testing — set
+// RATE_LIMIT_ALLOWLIST (comma-separated IPs) only for the test window, then
+// unset it. Unset/empty (the default) yields an empty set, so every category
+// is enforced for every IP exactly as before — this is dead weight until
+// someone deliberately sets the env var.
+const ALLOWLISTED_IPS = new Set(
+  (process.env['RATE_LIMIT_ALLOWLIST'] ?? '')
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean),
+);
+
 const limiterCache = new Map<RateLimitCategory, RateLimiterAbstract>();
 
 function getLimiter(category: RateLimitCategory): RateLimiterAbstract {
@@ -59,6 +71,11 @@ function getLimiter(category: RateLimitCategory): RateLimiterAbstract {
 export function createRateLimitMiddleware(category: RateLimitCategory) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const key = req.ip || 'anonymous';
+
+    if (ALLOWLISTED_IPS.has(key)) {
+      next();
+      return;
+    }
 
     try {
       await getLimiter(category).consume(key);
