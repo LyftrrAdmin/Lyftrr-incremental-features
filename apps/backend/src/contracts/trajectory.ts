@@ -60,6 +60,8 @@ export const trajectoryPathOptionSchema = z.object({
   whyThisPath: z.string().optional(),
   /** ``career_trajectories.trajectory_id`` when this path came from catalog retrieval; omit when absent. */
   catalogTrajectoryId: z.string().optional(),
+  /** Generated requested path vs expert-reviewed catalog neighbor. */
+  source: z.enum(['curated', 'ai']).optional(),
   isSelected: z.boolean(),
 });
 

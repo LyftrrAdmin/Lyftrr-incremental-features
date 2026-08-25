@@ -108,6 +108,28 @@ def test_em_to_staff_reverse_transition() -> None:
     assert result["aspirationRealismScore"] <= 55
 
 
+def test_sde_to_cfo_in_three_years_triggers_reality_check() -> None:
+    """Unknown finance target must not be treated as a nearby engineering hop."""
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="SDE-1",
+        target_role="CFO",
+        years_experience=3,
+        target_timeline="3 years",
+        skills=("java", "python", "react"),
+        industry="Technology",
+        movement_type="switch_careers",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["requiresRealityCheck"] is True
+    assert result["aspirationRealismScore"] < 40
+    assert result["signals"]["domainSwitch"] is False
+    assert result["edgeScenario"] in (
+        "unrealistic_timeline",
+        "non_standard_target_role",
+    )
+
+
 def test_unresolved_target_non_standard() -> None:
     load_taxonomy_from_json()
     profile = ProfileFields(

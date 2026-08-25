@@ -588,9 +588,13 @@ export function mapTrajectoryPathOptionRow(
     whyThisPath: r.why_this_path ?? undefined,
     isSelected: r.is_selected,
   };
+  const source = r.source === 'ai' || r.source === 'curated' ? r.source : undefined;
   const cid = r.catalog_trajectory_id?.trim();
-  if (cid) return { ...dto, catalogTrajectoryId: cid };
-  return dto;
+  return {
+    ...dto,
+    ...(cid ? { catalogTrajectoryId: cid } : {}),
+    ...(source ? { source } : {}),
+  };
 }
 
 /** Same shape as AI/stub payloads before IDs are assigned (used by worker + SSE). */
@@ -622,8 +626,12 @@ export function buildPathOptionsForSse(
       isSelected: false,
     };
     const cid = p.catalogTrajectoryId?.trim();
-    if (cid) return { ...dto, catalogTrajectoryId: cid };
-    return dto;
+    const source = p.source === 'ai' || p.source === 'curated' ? p.source : undefined;
+    return {
+      ...dto,
+      ...(cid ? { catalogTrajectoryId: cid } : {}),
+      ...(source ? { source } : {}),
+    };
   });
 }
 

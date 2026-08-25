@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Any, Mapping, Optional
 
-from .loader import get_level_by_id
+from .loader import get_level_by_id, lookup_level
 from .role_resolution import resolve_profile_roles
 from .types import LevelRecord, ResolvedLevel, ResolvedRoles
 
@@ -78,6 +78,9 @@ def resolve_roles_for_cached_profile(
     target_lv: LevelRecord | None = None
     if resolve_target and cached_target:
         target_lv = _hydrate_from_level_id(str(cached_target))
+        # Do not keep a cached level the title does not name (CFO → Systems Engineer).
+        if target_lv is not None and target_role.strip() and lookup_level(target_role) is None:
+            target_lv = None
 
     start_res = ResolvedLevel(
         level=start_lv,

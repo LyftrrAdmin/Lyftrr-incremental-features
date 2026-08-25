@@ -92,8 +92,9 @@ async def test_low_profile_fit_triggers_llm_fallback() -> None:
         out = await generate_path_cards_for_profile(profile)
 
     mock_ensure.assert_called_once()
-    assert len(out) == 1
     assert out[0]["catalogTrajectoryId"] == "traj_gen_fit"
+    assert out[0]["matchScorePct"] == 100
+    assert any(card["catalogTrajectoryId"] == "traj_weak" for card in out)
 
 
 @pytest.mark.asyncio
@@ -241,3 +242,55 @@ async def test_sufficient_retrieval_returns_catalog_without_llm() -> None:
 
     mock_ensure.assert_not_called()
     assert out[0]["catalogTrajectoryId"] == "traj_good"
+
+
+@pytest.mark.asyncio
+async def test_switch_careers_mixes_requested_ai_path_with_catalog() -> None:
+    profile = ProfileFields(
+        current_role="Software Development Engineer",
+        target_role="Chief Financial Officer",
+        movement_type="switch_careers",
+    )
+    curated = make_trajectory_item(
+        trajectory_id="traj_em",
+        title="SDE to Engineering Team Lead",
+        start_title="SDE",
+        target_title="Engineering Team Lead",
+        rank=80.0,
+        document={"source_attribution": ["Expert review"]},
+    )
+    generated = make_trajectory_item(
+        trajectory_id="traj_gen_cfo",
+        title="SDE to Chief Financial Officer",
+        start_title="SDE",
+        target_title="Chief Financial Officer",
+        document={
+            "source_attribution": ["AI-generated on demand"],
+            "is_generated": True,
+            "difficulty": "challenging",
+            "target_role": {
+                "salary_range_inr": {"tier_2": {"min": 4_000_000, "max": 8_000_000}},
+            },
+        },
+    )
+
+    with patch(
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
+        new=AsyncMock(return_value=[(curated, 85.0)]),
+    ), patch(
+        "app.services.bff_trajectory_catalog.get_pool",
+        new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
+    ), patch(
+        "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
+        new=AsyncMock(return_value=generated),
+    ) as mock_ensure, patch(
+        "app.services.bff_trajectory_catalog.get_settings",
+        return_value=_default_settings(),
+    ):
+        out = await generate_path_cards_for_profile(profile)
+
+    mock_ensure.assert_called_once()
+    assert out[0]["catalogTrajectoryId"] == "traj_gen_cfo"
+    assert out[0]["matchScorePct"] == 100
+    assert out[0]["source"] == "ai"
+    assert any(card["catalogTrajectoryId"] == "traj_em" for card in out)

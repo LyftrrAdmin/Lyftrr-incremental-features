@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
   fetchTrajectorySummary,
   type TrajectoryPathOption,
@@ -300,7 +301,7 @@ function TrajectoryDetailContent() {
 
   if (!path) return null;
 
-  const isCurated = Boolean(path.catalogTrajectoryId);
+  const isCurated = pathSourceBadge(path) === 'curated';
 
   return (
     <div className="relative min-h-screen bg-dash-header-bg">
@@ -324,10 +325,19 @@ function TrajectoryDetailContent() {
               <h1 className="font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-auth-text">
                 {path.pathName}
               </h1>
-              {isCurated && (
+              {isCurated ? (
                 <span className="inline-flex h-[26px] w-[75px] shrink-0 items-center justify-center rounded-[8.09px] bg-dash-tag-purple-bg">
                   <span className="flex h-[17px] w-[53px] items-center justify-center text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-tag-purple-text">
                     Curated
+                  </span>
+                </span>
+              ) : (
+                <span
+                  className="inline-flex h-[26px] w-[89px] shrink-0 items-center justify-center rounded-[8.09px]"
+                  style={{ background: 'linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%)' }}
+                >
+                  <span className="flex h-[17px] items-center justify-center whitespace-nowrap text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-white">
+                    AI Assisted
                   </span>
                 </span>
               )}
@@ -383,7 +393,7 @@ function TrajectoryDetailContent() {
                     <div>
                       <p className="font-outfit text-[14px] text-dash-text-role">Salary</p>
                       <p className="mt-1 whitespace-nowrap font-outfit text-[16px] font-light text-auth-text">
-                        Typ {path.salaryLpa}
+                        {formatSalaryLpa(path.salaryLpa)}
                       </p>
                     </div>
                     <div>

@@ -42,6 +42,9 @@ export const trajectoryPathOptions = pgTable('trajectory_path_options', {
    * response didn't include one (e.g. an older AI version) — not fabricated, just absent. */
   data_confidence_score: real('data_confidence_score'),
 
+  /** `curated` or `ai`. Null on rows written before this column existed. */
+  source: text('source'),
+
   start_level_id: text('start_level_id'),
   target_level_id: text('target_level_id'),
 

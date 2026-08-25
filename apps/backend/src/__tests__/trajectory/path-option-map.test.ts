@@ -23,6 +23,7 @@ describe('mapTrajectoryPathOptionRow', () => {
     is_selected: false,
     catalog_trajectory_id: null,
     data_confidence_score: null,
+    source: null,
     start_level_id: null,
     target_level_id: null,
     created_at: new Date(),
@@ -39,6 +40,12 @@ describe('mapTrajectoryPathOptionRow', () => {
     const dto = mapTrajectoryPathOptionRow(baseRow);
     expect(dto.catalogTrajectoryId).toBeUndefined();
     expect(Object.hasOwn(dto, 'catalogTrajectoryId')).toBe(false);
+    expect(() => trajectoryPathOptionSchema.parse(dto)).not.toThrow();
+  });
+
+  it('includes source when the row stored ai or curated', () => {
+    const dto = mapTrajectoryPathOptionRow({ ...baseRow, source: 'ai' });
+    expect(dto.source).toBe('ai');
     expect(() => trajectoryPathOptionSchema.parse(dto)).not.toThrow();
   });
 });
@@ -58,6 +65,7 @@ describe('buildPathOptionsForSse', () => {
         effortLevel: 'high' as const,
         isSelected: false,
         catalogTrajectoryId: '  cat-from-ai ',
+        source: 'ai' as const,
       },
     ];
     const out = buildPathOptionsForSse(
@@ -69,6 +77,7 @@ describe('buildPathOptionsForSse', () => {
     expect(out).toHaveLength(1);
     expect(out[0]!.id).toBe(`path_${inserted[0]!.id.replace(/-/g, '')}`);
     expect(out[0]!.catalogTrajectoryId).toBe('cat-from-ai');
+    expect(out[0]!.source).toBe('ai');
     expect(() => trajectoryPathOptionSchema.parse(out[0])).not.toThrow();
   });
 
