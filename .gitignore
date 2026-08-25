@@ -66,3 +66,14 @@ vitest.config.*.timestamp*
 
 # Playwright MCP debug artifacts
 .playwright-mcp/
+
+# Terraform local working files (state lives in GCS)
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+
+# Terraform plan files (point-in-time binaries)
+*.tfplan
+infra/terraform/tfplan*
+.env.prod
+LYFTRR_GoLive_Task_Tracker*

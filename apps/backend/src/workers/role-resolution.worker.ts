@@ -3,7 +3,7 @@ import { resolveAndPersistProfileRoles } from '../services/role-resolution.servi
 import { getRedisConnection } from './redis-connection';
 import type { RoleResolutionJobData } from './role-resolution.queue';
 
-export function startRoleResolutionWorker(): void {
+export function startRoleResolutionWorker(): Worker<RoleResolutionJobData> {
   const worker = new Worker<RoleResolutionJobData>(
     'role_resolution',
     async (job: Job<RoleResolutionJobData>) => {
@@ -23,4 +23,6 @@ export function startRoleResolutionWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

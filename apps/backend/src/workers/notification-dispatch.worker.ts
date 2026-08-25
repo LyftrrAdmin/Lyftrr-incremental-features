@@ -96,7 +96,7 @@ export async function processNotificationDispatchJob(data: NotificationDispatchJ
   }
 }
 
-export function startNotificationDispatchWorker(): void {
+export function startNotificationDispatchWorker(): Worker<NotificationDispatchJobData> {
   const worker = new Worker<NotificationDispatchJobData>(
     'notification_dispatch',
     (job) => processNotificationDispatchJob(job.data),
@@ -106,4 +106,6 @@ export function startNotificationDispatchWorker(): void {
   worker.on('failed', (job, err) => {
     console.error('[notification-dispatch-worker] job failed', { jobId: job?.id, err: err.message });
   });
+
+  return worker;
 }

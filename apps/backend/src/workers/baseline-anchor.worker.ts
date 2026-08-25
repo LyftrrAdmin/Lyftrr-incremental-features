@@ -53,7 +53,7 @@ async function callGenerateAnchors(
   }
 }
 
-export function startBaselineAnchorWorker(): void {
+export function startBaselineAnchorWorker(): Worker<GenerateAnchorsJobData, BarsLadder | null> {
   const worker = new Worker<GenerateAnchorsJobData, BarsLadder | null>(
     'baseline_generate_anchors',
     async (job: Job<GenerateAnchorsJobData>) => callGenerateAnchors(job.data),
@@ -67,4 +67,6 @@ export function startBaselineAnchorWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

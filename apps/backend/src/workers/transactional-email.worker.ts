@@ -33,7 +33,7 @@ export async function processTransactionalEmailJob(data: TransactionalEmailJobDa
   });
 }
 
-export function startTransactionalEmailWorker(): void {
+export function startTransactionalEmailWorker(): Worker<TransactionalEmailJobData> {
   const worker = new Worker<TransactionalEmailJobData>(
     'transactional_email',
     (job) => processTransactionalEmailJob(job.data),
@@ -49,4 +49,6 @@ export function startTransactionalEmailWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

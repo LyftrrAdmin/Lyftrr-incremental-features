@@ -3,7 +3,7 @@ import { buildPeerMatchCache } from '../services/peer-match.service';
 import { getRedisConnection } from './redis-connection';
 import type { PeerMatchCacheJobData } from './peer-match-cache.queue';
 
-export function startPeerMatchCacheWorker(): void {
+export function startPeerMatchCacheWorker(): Worker<PeerMatchCacheJobData> {
   const worker = new Worker<PeerMatchCacheJobData>(
     'peer_match_cache_build',
     async (job: Job<PeerMatchCacheJobData>) => {
@@ -20,4 +20,6 @@ export function startPeerMatchCacheWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

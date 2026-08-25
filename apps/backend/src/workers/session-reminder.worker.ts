@@ -61,7 +61,7 @@ export async function processSessionReminderJob(data: SessionReminderJobData): P
   });
 }
 
-export function startSessionReminderWorker(): void {
+export function startSessionReminderWorker(): Worker<SessionReminderJobData> {
   const worker = new Worker<SessionReminderJobData>(
     'session_reminder',
     (job) => processSessionReminderJob(job.data),
@@ -77,4 +77,6 @@ export function startSessionReminderWorker(): void {
       err: err.message,
     });
   });
+
+  return worker;
 }

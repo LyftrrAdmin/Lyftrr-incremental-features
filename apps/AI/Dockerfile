@@ -29,8 +29,10 @@ COPY apps/AI/sample_trajectories.json ./sample_trajectories.json
 COPY infra/sql ./migrations/sql
 
 COPY apps/AI/docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
+# Normalize line endings defensively — a CRLF checkout corrupts the shebang.
+RUN sed -i 's/\r$//' /docker-entrypoint.sh && chmod +x /docker-entrypoint.sh
 
 EXPOSE 8000
 ENTRYPOINT ["/docker-entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Shell form so Cloud Run's injected $PORT is honored; defaults to 8000 (compose/dev unchanged).
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

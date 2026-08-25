@@ -35,4 +35,9 @@ COPY --from=builder /repo/dist/libs/auth ./node_modules/@lyftrr/auth
 COPY --from=builder /repo/dist/libs/constants ./node_modules/@lyftrr/constants
 
 EXPOSE 4000
+# One image, four entrypoints — override CMD per deployment target:
+#   API (default):     node dist/index.js
+#   Worker service:    node dist/worker-main.js                  (WORKERS_ENABLED=false on the API)
+#   Migration job:     node dist/migrate.js                      (API runs RUN_MIGRATIONS_ON_BOOT=false)
+#   Nightly cleanup:   node dist/jobs/plan-selections-cleanup.js (API runs SCHEDULE_CLEANUP_ON_BOOT=false)
 CMD ["node", "dist/index.js"]

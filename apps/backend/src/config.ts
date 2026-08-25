@@ -64,6 +64,29 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
+  // production sets these false on the API service (workers/migrations/cron run
+  // as separate Cloud Run services/jobs — see docs/production-architecture-gcp.md).
+  /** Start BullMQ workers inside this process. */
+  WORKERS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  /** Run Drizzle migrations + audit trigger at boot. Prod runs them as a CI job instead. */
+  RUN_MIGRATIONS_ON_BOOT: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  /** Schedule the in-process nightly plan-selections cleanup. Prod uses Cloud Scheduler. */
+  SCHEDULE_CLEANUP_ON_BOOT: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  /** Trust the first reverse proxy (Caddy / GCP load balancer) for req.ip. */
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   /** Postmark server token for transactional email. Omit to disable email sending
    * (callers must handle the "not configured" case, e.g. an admin decision still
    * completes — the email is best-effort, not a precondition for the decision). */
