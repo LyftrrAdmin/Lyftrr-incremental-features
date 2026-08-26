@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { formatTimelineLabel, pathSourceBadge } from '@/lib/trajectory-card-display';
 import { fetchTrajectorySummary, type TrajectoryPathOption, type TrajectorySummary } from '@/lib/trajectory-paths';
 
 function columnLetter(i: number): string {
@@ -168,13 +169,15 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
                     <span className="text-brand-green">{columnLetter(i)}</span>
                     <span className="text-auth-text"> - {path.pathName}</span>
                   </p>
-                  {(i === 0 || path.isBestMatch || path.catalogTrajectoryId) && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {i === 0 && currentPathId && <Badge tone="purple">Currently Viewing</Badge>}
-                      {path.isBestMatch && <Badge tone="green">Best Match</Badge>}
-                      {path.catalogTrajectoryId && <Badge tone="purple">Curated</Badge>}
-                    </div>
-                  )}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {i === 0 && currentPathId && <Badge tone="purple">Currently Viewing</Badge>}
+                    {path.isBestMatch && <Badge tone="green">Best Match</Badge>}
+                    {pathSourceBadge(path) === 'curated' ? (
+                      <Badge tone="purple">Curated</Badge>
+                    ) : (
+                      <Badge tone="green">AI Assisted</Badge>
+                    )}
+                  </div>
                 </div>
               ))}
 
@@ -190,7 +193,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
               <span>Expected Timeline</span>
               {columns.map((path, i) => (
                 <span key={path.id} className={colClass(i)}>
-                  {path.timelineLabel}
+                  {formatTimelineLabel(path.timelineLabel)}
                 </span>
               ))}
 

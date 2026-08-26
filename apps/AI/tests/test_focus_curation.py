@@ -106,6 +106,60 @@ def test_curate_focus_actions_dedupes_repeated_actions() -> None:
     assert len(normalized) == len(set(normalized))
 
 
+def test_map_catalog_milestones_are_unique_and_outlook_is_filled() -> None:
+    doc = {
+        "total_duration_months_min": 24,
+        "total_duration_months_max": 36,
+        "stages": [
+            {
+                "stage_number": 1,
+                "title": "Own a domain",
+                "role_during_stage": "Senior Software Engineer",
+                "duration_months": {"min": 8, "max": 12},
+                "milestones": [
+                    {"milestone": "Ship RFC", "evidence": "Merged RFC reviewed by staff+"},
+                    {
+                        "milestone": "Own oncall",
+                        "evidence": "Primary oncall for a quarter with a written runbook",
+                    },
+                ],
+                "skills_to_acquire": [
+                    {
+                        "skill_name": "System Design",
+                        "how_to_acquire": "Design two production services and present the tradeoffs",
+                    },
+                    {
+                        "skill_name": "Incident Response",
+                        "how_to_acquire": "Lead a sev-2 retro with a measurable follow-up",
+                    },
+                ],
+            },
+            {
+                "stage_number": 2,
+                "title": "Lead across teams",
+                "role_during_stage": "Staff Engineer",
+                "milestones": [{"milestone": "Cross-team design"}],
+                "skills_to_acquire": [{"skill_name": "Technical Writing"}],
+            },
+        ],
+    }
+    payload = map_catalog_document_to_milestones_payload(doc, make_profile())
+    actions = [
+        tuple(m.get("recommendedActions") or [])
+        for st in payload["stages"]
+        for m in st["milestones"]
+    ]
+    assert len(actions) == 3
+    assert actions[0] != actions[1]
+    assert "6-18 months" not in {st["timelineLabel"] for st in payload["stages"]}
+    assert payload["stages"][0]["timelineLabel"] == "8-12 months"
+    year_rows = payload["detailsCache"]["yearByYear"]
+    assert len(year_rows) == 2
+    assert year_rows[0]["label"]
+    assert year_rows[0]["salaryLpa"] == "—"
+    assert year_rows[1]["salaryLpa"] == "—"
+
+
 def test_map_catalog_document_uses_focus_curation() -> None:
     doc = {
         "stages": [
@@ -158,11 +212,12 @@ async def test_refine_recurates_exactly_three_focus_actions() -> None:
         "stages": _sample_stages(),
         "detailsCache": {},
     }
-    out = await refine_trajectory_milestones(
-        make_profile(),
-        {"freeTextRequest": "Focus on leadership"},
-        current,
-    )
+    with patch("app.services.trajectory_refinement._llm_available", return_value=False):
+        out = await refine_trajectory_milestones(
+            make_profile(),
+            {"freeTextRequest": "Focus on leadership"},
+            current,
+        )
     tw = out["detailsCache"]["thisWeekActions"]
     assert len(tw) == FOCUS_ACTION_COUNT
 

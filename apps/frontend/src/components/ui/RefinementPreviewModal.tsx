@@ -60,7 +60,11 @@ export function RefinementPreviewModal({
           Here&apos;s what your updated roadmap will look like — nothing is saved yet.
         </p>
 
-        {!summary ? (
+        {error && !summary ? (
+          <p className="mt-8 py-8 text-center font-outfit text-sm text-dash-badge-red">
+            {error}
+          </p>
+        ) : !summary ? (
           <p className="mt-8 py-8 text-center font-outfit text-sm text-dash-text-faint">
             Generating your preview…
           </p>
@@ -104,7 +108,9 @@ export function RefinementPreviewModal({
           </>
         )}
 
-        {error && <p className="mt-4 font-outfit text-sm text-dash-badge-red">{error}</p>}
+        {error && summary && (
+          <p className="mt-4 font-outfit text-sm text-dash-badge-red">{error}</p>
+        )}
 
         <div className="mt-8 flex gap-3">
           <button

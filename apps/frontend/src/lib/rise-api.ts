@@ -113,6 +113,20 @@ export interface RefineTrajectoryBody {
   resetToOriginal?: boolean;
 }
 
+export async function postTrajectoryPacing(body: {
+  weeklyHours: number;
+  learningBudgetBand?: '2-5K' | '5-10K' | '10-20K' | 'flexible';
+}): Promise<void> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/pacing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('riser_only');
+  if (!res.ok) throw new Error(`pacing_${res.status}`);
+}
+
 export async function fetchTrajectory(signal?: AbortSignal): Promise<TrajectoryResponse> {
   const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, { signal });
   if (res.status === 401) throw new Error('unauthorized');
