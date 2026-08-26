@@ -94,7 +94,7 @@ const app = express();
 // Behind Caddy today and the GCP load balancer in prod — without this, req.ip is
 // the proxy's address and rate limiting collapses onto a single key.
 if (config.TRUST_PROXY) {
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
 }
 
 const ALLOWED_ORIGINS = config.FRONTEND_URL.split(',').map((o) => o.trim());
