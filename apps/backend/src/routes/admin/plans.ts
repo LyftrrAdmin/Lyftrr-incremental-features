@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { eq, asc } from 'drizzle-orm';
 import { getDb } from '../../db';
-import { plans } from '../../db/schema/plans';
+import { plans, type PlanGateFlags } from '../../db/schema/plans';
 import { getRazorpay } from '../../lib/razorpay';
 import { requireAdmin } from '../../lib/require-admin';
+import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
 
 export const adminPlansRouter = Router();
 
@@ -32,7 +33,8 @@ adminPlansRouter.get('/', async (req, res) => {
 
 // POST /api/admin/plans
 // Creates a new plan in Razorpay and upserts to DB.
-// Body: { slug, name, description?, amount_inr, period, interval?, session_limit?, features? }
+// Body: { slug, name, description?, amount_inr, period, interval?, session_limit?, features?,
+//         gates?, refinement_limit?, refinement_cooldown_days?, pulse_insights_per_week? }
 adminPlansRouter.post('/', async (req, res) => {
   if (!await requireAdmin(req, res)) return;
 
@@ -45,6 +47,10 @@ adminPlansRouter.post('/', async (req, res) => {
     interval: planInterval,
     session_limit,
     features,
+    gates,
+    refinement_limit,
+    refinement_cooldown_days,
+    pulse_insights_per_week,
   } = req.body as {
     slug?: string;
     name?: string;
@@ -54,6 +60,10 @@ adminPlansRouter.post('/', async (req, res) => {
     interval?: number;
     session_limit?: number | null;
     features?: string[];
+    gates?: PlanGateFlags;
+    refinement_limit?: number | null;
+    refinement_cooldown_days?: number;
+    pulse_insights_per_week?: number | null;
   };
 
   if (!slug || !name || amount_inr === undefined || !period) {
@@ -103,6 +113,10 @@ adminPlansRouter.post('/', async (req, res) => {
         price_inr: amount_inr,
         session_limit: session_limit ?? null,
         features: features ?? [],
+        gates: gates ?? undefined, // omit -> schema default (all-false) applies
+        refinement_limit: refinement_limit ?? null,
+        refinement_cooldown_days: refinement_cooldown_days ?? 0,
+        pulse_insights_per_week: pulse_insights_per_week ?? null,
         razorpay_plan_id: razorpayPlanId,
         is_active: true,
       })
@@ -113,13 +127,80 @@ adminPlansRouter.post('/', async (req, res) => {
           price_inr: amount_inr,
           session_limit: session_limit ?? null,
           features: features ?? [],
+          ...(gates ? { gates } : {}),
+          refinement_limit: refinement_limit ?? null,
+          refinement_cooldown_days: refinement_cooldown_days ?? 0,
+          pulse_insights_per_week: pulse_insights_per_week ?? null,
           razorpay_plan_id: razorpayPlanId,
           is_active: true,
         },
       })
       .returning();
 
+    await invalidatePlanFeaturesCache();
     res.status(201).json({ plan: { ...row, billing_period: billingPeriod(row!.slug) } });
+  } catch {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+// PATCH /api/admin/plans/:slug
+// Directly edits an existing plan's gates/quotas/copy without touching
+// Razorpay — this is the actual "change a feature flag without a deploy"
+// endpoint the whole plan-features design exists for. All fields optional;
+// only provided ones are updated. Invalidates the plan-features cache so the
+// change is live immediately, not after the 1-hour TTL.
+adminPlansRouter.patch('/:slug', async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+
+  const { slug } = req.params;
+  const {
+    display_name,
+    session_limit,
+    features,
+    gates,
+    refinement_limit,
+    refinement_cooldown_days,
+    pulse_insights_per_week,
+    is_active,
+  } = req.body as {
+    display_name?: string;
+    session_limit?: number | null;
+    features?: string[];
+    gates?: Partial<PlanGateFlags>;
+    refinement_limit?: number | null;
+    refinement_cooldown_days?: number;
+    pulse_insights_per_week?: number | null;
+    is_active?: boolean;
+  };
+
+  try {
+    const db = getDb();
+    const [existing] = await db.select().from(plans).where(eq(plans.slug, slug));
+    if (!existing) {
+      res.status(404).json({ error: 'not_found' });
+      return;
+    }
+
+    const [row] = await db
+      .update(plans)
+      .set({
+        ...(display_name !== undefined ? { display_name } : {}),
+        ...(session_limit !== undefined ? { session_limit } : {}),
+        ...(features !== undefined ? { features } : {}),
+        // Merge, not replace — a partial {lifterBooking: true} shouldn't
+        // silently reset every other gate on this plan to its default.
+        ...(gates !== undefined ? { gates: { ...existing.gates, ...gates } } : {}),
+        ...(refinement_limit !== undefined ? { refinement_limit } : {}),
+        ...(refinement_cooldown_days !== undefined ? { refinement_cooldown_days } : {}),
+        ...(pulse_insights_per_week !== undefined ? { pulse_insights_per_week } : {}),
+        ...(is_active !== undefined ? { is_active } : {}),
+      })
+      .where(eq(plans.slug, slug))
+      .returning();
+
+    await invalidatePlanFeaturesCache();
+    res.json({ plan: { ...row, billing_period: billingPeriod(row!.slug) } });
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }
@@ -145,6 +226,7 @@ adminPlansRouter.patch('/:slug/deactivate', async (req, res) => {
       return;
     }
 
+    await invalidatePlanFeaturesCache();
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: 'internal_error' });

@@ -1,6 +1,6 @@
 import { and, desc, eq, gte } from 'drizzle-orm';
 import pino from 'pino';
-import { PLAN_LIMITS } from '@lyftrr/constants';
+import { hasFeature, getPulseInsightsPerWeek } from '../lib/plan-features';
 import { config } from '../config';
 import { getDb } from '../db';
 import {
@@ -196,13 +196,13 @@ export async function maybeGeneratePulseInsight(
   // discover never sees pulseNudge content — the frontend's lock is keyed
   // off gates.pulseInsightsLimit === 0 alone, so generating for this tier
   // would just be a wasted AI call.
-  if (plan === 'discover') return;
+  if (!(await hasFeature(plan, 'pulseInsights'))) return;
 
   const timezone = await loadUserTimezone(userId);
   const todayKey = zonedDateAndMinutes(new Date(), timezone).date;
   if (latestRow?.day_key === todayKey) return;
 
-  const weeklyLimit = PLAN_LIMITS[plan].pulseInsightsPerWeek;
+  const weeklyLimit = await getPulseInsightsPerWeek(plan);
   if (weeklyLimit !== null) {
     const db = getDb();
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);

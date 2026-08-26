@@ -12,6 +12,8 @@ import {
   liftersResponseSchema,
 } from '../contracts/connect';
 import { getLifters, getLifterProfile } from '../services/connect-lifters.service';
+import { hasFeature } from '../lib/plan-features';
+import { planSlugSchema } from '../contracts/trajectory';
 
 export const connectRouter = Router();
 
@@ -32,9 +34,14 @@ connectRouter.get('/lifters', async (req, res) => {
     res.status(403).json({ error: 'riser_only' });
     return;
   }
-  // Lifter browsing is a Rise+ feature — Discover shows the compare-plans upsell
-  // instead (see settings-subscription's FEATURES_BY_TIER "No Lifter Browsing").
-  if (ctx.plan === 'discover') {
+  // Lifter browsing is gated by the same 'lifterBooking' feature flag as
+  // actually booking one — see dashboard.ts's gateLifterRecs comment for why
+  // these share one gate instead of a separate 'browsing' flag. Discover
+  // shows the compare-plans upsell instead (see settings-subscription's
+  // FEATURES_BY_TIER "No Lifter Browsing").
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan = planParse.success ? planParse.data : 'discover';
+  if (!(await hasFeature(plan, 'lifterBooking'))) {
     res.status(403).json({ error: 'plan_upgrade_required' });
     return;
   }

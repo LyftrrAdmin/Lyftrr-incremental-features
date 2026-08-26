@@ -199,6 +199,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
     });
 
     expect(body.pathName).toBe('Product Manager → Senior PM');
@@ -218,6 +219,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
       now: new Date('2026-03-15'),
     });
     expect(body.summary.thisMonthInr).toBe(50_000);
@@ -230,6 +232,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
       now: new Date('2026-06-11'),
     });
     expect(body.summary.thisMonthInr).toBe(0);
@@ -243,6 +246,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
     });
 
     const byNumber = Object.fromEntries(
@@ -261,6 +265,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
     });
 
     const active = body.stages.find((s) => s.status === 'active')!;
@@ -284,6 +289,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'rise',
+      isGated: false,
     });
 
     const stage1 = body.stages.find((s) => s.number === 1)!;
@@ -332,6 +338,7 @@ describe('buildRoadmapPayload', () => {
       milestones,
       skills,
       plan: 'discover',
+      isGated: true,
     });
 
     expect(body.isGated).toBe(true);

@@ -18,6 +18,7 @@ import {
 } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { hasFeature, getRefinementLimit, getRefinementCooldownDays } from '../lib/plan-features';
 import {
   formatGenerationId,
   formatJobId,
@@ -756,11 +757,17 @@ export async function getRefinementStatusDto(
     .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   const dates = await refinementLogDates(ctx.userId);
+  const [refinementLimit, cooldownDays] = await Promise.all([
+    getRefinementLimit(plan),
+    getRefinementCooldownDays(plan),
+  ]);
   return buildRefinementStatus({
     plan,
     isFirstRefinement: !Boolean(rt?.is_first_refinement_used),
     lastRefinedAt: rt?.last_refined_at ?? null,
     refinementLogDates: dates,
+    refinementLimit,
+    cooldownDays,
   });
 }
 
@@ -957,7 +964,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       ? thisWeekActionsRaw.filter((a) => a.stageNumber === currentStageNumber)
       : thisWeekActionsRaw;
 
-  const isGated = plan === 'discover';
+  const isGated = !(await hasFeature(plan, 'trajectoryDetail'));
   const trajectoryDto =
     rt.status === 'ready' || rt.status === 'generating'
       ? {
@@ -1241,7 +1248,7 @@ export async function refineTrajectory(
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  if (plan === 'discover') {
+  if (!(await hasFeature(plan, 'trajectoryRefinement'))) {
     throw new PlanCannotRefineError();
   }
 

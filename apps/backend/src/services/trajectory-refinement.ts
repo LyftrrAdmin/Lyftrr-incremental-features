@@ -1,8 +1,5 @@
 import type { PlanSlug, RefinementStatus } from '../contracts/trajectory';
 
-const RISE_TOTAL = 5;
-const COOLDOWN_DAYS = 7;
-
 /** Count refinements in current UTC calendar month. */
 export function refinementsThisMonthCount(
   refinementTimestampsUtc: Date[],
@@ -31,19 +28,36 @@ export function buildRefinementStatus(input: {
   lastRefinedAt: Date | null;
   refinementLogDates: Date[];
   now?: Date;
+  // Pre-computed by the caller via lib/plan-features.ts's getRefinementLimit()/
+  // getRefinementCooldownDays() — same "pure builder, no DB/cache reach-in"
+  // pattern as roi.service.ts/roadmap.service.ts's isGated. Previously
+  // hardcoded RISE_TOTAL=5/COOLDOWN_DAYS=7/999-as-"unlimited" in this file.
+  refinementLimit: number | null; // null = unlimited (Accelerate)
+  cooldownDays: number;
 }): RefinementStatus {
   const now = input.now ?? new Date();
-  if (input.plan === 'discover') {
+  if (input.refinementLimit === 0) {
     return {
       canRefine: false,
       refinementsRemaining: 0,
       refinementsTotal: 0,
-      cooldownDays: COOLDOWN_DAYS,
+      cooldownDays: input.cooldownDays,
       nextRefineAt: null,
       isFirstRefinement: input.isFirstRefinement,
     };
   }
-  if (input.plan === 'accelerate') {
+  if (input.refinementLimit === null) {
+    // "Unlimited" as a large number, not `null` — the RefinementStatus
+    // contract and 3 frontend call sites (refine pages, edit-roadmap's
+    // "X/Y remaining" display) all type this as a plain `number` today;
+    // changing to null=unlimited (the convention everywhere else in this
+    // fix) would need a matching frontend change this pass didn't scope in.
+    // Lower-risk to defer in PROD specifically: PROD's Razorpay account has
+    // no Accelerate plan today (DRIFT-066), so no PROD user can reach
+    // plan='accelerate' and this path is dormant there — but it's a
+    // per-environment fact, not universal (e.g. a dev/staging Razorpay
+    // account with a real Accelerate plan WOULD exercise this). Revisit
+    // together with the frontend change either way.
     return {
       canRefine: true,
       refinementsRemaining: 999,
@@ -55,12 +69,12 @@ export function buildRefinementStatus(input: {
   }
 
   const used = refinementsThisMonthCount(input.refinementLogDates, now);
-  const remaining = Math.max(0, RISE_TOTAL - used);
+  const remaining = Math.max(0, input.refinementLimit - used);
   let canRefine = remaining > 0;
   let nextRefineAt: string | null = null;
 
   if (!input.isFirstRefinement && input.lastRefinedAt) {
-    const nextMs = nextCooldownDateMs(input.lastRefinedAt, COOLDOWN_DAYS);
+    const nextMs = nextCooldownDateMs(input.lastRefinedAt, input.cooldownDays);
     if (now.getTime() < nextMs) {
       canRefine = false;
       nextRefineAt = new Date(nextMs).toISOString();
@@ -74,8 +88,8 @@ export function buildRefinementStatus(input: {
   return {
     canRefine,
     refinementsRemaining: remaining,
-    refinementsTotal: RISE_TOTAL,
-    cooldownDays: COOLDOWN_DAYS,
+    refinementsTotal: input.refinementLimit,
+    cooldownDays: input.cooldownDays,
     nextRefineAt,
     isFirstRefinement: input.isFirstRefinement,
   };

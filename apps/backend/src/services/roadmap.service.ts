@@ -8,6 +8,7 @@ import {
 } from '../db/schema';
 import type { PlanSlug } from '../contracts/trajectory';
 import { planSlugSchema } from '../contracts/trajectory';
+import { hasFeature } from '../lib/plan-features';
 import type { RoadmapResponse } from '../contracts/roadmap';
 import {
   resolveCurrentStageIndex,
@@ -94,10 +95,13 @@ export function buildRoadmapPayload(input: {
   skills: SkillRow[];
   plan: PlanSlug;
   now?: Date; // injectable for deterministic tests; defaults to wall-clock
+  // Pre-computed by the caller via lib/plan-features.ts's hasFeature() — see
+  // roi.service.ts's identical comment for why this stays an explicit input
+  // rather than an internal `plan === 'discover'` derivation.
+  isGated: boolean;
 }): RoadmapResponse {
-  const { trajectory, stages, milestones, skills, plan } = input;
+  const { trajectory, stages, milestones, skills, plan, isGated } = input;
   const now = input.now ?? new Date();
-  const isGated = plan === 'discover';
 
   const milestonesByStage = new Map<string, MilestoneRow[]>();
   for (const m of milestones) {
@@ -209,5 +213,8 @@ export async function getRoadmap(
 
   if (stages.length === 0) return null;
 
-  return buildRoadmapPayload({ trajectory: rt, stages, milestones, skills, plan });
+  return buildRoadmapPayload({
+    trajectory: rt, stages, milestones, skills, plan,
+    isGated: !(await hasFeature(plan, 'roadmapDetail')),
+  });
 }

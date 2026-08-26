@@ -8,6 +8,8 @@ describe('buildRefinementStatus', () => {
       isFirstRefinement: true,
       lastRefinedAt: null,
       refinementLogDates: [],
+      refinementLimit: 0,
+      cooldownDays: 0,
     });
     expect(s.canRefine).toBe(false);
   });
@@ -18,6 +20,8 @@ describe('buildRefinementStatus', () => {
       isFirstRefinement: false,
       lastRefinedAt: new Date('2026-05-01T00:00:00Z'),
       refinementLogDates: [],
+      refinementLimit: null,
+      cooldownDays: 0,
     });
     expect(s.canRefine).toBe(true);
     expect(s.cooldownDays).toBe(0);
@@ -31,6 +35,8 @@ describe('buildRefinementStatus', () => {
       lastRefinedAt: last,
       refinementLogDates: [last],
       now: new Date('2026-05-03T12:00:00Z'),
+      refinementLimit: 5,
+      cooldownDays: 7,
     });
     expect(s.canRefine).toBe(false);
     expect(s.nextRefineAt).toBeTruthy();
