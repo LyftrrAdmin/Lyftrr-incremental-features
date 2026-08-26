@@ -1729,15 +1729,30 @@ export async function createTrajectoryRefinementPreview(
   if (!rt.selected_path_id || rt.status !== 'ready' || !rt.generation_id) {
     throw new TrajectoryNotReadyForRefineError();
   }
+  const generationId = rt.generation_id;
 
   const preRefineSnapshot = await captureTrajectorySnapshotV1(rt);
   const previewId = formatJobId();
   const profile = await loadProfileSnapshot(ctx.userId);
 
+  // Status polling looks up this row when the preview result is not ready
+  // yet. Without it, GET /refine/preview/:id 404s for the whole job and the
+  // UI stays on "Generating your preview…".
+  await db.insert(trajectoryGenerationJobs).values({
+    public_job_id: previewId,
+    generation_id: generationId,
+    trajectory_id: rt.id,
+    user_id: ctx.userId,
+    kind: 'refine_preview',
+    status: 'queued',
+    profile_snapshot: body as unknown as Record<string, unknown>,
+    last_event_at: new Date(),
+  });
+
   await publishTrajectoryGen(ctx.userId, {
     type: 'progress',
     jobId: previewId,
-    generationId: formatGenerationId(rt.generation_id),
+    generationId: formatGenerationId(generationId),
     message: 'Preparing your preview…',
     pct: 10,
   });
@@ -1810,7 +1825,11 @@ export async function getTrajectoryRefinementPreviewStatus(
     .where(eq(trajectoryGenerationJobs.public_job_id, previewId))
     .limit(1);
   if (!job || job.user_id !== ctx.userId) throw new PreviewNotFoundError();
-  if (job.status === 'failed') return { status: 'failed' };
+  if (job.status === 'failed' || job.status === 'escalated' || job.status === 'completed') {
+    // Completed without a preview row means the worker finished but did not
+    // persist a reviewable result — treat as failed so the UI can stop polling.
+    return { status: 'failed' };
+  }
   return { status: 'pending' };
 }
 

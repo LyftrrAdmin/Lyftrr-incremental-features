@@ -12,7 +12,10 @@ import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
-import { fetchTrajectory } from '@/lib/rise-api';
+import { fetchTrajectory, postTrajectoryPacing } from '@/lib/rise-api';
+
+const WEEKLY_HOURS = [2, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20] as const;
+const BUDGET_BANDS = ['2-5K', '5-10K', '10-20K', 'flexible'] as const;
 
 const DESCRIBE_OPTIONS = [
   "I haven't designed systems beyond single components",
@@ -44,13 +47,27 @@ export default function RoadmapLoadingPage() {
   const [isSlow, setIsSlow] = useState(false);
   const [isStale, setIsStale] = useState(false);
   const [salaryLpa, setSalaryLpa] = useState<string | null>(null);
+  const [phase, setPhase] = useState<'loading' | 'pacing' | 'building'>('loading');
+  const [weeklyHours, setWeeklyHours] = useState<(typeof WEEKLY_HOURS)[number]>(5);
+  const [budgetBand, setBudgetBand] = useState<(typeof BUDGET_BANDS)[number]>('2-5K');
+  const [pacingError, setPacingError] = useState<string | null>(null);
+  const [savingPacing, setSavingPacing] = useState(false);
   const statusMessages = buildStatusMessages(salaryLpa);
 
   useEffect(() => {
     const ac = new AbortController();
     fetchTrajectory(ac.signal)
-      .then((res) => setSalaryLpa(res.trajectory?.salaryLpa ?? null))
-      .catch(() => setSalaryLpa(null));
+      .then((res) => {
+        if (ac.signal.aborted) return;
+        setSalaryLpa(res.trajectory?.salaryLpa ?? null);
+        setPhase(res.trajectory?.stats.weeklyHoursCommitment == null ? 'pacing' : 'building');
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) {
+          setSalaryLpa(null);
+          setPhase('pacing');
+        }
+      });
     return () => ac.abort();
   }, []);
 
@@ -67,8 +84,22 @@ export default function RoadmapLoadingPage() {
   // connection is opened here rather than reusing one — the bounded poll is
   // only a backstop for the race where the job finishes before the SSE
   // connection is established (Redis pub/sub has no replay).
+  async function handlePacingContinue() {
+    if (savingPacing) return;
+    setSavingPacing(true);
+    setPacingError(null);
+    try {
+      await postTrajectoryPacing({ weeklyHours, learningBudgetBand: budgetBand });
+      setPhase('building');
+    } catch {
+      setPacingError('Could not save your pace. Try again.');
+    } finally {
+      setSavingPacing(false);
+    }
+  }
+
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || phase !== 'building') return;
 
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
@@ -146,7 +177,7 @@ export default function RoadmapLoadingPage() {
       ctrl.abort();
       pollCtrl.abort();
     };
-  }, [userId, getToken, router]);
+  }, [userId, getToken, router, phase]);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">
@@ -277,6 +308,74 @@ export default function RoadmapLoadingPage() {
           </div>
         </div>
 
+        {phase === 'pacing' && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center px-4">
+            <form
+              className="w-full max-w-[520px] rounded-[28px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-8 py-10"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handlePacingContinue();
+              }}
+            >
+              <h1 className="font-outfit text-[22px] font-semibold text-dash-text-heading">
+                Pace your roadmap
+              </h1>
+              <p className="mt-2 font-outfit text-[14px] text-dash-filter-label">
+                These answers personalise milestone timing before we build your Rise page.
+              </p>
+              <fieldset className="mt-8">
+                <legend className="font-outfit text-[16px] font-medium text-dash-text-heading">
+                  Time you can invest per week
+                </legend>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {WEEKLY_HOURS.map((hours) => (
+                    <button
+                      key={hours}
+                      type="button"
+                      onClick={() => setWeeklyHours(hours)}
+                      className={`rounded-[10px] px-3 py-2 font-outfit text-[14px] ${
+                        weeklyHours === hours
+                          ? 'bg-auth-btn text-white'
+                          : 'bg-dash-select-bg text-dash-text-role'
+                      }`}
+                    >
+                      {hours} hrs
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="mt-8 block font-outfit text-[16px] font-medium text-dash-text-heading">
+                Learning budget
+                <select
+                  className="mt-3 h-[50px] w-full rounded-[12px] bg-dash-select-bg px-5 font-outfit text-[16px] text-dash-text-heading"
+                  value={budgetBand}
+                  onChange={(e) =>
+                    setBudgetBand(e.target.value as (typeof BUDGET_BANDS)[number])
+                  }
+                >
+                  {BUDGET_BANDS.map((band) => (
+                    <option key={band} value={band}>
+                      {band === 'flexible' ? 'Flexible / not sure' : `Rs ${band}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {pacingError && (
+                <p className="mt-4 font-outfit text-[13px] text-dash-badge-red">{pacingError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={savingPacing}
+                className="mt-8 flex h-[50px] w-full items-center justify-center rounded-[10px] bg-dash-primary-btn-bg font-outfit text-[16px] font-medium text-white disabled:opacity-40"
+              >
+                {savingPacing ? 'Saving…' : 'Build my roadmap'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {phase === 'building' && (
+          <>
         {/* Soft dim so modal reads clearly */}
         <div className="absolute inset-0 z-[2] bg-dash-header-bg/45 backdrop-blur-[2px]" aria-hidden />
 
@@ -317,6 +416,8 @@ export default function RoadmapLoadingPage() {
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

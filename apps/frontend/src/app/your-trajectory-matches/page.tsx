@@ -7,7 +7,7 @@ import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
+import { formatSalaryLpa, formatTimelineLabel, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
   fetchTrajectorySummary,
   type RealityCheckChoice,
@@ -120,7 +120,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 
       <div className="mt-[18px] grid grid-cols-2 gap-y-[18px]">
         <StatCell label="Salary" value={formatSalaryLpa(path.salaryLpa)} />
-        <StatCell label="Timeline" value={path.timelineLabel} />
+        <StatCell label="Timeline" value={formatTimelineLabel(path.timelineLabel)} />
         <StatCell label="Difficulty" value={EFFORT_LABEL[path.effortLevel] ?? path.effortLevel} />
         <StatCell label="Skill Gaps" value={String(path.skillGapCount)} />
       </div>

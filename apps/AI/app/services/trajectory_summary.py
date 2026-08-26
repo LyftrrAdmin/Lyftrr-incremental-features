@@ -12,12 +12,12 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from ..db import get_pool
 from ..observability import emit_json
 from .aspiration_realism import format_months_as_timeline_label
-from .bff_trajectory_catalog import ProfileFields
+from .bff_trajectory_catalog import ProfileFields, _display_role_title
 from .trajectory_retrieval import fetch_trajectories_by_ids
 
 log = logging.getLogger("app.trajectory_summary")
 
-MAX_SKILLS = 12
+MAX_SKILLS = 20
 MAX_THINGS_BULLETS = 6
 FOOTER_NOTE = "Consistent small steps compound into big outcomes."
 OUTLOOK_CAPTION = "Based on your current experience, location and market trends"
@@ -226,7 +226,7 @@ def project_outlook(
             {
                 "kind": "stage",
                 "label": f"Stage {num} | {short}",
-                "roleTitle": str(st.get("role_during_stage") or title).strip(),
+                "roleTitle": _display_role_title(st.get("role_during_stage"), title),
                 "timelineLabel": _months_label(lo, hi, prefer_months=True)
                 if lo or hi
                 else None,
@@ -362,7 +362,7 @@ def project_things_to_know(doc: Dict[str, Any]) -> Dict[str, Any]:
         or "medium"
     ).strip().lower()
     detail = str(ai.get("description") or ai.get("adaptation_needed") or "").strip()
-    summary = _ai_impact_summary(level, detail)
+    summary = _ai_impact_summary(level, detail, doc)
 
     return {
         "bullets": bullets[:MAX_THINGS_BULLETS],
@@ -374,18 +374,49 @@ def project_things_to_know(doc: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _ai_impact_summary(level: str, detail: str) -> str:
+def _ai_impact_summary(level: str, detail: str, doc: Dict[str, Any] | None = None) -> str:
     cleaned = " ".join(detail.split())
     if cleaned:
         first = cleaned.split(". ")[0].strip()
         if first and not first.endswith("."):
             first += "."
         return first[:220]
+    domain = _path_domain_phrase(doc or {})
     if level in ("low", "very_low"):
-        return "This role is resilient. AI tools to adopt are listed inside."
+        return f"This {domain} path is resilient. AI tools to adopt are listed inside."
     if level in ("high", "critical", "very_high"):
-        return "AI disruption risk is elevated for parts of this path — plan adaptations early."
-    return "AI will reshape some tasks on this path; judgment and domain expertise remain in demand."
+        return (
+            f"AI disruption risk is elevated for parts of this {domain} path — "
+            "plan adaptations early."
+        )
+    return (
+        f"AI will reshape some tasks on this {domain} path; judgment and "
+        "domain expertise remain in demand."
+    )
+
+
+def _path_domain_phrase(doc: Dict[str, Any]) -> str:
+    target = _as_dict(doc.get("target_role"))
+    blob = " ".join(
+        [
+            str(doc.get("title") or ""),
+            str(doc.get("industry") or ""),
+            str(target.get("title") or ""),
+        ]
+    ).lower()
+    if any(k in blob for k in ("fashion", "apparel", "textile", "couture")):
+        return "fashion"
+    if any(k in blob for k in ("financ", "cfo", "account", "audit")):
+        return "finance"
+    if any(k in blob for k in ("nurse", "surgeon", "clinical", "hospital")):
+        return "healthcare"
+    if any(k in blob for k in ("product manager", "product management")):
+        return "product"
+    if any(k in blob for k in ("design", "ux", "ui")):
+        return "design"
+    if any(k in blob for k in ("engineer", "software", "sde", "developer")):
+        return "engineering"
+    return "career"
 
 
 def project_decision_points(doc: Dict[str, Any]) -> List[Dict[str, Any]]:

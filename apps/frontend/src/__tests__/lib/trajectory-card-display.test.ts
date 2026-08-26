@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatSalaryLpa,
+  formatTimelineLabel,
   pathSourceBadge,
 } from '@/lib/trajectory-card-display';
 
@@ -13,6 +14,13 @@ describe('pathSourceBadge', () => {
   it('falls back to catalog id only when source is missing', () => {
     expect(pathSourceBadge({ catalogTrajectoryId: 'traj_x' })).toBe('curated');
     expect(pathSourceBadge({})).toBe('ai');
+  });
+});
+
+describe('formatTimelineLabel', () => {
+  it('collapses 1-1 years to 1 year', () => {
+    expect(formatTimelineLabel('1-1 years')).toBe('1 year');
+    expect(formatTimelineLabel('3-3 years')).toBe('3 years');
   });
 });
 

@@ -175,6 +175,42 @@ def test_ai_impact_medium_fallback_is_path_neutral() -> None:
     assert "architecture and leadership" not in ttk["aiImpact"]["summary"].lower()
 
 
+def test_ai_impact_fallback_mentions_path_domain() -> None:
+    ttk = project_things_to_know(
+        {
+            "title": "Fashion Designer to Head of Fashion",
+            "target_role": {"title": "Head of Fashion"},
+            "future_proofing": {"ai_impact_on_trajectory": {"impact_level": "medium"}},
+        }
+    )
+    summary = ttk["aiImpact"]["summary"].lower()
+    assert "architecture and leadership" not in summary
+    assert "fashion" in summary or "design" in summary
+
+
+def test_outlook_role_title_does_not_leak_dict() -> None:
+    payload = project_trajectory_summary_from_doc(
+        "traj_x",
+        {
+            "title": "SDE to CFO",
+            "stages": [
+                {
+                    "stage_number": 1,
+                    "title": "FinTech Product Management",
+                    "role_during_stage": {
+                        "title": "Product Manager (FinTech)",
+                        "alternate_titles": ["Technical Product Manager (FinTech)"],
+                    },
+                    "milestones": [{"milestone": "Ship a finance KPI pack"}],
+                }
+            ],
+        },
+    )
+    role = payload["careerOutlook"]["nodes"][1]["roleTitle"]
+    assert role == "Product Manager (FinTech)"
+    assert "{" not in role
+
+
 def test_empty_branching_yields_empty_decision_points() -> None:
     doc = _staff_doc()
     doc["branching"] = {}

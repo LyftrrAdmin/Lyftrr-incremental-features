@@ -69,6 +69,43 @@ def parse_timeline_to_months(raw: Optional[str]) -> Optional[int]:
     return None
 
 
+def heuristic_next_role_title(current: str, target: str = "") -> str:
+    """A concrete nearer role when taxonomy/catalog cannot name one."""
+    cur = (current or "").strip()
+    tgt = (target or "").strip()
+    if not cur:
+        return tgt or "a nearer role on this track"
+    lower = cur.lower()
+    prefix_rules: Tuple[Tuple[str, str], ...] = (
+        ("junior nurse", "Staff Nurse"),
+        ("jr nurse", "Staff Nurse"),
+        ("junior nursing", "Staff Nurse"),
+        ("intern ", "Junior "),
+        ("trainee ", "Junior "),
+        ("junior ", ""),
+        ("jr. ", ""),
+        ("jr ", ""),
+        ("assistant ", ""),
+        ("associate ", ""),
+    )
+    for prefix, replacement in prefix_rules:
+        if lower.startswith(prefix):
+            rest = cur[len(prefix) :].strip()
+            if prefix.startswith("junior nurse") or prefix.startswith("jr nurse"):
+                return "Staff Nurse"
+            if replacement == "Junior ":
+                return f"Junior {rest}" if rest else "Junior specialist"
+            if rest:
+                if rest.lower() == "nurse":
+                    return "Staff Nurse"
+                return rest
+    if not lower.startswith(("senior ", "staff ", "lead ", "principal ", "head ")):
+        return f"Senior {cur}"
+    if not lower.startswith("lead "):
+        return f"Lead {cur}"
+    return tgt or cur
+
+
 def format_months_as_timeline_label(months_min: int, months_max: Optional[int] = None) -> str:
     lo = max(1, int(months_min))
     hi = max(lo, int(months_max if months_max is not None else months_min))
@@ -609,7 +646,12 @@ def assess_aspiration_realism(
     nearest_title = (
         str(nearest["title"])
         if nearest
-        else (roles.start.canonical_title if roles.start else "your next role")
+        else heuristic_next_role_title(
+            profile.current_role
+            or (roles.start.canonical_title if roles.start else ""),
+            profile.target_role
+            or (roles.target.canonical_title if roles.target else ""),
+        )
     )
     nearest_timeline = (
         str(nearest["timelineLabel"])
