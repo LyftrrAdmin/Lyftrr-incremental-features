@@ -4,6 +4,7 @@ import path from 'path';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { config } from './config';
 import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
+import { runPostMigrationBootstrap } from './db/bootstrap';
 
 // Standalone migration entrypoint (Cloud Run Job `lyftrr-migrate`): applies Drizzle
 // migrations + the audit trigger, then exits. CI executes this job to completion
@@ -16,6 +17,7 @@ async function main() {
   });
   await ensureAuditTrigger(config.DATABASE_URL);
   await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
+  await runPostMigrationBootstrap(getDb());
   console.log('[lyftrr-migrate] migrations up to date');
   await closeDb();
 }

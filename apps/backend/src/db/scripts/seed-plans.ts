@@ -5,24 +5,31 @@
  * Prerequisites: run provision-razorpay-plans.ts first to create plans in Razorpay
  * with notes.slug and notes.session_limit set.
  *
- * Plan versioning: if a slug has multiple Razorpay plans (price changed),
- * the most recently created one becomes is_active=true; older ones is_active=false.
- * Existing subscribers remain on their original plan in Razorpay — no impact.
+ * Plan versioning: if a slug has multiple Razorpay plans (price changed), only
+ * the most recently created one is written to the DB (is_active=true) — plans.slug
+ * is the table's primary key, so there is only ever one row per slug; older
+ * versions are logged, not written. Existing subscribers remain on their
+ * original plan in Razorpay regardless — this only affects what new signups see.
  *
  * Only RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET + DATABASE_URL are needed.
  * Switching test ↔ live is a key swap — no code changes.
  *
- * Feature highlights live in apps/frontend/src/config/pricing.ts (UI copy, not billing data).
- * Duplicated here until @lyftrr/config shared package is extracted (ssot-gaps.md S3).
+ * Feature bullets (the `features` column) are the actual pricing-page copy —
+ * apps/frontend's usePlanCatalog hook reads them straight from GET
+ * /api/payments/plans, no longer duplicated as static frontend config.
  */
 import 'dotenv/config';
 import Razorpay from 'razorpay';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { plans, type PlanGateFlags } from '../schema/plans';
+import { ensureDiscoverPlan } from '../bootstrap/ensure-discover-plan';
+import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
 
-// Feature bullets are UI copy — canonical source is apps/frontend/src/config/pricing.ts.
-// Keep in sync until @lyftrr/config shared package is extracted (ssot-gaps.md S3).
+// Feature bullets are the real pricing-page copy — this IS the canonical
+// source (the `features` column), read directly by the frontend's
+// usePlanCatalog hook via GET /api/payments/plans. Not duplicated in the
+// frontend anymore (previously apps/frontend/src/config/pricing.ts).
 //
 // accelerate-monthly/accelerate-yearly entries below (and in PLAN_GATES/
 // SLUG_REFINEMENT_LIMIT/etc. further down) exist so this script is ready to
@@ -36,13 +43,11 @@ import { plans, type PlanGateFlags } from '../schema/plans';
 // get a real row from this exact same generic loop, no special-casing
 // needed — that's the point of keeping these entries rather than deleting
 // them just because PROD doesn't need them right now.
+// 'discover' is intentionally absent from every map below — it has no
+// Razorpay plan (it's free) and is never in this script's Razorpay-driven
+// loop. Its definition lives solely in bootstrap/ensure-discover-plan.ts,
+// called from main() below.
 const PLAN_FEATURES: Record<string, string[]> = {
-  'discover': [
-    '3–4 trajectory previews',
-    'Basic roadmap (stage-level)',
-    'Browse verified Lifters',
-    'No credit card required',
-  ],
   'rise-monthly': [
     'Full trajectory details + ROI',
     'Detailed adaptive roadmap',
@@ -88,7 +93,6 @@ const NAME_TO_SLUG: Record<string, string> = {
 
 // Session limits for plans that predate the notes.session_limit convention.
 const SLUG_SESSION_LIMIT: Record<string, number | null> = {
-  'discover':            1,
   'rise-monthly':        4,
   'rise-yearly':         4,
   'accelerate-monthly':  null, // unlimited
@@ -106,11 +110,6 @@ const SLUG_SESSION_LIMIT: Record<string, number | null> = {
 // (no Razorpay plan exists for it — see DRIFT-066), so gating a core feature
 // behind it would make that feature permanently unreachable.
 const PLAN_GATES: Record<string, PlanGateFlags> = {
-  'discover': {
-    lifterBooking: false, communityAccess: false, milestoneTracking: false,
-    roiSummary: false, roadmapDetail: false, trajectoryDetail: false,
-    trajectoryRefinement: false, pulseInsights: false,
-  },
   'rise-monthly': {
     lifterBooking: true, communityAccess: false, milestoneTracking: true,
     roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
@@ -136,18 +135,18 @@ const PLAN_GATES: Record<string, PlanGateFlags> = {
 // Refinement quota + cooldown per slug — previously hardcoded as
 // RISE_TOTAL/COOLDOWN_DAYS constants in services/trajectory-refinement.ts.
 const SLUG_REFINEMENT_LIMIT: Record<string, number | null> = {
-  'discover': 0, 'rise-monthly': 5, 'rise-yearly': 5,
+  'rise-monthly': 5, 'rise-yearly': 5,
   'accelerate-monthly': null, 'accelerate-yearly': null, // unlimited
 };
 const SLUG_REFINEMENT_COOLDOWN_DAYS: Record<string, number> = {
-  'discover': 0, 'rise-monthly': 7, 'rise-yearly': 7,
+  'rise-monthly': 7, 'rise-yearly': 7,
   'accelerate-monthly': 0, 'accelerate-yearly': 0,
 };
 
 // Pulse-insights-per-week — previously libs/constants/src/auth.ts's
 // PLAN_LIMITS.pulseInsightsPerWeek.
 const SLUG_PULSE_INSIGHTS_PER_WEEK: Record<string, number | null> = {
-  'discover': 0, 'rise-monthly': 3, 'rise-yearly': 3,
+  'rise-monthly': 3, 'rise-yearly': 3,
   'accelerate-monthly': null, 'accelerate-yearly': null, // unlimited
 };
 
@@ -184,35 +183,11 @@ async function main() {
   const pool = new Pool({ connectionString: dbUrl });
   const db   = drizzle(pool);
 
-  // Always upsert Discover (free plan — no Razorpay plan exists for it)
-  await db.insert(plans).values({
-    slug:             'discover',
-    display_name:     'Discover',
-    price_inr:        0,
-    session_limit:    1,
-    features:         PLAN_FEATURES['discover']!,
-    gates:            PLAN_GATES['discover']!,
-    refinement_limit: SLUG_REFINEMENT_LIMIT['discover']!,
-    refinement_cooldown_days: SLUG_REFINEMENT_COOLDOWN_DAYS['discover']!,
-    pulse_insights_per_week: SLUG_PULSE_INSIGHTS_PER_WEEK['discover']!,
-    razorpay_plan_id: null,
-    is_active:        true,
-  }).onConflictDoUpdate({
-    target: plans.slug,
-    set: {
-      display_name:     'Discover',
-      price_inr:        0,
-      session_limit:    1,
-      features:         PLAN_FEATURES['discover']!,
-      gates:            PLAN_GATES['discover']!,
-      refinement_limit: SLUG_REFINEMENT_LIMIT['discover']!,
-      refinement_cooldown_days: SLUG_REFINEMENT_COOLDOWN_DAYS['discover']!,
-      pulse_insights_per_week: SLUG_PULSE_INSIGHTS_PER_WEEK['discover']!,
-      razorpay_plan_id: null,
-      is_active:        true,
-    },
-  });
-  console.log('[seed-plans] upserted: discover');
+  // Discover's definition lives in bootstrap/ensure-discover-plan.ts (also
+  // run automatically on every deploy — see db/bootstrap/index.ts). Insert-
+  // only there, so re-running this script never reverts an admin's edits.
+  await ensureDiscoverPlan(db);
+  console.log('[seed-plans] ensured: discover');
 
   // Group plans by slug.
   // Primary source: notes.slug (set by admin UI / provision scripts).
@@ -244,10 +219,29 @@ async function main() {
       const priceInr = Math.round(plan.item.amount / 100);
       const features = PLAN_FEATURES[slug]!;
       const sessionLimit = parseSessionLimit(plan.notes?.['session_limit'], slug);
-      const gates = PLAN_GATES[slug] ?? PLAN_GATES['discover']!; // safest default if a slug is somehow unmapped
+      // Safest default if a slug is somehow unmapped — matches the schema
+      // column's own all-false default (db/schema/plans.ts), never PLAN_GATES
+      // for a slug that doesn't have an entry.
+      const gates = PLAN_GATES[slug] ?? {
+        lifterBooking: false, communityAccess: false, milestoneTracking: false,
+        roiSummary: false, roadmapDetail: false, trajectoryDetail: false,
+        trajectoryRefinement: false, pulseInsights: false,
+      };
       const refinementLimit = SLUG_REFINEMENT_LIMIT[slug] ?? 0;
       const refinementCooldownDays = SLUG_REFINEMENT_COOLDOWN_DAYS[slug] ?? 0;
       const pulseInsightsPerWeek = SLUG_PULSE_INSIGHTS_PER_WEEK[slug] ?? 0;
+
+      // plans.slug is the table's primary key — there is only ever one row
+      // per slug. Only the newest version (i === 0) is written; an older
+      // version is left alone (existing subscribers keep referencing their
+      // original Razorpay plan object regardless — this DB row only affects
+      // what *new* signups see). Writing i > 0 here would overwrite the
+      // just-written active row with older data, since both target the same
+      // primary key — that was a real bug (fixed 2026-08-26).
+      if (!isActive) {
+        console.log(`[seed-plans] skipping older Razorpay plan for "${slug}" (${plan.id}, ₹${priceInr}) — not written to DB, only the newest version is tracked`);
+        continue;
+      }
 
       await db.insert(plans).values({
         slug,
@@ -277,11 +271,15 @@ async function main() {
         },
       });
 
-      const tag = isActive ? 'active' : 'grandfathered';
-      console.log(`[seed-plans] upserted: ${slug} (${plan.id}) ₹${priceInr} [${tag}]`);
+      console.log(`[seed-plans] upserted: ${slug} (${plan.id}) ₹${priceInr} [active]`);
       synced++;
     }
   }
+
+  // Bust the Redis cache (both lib/plan-features.ts's and GET /api/payments/plans')
+  // so a manual re-run's changes are live immediately, not after the 1-hour TTL —
+  // this script writes to the same `plans` table the running API reads from.
+  await invalidatePlanFeaturesCache();
 
   console.log(`[seed-plans] done — discover + ${synced} Razorpay plans synced`);
   await pool.end();

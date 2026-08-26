@@ -15,6 +15,7 @@ import { adminPlansRouter } from './routes/admin/plans';
 import { adminSkillsRouter } from './routes/admin/skills';
 import { adminLiftersRouter } from './routes/admin/lifters';
 import { adminUsersRouter } from './routes/admin/users';
+import { adminAdminsRouter } from './routes/admin/admins';
 import { adminMetricsRouter } from './routes/admin/metrics';
 import { adminTaxonomyRouter } from './routes/admin/taxonomy';
 import { adminOfferingsRouter } from './routes/admin/offerings';
@@ -75,6 +76,7 @@ import { connectRouter } from './routes/connect';
 import { liftersRouter } from './routes/lifters';
 import { baselineRouter } from './routes/baseline-router';
 import { getDb, closeDb, ensureAuditTrigger, ensureLifterMatchIndexTriggers } from './db';
+import { runPostMigrationBootstrap } from './db/bootstrap';
 import { closeRedisClient, getRedisClient } from './lib/redis';
 import { warmRedisCatalog } from './services/skills-catalog.service';
 import { initResumeSkillLookup } from './services/resume-parser.service';
@@ -153,6 +155,7 @@ app.use('/api/admin/plans', adminPlansRouter);
 app.use('/api/admin/skills', adminSkillsRouter);
 app.use('/api/admin/lifters', adminLiftersRouter);
 app.use('/api/admin/users', adminUsersRouter);
+app.use('/api/admin/admins', adminAdminsRouter);
 app.use('/api/admin/metrics', adminMetricsRouter);
 app.use('/api/admin/taxonomy', adminTaxonomyRouter);
 app.use('/api/admin/offerings', adminOfferingsRouter);
@@ -208,6 +211,7 @@ async function bootstrap() {
     });
     await ensureAuditTrigger(config.DATABASE_URL);
     await ensureLifterMatchIndexTriggers(config.DATABASE_URL);
+    await runPostMigrationBootstrap(getDb());
     console.log('[lyftrr-api] migrations up to date');
   } else {
     // Prod: migrations run as a dedicated job (dist/migrate.js) before deploy —

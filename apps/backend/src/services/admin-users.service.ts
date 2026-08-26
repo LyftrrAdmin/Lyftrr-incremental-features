@@ -1,6 +1,7 @@
-import { and, count, desc, eq, ilike, or, SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, SQL } from 'drizzle-orm';
 import { getDb } from '../db';
 import { users, profiles, auditLogs } from '../db/schema';
+import { syncClerkAdminMetadata } from '../lib/clerk-admin-sync';
 
 export class UserNotFoundError extends Error {
   constructor() { super('user_not_found'); }
@@ -20,6 +21,10 @@ export class UserAlreadySuspendedError extends Error {
 
 export class UserNotSuspendedError extends Error {
   constructor() { super('not_suspended'); }
+}
+
+export class CannotDemoteOwnerError extends Error {
+  constructor() { super('cannot_demote_owner'); }
 }
 
 export interface AdminUserSearchParams {
@@ -152,6 +157,7 @@ async function loadUserRow(userId: string) {
   const [row] = await db
     .select({
       id:               users.id,
+      clerk_id:         users.clerk_id,
       name:             users.name,
       email:            users.email,
       phone:            profiles.phone,
@@ -159,6 +165,7 @@ async function loadUserRow(userId: string) {
       user_type:        users.user_type,
       plan:             users.plan,
       is_admin:         users.is_admin,
+      is_owner:         users.is_owner,
       account_status:   users.account_status,
       suspended_at:     users.suspended_at,
       suspended_reason: users.suspended_reason,
@@ -245,4 +252,115 @@ export async function restoreUser(adminUserId: string, targetUserId: string): Pr
   });
 
   return toSummary({ ...row, phone: existing.phone });
+}
+
+export interface AdminSummary extends AdminUserSummary {
+  is_owner: boolean;
+}
+
+function toAdminSummary(row: Parameters<typeof toSummary>[0] & { is_owner: boolean }): AdminSummary {
+  return { ...toSummary(row), is_owner: row.is_owner };
+}
+
+/** Lists all current admins (owner first, then by name), optionally filtered by name/email. */
+export async function listAdmins(params: { search?: string; page: number; limit: number }): Promise<{
+  admins: AdminSummary[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const { search, page, limit } = params;
+  const db = getDb();
+  const offset = (page - 1) * limit;
+
+  const searchWhere: SQL | undefined = search
+    ? or(ilike(users.name, `%${search}%`), ilike(users.email, `%${search}%`))
+    : undefined;
+  const finalWhere = and(eq(users.is_admin, true), searchWhere);
+
+  const [countResult, rows] = await Promise.all([
+    db.select({ total: count() }).from(users).where(finalWhere),
+    db
+      .select({
+        id:               users.id,
+        name:             users.name,
+        email:            users.email,
+        phone:            profiles.phone,
+        avatar_url:       users.avatar_url,
+        user_type:        users.user_type,
+        plan:             users.plan,
+        is_admin:         users.is_admin,
+        is_owner:         users.is_owner,
+        account_status:   users.account_status,
+        suspended_at:     users.suspended_at,
+        suspended_reason: users.suspended_reason,
+        suspended_by:     users.suspended_by,
+        created_at:       users.created_at,
+      })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.user_id, users.id))
+      .where(finalWhere)
+      .orderBy(desc(users.is_owner), asc(users.name))
+      .limit(limit)
+      .offset(offset),
+  ]);
+
+  const total = countResult[0]?.total ?? 0;
+  return {
+    admins:     rows.map(toAdminSummary),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+}
+
+/** Grants admin access — owner-only (enforced by requireOwnerUser at the route). */
+export async function promoteToAdmin(adminUserId: string, targetUserId: string): Promise<AdminSummary> {
+  const db = getDb();
+  const existing = await loadUserRow(targetUserId);
+  if (!existing) throw new UserNotFoundError();
+
+  const [row] = await db
+    .update(users)
+    .set({ is_admin: true, updated_at: new Date() })
+    .where(eq(users.id, targetUserId))
+    .returning();
+
+  await syncClerkAdminMetadata(existing.clerk_id, true);
+  await db.insert(auditLogs).values({
+    actor_user_id: adminUserId,
+    action:        'ADMIN_ACTION',
+    entity_type:   'users',
+    entity_id:     targetUserId,
+    metadata:      { action: 'promote_to_admin' },
+  });
+
+  return toAdminSummary({ ...row, phone: existing.phone });
+}
+
+/** Revokes admin access — owner-only. The owner account itself can never be demoted. */
+export async function demoteAdmin(adminUserId: string, targetUserId: string): Promise<AdminSummary> {
+  const db = getDb();
+  const existing = await loadUserRow(targetUserId);
+  if (!existing) throw new UserNotFoundError();
+  if (existing.is_owner) throw new CannotDemoteOwnerError();
+
+  const [row] = await db
+    .update(users)
+    .set({ is_admin: false, updated_at: new Date() })
+    .where(eq(users.id, targetUserId))
+    .returning();
+
+  await syncClerkAdminMetadata(existing.clerk_id, false);
+  await db.insert(auditLogs).values({
+    actor_user_id: adminUserId,
+    action:        'ADMIN_ACTION',
+    entity_type:   'users',
+    entity_id:     targetUserId,
+    metadata:      { action: 'demote_admin' },
+  });
+
+  return toAdminSummary({ ...row, phone: existing.phone });
 }
