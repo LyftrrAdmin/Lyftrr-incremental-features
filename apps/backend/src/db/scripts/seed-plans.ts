@@ -19,10 +19,23 @@ import 'dotenv/config';
 import Razorpay from 'razorpay';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { plans } from '../schema/plans';
+import { plans, type PlanGateFlags } from '../schema/plans';
 
 // Feature bullets are UI copy — canonical source is apps/frontend/src/config/pricing.ts.
 // Keep in sync until @lyftrr/config shared package is extracted (ssot-gaps.md S3).
+//
+// accelerate-monthly/accelerate-yearly entries below (and in PLAN_GATES/
+// SLUG_REFINEMENT_LIMIT/etc. further down) exist so this script is ready to
+// sync a real Accelerate plan the moment one exists in whichever
+// environment's Razorpay account it's run against — Razorpay stays the
+// single source of truth per environment, deliberately not hardcoded here.
+// PROD's Razorpay account has no Accelerate plan today (product decision
+// 2026-08-26, see DRIFT-066 — not selling it there), so this loop correctly
+// never writes an accelerate-monthly/yearly row when run against PROD. A
+// dev/staging Razorpay account that DOES have a real Accelerate plan will
+// get a real row from this exact same generic loop, no special-casing
+// needed — that's the point of keeping these entries rather than deleting
+// them just because PROD doesn't need them right now.
 const PLAN_FEATURES: Record<string, string[]> = {
   'discover': [
     '3–4 trajectory previews',
@@ -82,6 +95,62 @@ const SLUG_SESSION_LIMIT: Record<string, number | null> = {
   'accelerate-yearly':   null, // unlimited
 };
 
+// Boolean feature gates per slug — the actual enforcement data. Previously
+// hardcoded as scattered `plan === 'accelerate'`/`'discover'` checks across
+// ~15 call sites (services/connect-lifters.service.ts, sessions.service.ts,
+// routes/dashboard.ts, services/dashboard.service.ts, roi.service.ts,
+// roadmap.service.ts, trajectory.service.ts, trajectory-job-processor.ts,
+// pulse.service.ts) — all now read this via lib/plan-features.ts instead.
+// Booking is now Rise+ (quota-based via session_limit), not Accelerate-only —
+// per product decision 2026-08-26: Accelerate is intentionally not sold
+// (no Razorpay plan exists for it — see DRIFT-066), so gating a core feature
+// behind it would make that feature permanently unreachable.
+const PLAN_GATES: Record<string, PlanGateFlags> = {
+  'discover': {
+    lifterBooking: false, communityAccess: false, milestoneTracking: false,
+    roiSummary: false, roadmapDetail: false, trajectoryDetail: false,
+    trajectoryRefinement: false, pulseInsights: false,
+  },
+  'rise-monthly': {
+    lifterBooking: true, communityAccess: false, milestoneTracking: true,
+    roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+    trajectoryRefinement: true, pulseInsights: true,
+  },
+  'rise-yearly': {
+    lifterBooking: true, communityAccess: false, milestoneTracking: true,
+    roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+    trajectoryRefinement: true, pulseInsights: true,
+  },
+  'accelerate-monthly': {
+    lifterBooking: true, communityAccess: true, milestoneTracking: true,
+    roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+    trajectoryRefinement: true, pulseInsights: true,
+  },
+  'accelerate-yearly': {
+    lifterBooking: true, communityAccess: true, milestoneTracking: true,
+    roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+    trajectoryRefinement: true, pulseInsights: true,
+  },
+};
+
+// Refinement quota + cooldown per slug — previously hardcoded as
+// RISE_TOTAL/COOLDOWN_DAYS constants in services/trajectory-refinement.ts.
+const SLUG_REFINEMENT_LIMIT: Record<string, number | null> = {
+  'discover': 0, 'rise-monthly': 5, 'rise-yearly': 5,
+  'accelerate-monthly': null, 'accelerate-yearly': null, // unlimited
+};
+const SLUG_REFINEMENT_COOLDOWN_DAYS: Record<string, number> = {
+  'discover': 0, 'rise-monthly': 7, 'rise-yearly': 7,
+  'accelerate-monthly': 0, 'accelerate-yearly': 0,
+};
+
+// Pulse-insights-per-week — previously libs/constants/src/auth.ts's
+// PLAN_LIMITS.pulseInsightsPerWeek.
+const SLUG_PULSE_INSIGHTS_PER_WEEK: Record<string, number | null> = {
+  'discover': 0, 'rise-monthly': 3, 'rise-yearly': 3,
+  'accelerate-monthly': null, 'accelerate-yearly': null, // unlimited
+};
+
 interface RazorpayPlan {
   id:         string;
   item:       { name: string; amount: number; currency: string };
@@ -122,6 +191,10 @@ async function main() {
     price_inr:        0,
     session_limit:    1,
     features:         PLAN_FEATURES['discover']!,
+    gates:            PLAN_GATES['discover']!,
+    refinement_limit: SLUG_REFINEMENT_LIMIT['discover']!,
+    refinement_cooldown_days: SLUG_REFINEMENT_COOLDOWN_DAYS['discover']!,
+    pulse_insights_per_week: SLUG_PULSE_INSIGHTS_PER_WEEK['discover']!,
     razorpay_plan_id: null,
     is_active:        true,
   }).onConflictDoUpdate({
@@ -131,6 +204,10 @@ async function main() {
       price_inr:        0,
       session_limit:    1,
       features:         PLAN_FEATURES['discover']!,
+      gates:            PLAN_GATES['discover']!,
+      refinement_limit: SLUG_REFINEMENT_LIMIT['discover']!,
+      refinement_cooldown_days: SLUG_REFINEMENT_COOLDOWN_DAYS['discover']!,
+      pulse_insights_per_week: SLUG_PULSE_INSIGHTS_PER_WEEK['discover']!,
       razorpay_plan_id: null,
       is_active:        true,
     },
@@ -167,6 +244,10 @@ async function main() {
       const priceInr = Math.round(plan.item.amount / 100);
       const features = PLAN_FEATURES[slug]!;
       const sessionLimit = parseSessionLimit(plan.notes?.['session_limit'], slug);
+      const gates = PLAN_GATES[slug] ?? PLAN_GATES['discover']!; // safest default if a slug is somehow unmapped
+      const refinementLimit = SLUG_REFINEMENT_LIMIT[slug] ?? 0;
+      const refinementCooldownDays = SLUG_REFINEMENT_COOLDOWN_DAYS[slug] ?? 0;
+      const pulseInsightsPerWeek = SLUG_PULSE_INSIGHTS_PER_WEEK[slug] ?? 0;
 
       await db.insert(plans).values({
         slug,
@@ -174,6 +255,10 @@ async function main() {
         price_inr:        priceInr,
         session_limit:    sessionLimit,
         features,
+        gates,
+        refinement_limit: refinementLimit,
+        refinement_cooldown_days: refinementCooldownDays,
+        pulse_insights_per_week: pulseInsightsPerWeek,
         razorpay_plan_id: plan.id,
         is_active:        isActive,
       }).onConflictDoUpdate({
@@ -183,6 +268,10 @@ async function main() {
           price_inr:        priceInr,
           session_limit:    sessionLimit,
           features,
+          gates,
+          refinement_limit: refinementLimit,
+          refinement_cooldown_days: refinementCooldownDays,
+          pulse_insights_per_week: pulseInsightsPerWeek,
           razorpay_plan_id: plan.id,
           is_active:        isActive,
         },

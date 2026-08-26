@@ -53,6 +53,7 @@ import {
   TrajectoryNotReadyForRefineError,
 } from './trajectory-refinement';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { hasFeature } from '../lib/plan-features';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
 import {
@@ -1712,7 +1713,7 @@ export async function createTrajectoryRefinementPreview(
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  if (plan === 'discover') throw new PlanCannotRefineError();
+  if (!(await hasFeature(plan, 'trajectoryRefinement'))) throw new PlanCannotRefineError();
   // Gate at preview time too — no point spending an AI call on a preview
   // the caller won't be allowed to commit anyway. Generating a preview
   // does NOT itself consume a refinement/cooldown slot; only commit does,
