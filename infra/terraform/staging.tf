@@ -237,6 +237,7 @@ locals {
 resource "google_cloud_run_v2_service" "api_staging" {
   name     = "lyftrr-api-staging"
   location = var.region
+  deletion_protection = false
   ingress  = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
 
   template {
@@ -303,12 +304,13 @@ resource "google_cloud_run_v2_service" "api_staging" {
     ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 resource "google_cloud_run_v2_service" "worker_staging" {
   name     = "lyftrr-worker-staging"
   location = var.region
+  deletion_protection = false
   ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
 
   template {
@@ -359,12 +361,13 @@ resource "google_cloud_run_v2_service" "worker_staging" {
     ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 resource "google_cloud_run_v2_service" "frontend_staging" {
   name     = "lyftrr-frontend-staging"
   location = var.region
+  deletion_protection = false
   ingress  = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
 
   template {
@@ -391,6 +394,7 @@ resource "google_cloud_run_v2_service" "frontend_staging" {
 resource "google_cloud_run_v2_service" "ai_staging" {
   name     = "lyftrr-ai-staging"
   location = var.region
+  deletion_protection = false
   ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
 
   template {
@@ -467,12 +471,13 @@ resource "google_cloud_run_v2_service" "ai_staging" {
     ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 resource "google_cloud_run_v2_service" "ai_celery_staging" {
   name     = "lyftrr-ai-celery-staging"
   location = var.region
+  deletion_protection = false
   ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
 
   template {
@@ -531,7 +536,7 @@ resource "google_cloud_run_v2_service" "ai_celery_staging" {
     ignore_changes = [template[0].containers[0].image, template[0].containers[0].env, client, client_version, scaling]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 # --- Migration jobs -------------------------------------------------------------
@@ -539,6 +544,7 @@ resource "google_cloud_run_v2_service" "ai_celery_staging" {
 resource "google_cloud_run_v2_job" "migrate_staging" {
   name     = "lyftrr-migrate-staging"
   location = var.region
+  deletion_protection = false
 
   template {
     template {
@@ -596,12 +602,13 @@ resource "google_cloud_run_v2_job" "migrate_staging" {
     ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 resource "google_cloud_run_v2_job" "ai_migrate_staging" {
   name     = "lyftrr-ai-migrate-staging"
   location = var.region
+  deletion_protection = false
 
   template {
     template {
@@ -638,7 +645,7 @@ resource "google_cloud_run_v2_job" "ai_migrate_staging" {
     ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
   }
 
-  depends_on = [google_secret_manager_secret_version.database_url_staging]
+  depends_on = [google_secret_manager_secret_version.database_url_staging, google_secret_manager_secret_version.redis_url_staging]
 }
 
 # No staging cleanup job / scheduler — the nightly cleanup only matters with
