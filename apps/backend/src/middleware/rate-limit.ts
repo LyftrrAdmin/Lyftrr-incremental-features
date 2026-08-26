@@ -72,6 +72,22 @@ export function createRateLimitMiddleware(category: RateLimitCategory) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const key = req.ip || 'anonymous';
 
+    // TEMPORARY DEBUG — remove once the allowlist-bypass mismatch is root-caused.
+    // Logs exactly what trust-proxy resolves req.ip to, plus the raw header and
+    // the full req.ips hop chain, so we stop guessing (IPv4 vs IPv6 vs an
+    // intermediate proxy hop vs the 'anonymous' fallback) and just read it.
+    if (process.env['RATE_LIMIT_DEBUG_LOG'] === 'true') {
+      console.log('[rate-limit-debug]', {
+        category,
+        key,
+        reqIp: req.ip,
+        reqIps: req.ips,
+        xForwardedFor: req.headers['x-forwarded-for'],
+        allowlisted: ALLOWLISTED_IPS.has(key),
+        allowlistSize: ALLOWLISTED_IPS.size,
+      });
+    }
+
     if (ALLOWLISTED_IPS.has(key)) {
       next();
       return;
