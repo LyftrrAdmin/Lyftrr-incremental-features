@@ -20,6 +20,7 @@ import {
   thisMonthValueInr,
 } from './roi-formula';
 import { formatTrajectoryId } from '../lib/trajectory-ids';
+import { hasFeature } from '../lib/plan-features';
 import type { PlanSlug } from '../contracts/trajectory';
 import type { DashboardResponse } from '../contracts/dashboard';
 
@@ -132,7 +133,7 @@ async function loadTrajectoryCards(
   const valueUnlockedInr = completedMilestoneValueInr(milestones);
   const valuePotentialInr = sumMilestoneValueInr(milestones);
 
-  const isGated = plan === 'discover';
+  const isGated = !(await hasFeature(plan, 'trajectoryDetail'));
   const details = (rt.details_cache as Record<string, unknown> | null) ?? {};
   const skillProgress =
     (details.skillProgress as

@@ -31,6 +31,7 @@ export default function BaselineAssessmentPage() {
   // whole session (each call here serves exactly one) — so progress is tracked
   // by how many questions this session has actually answered, not that field.
   const [answeredCount, setAnsweredCount] = useState(0);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const loadNext = useCallback(async (signal?: AbortSignal) => {
@@ -74,13 +75,17 @@ export default function BaselineAssessmentPage() {
   const handleNext = async () => {
     if (!question || selectedLevel === null) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
-      await submitBaselineAnswer(question.skillKey, selectedLevel);
+      const result = await submitBaselineAnswer(question.skillKey, selectedLevel);
+      if (result.status !== 'ok') {
+        setSubmitError('Could not save that answer. Try Next again.');
+        return;
+      }
       setAnsweredCount((n) => n + 1);
     } catch {
-      // Fall through to loadNext regardless — it re-derives state from
-      // user_skills either way, so a failed submit just re-asks the same
-      // question rather than silently advancing.
+      setSubmitError('Could not save that answer. Try Next again.');
+      return;
     } finally {
       setSubmitting(false);
     }
@@ -283,7 +288,10 @@ export default function BaselineAssessmentPage() {
           </div>
 
           {loadState === 'question' && (
-            <div className="relative z-10 mt-auto flex h-[91px] w-full items-center justify-center rounded-b-[30px] border-0 bg-dash-footer-bg shadow-none">
+            <div className="relative z-10 mt-auto flex min-h-[91px] w-full flex-col items-center justify-center gap-2 rounded-b-[30px] border-0 bg-dash-footer-bg px-4 py-3 shadow-none">
+              {submitError && (
+                <p className="text-center font-outfit text-[13px] text-dash-badge-red">{submitError}</p>
+              )}
               <button
                 type="button"
                 disabled={selectedLevel === null || submitting}

@@ -32,6 +32,7 @@ import {
   regenerateTrajectoryForNewGoal,
   selectPath,
   GenerationInProgressError,
+  saveTrajectoryPacing,
 } from '../services/trajectory.service';
 import {
   refreshThisWeekActions,
@@ -327,6 +328,35 @@ trajectoryRouter.get('/', async (req, res) => {
       ? new Date(body.trajectory.thisWeekActionsRefreshOn)
       : null;
     maybeStaleFocusRefresh(ctx.userId, refreshOn);
+  }
+});
+
+const pacingSchema = z.object({
+  weeklyHours: z.number().int().min(1).max(40),
+  learningBudgetBand: z.enum(['2-5K', '5-10K', '10-20K', 'flexible']).optional(),
+});
+
+trajectoryRouter.post('/pacing', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const parsed = pacingSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'invalid_body' });
+    return;
+  }
+  try {
+    const out = await saveTrajectoryPacing(ctx, parsed.data);
+    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    res.json(out);
+  } catch (e) {
+    if ((e as Error).message === 'no_trajectory') {
+      res.status(404).json({ error: 'no_trajectory' });
+      return;
+    }
+    throw e;
   }
 });
 

@@ -40,16 +40,34 @@ vi.mock('../../services/lifter-match.service', () => ({
 // Cache defaults to a miss in every test unless a test explicitly overrides
 // mockRedisExists — matching today's already-verified live-query behavior for
 // cache-miss cases; cache-hit behavior gets its own dedicated tests.
-const { mockRedisExists, mockRedisZmscore, mockRedisZrevrange } = vi.hoisted(() => ({
+// Plan-features cache (lib/plan-features.ts) — a Redis cache HIT here means
+// hasFeature()/computeBookable() never call getDb(), so they never consume a
+// slot from any test's makeDb([...]) sequence below. Real fact, not a mock
+// convenience: rise-monthly's gates.lifterBooking:true is exactly today's
+// production data (see seed-plans.ts's PLAN_GATES) — Rise really can book.
+const PLAN_FEATURES_CACHE_FIXTURE = JSON.stringify({
+  discover: { session_limit: 1, gates: { lifterBooking: false, communityAccess: false, milestoneTracking: false, roiSummary: false, roadmapDetail: false, trajectoryDetail: false, trajectoryRefinement: false, pulseInsights: false }, refinement_limit: 0, refinement_cooldown_days: 0, pulse_insights_per_week: 0 },
+  'rise-monthly': { session_limit: 4, gates: { lifterBooking: true, communityAccess: false, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: 5, refinement_cooldown_days: 7, pulse_insights_per_week: 3 },
+  'accelerate-monthly': { session_limit: null, gates: { lifterBooking: true, communityAccess: true, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: null, refinement_cooldown_days: 0, pulse_insights_per_week: null },
+});
+
+const { mockRedisExists, mockRedisZmscore, mockRedisZrevrange, mockRedisGet, mockRedisSet, mockRedisDel } = vi.hoisted(() => ({
   mockRedisExists: vi.fn().mockResolvedValue(0),
   mockRedisZmscore: vi.fn().mockResolvedValue([]),
   mockRedisZrevrange: vi.fn().mockResolvedValue([]),
+  mockRedisGet: vi.fn(),
+  mockRedisSet: vi.fn().mockResolvedValue('OK'),
+  mockRedisDel: vi.fn().mockResolvedValue(1),
 }));
+mockRedisGet.mockResolvedValue(PLAN_FEATURES_CACHE_FIXTURE);
 vi.mock('../../lib/redis', () => ({
   getRedisClient: () => ({
     exists: mockRedisExists,
     zmscore: mockRedisZmscore,
     zrevrange: mockRedisZrevrange,
+    get: mockRedisGet,
+    set: mockRedisSet,
+    del: mockRedisDel,
   }),
 }));
 
@@ -122,10 +140,17 @@ describe('mapExpertiseTags', () => {
 });
 
 describe('computeBookable', () => {
-  it('is true only for accelerate', () => {
-    expect(computeBookable('accelerate')).toBe(true);
-    expect(computeBookable('rise')).toBe(false);
-    expect(computeBookable('discover')).toBe(false);
+  // Now reads the 'lifterBooking' gate from the (mocked, Redis-cache-hit)
+  // plans table via lib/plan-features.ts, not a hardcoded `plan ===
+  // 'accelerate'` check — 2026-08-26 fix, see DRIFT-066: Rise can book too
+  // now (previously false here, which was the actual bug being fixed).
+  // Async because hasFeature() is async; resolves purely from the mocked
+  // Redis cache (mockRedisGet below), so this never touches mockGetDb —
+  // doesn't consume a slot from any other test's makeDb([...]) sequence.
+  it('is true for rise and accelerate, false for discover', async () => {
+    expect(await computeBookable('accelerate')).toBe(true);
+    expect(await computeBookable('rise')).toBe(true);
+    expect(await computeBookable('discover')).toBe(false);
   });
 });
 

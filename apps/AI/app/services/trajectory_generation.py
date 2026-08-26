@@ -66,7 +66,7 @@ The object must match the same schema as seeded catalog items: include at minimu
     career_capital_gained: [strings],
     market_demand_2026, automation_risk
   }
-- stages: 2–4 objects with stage_number, title, role_during_stage, objective,
+- stages: 2–4 objects with stage_number, title, role_during_stage (string title only, never an object), objective,
   milestones[{milestone, typical_timeline_months, evidence}],
   skills_to_acquire[{skill_name, skill_key (catalog key when known), skill_category, how_to_acquire, proficiency_target}],
   blockers[{blocker, severity, why_it_happens, how_to_overcome}] (can be empty arrays if unknown)
@@ -178,6 +178,11 @@ def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any
     for stage in doc.get("stages") or []:
         if not isinstance(stage, dict):
             continue
+        role = stage.get("role_during_stage")
+        if isinstance(role, dict):
+            stage["role_during_stage"] = str(
+                role.get("title") or role.get("canonical_title") or role.get("name") or ""
+            ).strip()
         for item in stage.get("skills_to_acquire") or []:
             if not isinstance(item, dict):
                 continue

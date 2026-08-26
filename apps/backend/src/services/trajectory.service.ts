@@ -18,6 +18,7 @@ import {
 } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
+import { hasFeature, getRefinementLimit, getRefinementCooldownDays } from '../lib/plan-features';
 import {
   formatGenerationId,
   formatJobId,
@@ -756,11 +757,17 @@ export async function getRefinementStatusDto(
     .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
   const dates = await refinementLogDates(ctx.userId);
+  const [refinementLimit, cooldownDays] = await Promise.all([
+    getRefinementLimit(plan),
+    getRefinementCooldownDays(plan),
+  ]);
   return buildRefinementStatus({
     plan,
     isFirstRefinement: !Boolean(rt?.is_first_refinement_used),
     lastRefinedAt: rt?.last_refined_at ?? null,
     refinementLogDates: dates,
+    refinementLimit,
+    cooldownDays,
   });
 }
 
@@ -926,10 +933,20 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     (details.skillGaps as
       | { name: string; criticality: string }[]
       | undefined) ?? [];
-  const yearByYear =
+  let yearByYear =
     (details.yearByYear as
       | { label: string; salaryLpa: string; growthPct: number }[]
       | undefined) ?? [];
+  if (yearByYear.length === 0 && stageDtos.length > 0) {
+    yearByYear = stageDtos.map((stage, index) => ({
+      label: stage.name,
+      salaryLpa:
+        index === stageDtos.length - 1 && rt.salary_lpa
+          ? String(rt.salary_lpa)
+          : '—',
+      growthPct: Math.min(80, 15 * (index + 1)),
+    }));
+  }
   const skillProgress =
     (details.skillProgress as
       | { skill: string; acquiredPct: number; etaLabel: string }[]
@@ -957,7 +974,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       ? thisWeekActionsRaw.filter((a) => a.stageNumber === currentStageNumber)
       : thisWeekActionsRaw;
 
-  const isGated = plan === 'discover';
+  const isGated = !(await hasFeature(plan, 'trajectoryDetail'));
   const trajectoryDto =
     rt.status === 'ready' || rt.status === 'generating'
       ? {
@@ -1241,7 +1258,7 @@ export async function refineTrajectory(
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  if (plan === 'discover') {
+  if (!(await hasFeature(plan, 'trajectoryRefinement'))) {
     throw new PlanCannotRefineError();
   }
 
@@ -1678,6 +1695,40 @@ export async function getLegacyTrajectory(ctx: TrajectoryAuthContext) {
       generatedAt: row.generated_at?.toISOString() ?? null,
     },
   };
+}
+
+export async function saveTrajectoryPacing(
+  ctx: TrajectoryAuthContext,
+  body: { weeklyHours: number; learningBudgetBand?: string },
+): Promise<{ ok: true }> {
+  const db = getDb();
+  const [rt] = await db
+    .select({
+      id: careerTrajectories.id,
+      details_cache: careerTrajectories.details_cache,
+    })
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!rt) {
+    throw new Error('no_trajectory');
+  }
+  const details =
+    rt.details_cache && typeof rt.details_cache === 'object'
+      ? { ...(rt.details_cache as Record<string, unknown>) }
+      : {};
+  if (body.learningBudgetBand) {
+    details.learningBudgetBand = body.learningBudgetBand;
+  }
+  await db
+    .update(careerTrajectories)
+    .set({
+      weekly_hours_commitment: body.weeklyHours,
+      details_cache: details,
+      updated_at: new Date(),
+    })
+    .where(eq(careerTrajectories.id, rt.id));
+  return { ok: true };
 }
 
 export async function incrementJobFailures(

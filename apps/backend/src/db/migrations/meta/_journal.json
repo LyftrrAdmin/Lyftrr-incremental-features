@@ -442,6 +442,20 @@
       "when": 1787560000000,
       "tag": "0062_path_option_source",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1787745044485,
+      "tag": "0063_add_plan_gates_and_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1787755395943,
+      "tag": "0064_add_users_is_owner",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import {
 } from '../contracts/connect';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
+import { hasFeature } from '../lib/plan-features';
 import { matchDetailForLifter, matchScoresForLifters, riserMatchCacheKey } from './lifter-match.service';
 import { getResolvedLevelFromMeta } from './role-resolution.utils';
 import { computeJourneyFit, scoreLifterWithinTier, ratingAvgToScore100 } from './lifter-match.utils';
@@ -55,9 +56,17 @@ export function escapeLikePattern(keyword: string): string {
   return keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-/** Accelerate tier can book Lifters; other tiers browse only (dashboard parity). */
-export function computeBookable(plan: PlanSlug): boolean {
-  return plan === 'accelerate';
+/** Whether this plan can book Lifters at all — Discover cannot (browse only,
+ * dashboard parity); Rise/Accelerate can, subject to `plans.session_limit`
+ * enforced at the actual booking call (sessions.service.ts's bookSession),
+ * not here. This is an informational badge on browse/profile cards, not the
+ * enforcement point — it doesn't check whether this month's quota is already
+ * used, since that would mean threading a monthly-count query through every
+ * read-only browse/profile response for a cosmetic flag. A Riser who's used
+ * their quota still sees `bookable: true` here but gets a real
+ * session_quota_reached error from the actual booking call. */
+export async function computeBookable(plan: PlanSlug): Promise<boolean> {
+  return hasFeature(plan, 'lifterBooking');
 }
 
 /** Higher rating first; null ratings last; ties broken by name. */
@@ -118,7 +127,7 @@ export async function getLifters(
   const db = getDb();
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  const bookable = computeBookable(plan);
+  const bookable = await computeBookable(plan);
 
   // SQL-level filters (cheap indexed column comparisons)
   // Case-insensitive + trimmed: `industry` was free text before the onboarding
@@ -628,7 +637,7 @@ export async function getLifterProfile(
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  const bookable = computeBookable(plan);
+  const bookable = await computeBookable(plan);
 
   // ── Core user + profile ───────────────────────────────────────────────────
   const [row] = await db

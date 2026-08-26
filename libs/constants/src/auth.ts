@@ -14,22 +14,6 @@ export function planTierRank(tier: PlanTier): number {
   return PLAN_TIERS.indexOf(tier);
 }
 
-/**
- * Per-tier feature limits. Single source of truth for tier gating so the
- * numbers (sourced from the product spec) live in one place rather than as
- * magic values scattered across routes.
- *
- * Convention: `null` = unlimited (matches `plans.session_limit`).
- */
-export const PLAN_LIMITS: Record<
-  PlanTier,
-  { pulseInsightsPerWeek: number | null }
-> = {
-  discover:   { pulseInsightsPerWeek: 0 },
-  rise:       { pulseInsightsPerWeek: 3 },
-  accelerate: { pulseInsightsPerWeek: null }, // unlimited
-} as const;
-
 // Single source of truth for "where does a signed-in user land" — every call
 // site (frontend auth-redirect.ts, backend routing.service.ts/link-confirm.ts,
 // the AuthCallbackOutcome contract in libs/types) must reference these instead

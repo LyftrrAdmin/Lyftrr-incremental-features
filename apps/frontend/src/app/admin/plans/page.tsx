@@ -6,6 +6,19 @@ import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 import { PlansTable } from '@/components/admin/plans/PlansTable';
 import { CreatePlanModal } from '@/components/admin/plans/CreatePlanModal';
+import { PlanDetailModal } from '@/components/admin/plans/PlanDetailModal';
+import { EditPlanModal } from '@/components/admin/plans/EditPlanModal';
+
+export interface PlanGateFlags {
+  lifterBooking: boolean;
+  communityAccess: boolean;
+  milestoneTracking: boolean;
+  roiSummary: boolean;
+  roadmapDetail: boolean;
+  trajectoryDetail: boolean;
+  trajectoryRefinement: boolean;
+  pulseInsights: boolean;
+}
 
 export interface Plan {
   slug: string;
@@ -13,6 +26,10 @@ export interface Plan {
   price_inr: number;
   session_limit: number | null;
   features: string[];
+  gates: PlanGateFlags;
+  refinement_limit: number | null;
+  refinement_cooldown_days: number;
+  pulse_insights_per_week: number | null;
   razorpay_plan_id: string | null;
   is_active: boolean;
   created_at: string;
@@ -26,6 +43,10 @@ export default function PlansPage() {
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [prefillPlan, setPrefillPlan] = useState<Plan | null>(null);
+  const [detailPlan, setDetailPlan] = useState<Plan | null>(null);
+  const [editPlan, setEditPlan] = useState<Plan | null>(null);
+  const [purging, setPurging] = useState(false);
+  const [purgeMessage, setPurgeMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
   const fetchPlans = useCallback(async () => {
     setLoading(true);
@@ -67,6 +88,31 @@ export default function PlansPage() {
     setPrefillPlan(null);
   }
 
+  async function purgeCache() {
+    setPurging(true);
+    setPurgeMessage(null);
+    try {
+      const token = await getToken();
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/admin/plans/purge-cache`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(j.error ?? `Request failed (${res.status})`);
+      }
+      setPurgeMessage({ text: 'Cache purged — changes are live immediately.', isError: false });
+    } catch (err) {
+      setPurgeMessage({
+        text: err instanceof Error ? err.message : 'Failed to purge cache.',
+        isError: true,
+      });
+    } finally {
+      setPurging(false);
+      setTimeout(() => setPurgeMessage(null), 4000);
+    }
+  }
+
   return (
     <div>
       <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
@@ -76,13 +122,33 @@ export default function PlansPage() {
             Manage subscription plans and pricing
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewPlanModal}
-          className="brand-gradient-bg shrink-0 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-medium text-white transition-opacity hover:opacity-90"
-        >
-          New Plan Version
-        </button>
+        <div className="flex shrink-0 items-center gap-3">
+          {purgeMessage && (
+            <p
+              className={`font-outfit text-xs ${
+                purgeMessage.isError ? 'text-dash-badge-red' : 'text-dash-success-green'
+              }`}
+            >
+              {purgeMessage.text}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void purgeCache()}
+            disabled={purging}
+            title="Clears the plan-features/pricing cache so any change (including a direct DB or seed-script edit) is live immediately instead of waiting out the 1-hour TTL."
+            className="rounded-[10px] border border-dash-panel-border px-4 py-2.5 font-outfit text-sm font-medium text-dash-text-quiet transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {purging ? 'Purging…' : 'Purge Cache'}
+          </button>
+          <button
+            type="button"
+            onClick={openNewPlanModal}
+            className="brand-gradient-bg rounded-[10px] px-5 py-2.5 font-outfit text-sm font-medium text-white transition-opacity hover:opacity-90"
+          >
+            New Plan Version
+          </button>
+        </div>
       </div>
 
       {loading && (
@@ -107,10 +173,18 @@ export default function PlansPage() {
       )}
 
       {!loading && !error && (
-        <PlansTable plans={plans} onRefresh={fetchPlans} onNewVersion={openModalWithPlan} />
+        <PlansTable
+          plans={plans}
+          onRefresh={fetchPlans}
+          onNewVersion={openModalWithPlan}
+          onView={setDetailPlan}
+          onEdit={setEditPlan}
+        />
       )}
 
       <CreatePlanModal open={modalOpen} onClose={closeModal} prefill={prefillPlan} onSuccess={fetchPlans} />
+      <PlanDetailModal plan={detailPlan} onClose={() => setDetailPlan(null)} />
+      <EditPlanModal plan={editPlan} onClose={() => setEditPlan(null)} onSuccess={fetchPlans} />
     </div>
   );
 }

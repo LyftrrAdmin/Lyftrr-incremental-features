@@ -59,7 +59,7 @@ describe('buildRoiPayload', () => {
   ];
 
   it('sums all completed milestones into the total and milestone contribution', () => {
-    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW });
+    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW, isGated: false });
     expect(roi.milestoneContributionInr).toBe(60_000);
     expect(roi.totalValueInr).toBe(60_000);
     expect(roi.sessionsContributionInr).toBe(0);
@@ -69,7 +69,7 @@ describe('buildRoiPayload', () => {
   });
 
   it('exposes all three source bars with session/stage at zero', () => {
-    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW });
+    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW, isGated: false });
     expect(roi.breakdown.map((b) => [b.source, b.valueInr])).toEqual([
       ['milestone', 60_000],
       ['session', 0],
@@ -78,7 +78,7 @@ describe('buildRoiPayload', () => {
   });
 
   it('builds a newest-first history of milestone events from the last 90 days', () => {
-    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW });
+    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW, isGated: false });
     // m3 (2026-01-01) predates the 90-day window and m4 is in_progress — both
     // excluded. Remaining are newest first: m1 (2026-06-01), m2 (2026-04-20).
     expect(roi.history).toHaveLength(2);
@@ -92,7 +92,7 @@ describe('buildRoiPayload', () => {
   });
 
   it('computes this-month and period comparison from updated_at windows', () => {
-    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW });
+    const roi = buildRoiPayload({ milestones, plan: 'rise', now: NOW, isGated: false });
     expect(roi.thisMonthInr).toBe(20_000); // m1 only
     expect(roi.periodComparison).toEqual({
       currentInr: 20_000,
@@ -115,6 +115,7 @@ describe('buildRoiPayload', () => {
       ],
       plan: 'rise',
       now: NOW,
+      isGated: false,
     });
     expect(roi.periodComparison).toEqual({
       currentInr: 20_000,
@@ -125,7 +126,7 @@ describe('buildRoiPayload', () => {
   });
 
   it('redacts everything but the total for discover', () => {
-    const roi = buildRoiPayload({ milestones, plan: 'discover', now: NOW });
+    const roi = buildRoiPayload({ milestones, plan: 'discover', now: NOW, isGated: true });
     expect(roi.isGated).toBe(true);
     expect(roi.totalValueInr).toBe(60_000); // total stays real
     expect(roi.thisMonthInr).toBe(0);

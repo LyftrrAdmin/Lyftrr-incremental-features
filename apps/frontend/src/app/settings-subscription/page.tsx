@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { config } from '@/config';
 import {
   createOrder,
   openOrderCheckout,
@@ -18,6 +17,7 @@ import {
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
 import { usePlan } from '@/contexts/PlanContext';
+import { usePlanCatalog } from '@/hooks/usePlanCatalog';
 
 type PlanFeature = { label: string; included: boolean };
 type PlanTier = 'discover' | 'rise' | 'accelerate';
@@ -252,7 +252,15 @@ export default function SettingsSubscriptionPage() {
   const router = useRouter();
   const { refresh: refreshPlan } = usePlan();
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
-  const [livePrices, setLivePrices] = useState<Record<'rise' | 'accelerate', number>>(PLAN_PRICES);
+  // Which tiers actually exist (is_active in the plans table) and at what
+  // price — never a hardcoded 3-tier assumption. See hooks/usePlanCatalog.ts.
+  const { entries: planEntries, error: catalogError, retry: retryCatalog } = usePlanCatalog();
+  const riseEntry = planEntries.find((e) => e.tier === 'rise');
+  const accelerateEntry = planEntries.find((e) => e.tier === 'accelerate');
+  const livePrices: Record<'rise' | 'accelerate', number> = {
+    rise: riseEntry?.monthly?.price_inr ?? riseEntry?.yearly?.price_inr ?? PLAN_PRICES.rise,
+    accelerate: accelerateEntry?.monthly?.price_inr ?? accelerateEntry?.yearly?.price_inr ?? PLAN_PRICES.accelerate,
+  };
   const [paying, setPaying] = useState<PlanTier | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [paySuccess, setPaySuccess] = useState<'active' | 'stacked' | null>(null);
@@ -273,20 +281,6 @@ export default function SettingsSubscriptionPage() {
       .then((token) => (token ? fetchMyPlanStatus(token) : null))
       .then((status) => {
         if (status) setPlanStatus(status);
-      })
-      .catch(() => {});
-
-    fetch(`${config.NEXT_PUBLIC_API_URL}/api/payments/plans`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data: { plans: { slug: string; price_inr: number }[] }) => {
-        const prices = { ...PLAN_PRICES };
-        for (const plan of data.plans) {
-          const tier = baseTier(plan.slug);
-          if (plan.slug.endsWith('-monthly') && (tier === 'rise' || tier === 'accelerate')) {
-            prices[tier] = plan.price_inr;
-          }
-        }
-        setLivePrices(prices);
       })
       .catch(() => {});
   }, [isSignedIn, getToken]);
@@ -491,7 +485,31 @@ export default function SettingsSubscriptionPage() {
                   </p>
                 )}
 
-                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
+                {catalogError && !riseEntry && !accelerateEntry && !isRise && !isAccelerate && (
+                  <div className="mt-6 rounded-[20px] border-[0.5px] border-dash-badge-red/30 bg-dash-badge-red/10 px-5 py-4">
+                    <p className="font-outfit text-sm text-dash-badge-red">
+                      Couldn&apos;t load Rise/Accelerate plan options right now.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={retryCatalog}
+                      className="mt-2 rounded-lg border border-dash-badge-red/40 px-3 py-1.5 font-outfit text-sm text-dash-badge-red transition-colors hover:bg-dash-badge-red/10"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  className={`mt-6 grid grid-cols-1 gap-6 ${
+                    // A tier's card still shows if the signed-in user is currently
+                    // on it (grandfathered), even if it's since been deactivated —
+                    // otherwise hide it entirely. Never show a tier that's neither
+                    // active nor anyone's current plan (the DRIFT-066 phantom-
+                    // Accelerate-in-PROD case this section exists to fix).
+                    (riseEntry || isRise) && (accelerateEntry || isAccelerate) ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                  }`}
+                >
                   <PlanCard
                     title="Discover"
                     titleClassName="brand-gradient-text"
@@ -506,69 +524,73 @@ export default function SettingsSubscriptionPage() {
                     }
                   />
 
-                  <PlanCard
-                    title="Rise"
-                    titleClassName="brand-gradient-text"
-                    badge={isRise ? 'Current Plan' : undefined}
-                    price={
-                      <>
-                        <span className="text-brand-green">Rs. {livePrices.rise.toLocaleString('en-IN')}</span>{' '}
-                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
-                      </>
-                    }
-                    features={FEATURES_BY_TIER.rise}
-                    isCurrent={isRise}
-                    cta={
-                      isRise ? (
-                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                          Your Current Plan
-                        </button>
-                      ) : isDiscover ? (
-                        <button
-                          type="button"
-                          disabled={paying !== null}
-                          onClick={() => void handleUpgrade('rise')}
-                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
-                        >
-                          {paying === 'rise' ? 'Opening checkout…' : 'Upgrade to Rise'}
-                        </button>
-                      ) : (
-                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                          Included in Accelerate
-                        </button>
-                      )
-                    }
-                  />
+                  {(riseEntry || isRise) && (
+                    <PlanCard
+                      title="Rise"
+                      titleClassName="brand-gradient-text"
+                      badge={isRise ? 'Current Plan' : undefined}
+                      price={
+                        <>
+                          <span className="text-brand-green">Rs. {livePrices.rise.toLocaleString('en-IN')}</span>{' '}
+                          <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                        </>
+                      }
+                      features={FEATURES_BY_TIER.rise}
+                      isCurrent={isRise}
+                      cta={
+                        isRise ? (
+                          <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                            Your Current Plan
+                          </button>
+                        ) : isDiscover ? (
+                          <button
+                            type="button"
+                            disabled={paying !== null}
+                            onClick={() => void handleUpgrade('rise')}
+                            className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                          >
+                            {paying === 'rise' ? 'Opening checkout…' : 'Upgrade to Rise'}
+                          </button>
+                        ) : (
+                          <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                            Included in Accelerate
+                          </button>
+                        )
+                      }
+                    />
+                  )}
 
-                  <PlanCard
-                    title="Accelerate"
-                    titleClassName="dash-insight-gradient-text"
-                    badge={isAccelerate ? 'Current Plan' : undefined}
-                    price={
-                      <>
-                        <span className="text-dash-tag-purple-text">Rs. {livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
-                        <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
-                      </>
-                    }
-                    features={FEATURES_BY_TIER.accelerate}
-                    isCurrent={isAccelerate}
-                    cta={
-                      isAccelerate ? (
-                        <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
-                          Your Plan
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={paying !== null}
-                          onClick={() => void handleUpgrade('accelerate')}
-                          className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
-                        >
-                          {paying === 'accelerate' ? 'Opening checkout…' : 'Upgrade to Accelerate'}
-                        </button>
-                      )
-                    }
-                  />
+                  {(accelerateEntry || isAccelerate) && (
+                    <PlanCard
+                      title="Accelerate"
+                      titleClassName="dash-insight-gradient-text"
+                      badge={isAccelerate ? 'Current Plan' : undefined}
+                      price={
+                        <>
+                          <span className="text-dash-tag-purple-text">Rs. {livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
+                          <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
+                        </>
+                      }
+                      features={FEATURES_BY_TIER.accelerate}
+                      isCurrent={isAccelerate}
+                      cta={
+                        isAccelerate ? (
+                          <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
+                            Your Plan
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={paying !== null}
+                            onClick={() => void handleUpgrade('accelerate')}
+                            className="group mt-auto flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[15px] text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:opacity-60"
+                          >
+                            {paying === 'accelerate' ? 'Opening checkout…' : 'Upgrade to Accelerate'}
+                          </button>
+                        )
+                      }
+                    />
+                  )}
                 </div>
               </section>
 

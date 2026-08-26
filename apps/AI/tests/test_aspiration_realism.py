@@ -6,6 +6,7 @@ from app.config import Settings
 from app.services.aspiration_realism import (
     assess_aspiration_realism,
     format_months_as_timeline_label,
+    heuristic_next_role_title,
     parse_timeline_to_months,
 )
 from app.services.bff_trajectory_catalog import ProfileFields
@@ -36,6 +37,31 @@ def test_format_months_as_timeline_label() -> None:
     assert format_months_as_timeline_label(120, 180) == "10-15 years"
     assert format_months_as_timeline_label(24, 36) == "2-3 years"
     assert format_months_as_timeline_label(6, 6) == "6 months"
+    assert format_months_as_timeline_label(12, 12) == "1 year"
+
+
+def test_heuristic_next_role_is_never_placeholder() -> None:
+    assert heuristic_next_role_title("Junior Nurse", "Neurosurgeon") == "Staff Nurse"
+    assert heuristic_next_role_title("Intern Software Engineer", "CTO") == (
+        "Junior Software Engineer"
+    )
+    assert "your next role" not in heuristic_next_role_title("SDE", "CFO").lower()
+
+
+def test_nurse_to_neurosurgeon_names_a_real_next_role() -> None:
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="Junior Nurse",
+        target_role="Neurosurgeon",
+        years_experience=1,
+        target_timeline="3 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["realisticNearestStep"]
+    assert result["realisticNearestStep"].lower() != "your next role"
+    assert "nurse" in result["realisticNearestStep"].lower() or result[
+        "realisticNearestStep"
+    ] != profile.current_role
 
 
 def test_junior_to_ceo_triggers_reality_check() -> None:
