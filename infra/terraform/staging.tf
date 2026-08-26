@@ -171,7 +171,9 @@ locals {
     "linkedin-client-secret-staging"   = [google_service_account.api_staging.email]
     "ai-internal-api-key-staging"      = [google_service_account.api_staging.email, google_service_account.worker_staging.email, google_service_account.ai_staging.email]
     "bull-board-password-staging"      = [google_service_account.api_staging.email]
-    "postmark-server-token-staging"    = [google_service_account.api_staging.email, google_service_account.worker_staging.email]
+    # NO postmark secret on staging (backend-team decision, 26-Aug): Postmark
+    # free tier is tiny — leaving POSTMARK_SERVER_TOKEN unset makes the email
+    # provider report unconfigured and email sends are skipped in staging.
     "langfuse-secret-key-staging"      = [google_service_account.ai_staging.email]
   }
   # Composed by Terraform below; everything else starts as a placeholder version
