@@ -3,8 +3,8 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { config } from '@/config';
-import { PRICING_TIERS, PricingTier } from "../../config/pricing";
+import { planTierPresentation } from "../../config/pricing";
+import { usePlanCatalog, type PlanCatalogEntry } from "@/hooks/usePlanCatalog";
 import { AnimateIn } from "../ui/AnimateIn";
 import { createSubscription, openSubscriptionCheckout, validatePromoCode, waitForSubscriptionActivation } from "../../lib/razorpay-checkout";
 import { RISE_HOME_URL } from "../../lib/auth-redirect";
@@ -15,36 +15,19 @@ function toPlanSlug(tierId: string, isAnnual: boolean): string {
   return isAnnual ? `${tierId}-yearly` : `${tierId}-monthly`;
 }
 
-interface LivePlan {
-  slug: string;
-  price_inr: number;
-  price_paise: number;
+// Renders each catalog entry with its presentation copy attached — the
+// entries themselves (which tiers exist, at what price, with what
+// features) come straight from usePlanCatalog, never a hardcoded list.
+function useDisplayTiers() {
+  const { entries, isLoading, error, retry } = usePlanCatalog();
+  const displayTiers = entries.map((entry) => ({
+    ...entry,
+    ...planTierPresentation(entry.tier),
+  }));
+  return { displayTiers, isPriceLoading: isLoading, catalogError: error, retryCatalog: retry };
 }
 
-// Fetches live Razorpay prices on mount. Prices are null until the fetch resolves —
-// the UI renders a skeleton so stale hardcoded values never appear.
-function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
-  const [tiers, setTiers] = useState<PricingTier[]>(PRICING_TIERS);
-  const [isPriceLoading, setIsPriceLoading] = useState(true);
-
-  useEffect(() => {
-    const apiUrl = config.NEXT_PUBLIC_API_URL;
-    fetch(`${apiUrl}/api/payments/plans`)
-      .then((r) => r.ok ? r.json() as Promise<{ plans: LivePlan[] }> : Promise.reject())
-      .then(({ plans }) => {
-        const priceMap = new Map(plans.map((p) => [p.slug, p]));
-        setTiers(PRICING_TIERS.map((tier) => ({
-          ...tier,
-          priceMonthly: priceMap.get(`${tier.id}-monthly`)?.price_inr ?? tier.priceMonthly,
-          priceAnnual:  priceMap.get(`${tier.id}-yearly`)?.price_inr  ?? tier.priceAnnual,
-        })));
-      })
-      .catch(() => { /* prices stay null — skeleton remains until page reload */ })
-      .finally(() => setIsPriceLoading(false));
-  }, []);
-
-  return { tiers, isPriceLoading };
-}
+type DisplayTier = PlanCatalogEntry & ReturnType<typeof planTierPresentation>;
 
 function PricingSectionInner() {
   const searchParams = useSearchParams();
@@ -58,7 +41,7 @@ function PricingSectionInner() {
   const [promoInput, setPromoInput] = useState("");
   const [promoState, setPromoState] = useState<{ valid: boolean; discountInr: number; label: string } | null>(null);
   const [promoChecking, setPromoChecking] = useState(false);
-  const { tiers: liveTiers, isPriceLoading } = useLivePricing();
+  const { displayTiers: liveTiers, isPriceLoading, catalogError, retryCatalog } = useDisplayTiers();
 
   function switchBilling(annual: boolean) {
     setIsAnnual(annual);
@@ -268,17 +251,39 @@ function PricingSectionInner() {
           </button>
         </div>
 
-        {/* Pricing cards */}
-        <div className="grid gap-6 sm:grid-cols-3 items-start">
-          {liveTiers.map((tier, i) => {
-            const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
-            const monthlyEquiv = isAnnual && tier.priceAnnual ? Math.round(tier.priceAnnual / 12) : price;
-            const isFree = tier.id === 'discover';
+        {/* Pricing cards — only tiers GET /api/payments/plans actually returned render here */}
+        {!isPriceLoading && catalogError && liveTiers.length === 0 ? (
+          <div className="mx-auto max-w-md rounded-2xl border border-white/10 bg-[var(--color-card)] p-8 text-center">
+            <p className="mb-4 text-sm text-[var(--color-text-secondary)]">
+              Couldn&apos;t load plans right now.
+            </p>
+            <button
+              onClick={retryCatalog}
+              className="rounded-xl border border-white/20 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/5"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+        <div
+          className={[
+            "grid gap-6 items-start",
+            liveTiers.length === 1 ? "sm:grid-cols-1" : liveTiers.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3",
+          ].join(" ")}
+        >
+          {liveTiers.map((tier: DisplayTier, i) => {
+            // Prefer the selected billing period; fall back to whichever this
+            // tier actually has active if the selected one isn't available.
+            const activePlan = (isAnnual ? tier.yearly : tier.monthly) ?? tier.monthly ?? tier.yearly;
+            const price = activePlan?.price_inr ?? null;
+            const monthlyEquiv = isAnnual && tier.yearly ? Math.round(tier.yearly.price_inr / 12) : price;
+            const isFree = (tier.monthly?.price_inr ?? tier.yearly?.price_inr ?? 0) === 0;
             const priceReady = !isPriceLoading && price !== null;
-            const isLoading = loadingTier === tier.id;
+            const isLoading = loadingTier === tier.tier;
+            const displayName = tier.tier.charAt(0).toUpperCase() + tier.tier.slice(1);
 
             return (
-              <AnimateIn key={tier.id} delay={i * 120}>
+              <AnimateIn key={tier.tier} delay={i * 120}>
               <div
                 className={[
                   "relative flex flex-col rounded-2xl border p-7 transition-all duration-300 hover:-translate-y-1",
@@ -298,7 +303,7 @@ function PricingSectionInner() {
                 {/* Plan name + tagline */}
                 <div className="mb-5">
                   <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--color-text-secondary)]">
-                    {tier.name}
+                    {displayName}
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-muted)]">
                     {tier.tagline}
@@ -314,9 +319,9 @@ function PricingSectionInner() {
                     </div>
                   ) : priceReady ? (
                     <div>
-                      {isAnnual && (
+                      {isAnnual && tier.yearly && (
                         <p className="mb-1 text-xs text-[var(--color-text-muted)] line-through">
-                          ₹{tier.priceMonthly}/mo
+                          ₹{tier.monthly?.price_inr}/mo
                         </p>
                       )}
                       <div className="flex items-end gap-1">
@@ -325,9 +330,9 @@ function PricingSectionInner() {
                         </span>
                         <span className="mb-1.5 text-sm text-[var(--color-text-muted)]">/month</span>
                       </div>
-                      {isAnnual && (
+                      {isAnnual && tier.yearly && (
                         <p className="mt-1 text-xs text-[var(--color-accent-cyan)]">
-                          Billed ₹{tier.priceAnnual}/year
+                          Billed ₹{tier.yearly.price_inr}/year
                         </p>
                       )}
                     </div>
@@ -339,9 +344,9 @@ function PricingSectionInner() {
                   )}
                 </div>
 
-                {/* Highlights */}
+                {/* Features — from the plan row's own `features` column */}
                 <ul className="mb-8 flex-1 space-y-3">
-                  {tier.highlights.map((h) => (
+                  {tier.features.map((h) => (
                     <li key={h} className="flex items-start gap-2.5 text-sm">
                       <span className="mt-0.5 shrink-0 text-[var(--color-accent-cyan)]">✓</span>
                       <span className="text-[var(--color-text-secondary)]">{h}</span>
@@ -351,7 +356,7 @@ function PricingSectionInner() {
 
                 {/* CTA */}
                 <button
-                  onClick={() => handleCta(tier.id)}
+                  onClick={() => handleCta(tier.tier)}
                   disabled={isLoading || (!isFree && !priceReady)}
                   className={[
                     "w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-60 disabled:cursor-not-allowed",
@@ -373,6 +378,7 @@ function PricingSectionInner() {
             );
           })}
         </div>
+        )}
 
         <p className="mt-8 text-center text-xs text-[var(--color-text-muted)]">
           All prices in INR · Inclusive of GST · Cancel anytime

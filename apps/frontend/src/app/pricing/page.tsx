@@ -4,8 +4,8 @@ import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth, useUser } from '@clerk/nextjs';
-import { config } from '@/config';
-import { PRICING_TIERS, PricingTier } from '@/config/pricing';
+import { planTierPresentation } from '@/config/pricing';
+import { usePlanCatalog, type PlanCatalogEntry } from '@/hooks/usePlanCatalog';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
   createOrder,
@@ -15,33 +15,20 @@ import {
   PlanStatus,
 } from '@/lib/razorpay-checkout';
 
-interface LivePlan {
-  slug: string;
-  price_inr: number;
-}
+type DisplayTier = PlanCatalogEntry & ReturnType<typeof planTierPresentation>;
 
-function useLivePricing(): { tiers: PricingTier[]; isPriceLoading: boolean } {
-  const [tiers, setTiers] = useState<PricingTier[]>(PRICING_TIERS);
-  const [isPriceLoading, setIsPriceLoading] = useState(true);
-
-  useEffect(() => {
-    fetch(`${config.NEXT_PUBLIC_API_URL}/api/payments/plans`)
-      .then(r => (r.ok ? (r.json() as Promise<{ plans: LivePlan[] }>) : Promise.reject()))
-      .then(({ plans }) => {
-        const priceMap = new Map(plans.map(p => [p.slug, p]));
-        setTiers(
-          PRICING_TIERS.map(tier => ({
-            ...tier,
-            priceMonthly: priceMap.get(`${tier.id}-monthly`)?.price_inr ?? tier.priceMonthly,
-            priceAnnual: priceMap.get(`${tier.id}-yearly`)?.price_inr ?? tier.priceAnnual,
-          }))
-        );
-      })
-      .catch(() => {})
-      .finally(() => setIsPriceLoading(false));
-  }, []);
-
-  return { tiers, isPriceLoading };
+// Which tiers exist, their prices, and their features come from
+// usePlanCatalog (GET /api/payments/plans) — presentation copy is attached
+// from the small static map, never a hardcoded tier list.
+function useDisplayTiers(): {
+  tiers: DisplayTier[];
+  isPriceLoading: boolean;
+  catalogError: boolean;
+  retryCatalog: () => void;
+} {
+  const { entries, isLoading, error, retry } = usePlanCatalog();
+  const tiers = entries.map((entry) => ({ ...entry, ...planTierPresentation(entry.tier) }));
+  return { tiers, isPriceLoading: isLoading, catalogError: error, retryCatalog: retry };
 }
 
 function fmt(dateStr: string | null | undefined): string {
@@ -59,7 +46,7 @@ function PricingPageInner() {
   const { isSignedIn, getToken } = useAuth();
   const { user } = useUser();
   const [isAnnual, setIsAnnual] = useState(false);
-  const { tiers, isPriceLoading } = useLivePricing();
+  const { tiers, isPriceLoading, catalogError, retryCatalog } = useDisplayTiers();
   const [payingTier, setPayingTier] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
@@ -139,13 +126,13 @@ function PricingPageInner() {
 
   function getCtaLabel(tierId: string): string {
     if (payingTier === tierId) return 'Opening payment…';
-    if (!planStatus || tierId === 'discover') return tiers.find(t => t.id === tierId)?.ctaLabel ?? '';
+    if (!planStatus || tierId === 'discover') return tiers.find(t => t.tier === tierId)?.ctaLabel ?? '';
     const activeTier = planStatus.active ? baseTier(planStatus.active.planSlug) : null;
     const queuedTier = planStatus.queued ? baseTier(planStatus.queued.planSlug) : null;
     if (activeTier === tierId && queuedTier === tierId) return 'Renew Again';
     if (activeTier === tierId) return 'Renew / Extend';
     if (queuedTier === tierId) return 'Already Queued';
-    return tiers.find(t => t.id === tierId)?.ctaLabel ?? '';
+    return tiers.find(t => t.tier === tierId)?.ctaLabel ?? '';
   }
 
   function isCtaDisabled(tierId: string, isFree: boolean, priceReady: boolean): boolean {
@@ -224,23 +211,36 @@ function PricingPageInner() {
           </button>
         </div>
 
+        {!isPriceLoading && catalogError && tiers.length === 0 ? (
+          <div className="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-8 text-center">
+            <p className="mb-4 text-sm text-zinc-400">Couldn&apos;t load plans right now.</p>
+            <button
+              onClick={retryCatalog}
+              className="rounded-xl border border-zinc-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-zinc-500"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
           {tiers.map((tier) => {
-            const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
-            const monthlyEquiv = isAnnual && tier.priceAnnual ? Math.round(tier.priceAnnual / 12) : price;
-            const isFree = tier.id === 'discover';
+            const activePlan = (isAnnual ? tier.yearly : tier.monthly) ?? tier.monthly ?? tier.yearly;
+            const price = activePlan?.price_inr ?? null;
+            const monthlyEquiv = isAnnual && tier.yearly ? Math.round(tier.yearly.price_inr / 12) : price;
+            const isFree = (tier.monthly?.price_inr ?? tier.yearly?.price_inr ?? 0) === 0;
             const priceReady = !isPriceLoading && price !== null;
+            const displayName = tier.tier.charAt(0).toUpperCase() + tier.tier.slice(1);
 
             const borderClass =
-              tier.id === 'rise'
+              tier.tier === 'rise'
                 ? 'border-accent-cyan shadow-[0_0_32px_rgba(78,205,196,0.12)]'
-                : tier.id === 'accelerate'
+                : tier.tier === 'accelerate'
                 ? 'border-amber-400/50'
                 : 'border-zinc-800';
 
             return (
               <div
-                key={tier.id}
+                key={tier.tier}
                 className={[
                   'relative flex flex-col bg-zinc-900 border rounded-2xl p-7 transition-all duration-300 hover:-translate-y-0.5',
                   borderClass,
@@ -256,7 +256,7 @@ function PricingPageInner() {
 
                 <div className="mb-5">
                   <h3 className="text-sm font-bold uppercase tracking-widest text-zinc-400">
-                    {tier.name}
+                    {displayName}
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-zinc-500">{tier.tagline}</p>
                 </div>
@@ -269,9 +269,9 @@ function PricingPageInner() {
                     </div>
                   ) : priceReady ? (
                     <div>
-                      {isAnnual && (
+                      {isAnnual && tier.yearly && (
                         <p className="mb-1 text-xs text-zinc-600 line-through">
-                          ₹{tier.priceMonthly}/mo
+                          ₹{tier.monthly?.price_inr}/mo
                         </p>
                       )}
                       <div className="flex items-end gap-1">
@@ -280,9 +280,9 @@ function PricingPageInner() {
                         </span>
                         <span className="mb-1.5 text-sm text-zinc-500">/month</span>
                       </div>
-                      {isAnnual && (
+                      {isAnnual && tier.yearly && (
                         <p className="mt-1 text-xs text-accent-cyan">
-                          Billed ₹{tier.priceAnnual}/year
+                          Billed ₹{tier.yearly.price_inr}/year
                         </p>
                       )}
                     </div>
@@ -295,7 +295,7 @@ function PricingPageInner() {
                 </div>
 
                 <ul className="mb-8 flex-1 space-y-3">
-                  {tier.highlights.map(h => (
+                  {tier.features.map(h => (
                     <li key={h} className="flex items-start gap-2.5 text-sm">
                       <span className="mt-0.5 shrink-0 text-accent-cyan">✓</span>
                       <span className="text-zinc-400">{h}</span>
@@ -304,8 +304,8 @@ function PricingPageInner() {
                 </ul>
 
                 <button
-                  onClick={() => void handleCta(tier.id)}
-                  disabled={isCtaDisabled(tier.id, isFree, priceReady)}
+                  onClick={() => void handleCta(tier.tier)}
+                  disabled={isCtaDisabled(tier.tier, isFree, priceReady)}
                   className={[
                     'w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed',
                     tier.ctaVariant === 'brand'
@@ -315,12 +315,13 @@ function PricingPageInner() {
                       : 'border border-zinc-700 text-white hover:border-zinc-500',
                   ].join(' ')}
                 >
-                  {getCtaLabel(tier.id)}
+                  {getCtaLabel(tier.tier)}
                 </button>
               </div>
             );
           })}
         </div>
+        )}
 
         {/* Stacked payment confirmation banner */}
         {stackedInfo && (

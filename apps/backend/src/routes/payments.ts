@@ -115,18 +115,6 @@ paymentsRouter.get('/plans', async (_req, res) => {
   }
 });
 
-// POST /api/payments/invalidate-plans-cache
-// Call this after updating plans in Razorpay to bust the 1-hour cache.
-paymentsRouter.post('/invalidate-plans-cache', async (_req, res) => {
-  try {
-    await getRedisClient().del(PLANS_CACHE_KEY);
-    res.json({ ok: true });
-  } catch (err) {
-    console.error('[payments] invalidate-cache error', err);
-    res.status(500).json({ error: 'internal_error' });
-  }
-});
-
 // GET /api/payments/validate-promo?code=LAUNCH20&planSlug=rise-monthly
 // Returns discount info for a promo code without consuming it.
 paymentsRouter.get('/validate-promo', asyncRoute(async (req, res) => {

@@ -119,6 +119,12 @@ const BackendConfigSchema = z.object({
    * project from GOOGLE_APPLICATION_CREDENTIALS' Vertex AI/GCS project — omit to
    * leave Android push disabled (skipped and logged, same as APNs). */
   FCM_SERVICE_ACCOUNT_PATH: z.string().optional(),
+  /** Protected root-admin account, bootstrapped idempotently on every deploy
+   * (db/bootstrap/ensure-owner-account.ts). Omit either to skip owner bootstrap
+   * entirely (e.g. local/test DBs). The password is only ever used at creation —
+   * the owner changes it afterward via Clerk's existing self-service flow. */
+  OWNER_EMAIL: z.string().email().optional(),
+  OWNER_DEFAULT_PASSWORD: z.string().min(8).optional(),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

@@ -175,8 +175,23 @@ clerkWebhookRouter.post('/', async (req, res) => {
         correlationId,
         clerkUserId: data.id,
       });
-      if (typeof db.delete === 'function') {
-        await db.delete(schema.users).where(eq(schema.users.clerk_id, data.id));
+      if (typeof db.select === 'function' && typeof db.delete === 'function') {
+        const [existing] = await db
+          .select({ id: schema.users.id, is_owner: schema.users.is_owner })
+          .from(schema.users)
+          .where(eq(schema.users.clerk_id, data.id))
+          .limit(1);
+
+        if (existing?.is_owner) {
+          webhookLog.error({
+            event: 'webhook.clerk.owner_delete_blocked',
+            correlationId,
+            clerkUserId: data.id,
+            internalUserId: existing.id,
+          });
+        } else {
+          await db.delete(schema.users).where(eq(schema.users.clerk_id, data.id));
+        }
       }
     }
 

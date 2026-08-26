@@ -16,6 +16,22 @@ function billingPeriod(slug: string): string {
   return 'free';
 }
 
+// POST /api/admin/plans/purge-cache
+// Manually busts the plan-features/payments-plans Redis cache — for when an
+// admin wants a change (or a direct DB/seed-script edit) live immediately
+// instead of waiting out the 1-hour TTL. Placed before GET '/' so the
+// literal path 'purge-cache' is never swallowed by a future param route.
+adminPlansRouter.post('/purge-cache', async (req, res) => {
+  if (!await requireAdmin(req, res)) return;
+
+  try {
+    await invalidatePlanFeaturesCache();
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
 // GET /api/admin/plans
 // Returns all plans (active and inactive), ordered by slug.
 adminPlansRouter.get('/', async (req, res) => {
