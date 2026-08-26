@@ -87,6 +87,13 @@ const BackendConfigSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  /** How many reverse-proxy hops to trust when deriving req.ip from
+   * X-Forwarded-For — Express's `trust proxy` hop count. Default `1` matches
+   * today's known path (Caddy on dev, one Cloud Run ingress hop on prod); if
+   * prod's real path ever has more hops in front (e.g. Cloudflare + the GCP
+   * load balancer), this needs to go up — as an env var, that's a config
+   * change, not a code change + redeploy. */
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().default(1),
   /** Postmark server token for transactional email. Omit to disable email sending
    * (callers must handle the "not configured" case, e.g. an admin decision still
    * completes — the email is best-effort, not a precondition for the decision). */

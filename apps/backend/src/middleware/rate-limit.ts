@@ -4,11 +4,30 @@ import type { Request, Response, NextFunction } from 'express';
 import { getRedisClient } from '../lib/redis';
 
 // Redis-backed limiters so limits hold across processes/instances (the in-memory
-// limiter multiplied by instance count under autoscaling). Keyed on req.ip, which
-// is the real client IP because index.ts sets `trust proxy` — the previous
-// x-user-id / x-forwarded-for header keys were client-controlled and spoofable.
+// limiter multiplied by instance count under autoscaling).
+//
+// Keyed on the real client IP — NOT plain req.ip. Confirmed via live debug
+// logging on dev (2026-08-26) that X-Forwarded-For as it reaches this app
+// contains exactly one address, and it's Cloudflare's own edge IP, not the
+// visitor's — whatever sits between Cloudflare and this app (Caddy on dev,
+// the GCP load balancer on prod) isn't propagating the original client IP
+// into X-Forwarded-For. Practical effect: every real visitor through the same
+// Cloudflare PoP was sharing one rate-limit bucket, not getting their own.
+// Cloudflare always sets `CF-Connecting-IP` to the true visitor IP itself
+// (a client can't spoof it — Cloudflare overwrites it on every request that
+// reaches them), so that's the authoritative source; req.ip is only a
+// fallback for direct/non-Cloudflare traffic (local dev, tests).
+// The previous x-user-id / plain x-forwarded-for header keys were client-
+// controlled and spoofable — this one isn't.
 // A memory insurance limiter keeps requests flowing if Redis is briefly down.
 // Tests use pure memory limiters (no Redis dependency).
+function resolveClientIp(req: Request): string {
+  const cfConnectingIp = req.headers['cf-connecting-ip'];
+  if (typeof cfConnectingIp === 'string' && cfConnectingIp.trim()) {
+    return cfConnectingIp.trim();
+  }
+  return req.ip || 'anonymous';
+}
 
 const LIMITS = {
   auth:             { points: 5,   duration: 60 },
@@ -70,7 +89,25 @@ function getLimiter(category: RateLimitCategory): RateLimiterAbstract {
 
 export function createRateLimitMiddleware(category: RateLimitCategory) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const key = req.ip || 'anonymous';
+    const key = resolveClientIp(req);
+
+    // TEMPORARY DEBUG — remove once CF-Connecting-IP is confirmed correct on
+    // dev. Root cause already found (see the comment above resolveClientIp);
+    // this stays one more round to verify the fix itself before it ships
+    // further, same discipline as finding the bug — read real data, don't
+    // assume the fix works just because the reasoning sounds right.
+    if (process.env['RATE_LIMIT_DEBUG_LOG'] === 'true') {
+      console.log('[rate-limit-debug]', {
+        category,
+        key,
+        cfConnectingIp: req.headers['cf-connecting-ip'],
+        reqIp: req.ip,
+        reqIps: req.ips,
+        xForwardedFor: req.headers['x-forwarded-for'],
+        allowlisted: ALLOWLISTED_IPS.has(key),
+        allowlistSize: ALLOWLISTED_IPS.size,
+      });
+    }
 
     if (ALLOWLISTED_IPS.has(key)) {
       next();
