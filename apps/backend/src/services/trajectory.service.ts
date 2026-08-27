@@ -77,6 +77,15 @@ export class GenerationInProgressError extends Error {
   }
 }
 
+/** ``patchMilestone`` to status 'done' but the milestone's own
+ * trajectory_activities are not all done yet. */
+export class MilestoneActivitiesIncompleteError extends Error {
+  constructor() {
+    super('Complete all activities before marking this milestone as reviewed.');
+    this.name = 'MilestoneActivitiesIncompleteError';
+  }
+}
+
 type SnapshotProfileSource = {
   current_role: string | null;
   target_role: string | null;
@@ -1407,6 +1416,21 @@ export async function patchMilestone(
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
   const trajectoryTimelineLabel = row.user_trajectories.timeline_label;
+
+  // Review action (status -> 'done') is the authoritative gate: a Riser must
+  // finish every sub-task activity under this milestone first. This is the
+  // system of record for that rule — the frontend's enabled-condition on the
+  // Review button is a courtesy UX gate, not the source of truth.
+  if (status === 'done') {
+    const activityRows = await db
+      .select({ status: trajectoryActivities.status })
+      .from(trajectoryActivities)
+      .where(eq(trajectoryActivities.milestone_id, msId));
+    const allActivitiesDone = activityRows.every((a) => a.status === 'done');
+    if (activityRows.length > 0 && !allActivitiesDone) {
+      throw new MilestoneActivitiesIncompleteError();
+    }
+  }
 
   const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
   const newPct = COMPLETED_STATUSES.has(status)

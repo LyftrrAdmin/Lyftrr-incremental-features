@@ -274,7 +274,7 @@ export function RegisterPanel() {
               type="tel"
               placeholder="Phone number"
               value={phone}
-              onChange={(e) => setPhone(phoneLoginEnabled ? e.target.value.replace(/\D/g, "").slice(0, 10) : e.target.value)}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
               className={`${INPUT_CLASS} ${isPhoneIncomplete ? "border-red-500" : ""}`}
               style={{ background: C.inputBg }}
             />

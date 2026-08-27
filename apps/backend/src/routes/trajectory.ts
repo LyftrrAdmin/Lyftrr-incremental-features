@@ -32,6 +32,7 @@ import {
   regenerateTrajectoryForNewGoal,
   selectPath,
   GenerationInProgressError,
+  MilestoneActivitiesIncompleteError,
   saveTrajectoryPacing,
 } from '../services/trajectory.service';
 import {
@@ -608,6 +609,13 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       (e as Error).message === 'not_found'
     ) {
       res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if (e instanceof MilestoneActivitiesIncompleteError) {
+      res.status(400).json({
+        error: 'activities_incomplete',
+        message: 'Complete all activities before marking this milestone as reviewed.',
+      });
       return;
     }
     throw e;

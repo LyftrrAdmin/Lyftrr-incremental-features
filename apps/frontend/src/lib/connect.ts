@@ -77,8 +77,14 @@ export interface LifterProfile {
 export interface LiftersQuery {
   page?: number;
   limit?: number;
-  industry?: string;
-  experience?: ExperienceBand;
+  /** Multi-select (connect-lifter's Industry checkbox group) — matches any Lifter
+   * in at least one of the given industries. A bare single value is still
+   * accepted (e.g. connect/page.tsx's single-select dropdown). */
+  industry?: string | string[];
+  /** Multi-select (connect-lifter's Experience checkbox group) — matches any
+   * Lifter in at least one of the given bands. A bare single value is still
+   * accepted (e.g. connect/page.tsx's single-select dropdown). */
+  experience?: ExperienceBand | ExperienceBand[];
   /** Matches an active, approved offering's category (service_offerings.category). */
   category?: string;
   price_min?: number;
@@ -114,11 +120,28 @@ export async function fetchLifters(
   const params = new URLSearchParams();
   params.set('page', String(query.page ?? 1));
   params.set('limit', String(query.limit ?? 3));
-  if (query.industry && query.industry !== 'Any') {
-    params.set('industry', query.industry);
+  // Normalized to an array either way — a bare single value (connect/page.tsx's
+  // single-select dropdown) becomes a one-element array, then re-joined below as
+  // a single comma-separated param, so the wire format is identical to before
+  // for a single value. 'Any' stays the "no filter" sentinel for industry.
+  const industryValues = (
+    query.industry === undefined
+      ? []
+      : Array.isArray(query.industry)
+        ? query.industry
+        : [query.industry]
+  ).filter((v) => v && v !== 'Any');
+  if (industryValues.length > 0) {
+    params.set('industry', industryValues.join(','));
   }
-  if (query.experience) {
-    params.set('experience', query.experience);
+  const experienceValues =
+    query.experience === undefined
+      ? []
+      : Array.isArray(query.experience)
+        ? query.experience
+        : [query.experience];
+  if (experienceValues.length > 0) {
+    params.set('experience', experienceValues.join(','));
   }
   if (query.category) {
     params.set('category', query.category);

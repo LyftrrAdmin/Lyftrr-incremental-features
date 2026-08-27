@@ -133,12 +133,24 @@ export async function getLifters(
   // Case-insensitive + trimmed: `industry` was free text before the onboarding
   // form switched to a canonical dropdown, so existing rows may carry variant
   // casing/whitespace (e.g. "Tech", " technology ") that a strict eq() would miss.
-  const industryFilter = params.industry
-    ? sql`lower(trim(${profiles.industry})) = lower(trim(${params.industry}))`
-    : undefined;
-  const experienceFilter = params.experience
-    ? eq(profiles.years_experience, params.experience)
-    : undefined;
+  // `industry`/`experience` are now multi-select (connect-lifter/page.tsx's
+  // checkbox groups) — a Lifter matches if they fall in ANY selected value, not
+  // just one. `industry` still needs the per-value case-insensitive/trim
+  // comparison above, so it's an OR of that same sql condition per selected value
+  // rather than a single inArray(); `experience` is a real enum column with no
+  // normalization need, so it uses Drizzle's inArray() directly.
+  const industryFilter =
+    params.industry && params.industry.length > 0
+      ? or(
+          ...params.industry.map(
+            (industry) => sql`lower(trim(${profiles.industry})) = lower(trim(${industry}))`,
+          ),
+        )
+      : undefined;
+  const experienceFilter =
+    params.experience && params.experience.length > 0
+      ? inArray(profiles.years_experience, params.experience)
+      : undefined;
 
   // Lifters with at least one active, approved offering in this category —
   // an EXISTS-style subquery so it composes into whereClause like priceFilter,

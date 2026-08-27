@@ -266,7 +266,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
                     className={`group flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60 ${colClass(i)}`}
                   >
                     <span className="whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
-                      {selecting ? 'Starting…' : 'Proceed with this Trajectory'}
+                      {selecting ? 'Starting…' : 'Proceed'}
                     </span>
                   </button>
                 ) : (
