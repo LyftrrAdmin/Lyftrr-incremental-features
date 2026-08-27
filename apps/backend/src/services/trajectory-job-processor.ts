@@ -598,7 +598,7 @@ export async function persistMilestonesPayload(
       }
     }
     for (const sk of st.skills) {
-      const skRow = sk as { name: string; _prevSkillStatus?: string };
+      const skRow = sk as { name: string; skillKey?: string; _prevSkillStatus?: string };
       const nm = skRow.name.trim().slice(0, 200);
       if (!nm) continue;
       const skParsed = skillStatusSchema.safeParse(skRow._prevSkillStatus);
@@ -607,6 +607,7 @@ export async function persistMilestonesPayload(
         stage_id: sid,
         trajectory_id: trajectoryRowId,
         skill_name: nm,
+        skill_key: skRow.skillKey?.trim() || null,
         status: skStatus,
       });
     }

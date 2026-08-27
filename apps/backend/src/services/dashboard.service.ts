@@ -3,6 +3,7 @@ import { getDb } from '../db';
 import {
   careerTrajectories,
   sessions,
+  trajectoryActivities,
   trajectoryMilestones,
   trajectorySkills,
   trajectoryStages,
@@ -14,6 +15,7 @@ import {
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
+import { computeSkillActivityPctMap } from './skills-catalog.service';
 import {
   completedMilestoneValueInr,
   sumMilestoneValueInr,
@@ -76,7 +78,7 @@ async function loadTrajectoryCards(
   if (rt.status !== 'ready' && rt.status !== 'generating') return empty;
   if (rt.status === 'generating' && !rt.selected_path_id) return empty;
 
-  const [stages, milestones, skills] = await Promise.all([
+  const [stages, milestones, skills, activities] = await Promise.all([
     db
       .select()
       .from(trajectoryStages)
@@ -91,6 +93,10 @@ async function loadTrajectoryCards(
       .select()
       .from(trajectorySkills)
       .where(eq(trajectorySkills.trajectory_id, rt.id)),
+    db
+      .select()
+      .from(trajectoryActivities)
+      .where(eq(trajectoryActivities.trajectory_id, rt.id)),
   ]);
 
   if (stages.length === 0) return empty;
@@ -153,6 +159,18 @@ async function loadTrajectoryCards(
     (a) => currentStageNumber == null || a.stageNumber === currentStageNumber,
   );
 
+  // Real, incremental progress measured from completed milestone activities
+  // (see rollupMilestoneSkillProficiency) — reconcileSkillProgress prefers
+  // this over the frozen AI-cached estimate. Skipped for gated plans, whose
+  // skillProgress is already forced to [] below.
+  const skillProficiencyPct = isGated
+    ? new Map<string, number>()
+    : await computeSkillActivityPctMap(
+        db,
+        skills,
+        activities.map((a) => ({ skillKey: a.skill_key, status: a.status })),
+      );
+
   const trajectoryProgress: TrajectoryProgress = {
     trajectoryId: formatTrajectoryId(rt.id),
     pathName: rt.path_name ?? '',
@@ -168,7 +186,7 @@ async function loadTrajectoryCards(
     // the PATCH endpoints actually update.
     skillProgress: isGated
       ? []
-      : reconcileSkillProgress(skillProgress.slice(0, 3), skills),
+      : reconcileSkillProgress(skillProgress.slice(0, 3), skills, skillProficiencyPct),
     thisWeekActions: isGated ? [] : thisWeekActions,
     thisWeekActionsRefreshOn:
       rt.this_week_actions_refresh_on?.toISOString() ??

@@ -470,6 +470,13 @@
       "when": 1787834570258,
       "tag": "0066_add_milestone_review_pending_status",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1787852081217,
+      "tag": "0067_add_trajectory_skills_skill_key",
+      "breakpoints": true
     }
   ]
 }

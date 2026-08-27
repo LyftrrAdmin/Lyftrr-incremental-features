@@ -278,25 +278,25 @@ function StageDetailsContent() {
   }, [trajStage]);
 
   // All of the CURRENT stage's skills (trajStage.skills — live, un-capped,
-  // correctly stage-scoped), each attached to its AI-cached percentage from
-  // trajectory.skillProgress by normalized name match. trajectory.skillProgress
-  // on its own is neither: it's capped to a handful of entries by the AI and
-  // isn't filtered to the current stage at all (unlike thisWeekActions, which
-  // is). A stage skill with no matching cached entry falls back to a plain
-  // 0%/100% based on its own live status, rather than being dropped.
+  // correctly stage-scoped). acquiredPct is computed backend-side
+  // (trajectory.service.ts) with real priority ordering: explicit
+  // 'acquired' status, then proficiency measured from completed milestone
+  // activities (incremental — moves as activities complete, not just a
+  // binary jump), then the frozen AI-cached estimate as a last resort — so
+  // this can just read it straight through. etaLabel isn't computed
+  // per-stage-skill backend-side; opportunistically reused from the
+  // top-level AI-cached skillProgress by name match where available, blank
+  // otherwise.
   const stageSkillProgress: TrajectorySkillProgress[] = useMemo(() => {
     const norm = (s: string) => s.trim().toLowerCase();
-    const progressByName = new Map(
-      (trajectory?.skillProgress ?? []).map((s) => [norm(s.skill), s]),
+    const etaLabelByName = new Map(
+      (trajectory?.skillProgress ?? []).map((s) => [norm(s.skill), s.etaLabel]),
     );
-    return (trajStage?.skills ?? []).map((s) => {
-      const match = progressByName.get(norm(s.name));
-      return {
-        skill: s.name,
-        acquiredPct: match?.acquiredPct ?? (s.status === 'acquired' ? 100 : 0),
-        etaLabel: match?.etaLabel ?? '',
-      };
-    });
+    return (trajStage?.skills ?? []).map((s) => ({
+      skill: s.name,
+      acquiredPct: s.acquiredPct,
+      etaLabel: etaLabelByName.get(norm(s.name)) ?? '',
+    }));
   }, [trajectory, trajStage]);
 
   // The specific milestone being completed's own skills — sourced from its

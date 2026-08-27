@@ -59,7 +59,7 @@ export interface TrajectoryStageDetail {
   name: string;
   timelineLabel: string;
   milestoneCount: number;
-  skills: { name: string; status: string }[];
+  skills: { name: string; status: string; acquiredPct: number }[];
   milestones: TrajectoryMilestoneDetail[];
 }
 
