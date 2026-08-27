@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import {
   CompleteMilestoneModal,
   type MilestoneCompletionInput,
@@ -219,36 +220,33 @@ function StageDetailsContent() {
     if (!isLoaded || !isSignedIn) return;
     const ctrl = new AbortController();
 
-    void (async () => {
+    void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
       // Native EventSource cannot send an Authorization header, so we use a
-      // fetch-based SSE client that forwards the verified Clerk Bearer token.
-      let token: string | null = null;
-      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
-
-      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        signal: ctrl.signal,
-        openWhenHidden: true,
-        onmessage: (ev) => {
-          let msg: Record<string, unknown>;
-          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
-          catch { return; }
-          const type = msg['type'] as string;
-          if (
-            type === 'milestone_updated' ||
-            type === 'stats_updated' ||
-            type === 'roi_updated' ||
-            type === 'focus_updated' ||
-            type === 'skill_updated'
-          ) {
-            void load();
-          }
-        },
-        onerror: () => {
-          // Returning (not throwing) lets the client retry with backoff.
-        },
-      }).catch(() => { /* aborted on unmount */ });
-    })();
+      // fetch-based SSE client — with a fetch override that re-fetches the
+      // Clerk token on every attempt, including reconnects, since the token
+      // is short-lived and this connection has no other backstop.
+      fetch: createAuthedSseFetch(getToken),
+      signal: ctrl.signal,
+      openWhenHidden: true,
+      onmessage: (ev) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (
+          type === 'milestone_updated' ||
+          type === 'stats_updated' ||
+          type === 'roi_updated' ||
+          type === 'focus_updated' ||
+          type === 'skill_updated'
+        ) {
+          void load();
+        }
+      },
+      onerror: () => {
+        // Returning (not throwing) lets the client retry with backoff.
+      },
+    }).catch(() => { /* aborted on unmount */ });
 
     return () => ctrl.abort();
   }, [isLoaded, isSignedIn, getToken, load]);
