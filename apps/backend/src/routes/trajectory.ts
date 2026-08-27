@@ -333,6 +333,44 @@ trajectoryRouter.get('/', async (req, res) => {
   }
 });
 
+// POST /api/trajectory/this-week-actions/regenerate — manual retry, only
+// when the last automatic weekly refresh actually failed. Backend is the
+// authority on eligibility — never trusts a client-side flag alone.
+trajectoryRouter.post('/this-week-actions/regenerate', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const db = getDb();
+  const [rt] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!rt || !rt.this_week_actions_refresh_failed_at) {
+    res.status(400).json({
+      error: 'not_eligible',
+      message: "This Week's Missions are already up to date.",
+    });
+    return;
+  }
+  const ok = await refreshThisWeekActions(ctx.userId);
+  if (!ok) {
+    res.status(502).json({
+      error: 'ai_unavailable',
+      message: 'Could not generate your missions right now — please try again shortly.',
+    });
+    return;
+  }
+  const [fresh] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  res.json({ thisWeekActions: fresh?.this_week_actions ?? [] });
+});
+
 const pacingSchema = z.object({
   weeklyHours: z.number().int().min(1).max(40),
   learningBudgetBand: z.enum(['2-5K', '5-10K', '10-20K', 'flexible']).optional(),

@@ -1035,6 +1035,11 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
+          // The weekly background refresh failed last time it ran — let the
+          // Riser manually retry instead of waiting silently until the next
+          // attempt. Never true just because they finished early.
+          thisWeekActionsCanRegenerate:
+            !isGated && !!rt.this_week_actions_refresh_failed_at,
           // Discover (free) gets stage shells only — name, timeline, milestone
           // count — so W11 renders. Milestone/skill details are the paid
           // "Full Roadmap" unlock; the frontend blur+CTA covers the empty

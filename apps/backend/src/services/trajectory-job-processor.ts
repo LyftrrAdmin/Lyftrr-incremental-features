@@ -631,107 +631,6 @@ export async function persistMilestonesPayload(
     .where(eq(careerTrajectories.id, trajectoryRowId));
 }
 
-async function persistStubMilestones(
-  db: ReturnType<typeof getDb>,
-  data: TrajectoryJobPayload,
-): Promise<void> {
-  await db
-    .delete(trajectoryStages)
-    .where(eq(trajectoryStages.trajectory_id, data.trajectoryId));
-
-  const [stage] = await db
-    .insert(trajectoryStages)
-    .values({
-      trajectory_id: data.trajectoryId,
-      stage_number: 1,
-      name: 'Foundation',
-      timeline_label: '0-6 months',
-      milestone_count: 2,
-    })
-    .returning({ id: trajectoryStages.id });
-
-  const sid = stage!.id;
-  await db.insert(trajectoryMilestones).values([
-    {
-      stage_id: sid,
-      trajectory_id: data.trajectoryId,
-      milestone_order: 1,
-      name: 'Volunteer for tech lead on next project',
-      description: 'Step up as tech lead on an upcoming project.',
-      rationale: 'Builds leadership credibility.',
-      recommended_actions: ['Talk to your manager', 'Pick a pilot project'],
-      career_value_inr: 500_000,
-      status: 'not_started',
-      completion_percent: 0,
-    },
-    {
-      stage_id: sid,
-      trajectory_id: data.trajectoryId,
-      milestone_order: 2,
-      name: 'Weekly 1:1s with two team members',
-      description: 'Structured 1:1 habit for people management.',
-      rationale: 'Predicts team health and EM readiness.',
-      career_value_inr: 300_000,
-      status: 'not_started',
-      completion_percent: 0,
-    },
-  ]);
-
-  await db.insert(trajectorySkills).values([
-    {
-      stage_id: sid,
-      trajectory_id: data.trajectoryId,
-      skill_name: 'People Management',
-      status: 'pending',
-    },
-    {
-      stage_id: sid,
-      trajectory_id: data.trajectoryId,
-      skill_name: 'Stakeholder Communication',
-      status: 'pending',
-    },
-  ]);
-
-  const detailsCache = {
-    skillGaps: [
-      { name: 'People Management', criticality: 'critical' },
-      { name: 'Product Thinking', criticality: 'important' },
-    ],
-    yearByYear: [
-      { label: 'Year 1', salaryLpa: '22-28', growthPct: 15 },
-      { label: 'Year 2', salaryLpa: '30-40', growthPct: 40 },
-    ],
-    skillProgress: [
-      { skill: 'People Management', acquiredPct: 40, etaLabel: '~3 months' },
-      { skill: 'Product Thinking', acquiredPct: 70, etaLabel: '~1 month' },
-    ],
-    thisWeekActions: [
-      {
-        action: 'Take on tech lead role',
-        stageName: 'Foundation',
-        stageNumber: 1,
-      },
-      {
-        action: 'Start 1-on-1s with 2 juniors',
-        stageName: 'Foundation',
-        stageNumber: 1,
-      },
-    ],
-  };
-
-  await db
-    .update(careerTrajectories)
-    .set({
-      status: 'ready',
-      generated_at: new Date(),
-      details_cache: detailsCache as unknown as Record<string, unknown>,
-      this_week_actions: detailsCache.thisWeekActions,
-      this_week_actions_refresh_on: new Date(),
-      updated_at: new Date(),
-    })
-    .where(eq(careerTrajectories.id, data.trajectoryId));
-}
-
 function assertWithinDeadline(startedAt: number): void {
   if (Date.now() - startedAt > config.TRAJECTORY_JOB_DEADLINE_MS) {
     throw new Error('trajectory_job_deadline_exceeded');
@@ -1062,11 +961,18 @@ export async function processTrajectoryJob(
           : null;
       assertWithinDeadline(jobStarted);
 
-      if (aiPayload?.stages?.length) {
-        await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
-      } else {
-        await persistStubMilestones(db, data);
+      if (!aiPayload?.stages?.length) {
+        // Previously fell back to persistStubMilestones(), which wrote a
+        // fully fabricated trajectory (invented stages/milestones/salary
+        // figures) with status: 'ready' — indistinguishable from a real AI
+        // success anywhere downstream. Throwing here instead routes through
+        // the same retry/escalation machinery every other AI failure in
+        // this job already uses (consecutive_failures counter, 'failed'/
+        // 'escalated' SSE events, markCareerTrajectoryFailed) — the
+        // frontend's existing error/"Try Again" states handle it correctly.
+        throw new Error('milestones_ai_unavailable');
       }
+      await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
 
       await publishTrajectoryGen(data.userId, {
         type: 'complete',
@@ -1201,7 +1107,13 @@ async function fetchCurateFocusFromAi(payload: {
   if (!base || !key) return null;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  // Same deadline-aware budget as generate-milestones/generate-paths/refine
+  // (previously a hardcoded 10s here) — the AI's schema-reflect retry loop
+  // can legitimately take well over a minute before falling back internally,
+  // and a too-short client timeout meant every real call aborted before the
+  // AI could ever respond (confirmed live: 17/17 failures over 7 days, one
+  // direct test returned 200 after 75.3s).
+  const timer = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
   try {
     const res = await fetch(`${base}/internal/trajectory/curate-focus`, {
       method: 'POST',
@@ -1232,17 +1144,23 @@ async function fetchCurateFocusFromAi(payload: {
   }
 }
 
-export async function refreshThisWeekActions(userId: string): Promise<void> {
+/**
+ * Returns whether the refresh actually produced fresh thisWeekActions.
+ * `false` covers both "nothing to do yet" (no trajectory/stages) and a real
+ * AI failure — callers that need to distinguish the two (the manual
+ * regenerate endpoint) check `this_week_actions_refresh_failed_at` directly
+ * rather than relying on this return value alone.
+ */
+export async function refreshThisWeekActions(userId: string): Promise<boolean> {
+  const db = getDb();
   try {
-    const db = getDb();
-
     const [rt] = await db
       .select()
       .from(careerTrajectories)
       .where(eq(careerTrajectories.user_id, userId))
       .limit(1);
 
-    if (!rt || rt.status !== 'ready') return;
+    if (!rt || rt.status !== 'ready') return false;
 
     const stageRows = await db
       .select()
@@ -1250,7 +1168,7 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       .where(eq(trajectoryStages.trajectory_id, rt.id))
       .orderBy(asc(trajectoryStages.stage_number));
 
-    if (stageRows.length === 0) return;
+    if (stageRows.length === 0) return false;
 
     const aiStages: unknown[] = [];
     const stagePcts: number[] = [];
@@ -1317,16 +1235,23 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       },
     });
 
-    if (!actions || actions.length === 0) return;
-
     // Only surface missions for the Riser's currently active stage — the AI
     // curation step can return items scoped to other (e.g. upcoming) stages,
     // which must not leak into "This Week's Missions".
-    const currentStageActions = actions.filter(
+    const currentStageActions = (actions ?? []).filter(
       (a) => a.stageNumber === currentStageNumber,
     );
 
-    if (currentStageActions.length === 0) return;
+    if (currentStageActions.length === 0) {
+      // AI was reachable but returned nothing usable for the current stage —
+      // a real failure worth letting the Riser retry manually rather than
+      // silently leaving stale/empty missions until the next weekly attempt.
+      await db
+        .update(careerTrajectories)
+        .set({ this_week_actions_refresh_failed_at: new Date() })
+        .where(eq(careerTrajectories.id, rt.id));
+      return false;
+    }
 
     await db
       .update(careerTrajectories)
@@ -1337,6 +1262,7 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
           thisWeekActions: currentStageActions,
         },
         this_week_actions_refresh_on: new Date(),
+        this_week_actions_refresh_failed_at: null,
         updated_at: new Date(),
       })
       .where(eq(careerTrajectories.id, rt.id));
@@ -1351,12 +1277,23 @@ export async function refreshThisWeekActions(userId: string): Promise<void> {
       userId,
       actionCount: currentStageActions.length,
     });
+    return true;
   } catch (err) {
     log.warn({
       event: 'trajectory.focus.refresh_error',
       userId,
       err: String(err),
     });
+    try {
+      await db
+        .update(careerTrajectories)
+        .set({ this_week_actions_refresh_failed_at: new Date() })
+        .where(eq(careerTrajectories.user_id, userId));
+    } catch {
+      // Best-effort — the refresh already failed; don't let a secondary DB
+      // error here mask the real one or throw out of a fire-and-forget call.
+    }
+    return false;
   }
 }
 

@@ -16,6 +16,7 @@ import {
   fetchTrajectory,
   formatRoadmapDate,
   nextIncompleteMilestone,
+  regenerateThisWeekActions,
   roadmapStageStatusLabel,
   type RoadmapData,
   type RoadmapStage,
@@ -151,6 +152,8 @@ export default function RisePage() {
   const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
   const [pulseCheckinGated, setPulseCheckinGated] = useState(false);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
+  const [regeneratingMissions, setRegeneratingMissions] = useState(false);
+  const [regenerateMissionsError, setRegenerateMissionsError] = useState<string | null>(null);
 
   // Hoisted above the lifter-recommendation effect below so that effect can
   // vary its query by the Riser's *current* active stage/skill gap instead of
@@ -198,6 +201,27 @@ export default function RisePage() {
     void load(ac.signal);
     return () => ac.abort();
   }, [isLoaded, isSignedIn, load]);
+
+  // Only reachable when the last automatic weekly refresh actually failed
+  // (trajectory?.thisWeekActionsCanRegenerate) — the AI call this triggers
+  // can legitimately take over a minute, so this stays a deliberate,
+  // explicit user action rather than anything automatic.
+  const handleRegenerateMissions = useCallback(async () => {
+    setRegeneratingMissions(true);
+    setRegenerateMissionsError(null);
+    try {
+      await regenerateThisWeekActions();
+      await load();
+    } catch (err: unknown) {
+      setRegenerateMissionsError(
+        err instanceof Error && err.message === 'ai_unavailable'
+          ? 'Still could not reach the AI — please try again shortly.'
+          : 'Could not regenerate your missions right now.',
+      );
+    } finally {
+      setRegeneratingMissions(false);
+    }
+  }, [load]);
 
   // Live updates for already-committed DB state (milestone/stats/roi/focus/
   // skill changes made elsewhere, e.g. from stage-details or a backend job) —
@@ -728,12 +752,34 @@ export default function RisePage() {
 
           <div className="flex flex-col gap-6">
             <section className="min-h-[412px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
-                This Week&rsquo;s Missions
-              </h2>
-              <p className="flex h-[34px] w-[191px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                Refreshes on Monday
-              </p>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
+                    This Week&rsquo;s Missions
+                  </h2>
+                  <p className="flex h-[34px] w-[191px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+                    Refreshes on Monday
+                  </p>
+                </div>
+                {trajectory?.thisWeekActionsCanRegenerate && (
+                  <button
+                    type="button"
+                    onClick={handleRegenerateMissions}
+                    disabled={regeneratingMissions}
+                    className="mt-2 shrink-0 rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {regeneratingMissions ? 'Regenerating…' : 'Regenerate'}
+                  </button>
+                )}
+              </div>
+              {regeneratingMissions && (
+                <p className="mt-2 font-outfit text-[13px] text-dash-text-quiet">
+                  This can take up to a couple of minutes — hang tight.
+                </p>
+              )}
+              {regenerateMissionsError && (
+                <p className="mt-2 font-outfit text-[13px] text-red-400">{regenerateMissionsError}</p>
+              )}
               <div className="mt-5 flex flex-col gap-4">
                 {missions.length > 0 ? (
                   missions

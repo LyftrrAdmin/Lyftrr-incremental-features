@@ -35,6 +35,9 @@ const dashTrajectorySchema = z
       }),
     ),
     thisWeekActionsRefreshOn: z.string(), // ISO
+    // True only when the last weekly background refresh actually failed —
+    // never true just because the Riser finished this week's missions early.
+    thisWeekActionsCanRegenerate: z.boolean(),
   })
   .nullable(); // null until a trajectory is generated
 
