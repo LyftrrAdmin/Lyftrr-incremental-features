@@ -35,7 +35,11 @@ const UPCOMING_SESSION_STATUSES = [
   'IN_PROGRESS',
 ] as const;
 
-/** Milestone statuses that still represent outstanding work. */
+/** Milestone statuses that still represent outstanding work. Deliberately
+ * excludes 'review_pending' — all activities are checked off, nothing left
+ * to actually work on, just awaiting the Review action — so the dashboard's
+ * "next milestone" card correctly skips ahead to one with real work left
+ * instead of pointing at one that's effectively already finished. */
 const OUTSTANDING_MILESTONE_STATUSES = ['not_started', 'in_progress'] as const;
 
 /** "Aishwarya Krishnan" → "AK"; single names → first letter only. */

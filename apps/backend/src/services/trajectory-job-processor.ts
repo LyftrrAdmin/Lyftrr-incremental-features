@@ -513,11 +513,42 @@ export async function persistMilestonesPayload(
         skills_to_develop?: AiSkillToDevelop[];
       };
       const stParsed = milestoneStatusSchema.safeParse(mRow._prevStatus);
-      const msStatus = stParsed.success ? stParsed.data : 'not_started';
+      let msStatus = stParsed.success ? stParsed.data : 'not_started';
       let completion = mRow._prevCompletionPercent ?? 0;
       if (msStatus === 'done') {
         completion = 100;
       }
+
+      const taggedRaw =
+        mRow.taggedActivities ??
+        mRow.tagged_activities ??
+        (m as AiMilestoneRow).taggedActivities ??
+        [];
+      const tagged = (Array.isArray(taggedRaw) ? taggedRaw : [])
+        .map((t) => {
+          const row = t as AiTaggedActivity & {
+            skill_key?: string;
+            action?: string;
+          };
+          return {
+            action: String(row.action ?? '').trim(),
+            skillKey: String(row.skillKey ?? row.skill_key ?? '').trim(),
+          };
+        })
+        .filter((t) => t.action && t.skillKey);
+
+      // A milestone with no activities has nothing to check off — activity
+      // toggles (the only other path to 'review_pending', see
+      // trajectory-activity-rollup.ts) can never fire for it, so it would
+      // otherwise sit at 'not_started' forever with no way to become
+      // reviewable. Preserved terminal statuses ('done' etc., from a prior
+      // generation) still take precedence.
+      const TERMINAL_MILESTONE_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
+      if (tagged.length === 0 && !TERMINAL_MILESTONE_STATUSES.has(msStatus)) {
+        msStatus = 'review_pending';
+        completion = 100;
+      }
+
       const [msInserted] = await db
         .insert(trajectoryMilestones)
         .values({
@@ -536,11 +567,6 @@ export async function persistMilestonesPayload(
         })
         .returning({ id: trajectoryMilestones.id });
 
-      const taggedRaw =
-        mRow.taggedActivities ??
-        mRow.tagged_activities ??
-        (m as AiMilestoneRow).taggedActivities ??
-        [];
       const developRaw =
         mRow.skillsToDevelop ??
         mRow.skills_to_develop ??
@@ -562,18 +588,6 @@ export async function persistMilestonesPayload(
           ),
         );
       }
-      const tagged = (Array.isArray(taggedRaw) ? taggedRaw : [])
-        .map((t) => {
-          const row = t as AiTaggedActivity & {
-            skill_key?: string;
-            action?: string;
-          };
-          return {
-            action: String(row.action ?? '').trim(),
-            skillKey: String(row.skillKey ?? row.skill_key ?? '').trim(),
-          };
-        })
-        .filter((t) => t.action && t.skillKey);
       if (msInserted && tagged.length > 0) {
         await insertActivitiesForMilestone(
           trajectoryRowId,
