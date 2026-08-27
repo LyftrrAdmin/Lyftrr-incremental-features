@@ -1546,7 +1546,15 @@ def map_catalog_document_to_milestones_payload(
             if isinstance(x, dict):
                 nm = str(x.get("skill_name") or x.get("skill") or x.get("skill_key") or "").strip()
                 if nm:
-                    skills_out.append({"name": nm})
+                    row: Dict[str, str] = {"name": nm}
+                    # Same canonical-key resolution already used for
+                    # skill_gaps/skillProgress above — attaching it here too
+                    # lets the backend match this skill to its tagged
+                    # activities by exact key instead of fuzzy name text.
+                    catalog_key = _catalog_key_from_skill_item(x)
+                    if catalog_key:
+                        row["skillKey"] = catalog_key
+                    skills_out.append(row)
                     all_skill_names.append(nm)
         blockers_raw = st.get("blockers") or []
         blockers_out: List[Dict[str, str]] = []

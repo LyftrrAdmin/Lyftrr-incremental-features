@@ -40,6 +40,12 @@ import {
   trajectoryProgressPct,
 } from './trajectory-stats';
 import {
+  buildSkillLookupFromCatalog,
+  computeSkillActivityPctMap,
+  loadCatalogFromDb,
+  normalizeLookupToken,
+} from './skills-catalog.service';
+import {
   assertCanRefine,
   buildRefinementStatus,
   NoRefinementSnapshotError,
@@ -848,7 +854,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     name: string;
     timelineLabel: string;
     milestoneCount: number;
-    skills: { name: string; status: string }[];
+    skills: { name: string; status: string; acquiredPct: number }[];
     milestones: {
       id: string;
       name: string;
@@ -890,6 +896,10 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     activitiesByMilestoneId.set(a.milestone_id, list);
   }
 
+  // Loaded once up front (rather than per-stage) so computeSkillActivityPctMap
+  // below never has to re-query the skills catalog for a fuzzy-match fallback.
+  const skillCatalogLookup = buildSkillLookupFromCatalog(await loadCatalogFromDb(db));
+
   const stageDtos: StageDto[] = [];
   const allMilestones: (typeof trajectoryMilestones.$inferSelect)[] = [];
   const allSkills: (typeof trajectorySkills.$inferSelect)[] = [];
@@ -912,13 +922,32 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         completionPercent: m.completion_percent,
       })),
     );
+    // Real, incremental progress measured from this stage's own tagged
+    // activities (see computeSkillActivityPctMap) — stage-scoped, uncapped,
+    // and the sole source of truth for this display (unlike the top-level
+    // skillProgress cache below, stage skills have no AI-provided percent to
+    // fall back to, so an unresolved/no-data skill defaults to 0%).
+    const stageActivities = ms.flatMap((m) => activitiesByMilestoneId.get(m.id) ?? []);
+    const stageSkillPct = await computeSkillActivityPctMap(
+      db,
+      sk,
+      stageActivities,
+      skillCatalogLookup,
+    );
     stageDtos.push({
       id: st.id,
       number: st.stage_number,
       name: st.name,
       timelineLabel: st.timeline_label,
       milestoneCount: ms.length,
-      skills: sk.map((s) => ({ name: s.skill_name, status: s.status })),
+      skills: sk.map((s) => ({
+        name: s.skill_name,
+        status: s.status,
+        acquiredPct:
+          s.status === 'acquired'
+            ? 100
+            : stageSkillPct.get(normalizeLookupToken(s.skill_name)) ?? 0,
+      })),
       milestones: ms.map((m) => ({
         id: formatMilestoneId(m.id),
         name: m.name,
@@ -933,6 +962,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       _stagePct: scp,
     });
   }
+
+  // Same measured signal as above, but trajectory-wide — used only to
+  // reconcile the top-level (frozen AI-cached) skillProgress list, which
+  // takes priority over that cache but (unlike the stage display above)
+  // falls back to it rather than 0 when there's no measured signal yet.
+  const skillProficiencyPct = await computeSkillActivityPctMap(
+    db,
+    allSkills,
+    activityRows.map((a) => ({ skillKey: a.skill_key, status: a.status })),
+    skillCatalogLookup,
+  );
 
   const trajProg = trajectoryProgressPct(
     stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
@@ -1035,11 +1075,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
             : reconcileSkillProgress(
                 expandSkillProgress(skillProgress, allSkills),
                 allSkills,
+                skillProficiencyPct,
               ),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
+          // The weekly background refresh failed last time it ran — let the
+          // Riser manually retry instead of waiting silently until the next
+          // attempt. Never true just because they finished early.
+          thisWeekActionsCanRegenerate:
+            !isGated && !!rt.this_week_actions_refresh_failed_at,
           // Discover (free) gets stage shells only — name, timeline, milestone
           // count — so W11 renders. Milestone/skill details are the paid
           // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
@@ -1122,6 +1168,7 @@ export async function captureTrajectorySnapshotV1(
       skills: sk.map((s) => ({
         skillName: s.skill_name,
         status: s.status,
+        skillKey: s.skill_key,
       })),
     });
   }
@@ -1211,6 +1258,7 @@ async function restoreTrajectoryFromPreviousSnapshot(
         stage_id: sid,
         trajectory_id: trajectoryRowId,
         skill_name: sk.skillName.slice(0, 200),
+        skill_key: sk.skillKey ?? null,
         status: skStatus,
       });
     }

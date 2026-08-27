@@ -59,7 +59,7 @@ export interface TrajectoryStageDetail {
   name: string;
   timelineLabel: string;
   milestoneCount: number;
-  skills: { name: string; status: string }[];
+  skills: { name: string; status: string; acquiredPct: number }[];
   milestones: TrajectoryMilestoneDetail[];
 }
 
@@ -82,6 +82,9 @@ export interface TrajectoryPayload {
   };
   skillProgress: TrajectorySkillProgress[];
   thisWeekActions: TrajectoryThisWeekAction[];
+  /** True only when the last weekly background refresh actually failed —
+   * never true just because the Riser finished this week's missions early. */
+  thisWeekActionsCanRegenerate: boolean;
   stages: TrajectoryStageDetail[];
   detailedInsights?: {
     skillGaps: { name: string; criticality: string }[];
@@ -133,6 +136,28 @@ export async function fetchTrajectory(signal?: AbortSignal): Promise<TrajectoryR
   if (res.status === 403) throw new Error('riser_only');
   if (!res.ok) throw new Error(`trajectory_${res.status}`);
   return res.json() as Promise<TrajectoryResponse>;
+}
+
+/**
+ * Manually retries a failed weekly focus refresh. Backend re-checks
+ * eligibility itself (only allowed when the last automatic attempt actually
+ * failed) — this call can still come back `not_eligible` if that state
+ * changed concurrently (e.g. another tab already retried successfully).
+ * The AI call this triggers can legitimately take over a minute.
+ */
+export async function regenerateThisWeekActions(
+  signal?: AbortSignal,
+): Promise<{ thisWeekActions: TrajectoryThisWeekAction[] }> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/trajectory/this-week-actions/regenerate`,
+    { method: 'POST', signal },
+  );
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('riser_only');
+  if (res.status === 400) throw new Error('not_eligible');
+  if (res.status === 502) throw new Error('ai_unavailable');
+  if (!res.ok) throw new Error(`this_week_actions_regenerate_${res.status}`);
+  return res.json() as Promise<{ thisWeekActions: TrajectoryThisWeekAction[] }>;
 }
 
 export async function fetchRefinementStatus(signal?: AbortSignal): Promise<RefinementStatus> {

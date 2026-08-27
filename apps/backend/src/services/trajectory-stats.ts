@@ -1,3 +1,5 @@
+import { normalizeLookupToken } from './skills-catalog.service';
+
 export function stageCompletionPct(
   milestones: { status: string; completionPercent: number }[]
 ): number {
@@ -48,6 +50,12 @@ export function reconcileSkillProgress<
 >(
   skillProgress: T[],
   liveSkills: { skill_name: string; status: string }[],
+  // Optional: real, incremental progress measured from completed milestone
+  // activities (see computeSkillActivityPctMap in skills-catalog.service.ts),
+  // keyed by normalizeLookupToken(skillName). Takes priority over the frozen
+  // AI-cached estimate — it reflects actual measured work — but never over
+  // an explicit 'acquired' status, which is a stronger, deliberate signal.
+  proficiencyPctByName?: Map<string, number>,
 ): T[] {
   const norm = (s: string) => s.trim().toLowerCase();
   const acquiredSkillNames = new Set(
@@ -55,10 +63,12 @@ export function reconcileSkillProgress<
       .filter((s) => s.status === 'acquired')
       .map((s) => norm(s.skill_name)),
   );
-  return skillProgress.map((s) => ({
-    ...s,
-    acquiredPct: acquiredSkillNames.has(norm(s.skill)) ? 100 : s.acquiredPct,
-  }));
+  return skillProgress.map((s) => {
+    if (acquiredSkillNames.has(norm(s.skill))) return { ...s, acquiredPct: 100 };
+    const measured = proficiencyPctByName?.get(normalizeLookupToken(s.skill));
+    if (measured !== undefined) return { ...s, acquiredPct: measured };
+    return s;
+  });
 }
 
 /**

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import {
   CompleteMilestoneModal,
   type MilestoneCompletionInput,
@@ -82,11 +83,19 @@ function milestoneUiStatus(
   milestones: RoadmapMilestone[],
 ): 'in_progress' | 'upcoming' | 'locked' | 'completed' {
   if (milestone.status === 'done') return 'completed';
-  if (milestone.status === 'in_progress') return 'in_progress';
-  const firstOpen = milestones.findIndex((m) => m.status !== 'done');
-  if (firstOpen === index) return 'in_progress';
-  if (firstOpen >= 0 && index > firstOpen) return 'locked';
-  return 'upcoming';
+  // 'review_pending' has no work left, just an unreviewed Review action —
+  // grouped with 'in_progress' for unlock purposes (never locked, never
+  // blocks a later milestone once it's the one immediately before it).
+  if (milestone.status === 'in_progress' || milestone.status === 'review_pending') {
+    return 'in_progress';
+  }
+  // Unlock based on the immediately preceding milestone only — not the
+  // stage's first non-done milestone. A milestone that's 'review_pending'
+  // must not lock every later milestone in the stage just because it hasn't
+  // been reviewed yet; only its own follow-on milestone is gated on it.
+  if (index === 0) return 'in_progress';
+  const prev = milestones[index - 1];
+  return prev?.status === 'done' ? 'in_progress' : 'locked';
 }
 
 function milestoneStatusLabel(
@@ -96,7 +105,25 @@ function milestoneStatusLabel(
   if (ui === 'completed') return 'Completed';
   if (ui === 'locked') return 'Locked';
   if (ui === 'upcoming') return 'Upcoming';
+  // Explicit status, not re-derived from completionPercent — distinct from
+  // genuinely still-in-progress work.
+  if (milestone.status === 'review_pending') return 'Ready for review';
   return `In progress (${milestone.completionPercent}%)`;
+}
+
+/**
+ * The milestone to surface as "next" — prefers one with real incomplete
+ * work over one that's only awaiting review, so a Riser who finished a
+ * milestone's activities but hasn't clicked Review yet doesn't get stuck
+ * seeing the same "next milestone" forever while later milestones with
+ * actual work left sit unmentioned.
+ */
+function findNextMilestone(milestones: RoadmapMilestone[]): RoadmapMilestone | null {
+  return (
+    milestones.find((m) => m.status === 'not_started' || m.status === 'in_progress') ??
+    milestones.find((m) => m.status !== 'done') ??
+    null
+  );
 }
 
 const SKILL_COLORS = ['#16F3A2', '#A78BFA', '#E8C547', '#0B9BC1'];
@@ -168,8 +195,8 @@ function StageDetailsContent() {
           (stageIdParam && rm.stages.find((s) => s.id === stageIdParam)) ||
           rm.stages.find((s) => s.status === 'active') ||
           rm.stages[0];
-        const firstOpen = preferred?.milestones.find((m) => m.status !== 'done');
-        setExpandedId(firstOpen?.id ?? preferred?.milestones[0]?.id ?? null);
+        const nextOpen = preferred ? findNextMilestone(preferred.milestones) : null;
+        setExpandedId(nextOpen?.id ?? preferred?.milestones[0]?.id ?? null);
       } catch (err: unknown) {
         if (ac.signal.aborted) return;
         if (err instanceof Error && err.message === 'no_trajectory') setError('no_trajectory');
@@ -193,36 +220,33 @@ function StageDetailsContent() {
     if (!isLoaded || !isSignedIn) return;
     const ctrl = new AbortController();
 
-    void (async () => {
+    void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
       // Native EventSource cannot send an Authorization header, so we use a
-      // fetch-based SSE client that forwards the verified Clerk Bearer token.
-      let token: string | null = null;
-      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
-
-      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        signal: ctrl.signal,
-        openWhenHidden: true,
-        onmessage: (ev) => {
-          let msg: Record<string, unknown>;
-          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
-          catch { return; }
-          const type = msg['type'] as string;
-          if (
-            type === 'milestone_updated' ||
-            type === 'stats_updated' ||
-            type === 'roi_updated' ||
-            type === 'focus_updated' ||
-            type === 'skill_updated'
-          ) {
-            void load();
-          }
-        },
-        onerror: () => {
-          // Returning (not throwing) lets the client retry with backoff.
-        },
-      }).catch(() => { /* aborted on unmount */ });
-    })();
+      // fetch-based SSE client — with a fetch override that re-fetches the
+      // Clerk token on every attempt, including reconnects, since the token
+      // is short-lived and this connection has no other backstop.
+      fetch: createAuthedSseFetch(getToken),
+      signal: ctrl.signal,
+      openWhenHidden: true,
+      onmessage: (ev) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (
+          type === 'milestone_updated' ||
+          type === 'stats_updated' ||
+          type === 'roi_updated' ||
+          type === 'focus_updated' ||
+          type === 'skill_updated'
+        ) {
+          void load();
+        }
+      },
+      onerror: () => {
+        // Returning (not throwing) lets the client retry with backoff.
+      },
+    }).catch(() => { /* aborted on unmount */ });
 
     return () => ctrl.abort();
   }, [isLoaded, isSignedIn, getToken, load]);
@@ -253,19 +277,33 @@ function StageDetailsContent() {
     return map;
   }, [trajStage]);
 
-  const skillProgress: TrajectorySkillProgress[] = trajectory?.skillProgress ?? [];
-  const stageSkills = useMemo(() => {
-    const have = stage?.skillGaps.have.map((s) => s.name) ?? [];
-    const need = stage?.skillGaps.need.map((s) => s.name) ?? [];
-    return [...have, ...need];
-  }, [stage]);
+  // All of the CURRENT stage's skills (trajStage.skills — live, un-capped,
+  // correctly stage-scoped). acquiredPct is computed backend-side
+  // (trajectory.service.ts) with real priority ordering: explicit
+  // 'acquired' status, then proficiency measured from completed milestone
+  // activities (incremental — moves as activities complete, not just a
+  // binary jump), then the frozen AI-cached estimate as a last resort — so
+  // this can just read it straight through. etaLabel isn't computed
+  // per-stage-skill backend-side; opportunistically reused from the
+  // top-level AI-cached skillProgress by name match where available, blank
+  // otherwise.
+  const stageSkillProgress: TrajectorySkillProgress[] = useMemo(() => {
+    const norm = (s: string) => s.trim().toLowerCase();
+    const etaLabelByName = new Map(
+      (trajectory?.skillProgress ?? []).map((s) => [norm(s.skill), s.etaLabel]),
+    );
+    return (trajStage?.skills ?? []).map((s) => ({
+      skill: s.name,
+      acquiredPct: s.acquiredPct,
+      etaLabel: etaLabelByName.get(norm(s.name)) ?? '',
+    }));
+  }, [trajectory, trajStage]);
 
   // The specific milestone being completed's own skills — sourced from its
-  // trajectory_activities (each has a real catalog skill_key), not the
-  // stage-level skillGaps free text above (stageSkills is still used for the
-  // "Skills Progress in Current Stage" section elsewhere on this page). The
-  // API does not expose a human-readable display name for a skill_key, so
-  // the key itself is humanized for display; the raw skill_key is what's
+  // trajectory_activities (each has a real catalog skill_key), a narrower,
+  // separate identifier space from the stage-level skills above. The API
+  // does not expose a human-readable display name for a skill_key, so the
+  // key itself is humanized for display; the raw skill_key is what's
   // actually submitted in the rating.
   const activeMilestoneSkills = useMemo(() => {
     if (!activeMilestone) return [];
@@ -300,7 +338,7 @@ function StageDetailsContent() {
     return activities.every((a) => a.status === 'done');
   }, [activeMilestone, actionsByMilestoneId]);
 
-  const nextMilestone = stage?.milestones.find((m) => m.status !== 'done') ?? null;
+  const nextMilestone = stage ? findNextMilestone(stage.milestones) : null;
   const nextDetail = nextMilestone ? actionsByMilestoneId.get(nextMilestone.id) : null;
 
   const openComplete = (milestone: RoadmapMilestone) => {
@@ -495,11 +533,11 @@ function StageDetailsContent() {
               <div className="mt-6">
                 <UpgradePrompt message="Your next milestone unlocks on the Rise plan." />
               </div>
-            ) : nextMilestone ? (
+            ) : nextMilestone && nextMilestone.status !== 'review_pending' ? (
               <>
                 <div className="mt-[21px] flex items-end justify-between gap-4">
                   <div className="max-w-full">
-                    <h2 className="font-outfit text-[24px] font-semibold leading-5 tracking-normal text-dash-text-heading">
+                    <h2 className="font-outfit text-[24px] font-semibold leading-[32px] tracking-normal text-dash-text-heading">
                       {nextMilestone.name}
                     </h2>
                     {nextMilestone.completionCriteria ? (
@@ -529,9 +567,18 @@ function StageDetailsContent() {
                   </div>
                 ) : null}
               </>
-            ) : (
+            ) : stage.milestones.every((m) => m.status === 'done') ? (
               <p className="mt-6 font-outfit text-[16px] text-dash-text-quiet">
                 All milestones in this stage are complete.
+              </p>
+            ) : (
+              // Nothing has real work left, but not everything is formally
+              // 'done' yet — the remaining ones are 100%-complete and
+              // awaiting Review (see milestoneStatusLabel). Pointing at one
+              // of those as "Next Milestone" reads as if there's new work
+              // when there isn't; nudge toward reviewing instead.
+              <p className="mt-6 font-outfit text-[16px] text-dash-text-quiet">
+                All milestones in this stage are ready for review — review them below to keep moving.
               </p>
             )}
           </section>
@@ -572,9 +619,17 @@ function StageDetailsContent() {
                 // No persisted activities yet (e.g. right after a refine) means
                 // nothing to block Review on — only real trajectory_activities
                 // rows (not the recommendedActions fallback's local-only
-                // checkboxes) count, matching the backend's own gate.
+                // checkboxes) count, matching the backend's own gate. Still
+                // used below for the "complete all tasks" inline message.
                 const allActivitiesDone = activities.every((a) => a.status === 'done');
-                const canReview = allActivitiesDone && !milestoneDone;
+                // Explicit status, not re-derived from activities — the
+                // backend's rollup (trajectory-activity-rollup.ts) and
+                // zero-activity generation case (trajectory-job-processor.ts)
+                // are the only things that ever set 'review_pending'; this
+                // just reflects that single source of truth. The backend's
+                // own check on PATCH /milestones/:id remains the real gate
+                // regardless of what this button shows.
+                const canReview = milestone.status === 'review_pending';
 
                 return (
                   <div key={milestone.id} className="relative z-[1] flex gap-4 pb-10 last:pb-0">
@@ -818,11 +873,11 @@ function StageDetailsContent() {
               </h2>
               {roadmap.isGated ? (
                 <UpgradePrompt message="Detailed milestones and skill gaps unlock on the Rise plan." />
-              ) : skillProgress.length === 0 && stageSkills.length === 0 ? (
+              ) : stageSkillProgress.length === 0 ? (
                 <p className="mt-6 font-outfit text-[14px] text-dash-insight-body">No skill data yet.</p>
-              ) : skillProgress.length > 0 ? (
+              ) : (
                 <div className="mt-6 flex flex-col gap-5">
-                  {skillProgress.map((skill, i) => (
+                  {stageSkillProgress.map((skill, i) => (
                     <div key={skill.skill} className="min-h-[41.33px] w-full">
                       <div className="relative flex items-center justify-between gap-2">
                         <p className="font-outfit text-[15px] font-medium text-dash-text-heading">
@@ -842,25 +897,6 @@ function StageDetailsContent() {
                         />
                       </div>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-6 flex flex-wrap gap-2">
-                  {stage.skillGaps.have.map((s) => (
-                    <span
-                      key={`have-${s.name}`}
-                      className="rounded-md bg-dash-badge-green-bg px-3 py-1.5 font-outfit text-[13px] text-brand-green"
-                    >
-                      {s.name}
-                    </span>
-                  ))}
-                  {stage.skillGaps.need.map((s) => (
-                    <span
-                      key={`need-${s.name}`}
-                      className="rounded-md border border-brand-cyan bg-brand-cyan/15 px-3 py-1.5 font-outfit text-[13px] text-brand-cyan"
-                    >
-                      {s.name}
-                    </span>
                   ))}
                 </div>
               )}

@@ -270,6 +270,54 @@ export async function searchSkillsFromCache(
   return { version, results: searchCatalog(catalog, q, limit) };
 }
 
+/**
+ * Computes each trajectory skill's real acquiredPct directly from its own
+ * tagged activities' completion state — done/total ratio for whichever
+ * catalog key the skill resolves to. Prefers the skill's own persisted
+ * `trajectory_skills.skill_key` (attached by the AI at generation/refine
+ * time — the same canonical key it already tags matching
+ * `trajectory_activities.skill_key` with), so the common case is a plain
+ * exact-match filter over already-loaded activity rows with no fuzzy
+ * matching at all. Falls back to the same label/alias catalog lookup used
+ * for resume parsing only for rows written before that column existed, or a
+ * name the AI couldn't resolve to any catalog key.
+ *
+ * Returns a Map keyed by normalizeLookupToken(skill_name). A skill with no
+ * resolvable key, or a resolved key with zero tagged activities, has no
+ * measured signal yet and is simply absent from the map — callers decide
+ * what that means for them (e.g. default to 0%, or keep an existing
+ * frozen/cached estimate).
+ */
+export async function computeSkillActivityPctMap(
+  db: DrizzleDB,
+  skillRows: { skill_name: string; skill_key: string | null }[],
+  activities: { skillKey: string; status: string }[],
+  // Callers computing this per-stage across many stages in one request (see
+  // trajectory.service.ts) can load the catalog once up front and pass the
+  // lookup in, instead of this function re-querying it on every call.
+  preloadedLookup?: Map<string, string>,
+): Promise<Map<string, number>> {
+  const needsFuzzyLookup = skillRows.some((s) => !s.skill_key);
+  const lookup = !needsFuzzyLookup
+    ? null
+    : preloadedLookup ?? buildSkillLookupFromCatalog(await loadCatalogFromDb(db));
+
+  const pctByName = new Map<string, number>();
+  for (const s of skillRows) {
+    const normName = normalizeLookupToken(s.skill_name);
+    const key = s.skill_key ?? lookup?.get(normName) ?? null;
+    if (!key) continue;
+    const matching = activities.filter((a) => a.skillKey === key);
+    if (matching.length === 0) continue;
+    const done = matching.filter((a) => a.status === 'done').length;
+    pctByName.set(
+      normName,
+      Math.max(0, Math.min(100, Math.round((done / matching.length) * 100))),
+    );
+  }
+  return pctByName;
+}
+
 export async function bumpCatalogVersion(
   db: DrizzleDB,
   source: string,
