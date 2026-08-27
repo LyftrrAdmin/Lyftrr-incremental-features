@@ -32,6 +32,7 @@ import { recalculateAndCacheRoi } from './roi-cache';
 import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
+  expandSkillProgress,
   parseTimelineLabelToMonths,
   reconcileSkillProgress,
   resolveCurrentStageIndex,
@@ -714,6 +715,7 @@ export async function selectPath(userId: string, pathExternalId: string) {
       roi_indicator: opt.roi_indicator,
       salary_lpa: opt.salary_lpa,
       timeline_label: opt.timeline_label,
+      weekly_hours_commitment: null,
       updated_at: new Date(),
     })
     .where(eq(careerTrajectories.id, rt.id));
@@ -1030,7 +1032,10 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           // this field, so the two never disagree.
           skillProgress: isGated
             ? []
-            : reconcileSkillProgress(skillProgress.slice(0, 3), allSkills),
+            : reconcileSkillProgress(
+                expandSkillProgress(skillProgress, allSkills),
+                allSkills,
+              ),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??

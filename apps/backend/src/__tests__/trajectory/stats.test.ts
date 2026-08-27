@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateTrajectoryStats, stageCompletionPct, trajectoryProgressPct } from '../../services/trajectory-stats';
+import {
+  aggregateTrajectoryStats,
+  expandSkillProgress,
+  reconcileSkillProgress,
+  stageCompletionPct,
+  trajectoryProgressPct,
+} from '../../services/trajectory-stats';
 
 describe('trajectory-stats', () => {
   it('stageCompletionPct averages milestones', () => {
@@ -24,5 +30,30 @@ describe('trajectory-stats', () => {
     expect(a.milestonesDone).toBe(1);
     expect(a.skillsAcquired).toBe(1);
     expect(a.estCompletionMonths).toBe(18);
+  });
+
+  it('expandSkillProgress adds live skills the cached snapshot omitted', () => {
+    const expanded = expandSkillProgress(
+      [{ skill: 'Python', acquiredPct: 40, etaLabel: '~3 months' }],
+      [
+        { skill_name: 'Python', status: 'pending' },
+        { skill_name: 'System Design', status: 'pending' },
+        { skill_name: 'Leadership', status: 'acquired' },
+      ],
+    );
+    expect(expanded.map((s) => s.skill)).toEqual([
+      'Python',
+      'System Design',
+      'Leadership',
+    ]);
+    expect(expanded[2]?.acquiredPct).toBe(100);
+  });
+
+  it('reconcileSkillProgress marks live acquired skills at 100', () => {
+    const reconciled = reconcileSkillProgress(
+      [{ skill: 'Python', acquiredPct: 40, etaLabel: '~3 months' }],
+      [{ skill_name: 'Python', status: 'acquired' }],
+    );
+    expect(reconciled[0]?.acquiredPct).toBe(100);
   });
 });

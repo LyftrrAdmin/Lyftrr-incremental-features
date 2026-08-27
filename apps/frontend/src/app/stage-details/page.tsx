@@ -277,8 +277,18 @@ function StageDetailsContent() {
       seen.add(activity.skillKey);
       skills.push({ skillKey: activity.skillKey, label: humanizeSkillKey(activity.skillKey) });
     }
+    if (skills.length === 0) {
+      for (const stageSkill of trajStage?.skills ?? []) {
+        const name = stageSkill.name.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        skills.push({ skillKey: name, label: name });
+      }
+    }
     return skills;
-  }, [activeMilestone, actionsByMilestoneId]);
+  }, [activeMilestone, actionsByMilestoneId, trajStage]);
 
   // Defensive, same rule as the Review button's own gate above — this modal
   // is only ever opened from that gated button today, but keep it honest in
@@ -812,7 +822,7 @@ function StageDetailsContent() {
                 <p className="mt-6 font-outfit text-[14px] text-dash-insight-body">No skill data yet.</p>
               ) : skillProgress.length > 0 ? (
                 <div className="mt-6 flex flex-col gap-5">
-                  {skillProgress.slice(0, 6).map((skill, i) => (
+                  {skillProgress.map((skill, i) => (
                     <div key={skill.skill} className="min-h-[41.33px] w-full">
                       <div className="relative flex items-center justify-between gap-2">
                         <p className="font-outfit text-[15px] font-medium text-dash-text-heading">

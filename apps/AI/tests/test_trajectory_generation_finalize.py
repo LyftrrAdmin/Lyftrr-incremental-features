@@ -57,3 +57,12 @@ def test_finalize_coerces_invalid_difficulty() -> None:
 def test_finalize_defaults_difficulty_when_missing() -> None:
     doc = _finalize_document(_minimal_raw(difficulty=None), "traj_gen_test4")
     assert doc["difficulty"] == "moderate"
+
+
+def test_finalize_pins_start_role_to_stated_current_role() -> None:
+    doc = _finalize_document(
+        _minimal_raw(),
+        "traj_gen_test5",
+        stated_start_title="Junior Nurse",
+    )
+    assert doc["start_role"]["title"] == "Junior Nurse"

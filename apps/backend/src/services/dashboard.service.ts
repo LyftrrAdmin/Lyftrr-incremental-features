@@ -9,6 +9,7 @@ import {
   users,
 } from '../db/schema';
 import {
+  expandSkillProgress,
   reconcileSkillProgress,
   resolveCurrentStageIndex,
   stageCompletionPct,
@@ -164,7 +165,10 @@ async function loadTrajectoryCards(
     // the PATCH endpoints actually update.
     skillProgress: isGated
       ? []
-      : reconcileSkillProgress(skillProgress.slice(0, 3), skills),
+      : reconcileSkillProgress(
+          expandSkillProgress(skillProgress, skills).slice(0, 3),
+          skills,
+        ),
     thisWeekActions: isGated ? [] : thisWeekActions,
     thisWeekActionsRefreshOn:
       rt.this_week_actions_refresh_on?.toISOString() ??
