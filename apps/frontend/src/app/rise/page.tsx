@@ -567,6 +567,9 @@ export default function RisePage() {
                   const ui = stageUiStatus(stage, stages);
                   const label = stageStatusLabel(stage, stages);
                   const insightRationale = stageInsightRationale(stage, trajectory);
+                  const hasReviewPending = stage.milestones.some(
+                    (m) => m.status === 'review_pending',
+                  );
                   return (
                     <li
                       key={stage.id}
@@ -625,9 +628,19 @@ export default function RisePage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="flex min-h-[22px] items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-auth-text">
-                            Stage {stage.number} | {stage.name}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <h3 className="flex min-h-[22px] items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-auth-text">
+                              Stage {stage.number} | {stage.name}
+                            </h3>
+                            {hasReviewPending && (
+                              <Link
+                                href={`/stage-details?stageId=${encodeURIComponent(stage.id)}`}
+                                className="inline-flex h-[26px] items-center gap-1 rounded-[8.09px] bg-dash-badge-gray-bg px-3 font-outfit text-[13px] font-medium text-brand-cyan transition-opacity hover:opacity-80"
+                              >
+                                Milestone ready for review →
+                              </Link>
+                            )}
+                          </div>
                           <StageBadge status={ui} label={label} />
                         </div>
                         <p className="mt-[11px] flex min-h-[19px] items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
