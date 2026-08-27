@@ -33,6 +33,7 @@ import {
   selectPath,
   GenerationInProgressError,
   MilestoneActivitiesIncompleteError,
+  PulseInsightsNotAvailableError,
   saveTrajectoryPacing,
 } from '../services/trajectory.service';
 import {
@@ -215,7 +216,7 @@ trajectoryRouter.get('/events', async (req, res) => {
     // disconnect() aborts the in-flight unsubscribe, rejecting it with
     // "Connection is closed". Catch that so it isn't an unhandled rejection
     // (which crashes the process on Node >=15).
-    sub.unsubscribe(channel).catch(() => {});
+    sub.unsubscribe(channel).catch(() => { });
     sub.disconnect();
   });
 });
@@ -248,7 +249,7 @@ trajectoryRouter.get('/updates', async (req, res) => {
     // disconnect() aborts the in-flight unsubscribe, rejecting it with
     // "Connection is closed". Catch that so it isn't an unhandled rejection
     // (which crashes the process on Node >=15).
-    sub.unsubscribe(channel).catch(() => {});
+    sub.unsubscribe(channel).catch(() => { });
     sub.disconnect();
   });
 });
@@ -350,7 +351,7 @@ trajectoryRouter.post('/pacing', async (req, res) => {
   }
   try {
     const out = await saveTrajectoryPacing(ctx, parsed.data);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
     res.json(out);
   } catch (e) {
     if ((e as Error).message === 'no_trajectory') {
@@ -599,9 +600,9 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
     void runScopedRecalc(ctx.userId, req.params['id'] ?? '', parsed.data.status).catch(
-      () => {},
+      () => { },
     );
   } catch (e) {
     if (
@@ -615,6 +616,13 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       res.status(400).json({
         error: 'activities_incomplete',
         message: 'Complete all activities before marking this milestone as reviewed.',
+      });
+      return;
+    }
+    if (e instanceof PulseInsightsNotAvailableError) {
+      res.status(403).json({
+        error: 'pulse_insights_not_available',
+        message: 'Pulse Insights is not available on your current plan.',
       });
       return;
     }
@@ -646,7 +654,7 @@ trajectoryRouter.patch('/activities/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });
@@ -683,7 +691,7 @@ trajectoryRouter.patch('/skills', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });

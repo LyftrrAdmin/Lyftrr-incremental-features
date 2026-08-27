@@ -86,6 +86,21 @@ export class MilestoneActivitiesIncompleteError extends Error {
   }
 }
 
+/** ``milestoneTracking`` gate (lib/plan-features.ts) is false for the
+ * caller's plan — QA row 106: milestone tracking must be blocked for a plan
+ * that doesn't include it. Never name a specific tier in the message — which
+ * plans have this gate is admin-managed and dynamic (/admin/plans), not
+ * fixed. Named/worded for the product's own term for this feature ("Pulse
+ * Insights") — still backed by the `milestoneTracking` DB gate flag, not the
+ * separate `pulseInsights` flag used for the AI dashboard insight cards;
+ * don't confuse the two when reading hasFeature() call sites. */
+export class PulseInsightsNotAvailableError extends Error {
+  constructor() {
+    super('Pulse Insights is not available on your current plan.');
+    this.name = 'PulseInsightsNotAvailableError';
+  }
+}
+
 type SnapshotProfileSource = {
   current_role: string | null;
   target_role: string | null;
@@ -1389,6 +1404,12 @@ export async function patchMilestone(
     skillRatings?: { skillKey: string; skillName?: string; rating: number }[];
   },
 ) {
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  if (!(await hasFeature(plan, 'milestoneTracking'))) {
+    throw new PulseInsightsNotAvailableError();
+  }
+
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
   if (!msId) throw new Error('invalid_milestone');
