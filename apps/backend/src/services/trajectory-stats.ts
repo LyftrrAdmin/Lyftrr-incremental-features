@@ -71,6 +71,35 @@ export function reconcileSkillProgress<
   });
 }
 
+/**
+ * Cached AI snapshots used to hard-cap skillProgress at 6. Fill any live
+ * trajectory_skills rows the cache omitted so Stage Details can show a
+ * percentage for every skill on the path.
+ */
+export function expandSkillProgress<
+  T extends { skill: string; acquiredPct: number; etaLabel: string },
+>(
+  skillProgress: T[],
+  liveSkills: { skill_name: string; status: string }[],
+): T[] {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const seen = new Set(skillProgress.map((s) => norm(s.skill)).filter(Boolean));
+  const extra: T[] = [];
+  for (const live of liveSkills) {
+    const name = live.skill_name.trim();
+    if (!name) continue;
+    const key = norm(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    extra.push({
+      skill: name,
+      acquiredPct: live.status === 'acquired' ? 100 : 0,
+      etaLabel: '~3 months',
+    } as T);
+  }
+  return skillProgress.concat(extra);
+}
+
 function monthsForUnit(n: number, unit: string): number {
   const months = unit.startsWith('y') ? n * 12 : n;
   return Math.max(1, Math.round(months));

@@ -322,3 +322,80 @@ def test_compose_drops_product_design_neighbors_for_fashion() -> None:
         catalog=[(product_design, 71.0)],
     )
     assert [c["catalogTrajectoryId"] for c in cards] == ["traj_fashion"]
+
+
+def test_compose_ignores_generic_specialisation_and_industry() -> None:
+    requested = make_trajectory_item(
+        trajectory_id="traj_fashion",
+        title="Fashion Designer to Head of Fashion",
+        start_title="Fashion Designer",
+        target_title="Head of Fashion",
+        document={"is_generated": True},
+    )
+    product_design = make_trajectory_item(
+        trajectory_id="traj_product_design",
+        title="Designer to Lead Product Designer (Design System Focus)",
+        start_title="Designer",
+        target_title="Lead Product Designer",
+        industry="Technology",
+        document={"source_attribution": ["Expert review"]},
+    )
+    digital = make_trajectory_item(
+        trajectory_id="traj_digital",
+        title="Assistant Manager to VP of Digital Transformation",
+        start_title="Assistant Manager",
+        target_title="VP of Digital Transformation",
+        industry="Technology",
+        document={"source_attribution": ["Expert review"]},
+    )
+    profile = ProfileFields(
+        current_role="Fashion Designer",
+        target_role="Head of Fashion",
+        industry="Technology",
+        professional_function="Design (UX/UI)",
+    )
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(requested, 54.0)],
+        catalog=[(product_design, 71.0), (digital, 75.0)],
+    )
+    assert [c["catalogTrajectoryId"] for c in cards] == ["traj_fashion"]
+
+
+def test_filter_does_not_restore_off_domain_when_empty() -> None:
+    digital = make_trajectory_item(
+        trajectory_id="traj_digital",
+        title="Assistant Manager to VP of Digital Transformation",
+        start_title="Assistant Manager",
+        target_title="VP of Digital Transformation",
+        industry="Technology",
+    )
+    profile = ProfileFields(
+        current_role="Fashion Designer",
+        target_role="Head of Fashion",
+        industry="Fashion",
+    )
+    kept = filter_catalog_by_stated_domain([(digital, 80.0)], profile)
+    assert kept == []
+
+
+def test_path_card_keeps_user_start_role() -> None:
+    item = make_trajectory_item(
+        trajectory_id="traj_fashion",
+        title="Assistant Manager to Head of Fashion",
+        start_title="Assistant Manager",
+        target_title="Head of Fashion",
+        document={"is_generated": True},
+    )
+    profile = ProfileFields(
+        current_role="Fashion Designer",
+        target_role="Head of Fashion",
+        industry="Fashion",
+    )
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(item, 54.0)],
+        catalog=[],
+    )
+    assert cards[0]["pathName"].startswith("Fashion Designer")
+    assert "Assistant Manager" not in cards[0]["pathName"]

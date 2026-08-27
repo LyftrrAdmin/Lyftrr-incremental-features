@@ -94,7 +94,7 @@ async def test_low_profile_fit_triggers_llm_fallback() -> None:
     mock_ensure.assert_called_once()
     assert out[0]["catalogTrajectoryId"] == "traj_gen_fit"
     assert out[0]["matchScorePct"] == 100
-    assert any(card["catalogTrajectoryId"] == "traj_weak" for card in out)
+    assert all(card["catalogTrajectoryId"] != "traj_weak" for card in out)
 
 
 @pytest.mark.asyncio

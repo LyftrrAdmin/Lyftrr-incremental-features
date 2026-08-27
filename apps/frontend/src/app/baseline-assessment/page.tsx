@@ -191,15 +191,24 @@ export default function BaselineAssessmentPage() {
             {loadState === 'unavailable' && (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
                 <p className="text-sm text-dash-select-placeholder">
-                  We couldn&apos;t generate your next question right now.
+                  We couldn&apos;t generate a skill check for this role. You can retry or continue to pace your roadmap.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void loadNext()}
-                  className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
-                >
-                  Try again
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void loadNext()}
+                    className="rounded-[10px] border border-dash-card-border px-5 py-3 text-sm font-medium text-dash-text-heading transition-opacity hover:opacity-90"
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => router.push('/roadmap-loading')}
+                    className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    Continue to roadmap
+                  </button>
+                </div>
               </div>
             )}
 

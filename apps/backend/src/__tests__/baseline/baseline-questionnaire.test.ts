@@ -118,20 +118,20 @@ describe('baseline-questionnaire.service', () => {
   });
 
   describe('getNextQuestion', () => {
-    it('returns complete when the user has no resolved current level', async () => {
+    it('returns unavailable when the user has no resolved current level', async () => {
       mockGetDb.mockReturnValue(makeDb([[]]));
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'complete' });
+      expect(result).toEqual({ status: 'unavailable' });
     });
 
-    it('returns complete when role_level_skills has no rows for the level', async () => {
+    it('returns unavailable when role_level_skills has no rows for the level', async () => {
       mockGetDb.mockReturnValue(makeDb([profileRow(), []]));
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'complete' });
+      expect(result).toEqual({ status: 'unavailable' });
     });
 
     it('returns unavailable when the plan-session call fails', async () => {
@@ -140,6 +140,20 @@ describe('baseline-questionnaire.service', () => {
       global.fetch = vi
         .fn()
         .mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch;
+
+      const result = await getNextQuestion('user-1');
+
+      expect(result).toEqual({ status: 'unavailable' });
+    });
+
+    it('returns unavailable when the planner returns no items without completing', async () => {
+      mockGetDb.mockReturnValue(makeDb([profileRow(), expectedSkillRows()]));
+      mockLoadProficiency.mockResolvedValue({});
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          planResponse({ items: [], questionnaireComplete: false }),
+        ) as unknown as typeof fetch;
 
       const result = await getNextQuestion('user-1');
 

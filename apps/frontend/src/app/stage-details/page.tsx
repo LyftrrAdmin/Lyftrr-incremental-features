@@ -315,8 +315,18 @@ function StageDetailsContent() {
       seen.add(activity.skillKey);
       skills.push({ skillKey: activity.skillKey, label: humanizeSkillKey(activity.skillKey) });
     }
+    if (skills.length === 0) {
+      for (const stageSkill of trajStage?.skills ?? []) {
+        const name = stageSkill.name.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        skills.push({ skillKey: name, label: name });
+      }
+    }
     return skills;
-  }, [activeMilestone, actionsByMilestoneId]);
+  }, [activeMilestone, actionsByMilestoneId, trajStage]);
 
   // Defensive, same rule as the Review button's own gate above — this modal
   // is only ever opened from that gated button today, but keep it honest in

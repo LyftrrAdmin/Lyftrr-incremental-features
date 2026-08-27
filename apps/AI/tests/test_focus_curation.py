@@ -160,6 +160,28 @@ def test_map_catalog_milestones_are_unique_and_outlook_is_filled() -> None:
     assert year_rows[1]["salaryLpa"] == "—"
 
 
+def test_map_catalog_skill_progress_covers_all_skills_to_acquire() -> None:
+    skill_names = [f"Skill {i:02d}" for i in range(1, 20)]
+    doc = {
+        "stages": [
+            {
+                "stage_number": 1,
+                "title": "Build breadth",
+                "role_during_stage": "Senior Engineer",
+                "milestones": [{"milestone": "Ship a portfolio"}],
+                "skills_to_acquire": [
+                    {"skill_name": name} for name in skill_names
+                ],
+            }
+        ],
+    }
+    payload = map_catalog_document_to_milestones_payload(doc, make_profile())
+    progress = payload["detailsCache"]["skillProgress"]
+    assert [row["skill"] for row in progress] == skill_names
+    assert all("acquiredPct" in row for row in progress)
+    assert len(payload["stages"][0]["skills"]) == 19
+
+
 def test_map_catalog_document_uses_focus_curation() -> None:
     doc = {
         "stages": [

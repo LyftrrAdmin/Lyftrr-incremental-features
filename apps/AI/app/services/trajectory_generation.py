@@ -151,7 +151,12 @@ def _attach_skill_keys_to_role(role: dict[str, Any]) -> None:
             item["skill_key"] = resolved
 
 
-def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any]:
+def _finalize_document(
+    raw: dict[str, Any],
+    trajectory_id: str,
+    *,
+    stated_start_title: str = "",
+) -> dict[str, Any]:
     today = date.today().isoformat()
     doc = dict(raw)
     doc["trajectory_id"] = trajectory_id
@@ -167,6 +172,8 @@ def _finalize_document(raw: dict[str, Any], trajectory_id: str) -> dict[str, Any
     sr = doc.get("start_role")
     if not isinstance(sr, dict) or not (sr.get("title") or "").strip():
         raise ValueError("start_role.title required")
+    if stated_start_title.strip():
+        sr["title"] = stated_start_title.strip()[:200]
     tr = doc.get("target_role")
     if not isinstance(tr, dict) or not (tr.get("title") or "").strip():
         raise ValueError("target_role.title required")
@@ -284,7 +291,7 @@ async def generate_trajectory_document_grounded(
     text = await chat.complete(messages, temperature=0.35)
     raw = _extract_json_object(text)
     tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
-    doc = _finalize_document(raw, tid)
+    doc = _finalize_document(raw, tid, stated_start_title=start_role)
     if facts is not None:
         doc = merge_grounded_salary_into_document(doc, facts)
     return doc
@@ -295,7 +302,7 @@ def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
         "Build one trajectory JSON for this user profile:",
         f"- Current role: {ctx.current_role or 'unknown'}",
         f"- Target role: {ctx.target_role or 'unknown'}",
-        f"- Industry: {ctx.industry or 'Technology'}",
+        f"- Industry: {ctx.industry or 'infer from the current and target roles; do not assume Technology'}",
     ]
     if ctx.career_ambition:
         lines.append(f"- Career ambition: {ctx.career_ambition}")
@@ -318,7 +325,7 @@ def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
         lines.append(f"- Start level id (taxonomy): {ctx.start_level_id}")
     if ctx.target_level_id:
         lines.append(f"- Target level id (taxonomy): {ctx.target_level_id}")
-    if ctx.skill_keys:
+    if ctx.skill_keys and (ctx.start_level_id or ctx.target_level_id):
         labels: List[str] = []
         for key in ctx.skill_keys[:12]:
             rec = get_skill_by_key(key)
@@ -357,7 +364,9 @@ async def generate_trajectory_from_profile(
     text = await chat.complete(messages, temperature=0.35)
     raw = _extract_json_object(text)
     tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
-    return _finalize_document(raw, tid)
+    return _finalize_document(
+        raw, tid, stated_start_title=profile_ctx.current_role
+    )
 
 
 async def generate_trajectory_from_profile_grounded(
@@ -384,7 +393,9 @@ async def generate_trajectory_from_profile_grounded(
     text = await chat.complete(messages, temperature=0.35)
     raw = _extract_json_object(text)
     tid = f"traj_gen_{uuid.uuid4().hex[:16]}"
-    doc = _finalize_document(raw, tid)
+    doc = _finalize_document(
+        raw, tid, stated_start_title=profile_ctx.current_role
+    )
     if facts is not None:
         doc = merge_grounded_salary_into_document(doc, facts)
     return doc
