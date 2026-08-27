@@ -14,20 +14,29 @@ const log = pino({
  * lyftrr-migrate Cloud Run Job) and index.ts's boot-time migration branch
  * (dev), so it fires exactly once per deploy in both environments.
  *
- * Both failures propagate and fail the deploy, matching the existing "a
- * failed migration fails the deploy" convention:
- * - ensureDiscoverPlan: a missing Discover plan is equivalent to broken
- *   onboarding.
- * - ensureOwnerAccount: it only throws at all when OWNER_EMAIL/
- *   OWNER_DEFAULT_PASSWORD are actually configured but provisioning still
- *   errored (see ensure-owner-account.ts) — an unconfigured environment
- *   returns early there without throwing, so it never reaches here as a
- *   failure.
+ * ensureDiscoverPlan's failure propagates and fails the deploy, matching the
+ * existing "a failed migration fails the deploy" convention — a missing
+ * Discover plan is equivalent to broken onboarding for every new signup.
+ *
+ * ensureOwnerAccount's failure does NOT propagate — it's caught and logged
+ * at error level instead. Learned the hard way (2026-08-26 dev incident):
+ * Clerk rejected a breached/weak OWNER_DEFAULT_PASSWORD with a 422, which
+ * crashed the entire backend container, taking down the whole API over a
+ * one-time convenience feature. Owner bootstrap is a nice-to-have, not a
+ * correctness-critical path like Discover — a bad password value, a
+ * transient Clerk API error, or any other owner-bootstrap failure must never
+ * be able to take the whole backend down. Someone should still notice and
+ * fix it (hence error-level, not silently swallowed), but the API keeps
+ * serving everything else in the meantime.
  */
 export async function runPostMigrationBootstrap(db: DrizzleDB): Promise<void> {
   await ensureDiscoverPlan(db);
   log.info({ event: 'bootstrap.discover_plan_ensured' });
 
-  await ensureOwnerAccount(db);
-  log.info({ event: 'bootstrap.owner_account_ensured' });
+  try {
+    await ensureOwnerAccount(db);
+    log.info({ event: 'bootstrap.owner_account_ensured' });
+  } catch (err) {
+    log.error({ event: 'bootstrap.owner_account_failed', err });
+  }
 }
