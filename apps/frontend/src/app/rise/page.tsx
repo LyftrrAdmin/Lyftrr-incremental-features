@@ -149,6 +149,7 @@ export default function RisePage() {
   const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
   const [pulseCheckin, setPulseCheckin] = useState<PulseCheckin | null>(null);
   const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
+  const [pulseCheckinGated, setPulseCheckinGated] = useState(false);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
 
   // Hoisted above the lifter-recommendation effect below so that effect can
@@ -282,9 +283,10 @@ export default function RisePage() {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
     fetchLatestPulseCheckin(ac.signal)
-      .then((checkin) => {
+      .then(({ checkin, isGated }) => {
         if (ac.signal.aborted) return;
         setPulseCheckin(checkin);
+        setPulseCheckinGated(isGated);
         setPulseCheckinLoaded(true);
       })
       .catch((err: unknown) => {
@@ -678,40 +680,48 @@ export default function RisePage() {
                   ? "You're all set for this month — see you next month!"
                   : '3 quick questions! Keep your roadmap honest & personalised'}
               </p>
-              <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                <div className="flex items-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/pulse-avatars.png"
-                    alt=""
-                    className="h-[39.89px] w-[130.31px] shrink-0 object-contain"
-                    aria-hidden
-                  />
-                  <p className="brand-gradient-text flex min-h-[26px] min-w-0 flex-1 items-center font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
-                    50+ risers did their pulse checkin today!
-                  </p>
-                </div>
-                <p className="mt-2 flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                  It only takes 2 minutes of your day!
-                </p>
-              </div>
-              {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
-                <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
-                  <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
-                    <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+              {pulseCheckinLoaded && pulseCheckinGated ? (
+                <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                  <UpgradePrompt message="Monthly pulse checkins unlock on the Rise plan." />
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setPulseModalOpen(true)}
-                  className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
-                >
-                  <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
-                    Take Pulse (2 mins)
-                  </span>
-                </button>
+                <>
+                  <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/pulse-avatars.png"
+                        alt=""
+                        className="h-[39.89px] w-[130.31px] shrink-0 object-contain"
+                        aria-hidden
+                      />
+                      <p className="brand-gradient-text flex min-h-[26px] min-w-0 flex-1 items-center font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
+                        50+ risers did their pulse checkin today!
+                      </p>
+                    </div>
+                    <p className="mt-2 flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+                      It only takes 2 minutes of your day!
+                    </p>
+                  </div>
+                  {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
+                    <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
+                      <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
+                        <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPulseModalOpen(true)}
+                      className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+                    >
+                      <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
+                        Take Pulse (2 mins)
+                      </span>
+                    </button>
+                  )}
+                </>
               )}
             </section>
           </div>
