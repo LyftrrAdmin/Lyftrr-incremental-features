@@ -82,6 +82,7 @@ export interface TrajectoryPayload {
   };
   skillProgress: TrajectorySkillProgress[];
   thisWeekActions: TrajectoryThisWeekAction[];
+  thisWeekActionsRefreshOn: string;
   /** True only when the last weekly background refresh actually failed —
    * never true just because the Riser finished this week's missions early. */
   thisWeekActionsCanRegenerate: boolean;
@@ -283,6 +284,11 @@ export async function patchTrajectoryActivity(
     },
   );
   if (!res.ok) throw new Error(`activity_patch_${res.status}`);
+}
+
+export function formatThisWeekRefreshLabel(iso: string): string {
+  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'long' }).format(new Date(iso));
+  return `Refreshes on ${weekday}`;
 }
 
 export function roadmapStageUiStatus(

@@ -21,7 +21,18 @@ export const plans = pgTable('plans', {
   display_name:  text('display_name').notNull(),
   price_inr:     integer('price_inr').notNull(),      // fallback price; Razorpay is the live source of truth
   session_limit: integer('session_limit'),            // null = unlimited
+  // Vestigial as of the marketing_extras split below — no longer written or
+  // read anywhere; GET /api/payments/plans now computes its `features`
+  // response field from `gates`/quotas + `marketing_extras` instead. Left in
+  // place rather than dropped, to keep that change's blast radius small.
   features:      json('features').$type<string[]>().notNull().default([]),
+  // Hand-authored copy with no corresponding `gates`/quota entry at all (e.g.
+  // a money-back guarantee, an onboarding call) — the only part of a plan's
+  // pricing-page bullet list that's still hand-typed. Everything else is
+  // derived fresh from `gates`/quotas by lib/plan-feature-copy.ts, so it can
+  // never drift from what's actually enforced the way the old `features`
+  // column could (and did — see that column's comment).
+  marketing_extras: json('marketing_extras').$type<string[]>().notNull().default([]),
   // Boolean feature gates, keyed by the flags above — separate from `features`
   // (marketing copy) on purpose; this is the actual enforcement data,
   // read by lib/plan-features.ts instead of any hardcoded `plan === 'x'`

@@ -16,6 +16,7 @@ import {
   fetchRoadmap,
   fetchTrajectory,
   formatRoadmapDate,
+  formatThisWeekRefreshLabel,
   nextIncompleteMilestone,
   regenerateThisWeekActions,
   roadmapStageStatusLabel,
@@ -769,7 +770,7 @@ export default function RisePage() {
                     This Week&rsquo;s Missions
                   </h2>
                   <p className="flex h-[34px] w-[191px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                    Refreshes on Monday
+                    {trajectory ? formatThisWeekRefreshLabel(trajectory.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
                   </p>
                 </div>
                 {trajectory?.thisWeekActionsCanRegenerate && (

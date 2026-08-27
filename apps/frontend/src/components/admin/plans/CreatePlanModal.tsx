@@ -23,7 +23,7 @@ interface FormValues {
   billing_period: 'monthly' | 'yearly';
   unlimited_sessions: boolean;
   session_limit: number;
-  features: { value: string }[];
+  marketing_extras: { value: string }[];
 }
 
 const INPUT_CLASS =
@@ -51,11 +51,11 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
       billing_period: 'monthly',
       unlimited_sessions: false,
       session_limit: 1,
-      features: [],
+      marketing_extras: [],
     },
   });
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'features' });
+  const { fields, append, remove } = useFieldArray({ control, name: 'marketing_extras' });
   const unlimitedSessions = watch('unlimited_sessions');
 
   // Sync form when prefill changes
@@ -70,7 +70,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
           prefill?.billing_period === 'yearly' ? 'yearly' : 'monthly',
         unlimited_sessions: prefill?.session_limit === null,
         session_limit: prefill?.session_limit ?? 1,
-        features: (prefill?.features ?? []).map((f) => ({ value: f })),
+        marketing_extras: (prefill?.marketing_extras ?? []).map((f) => ({ value: f })),
       });
       setSubmitError(null);
       setSuccessMsg(false);
@@ -88,7 +88,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
         amount_inr: data.amount,
         period: data.billing_period,
         session_limit: data.unlimited_sessions ? null : data.session_limit,
-        features: data.features.map((f) => f.value).filter(Boolean),
+        marketing_extras: data.marketing_extras.map((f) => f.value).filter(Boolean),
       };
 
       const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/admin/plans`, {
@@ -273,23 +273,25 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                     )}
                   </div>
 
-                  {/* Features */}
+                  {/* Marketing extras — hand-typed copy with no gate/quota backing
+                      (e.g. a guarantee). Gates aren't editable from this form; edit
+                      them afterward via Edit on the created plan if needed. */}
                   <div>
-                    <label className={LABEL_CLASS}>Features</label>
+                    <label className={LABEL_CLASS}>Marketing Extras</label>
                     <div className="space-y-2">
                       {fields.map((field, index) => (
                         <div key={field.id} className="flex items-center gap-2">
                           <input
                             type="text"
-                            placeholder={`Feature ${index + 1}`}
+                            placeholder={`Extra ${index + 1}`}
                             className={INPUT_CLASS}
-                            {...register(`features.${index}.value`)}
+                            {...register(`marketing_extras.${index}.value`)}
                           />
                           <button
                             type="button"
                             onClick={() => remove(index)}
                             className="shrink-0 text-lg leading-none text-dash-text-quiet transition-colors hover:text-dash-badge-red"
-                            aria-label="Remove feature"
+                            aria-label="Remove extra"
                           >
                             ×
                           </button>
@@ -301,7 +303,7 @@ export function CreatePlanModal({ open, onClose, prefill, onSuccess }: Props) {
                       onClick={() => append({ value: '' })}
                       className="brand-gradient-text mt-2 font-outfit text-sm transition-opacity hover:opacity-80"
                     >
-                      + Add feature
+                      + Add marketing extra
                     </button>
                   </div>
                 </div>
