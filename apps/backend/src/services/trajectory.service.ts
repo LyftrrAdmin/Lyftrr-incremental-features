@@ -77,6 +77,30 @@ export class GenerationInProgressError extends Error {
   }
 }
 
+/** ``patchMilestone`` to status 'done' but the milestone's own
+ * trajectory_activities are not all done yet. */
+export class MilestoneActivitiesIncompleteError extends Error {
+  constructor() {
+    super('Complete all activities before marking this milestone as reviewed.');
+    this.name = 'MilestoneActivitiesIncompleteError';
+  }
+}
+
+/** ``milestoneTracking`` gate (lib/plan-features.ts) is false for the
+ * caller's plan — QA row 106: milestone tracking must be blocked for a plan
+ * that doesn't include it. Never name a specific tier in the message — which
+ * plans have this gate is admin-managed and dynamic (/admin/plans), not
+ * fixed. Named/worded for the product's own term for this feature ("Pulse
+ * Insights") — still backed by the `milestoneTracking` DB gate flag, not the
+ * separate `pulseInsights` flag used for the AI dashboard insight cards;
+ * don't confuse the two when reading hasFeature() call sites. */
+export class PulseInsightsNotAvailableError extends Error {
+  constructor() {
+    super('Pulse Insights is not available on your current plan.');
+    this.name = 'PulseInsightsNotAvailableError';
+  }
+}
+
 type SnapshotProfileSource = {
   current_role: string | null;
   target_role: string | null;
@@ -1380,6 +1404,12 @@ export async function patchMilestone(
     skillRatings?: { skillKey: string; skillName?: string; rating: number }[];
   },
 ) {
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  if (!(await hasFeature(plan, 'milestoneTracking'))) {
+    throw new PulseInsightsNotAvailableError();
+  }
+
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
   if (!msId) throw new Error('invalid_milestone');
@@ -1407,6 +1437,21 @@ export async function patchMilestone(
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
   const trajectoryTimelineLabel = row.user_trajectories.timeline_label;
+
+  // Review action (status -> 'done') is the authoritative gate: a Riser must
+  // finish every sub-task activity under this milestone first. This is the
+  // system of record for that rule — the frontend's enabled-condition on the
+  // Review button is a courtesy UX gate, not the source of truth.
+  if (status === 'done') {
+    const activityRows = await db
+      .select({ status: trajectoryActivities.status })
+      .from(trajectoryActivities)
+      .where(eq(trajectoryActivities.milestone_id, msId));
+    const allActivitiesDone = activityRows.every((a) => a.status === 'done');
+    if (activityRows.length > 0 && !allActivitiesDone) {
+      throw new MilestoneActivitiesIncompleteError();
+    }
+  }
 
   const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
   const newPct = COMPLETED_STATUSES.has(status)

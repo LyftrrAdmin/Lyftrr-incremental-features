@@ -73,7 +73,7 @@ function NavUnderline() {
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
   const { user } = useUser();
-  const displayName = user?.fullName || user?.firstName || 'Alex Smith';
+  const displayName = user?.fullName || user?.firstName || 'User Name';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 

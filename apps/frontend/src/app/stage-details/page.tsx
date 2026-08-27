@@ -280,6 +280,16 @@ function StageDetailsContent() {
     return skills;
   }, [activeMilestone, actionsByMilestoneId]);
 
+  // Defensive, same rule as the Review button's own gate above — this modal
+  // is only ever opened from that gated button today, but keep it honest in
+  // case that ever changes. Real trajectory_activities only (see
+  // allActivitiesDone above); no persisted activities means nothing to block.
+  const activeMilestoneActivitiesDone = useMemo(() => {
+    if (!activeMilestone) return true;
+    const activities = actionsByMilestoneId.get(activeMilestone.id)?.activities ?? [];
+    return activities.every((a) => a.status === 'done');
+  }, [activeMilestone, actionsByMilestoneId]);
+
   const nextMilestone = stage?.milestones.find((m) => m.status !== 'done') ?? null;
   const nextDetail = nextMilestone ? actionsByMilestoneId.get(nextMilestone.id) : null;
 
@@ -384,6 +394,7 @@ function StageDetailsContent() {
         milestoneTitle={activeMilestone?.name}
         skills={activeMilestoneSkills}
         submitting={submitting}
+        activitiesIncomplete={!activeMilestoneActivitiesDone}
       />
 
       <MilestoneCompletedModal
@@ -548,6 +559,12 @@ function StageDetailsContent() {
                 const rewardValueLabel =
                   milestone.careerValueInr > 0 ? formatInr(milestone.careerValueInr) : null;
                 const milestoneDone = milestone.status === 'done';
+                // No persisted activities yet (e.g. right after a refine) means
+                // nothing to block Review on — only real trajectory_activities
+                // rows (not the recommendedActions fallback's local-only
+                // checkboxes) count, matching the backend's own gate.
+                const allActivitiesDone = activities.every((a) => a.status === 'done');
+                const canReview = allActivitiesDone && !milestoneDone;
 
                 return (
                   <div key={milestone.id} className="relative z-[1] flex gap-4 pb-10 last:pb-0">
@@ -727,7 +744,7 @@ function StageDetailsContent() {
                           )}
 
                           {milestone.status !== 'done' ? (
-                            <div className="mt-auto flex justify-center px-[18px] pb-[30px]">
+                            <div className="mt-auto flex flex-col items-center px-[18px] pb-[30px]">
                               <div className="box-border flex min-h-[62px] w-full max-w-[492px] items-center justify-between gap-3 rounded-[15px] bg-dash-ai-badge-alt-bg pl-[14px] pr-[10px] py-2">
                                 <div className="flex items-center gap-[9px]">
                                   <span className="relative flex h-[35px] w-[35px] shrink-0 items-center justify-center rounded-full bg-dash-icon-circle-alt2-bg">
@@ -754,14 +771,24 @@ function StageDetailsContent() {
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => openComplete(milestone)}
-                                  className="box-border flex h-[34px] w-[117px] shrink-0 items-center justify-center gap-2 rounded-[12px] bg-dash-primary-btn-bg px-[19.69px] transition-opacity hover:opacity-90"
+                                  disabled={!canReview}
+                                  aria-disabled={!canReview}
+                                  onClick={canReview ? () => openComplete(milestone) : undefined}
+                                  className="box-border flex h-[34px] w-[117px] shrink-0 items-center justify-center gap-2 rounded-[12px] bg-dash-primary-btn-bg px-[19.69px] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:opacity-50"
                                 >
                                   <span className="font-outfit text-[16px] font-normal leading-6 tracking-normal text-dash-btn-text-bright">
                                     Review
                                   </span>
                                 </button>
                               </div>
+                              {!allActivitiesDone && (
+                                <p
+                                  role="alert"
+                                  className="mt-2 w-full max-w-[492px] font-outfit text-[13px] font-normal leading-5 tracking-normal text-red-400"
+                                >
+                                  Complete all tasks before you can review this milestone
+                                </p>
+                              )}
                             </div>
                           ) : null}
                         </div>

@@ -20,14 +20,39 @@ export const SERVICE_OFFERING_CATEGORIES = [
 const blankToUndefined = (v: unknown) =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
 
+/** Normalize an array-or-scalar query param into a deduped, trimmed string array —
+ *  accepts both repeated (?x=a&x=b) and comma-separated (?x=a,b) forms, same
+ *  convention as `listSessionsQuerySchema.status` in contracts/sessions.ts. A
+ *  single scalar value (still the common case for an unchanged caller) becomes a
+ *  one-element array, so existing single-value callers keep working unmodified.
+ *  Resolves to undefined for "not provided" / all-blank, matching the previous
+ *  blankToUndefined semantics for these fields. */
+const toTrimmedStringArray = (v: unknown): string[] | undefined => {
+  if (v === undefined) return undefined;
+  const values = (Array.isArray(v) ? v : [v])
+    .flatMap((s) => String(s).split(','))
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return values.length > 0 ? [...new Set(values)] : undefined;
+};
+
 export const liftersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  // Multi-select (connect-lifter/page.tsx's Industry checkbox group) — any Lifter
+  // matching at least one selected industry. Accepts repeated or comma-separated
+  // values; a bare single value still works (backward compatible).
   industry: z.preprocess(
-    blankToUndefined,
-    z.string().trim().min(1).max(100).optional(),
+    toTrimmedStringArray,
+    z.array(z.string().trim().min(1).max(100)).optional(),
   ),
-  experience: z.enum(EXPERIENCE_BANDS).optional(),
+  // Multi-select (connect-lifter/page.tsx's Experience checkbox group) — any
+  // Lifter in at least one selected band. Same repeated/comma/single-value
+  // acceptance as `industry` above.
+  experience: z.preprocess(
+    toTrimmedStringArray,
+    z.array(z.enum(EXPERIENCE_BANDS)).optional(),
+  ),
   // Narrows to Lifters with an active, approved offering in this category —
   // used by the declined-session recovery link ("Explore other lifters" in
   // the same category as the offering that got declined).
