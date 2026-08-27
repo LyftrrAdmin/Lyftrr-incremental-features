@@ -19,7 +19,7 @@ interface FormValues {
   is_active: boolean;
   unlimited_sessions: boolean;
   session_limit: number;
-  features: { value: string }[];
+  marketing_extras: { value: string }[];
   gates: PlanGateFlags;
   unlimited_refinements: boolean;
   refinement_limit: number;
@@ -56,7 +56,7 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>();
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'features' });
+  const { fields, append, remove } = useFieldArray({ control, name: 'marketing_extras' });
   const unlimitedSessions = watch('unlimited_sessions');
   const unlimitedRefinements = watch('unlimited_refinements');
   const unlimitedPulseInsights = watch('unlimited_pulse_insights');
@@ -68,7 +68,7 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
         is_active: plan.is_active,
         unlimited_sessions: plan.session_limit === null,
         session_limit: plan.session_limit ?? 1,
-        features: plan.features.map((f) => ({ value: f })),
+        marketing_extras: plan.marketing_extras.map((f) => ({ value: f })),
         gates: plan.gates,
         unlimited_refinements: plan.refinement_limit === null,
         refinement_limit: plan.refinement_limit ?? 1,
@@ -89,7 +89,7 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
         display_name: data.display_name,
         is_active: data.is_active,
         session_limit: data.unlimited_sessions ? null : data.session_limit,
-        features: data.features.map((f) => f.value).filter(Boolean),
+        marketing_extras: data.marketing_extras.map((f) => f.value).filter(Boolean),
         gates: data.gates,
         refinement_limit: data.unlimited_refinements ? null : data.refinement_limit,
         refinement_cooldown_days: data.refinement_cooldown_days,
@@ -285,23 +285,28 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
                         </div>
                       </div>
 
-                      {/* Features */}
+                      {/* Marketing extras — the only hand-typed pricing-page copy left;
+                          everything else is derived from Gates/Quotas above. */}
                       <div>
-                        <label className={LABEL_CLASS}>Features</label>
+                        <label className={LABEL_CLASS}>Marketing Extras</label>
+                        <p className="mb-2 font-outfit text-xs text-dash-text-quiet">
+                          Copy with no corresponding gate/quota (e.g. a guarantee). Everything derived
+                          from Gates/Quotas is added automatically — see the live preview below.
+                        </p>
                         <div className="space-y-2">
                           {fields.map((field, index) => (
                             <div key={field.id} className="flex items-center gap-2">
                               <input
                                 type="text"
-                                placeholder={`Feature ${index + 1}`}
+                                placeholder={`Extra ${index + 1}`}
                                 className={INPUT_CLASS}
-                                {...register(`features.${index}.value`)}
+                                {...register(`marketing_extras.${index}.value`)}
                               />
                               <button
                                 type="button"
                                 onClick={() => remove(index)}
                                 className="shrink-0 text-lg leading-none text-dash-text-quiet transition-colors hover:text-dash-badge-red"
-                                aria-label="Remove feature"
+                                aria-label="Remove extra"
                               >
                                 ×
                               </button>
@@ -313,8 +318,23 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
                           onClick={() => append({ value: '' })}
                           className="brand-gradient-text mt-2 font-outfit text-sm transition-opacity hover:opacity-80"
                         >
-                          + Add feature
+                          + Add marketing extra
                         </button>
+                      </div>
+
+                      {/* Live preview — as-of-last-save; toggling Gates above updates it
+                          only after Save Changes, since the preview comes from the server. */}
+                      <div>
+                        <label className={LABEL_CLASS}>Live Pricing-Page Copy (as of last save)</label>
+                        {plan.features.length > 0 ? (
+                          <ul className="list-inside list-disc space-y-1 font-outfit text-sm text-auth-text">
+                            {plan.features.map((f, i) => (
+                              <li key={i}>{f}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="font-outfit text-sm text-dash-text-quiet">No feature bullets set.</p>
+                        )}
                       </div>
                     </div>
 

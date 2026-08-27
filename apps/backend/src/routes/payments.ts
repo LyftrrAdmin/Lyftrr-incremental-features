@@ -16,6 +16,7 @@ import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
 import { requireAdmin } from '../lib/require-admin';
 import { findPendingReferralCredit, markReferralCreditApplied } from '../services/referral.service';
+import { deriveFeatureBullets } from '../lib/plan-feature-copy';
 import { planTierRank, type PlanTier } from '@lyftrr/constants';
 
 // Smallest positive charge we'll ever collect for a paid plan order. A genuine
@@ -100,7 +101,19 @@ paymentsRouter.get('/plans', async (_req, res) => {
         price_inr:        rzpPlan ? Math.round(rzpPlan.item.amount / 100) : plan.price_inr,
         price_paise:      rzpPlan ? rzpPlan.item.amount : plan.price_inr * 100,
         session_limit:    plan.session_limit,
-        features:         plan.features,
+        // Derived fresh from this row's own gates/quotas, never the stored
+        // `features` column (vestigial — see its schema comment) — so this
+        // can't silently contradict what's actually enforced the way the old
+        // hand-typed copy already had (e.g. claiming a fixed session count
+        // for a plan whose session_limit was actually unlimited).
+        features: [
+          ...deriveFeatureBullets(plan.gates, {
+            session_limit: plan.session_limit,
+            refinement_limit: plan.refinement_limit,
+            pulse_insights_per_week: plan.pulse_insights_per_week,
+          }),
+          ...plan.marketing_extras,
+        ],
         razorpay_plan_id: plan.razorpay_plan_id,
         is_active:        plan.is_active,
       };
