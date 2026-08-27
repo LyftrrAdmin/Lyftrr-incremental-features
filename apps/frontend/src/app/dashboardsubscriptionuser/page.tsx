@@ -9,6 +9,7 @@ import { config } from '@/config';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { fetchDashboard, formatInrLakhs, type DashboardData } from '@/lib/dashboard';
+import { formatThisWeekRefreshLabel } from '@/lib/rise-api';
 import { fetchLifterProfile, fetchLifters } from '@/lib/connect';
 import { RISE_HOME_URL, LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
@@ -18,11 +19,6 @@ function getGreeting() {
   if (hour < 12) return 'Good Morning';
   if (hour < 17) return 'Good Afternoon';
   return 'Good Evening';
-}
-
-function formatRefreshLabel(iso: string): string {
-  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'long' }).format(new Date(iso));
-  return `Refreshes on ${weekday}`;
 }
 
 /** Backend sends pathName as one string, e.g. "Product Manager → Senior PM". */
@@ -601,7 +597,7 @@ export default function DashboardSubscriptionUserPage() {
             <div>
               <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">This Week&apos;s Missions</h2>
               <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
-                {tp ? formatRefreshLabel(tp.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
+                {tp ? formatThisWeekRefreshLabel(tp.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
               </p>
             </div>
             {actions.length > 0 && (
