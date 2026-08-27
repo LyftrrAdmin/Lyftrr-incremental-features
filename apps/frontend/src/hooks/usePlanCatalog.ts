@@ -65,10 +65,16 @@ export function usePlanCatalog(): {
         const byTier = new Map<string, PlanCatalogEntry>();
         for (const plan of plans) {
           const tier = baseTier(plan.slug);
-          const existing = byTier.get(tier) ?? { tier, features: plan.features };
+          const existing = byTier.get(tier) ?? { tier, features: [] };
           if (plan.slug.endsWith('-yearly')) existing.yearly = plan;
           else existing.monthly = plan;
-          existing.features = plan.features;
+          // Prefer monthly's features (same convention the price/CTA logic
+          // already uses) — recomputed from final state each time, so
+          // processing order never decides the winner. Falls back to
+          // yearly's only when there's no monthly row at all. The two are
+          // expected to carry identical data, but one being briefly out of
+          // sync (e.g. a stale seed) must never silently blank out the other.
+          existing.features = existing.monthly?.features ?? existing.yearly?.features ?? [];
           byTier.set(tier, existing);
         }
         setEntries(Array.from(byTier.values()).sort((a, b) => representativePrice(a) - representativePrice(b)));
