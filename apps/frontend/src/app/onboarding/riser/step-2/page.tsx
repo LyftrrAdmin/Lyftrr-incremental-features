@@ -24,8 +24,6 @@ const SPECIALISATIONS = [
   'Other',
 ] as const;
 
-const STILL_EXPLORING_LABEL = "I'm still exploring";
-
 const MOVE_TYPES = [
   { value: 'grow_in_track', title: 'Grow in your track', subtitle: 'Move to the next level within your field.' },
   { value: 'switch_careers', title: 'Switch careers', subtitle: 'Transition into a different role or industry.' },
@@ -91,14 +89,7 @@ export default function RiserStep2Page() {
   const [industry, setIndustry] = useState((state.riserData?.industry as string) ?? '');
   const [specialisation, setSpecialisation] = useState((state.riserData?.professional_function as string) ?? '');
   const [careerAspiration, setCareerAspiration] = useState((state.riserData?.career_ambition as string) ?? '');
-  const initialTargetRole = (state.riserData?.target_role as string) ?? '';
-  const [targetRole, setTargetRole] = useState(
-    initialTargetRole === STILL_EXPLORING_LABEL ? '' : initialTargetRole,
-  );
-  // Free text can't represent the "I'm still exploring" special case (TC_009 —
-  // target_role must map to undefined, not the literal label string), so it's
-  // tracked as its own toggle rather than a select option.
-  const [isExploring, setIsExploring] = useState(initialTargetRole === STILL_EXPLORING_LABEL);
+  const [targetRole, setTargetRole] = useState((state.riserData?.target_role as string) ?? '');
   const [moveType, setMoveType] = useState((state.riserData?.movement_type as string) ?? '');
   const [salaryDipComfort, setSalaryDipComfort] = useState((state.riserData?.salary_dip_comfort as string) ?? '');
   const [timeline, setTimeline] = useState<number>(() => {
@@ -112,11 +103,7 @@ export default function RiserStep2Page() {
     if (state.riserData?.industry && !industry) setIndustry(state.riserData.industry as string);
     if (state.riserData?.professional_function && !specialisation) setSpecialisation(state.riserData.professional_function as string);
     if (state.riserData?.career_ambition && !careerAspiration) setCareerAspiration(state.riserData.career_ambition as string);
-    if (state.riserData?.target_role && !targetRole && !isExploring) {
-      const role = state.riserData.target_role as string;
-      if (role === STILL_EXPLORING_LABEL) setIsExploring(true);
-      else setTargetRole(role);
-    }
+    if (state.riserData?.target_role && !targetRole) setTargetRole(state.riserData.target_role as string);
     if (state.riserData?.movement_type && !moveType) setMoveType(state.riserData.movement_type as string);
     if (state.riserData?.salary_dip_comfort && !salaryDipComfort) setSalaryDipComfort(state.riserData.salary_dip_comfort as string);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,7 +116,7 @@ export default function RiserStep2Page() {
       industry: industry || undefined,
       professional_function: specialisation || undefined,
       career_ambition: careerAspiration.trim() || undefined,
-      target_role: isExploring ? undefined : (targetRole.trim() || undefined),
+      target_role: targetRole.trim() || undefined,
       movement_type: moveType || undefined,
       salary_dip_comfort: salaryDipComfort || undefined,
       target_timeline: `${timeline} years`,
@@ -237,24 +224,11 @@ export default function RiserStep2Page() {
               <input
                 type="text"
                 value={targetRole}
-                disabled={isExploring}
                 onChange={e => setTargetRole(e.target.value)}
                 placeholder="e.g. Senior Product Manager"
-                className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors disabled:opacity-40"
+                className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
                 style={{ background: C.inputBg, borderColor: C.inputBorder }}
               />
-              <label className="flex items-center gap-2 mt-1 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={isExploring}
-                  onChange={e => {
-                    setIsExploring(e.target.checked);
-                    if (e.target.checked) setTargetRole('');
-                  }}
-                  className="h-4 w-4 cursor-pointer accent-brand-cyan"
-                />
-                <span className="font-urbanist text-xs" style={{ color: C.subtitle }}>{STILL_EXPLORING_LABEL}</span>
-              </label>
             </div>
 
             {/* Timeline slider */}
