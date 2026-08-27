@@ -20,9 +20,8 @@ export function MilestoneCompletedModal({
   valueUnlockedLabel?: string | null;
   /** Used only to build the LinkedIn share text — not shown in the card. */
   milestoneName?: string | null;
-  /** Sharing is only offered on a major moment (a completed stage), never on
-   * an ordinary milestone — matches the "feel-good, not braggy" rule that
-   * sharing should never spam a user's network with every small step. */
+  /** Determines the headline copy ("Milestone Completed" vs "Stage
+   * Completed"); the Share-on-LinkedIn button is offered for both. */
   celebrationType?: 'milestone_confetti' | 'stage_celebration';
 }) {
   useEffect(() => {
@@ -114,16 +113,14 @@ export function MilestoneCompletedModal({
           </div>
         )}
 
-        {isStageCelebration && (
-          <button
-            type="button"
-            onClick={shareOnLinkedIn}
-            style={{ backgroundColor: '#0A66C2' }}
-            className="mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-          >
-            Share on LinkedIn
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={shareOnLinkedIn}
+          style={{ backgroundColor: '#0A66C2' }}
+          className="mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+        >
+          Share on LinkedIn
+        </button>
       </div>
     </div>
   );

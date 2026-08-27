@@ -2,10 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-const { mockVerify, mockInsertValues } = vi.hoisted(() => {
+const { mockVerify, mockInsertValues, mockDeleteWhere, mockSelectRows } = vi.hoisted(() => {
   const mockVerify = vi.fn();
   const mockInsertValues = vi.fn().mockResolvedValue(undefined);
-  return { mockVerify, mockInsertValues };
+  const mockDeleteWhere = vi.fn().mockResolvedValue(undefined);
+  // Settable per-test — defaults to "no matching row" (most events don't need
+  // one; generateUniqueReferralCode's uniqueness check also reads this as empty).
+  const mockSelectRows: { value: unknown[] } = { value: [] };
+  return { mockVerify, mockInsertValues, mockDeleteWhere, mockSelectRows };
 });
 
 vi.mock('svix', () => ({
@@ -15,15 +19,13 @@ vi.mock('svix', () => ({
 }));
 
 // Thenable chain so `await db.select(...).from(...).where(...).limit(1)`
-// resolves to an empty array — used by generateUniqueReferralCode's
-// uniqueness check (webhooks/clerk.ts now generates a referral_code on every
-// user.created/session.created insert).
-function emptySelectChain() {
+// resolves to whatever mockSelectRows.value currently holds.
+function selectChain() {
   const chain: Record<string, unknown> = {
     from: vi.fn(() => chain),
     where: vi.fn(() => chain),
     limit: vi.fn(() => chain),
-    then: (resolve: (v: unknown[]) => void) => resolve([]),
+    then: (resolve: (v: unknown[]) => void) => resolve(mockSelectRows.value),
   };
   return chain;
 }
@@ -31,7 +33,8 @@ function emptySelectChain() {
 vi.mock('../../db', () => ({
   db: {
     insert: vi.fn().mockReturnValue({ values: mockInsertValues }),
-    select: vi.fn(() => emptySelectChain()),
+    select: vi.fn(() => selectChain()),
+    delete: vi.fn().mockReturnValue({ where: mockDeleteWhere }),
   },
 }));
 
@@ -54,6 +57,8 @@ describe('POST /api/webhooks/clerk', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockInsertValues.mockResolvedValue(undefined);
+    mockDeleteWhere.mockResolvedValue(undefined);
+    mockSelectRows.value = [];
   });
 
   it('returns 400 with invalid_signature when Svix verify throws', async () => {
@@ -127,5 +132,40 @@ describe('POST /api/webhooks/clerk', () => {
     const res = await request(app).post('/api/webhooks/clerk').set(SVIX_HEADERS).send(Buffer.from('{}'));
     expect(res.status).toBe(200);
     expect(mockInsertValues).not.toHaveBeenCalled();
+  });
+
+  describe('user.deleted', () => {
+    it('deletes the row when it is not the protected owner', async () => {
+      mockSelectRows.value = [{ id: 'internal-user-1', is_owner: false }];
+      mockVerify.mockReturnValue({ type: 'user.deleted', data: { id: 'user_test_123' } });
+
+      const app = buildApp();
+      const res = await request(app).post('/api/webhooks/clerk').set(SVIX_HEADERS).send(Buffer.from('{}'));
+
+      expect(res.status).toBe(200);
+      expect(mockDeleteWhere).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks deletion and never calls delete when the row is the protected owner', async () => {
+      mockSelectRows.value = [{ id: 'internal-owner-1', is_owner: true }];
+      mockVerify.mockReturnValue({ type: 'user.deleted', data: { id: 'user_owner_123' } });
+
+      const app = buildApp();
+      const res = await request(app).post('/api/webhooks/clerk').set(SVIX_HEADERS).send(Buffer.from('{}'));
+
+      expect(res.status).toBe(200);
+      expect(mockDeleteWhere).not.toHaveBeenCalled();
+    });
+
+    it('deletes when no matching row is found (nothing to protect)', async () => {
+      mockSelectRows.value = [];
+      mockVerify.mockReturnValue({ type: 'user.deleted', data: { id: 'user_test_123' } });
+
+      const app = buildApp();
+      const res = await request(app).post('/api/webhooks/clerk').set(SVIX_HEADERS).send(Buffer.from('{}'));
+
+      expect(res.status).toBe(200);
+      expect(mockDeleteWhere).toHaveBeenCalledTimes(1);
+    });
   });
 });

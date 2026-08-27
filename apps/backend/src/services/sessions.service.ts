@@ -14,8 +14,10 @@ import {
   trajectoryMilestones,
 } from '../db/schema';
 import type { SessionAgendaItem } from '../db/schema';
-import { buildLifterTitle, computeBookable } from './connect-lifters.service';
+import { buildLifterTitle } from './connect-lifters.service';
 import { getAvailability } from './availability.service';
+import { canBookAnotherSession, hasFeature } from '../lib/plan-features';
+import { NON_TERMINAL_SESSION_STATUSES } from './admin-metrics.service';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { sessionViewSchema } from '../contracts/sessions';
@@ -48,7 +50,17 @@ const UNIQUE_VIOLATION = '23505'; // Postgres: double-booking guard tripped.
 
 // ─── Typed errors (mapped to HTTP status in the route) ────────────────────────
 
+// 'accelerate_required' name kept for API/frontend backward-compat (existing
+// error-code contract) even though this is now a general "your plan can't
+// book at all" error (Discover), not specifically about Accelerate — see
+// SessionQuotaReachedError below for "your plan can book, but you're out of
+// quota this month" (Rise's real, distinct case).
 export class TierForbiddenError extends Error { constructor() { super('accelerate_required'); } }
+/** Plan allows booking in general, but this Riser has used their monthly
+ * quota (`plans.session_limit`) already — distinct from TierForbiddenError,
+ * which means the plan can't book at all. Matches specs/006-ai-payments-
+ * gamification/spec.md's documented UX ("upgrade to Rise for 5 sessions"). */
+export class SessionQuotaReachedError extends Error { constructor() { super('session_quota_reached'); } }
 export class SessionNotFoundError extends Error { constructor() { super('session_not_found'); } }
 export class SessionForbiddenError extends Error { constructor() { super('forbidden'); } }
 export class InvalidTransitionError extends Error { constructor(msg = 'invalid_transition') { super(msg); } }
@@ -852,11 +864,36 @@ export async function getSessionForUser(
 
 // ─── Booking ──────────────────────────────────────────────────────────────────
 
+/** Sessions booked by this Riser in the current UTC calendar month that
+ * actually consumed a booking slot — excludes CANCELLED/EXPIRED/NO_SHOW,
+ * which never happened and shouldn't count against the monthly allowance. */
+export async function sessionsBookedThisMonthByRiser(riserId: string): Promise<number> {
+  const db = getDb();
+  const now = new Date();
+  const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const startOfNextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const [row] = await db
+    .select({ n: count() })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.riser_id, riserId),
+        gte(sessions.created_at, startOfMonth),
+        lt(sessions.created_at, startOfNextMonth),
+        inArray(sessions.status, NON_TERMINAL_SESSION_STATUSES),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 export async function bookSession(
   ctx: TrajectoryAuthContext,
   input: BookSessionRequest,
 ): Promise<BookSessionResponse> {
-  if (!computeBookable(resolvePlan(ctx))) throw new TierForbiddenError();
+  const plan = resolvePlan(ctx);
+  if (!(await hasFeature(plan, 'lifterBooking'))) throw new TierForbiddenError();
+  const bookedThisMonth = await sessionsBookedThisMonthByRiser(ctx.userId);
+  if (!(await canBookAnotherSession(plan, bookedThisMonth))) throw new SessionQuotaReachedError();
 
   const db = getDb();
   const [offering] = await db

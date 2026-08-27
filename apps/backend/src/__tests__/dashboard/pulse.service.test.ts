@@ -25,6 +25,28 @@ function makeDb(selects: unknown[][]) {
 const { mockGetDb } = vi.hoisted(() => ({ mockGetDb: vi.fn() }));
 vi.mock('../../db', () => ({ getDb: mockGetDb }));
 
+// lib/plan-features.ts (called from maybeGeneratePulseInsight's
+// hasFeature/getPulseInsightsPerWeek, replacing a hardcoded `plan ===
+// 'discover'` check — 2026-08-26) reads Redis before ever touching the DB.
+// Mocking a cache HIT here means it never calls getDb() at all, which is
+// exactly what "never generates for the discover plan" already asserts
+// (mockGetDb not called) — without this mock, getRedisClient() opens a real
+// ioredis connection with nothing listening, hanging every test in this file
+// until the 5s timeout. Same fixture/pattern as
+// __tests__/connect/lifters.service.test.ts's PLAN_FEATURES_CACHE_FIXTURE.
+const PLAN_FEATURES_CACHE_FIXTURE = JSON.stringify({
+  discover: { session_limit: 1, gates: { lifterBooking: false, communityAccess: false, milestoneTracking: false, roiSummary: false, roadmapDetail: false, trajectoryDetail: false, trajectoryRefinement: false, pulseInsights: false }, refinement_limit: 0, refinement_cooldown_days: 0, pulse_insights_per_week: 0 },
+  'rise-monthly': { session_limit: 4, gates: { lifterBooking: true, communityAccess: false, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: 5, refinement_cooldown_days: 7, pulse_insights_per_week: 3 },
+  'accelerate-monthly': { session_limit: null, gates: { lifterBooking: true, communityAccess: true, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: null, refinement_cooldown_days: 0, pulse_insights_per_week: null },
+});
+vi.mock('../../lib/redis', () => ({
+  getRedisClient: () => ({
+    get: vi.fn().mockResolvedValue(PLAN_FEATURES_CACHE_FIXTURE),
+    set: vi.fn().mockResolvedValue('OK'),
+    del: vi.fn().mockResolvedValue(1),
+  }),
+}));
+
 vi.mock('../../config', () => ({
   config: {
     AI_SERVICE_URL: 'https://ai.internal.test',

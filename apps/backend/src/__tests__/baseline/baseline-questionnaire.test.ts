@@ -42,6 +42,10 @@ vi.mock('../../workers/baseline-anchor.queue', () => ({
   generateAnchorsThroughQueue: mockGenerateAnchors,
 }));
 
+vi.mock('../../services/role-resolution.service', () => ({
+  resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
+}));
+
 // Imported after the mocks above so the service picks up the mocked
 // getDb/user-skills-service/queue, not the real implementations.
 import {
@@ -268,15 +272,17 @@ describe('baseline-questionnaire.service', () => {
       ]);
     });
 
-    it('returns unavailable and does not upsert when the AI call fails', async () => {
+    it('persists the chosen level when the AI score call fails', async () => {
       global.fetch = vi
         .fn()
         .mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch;
 
       const result = await submitAnswer('user-1', 'python', 2);
 
-      expect(result).toEqual({ status: 'unavailable' });
-      expect(mockUpsert).not.toHaveBeenCalled();
+      expect(result).toEqual({ status: 'ok' });
+      expect(mockUpsert).toHaveBeenCalledWith('user-1', [
+        { skillKey: 'python', proficiency: 2, source: 'baseline_questionnaire' },
+      ]);
     });
   });
 });

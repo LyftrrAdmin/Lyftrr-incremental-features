@@ -67,7 +67,7 @@ export default function EditRoadmapPage() {
   const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [isDraggingTimeline, setIsDraggingTimeline] = useState(false);
+  const [, setIsDraggingTimeline] = useState(false);
   const [editingStageId, setEditingStageId] = useState<string | null>(null);
   // Baselines from the last load — timelineMonths/weeklyEffort are only sent
   // on save if they actually differ from these, so an unrelated edit (e.g.
@@ -533,7 +533,9 @@ export default function EditRoadmapPage() {
                   className="absolute flex h-[29px] w-[131px] -translate-x-1/2 items-center justify-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body"
                   style={{ left: `clamp(65.5px, ${timelinePct}%, calc(100% - 65.5px))` }}
                 >
-                  {isDraggingTimeline ? `${timelineMonths} months` : 'Current Roadmap'}
+                  {timelineMonths !== baselineTimelineMonthsRef.current
+                    ? `${timelineMonths} months`
+                    : 'Current Roadmap'}
                 </span>
               </div>
             </div>

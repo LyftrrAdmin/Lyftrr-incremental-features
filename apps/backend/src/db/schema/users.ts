@@ -10,6 +10,10 @@ export const users = pgTable('users', {
   user_type:       userTypeEnum('user_type').notNull(),
   plan:            text('plan').notNull().default('discover'),  // FK to plans.slug — set at onboarding complete
   is_admin:        boolean('is_admin').notNull().default(false),
+  // Protected root-admin account, bootstrapped from OWNER_EMAIL/OWNER_DEFAULT_PASSWORD
+  // on deploy (db/bootstrap/ensure-owner-account.ts). Implies is_admin. Never
+  // deletable (webhooks/clerk.ts's user.deleted guard) or demotable (routes/admin/admins.ts).
+  is_owner:        boolean('is_owner').notNull().default(false),
   org_id:          uuid('org_id'),
   enterprise_tier: text('enterprise_tier'),
   // Generated at signup (webhooks/clerk.ts) and backfilled for pre-existing users

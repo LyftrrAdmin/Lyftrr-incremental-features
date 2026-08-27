@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import { careerTrajectories, trajectoryMilestones } from '../db/schema';
 import { formatMilestoneId } from '../lib/trajectory-ids';
+import { hasFeature } from '../lib/plan-features';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import type {
   RoiBreakdownItem,
@@ -48,9 +49,13 @@ export function buildRoiPayload(input: {
   plan: PlanSlug;
   now: Date;
   cachedTotals?: RoiCacheRecord;
+  // Pre-computed by the caller via lib/plan-features.ts's hasFeature() —
+  // kept as an explicit input rather than derived in here from `plan` so
+  // this stays a pure, synchronous, unit-testable builder (per its own
+  // module comment) instead of reaching into Redis/DB for a feature check.
+  isGated: boolean;
 }): RoiResponse {
-  const { milestones, plan, now, cachedTotals } = input;
-  const isGated = plan === 'discover';
+  const { milestones, plan, now, cachedTotals, isGated } = input;
 
   // Every monetary figure routes through roi-formula, unless a cache hit
   // already supplies it. sessions/stage are 0 today.
@@ -188,6 +193,7 @@ export async function getRoi(
   return buildRoiPayload({
     milestones,
     plan,
+    isGated: !(await hasFeature(plan, 'roiSummary')),
     now,
     cachedTotals: cachedTotals ?? undefined,
   });

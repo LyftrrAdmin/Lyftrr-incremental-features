@@ -10,6 +10,8 @@ interface PlansTableProps {
   plans: Plan[];
   onRefresh: () => Promise<void>;
   onNewVersion: (plan: Plan) => void;
+  onView: (plan: Plan) => void;
+  onEdit: (plan: Plan) => void;
 }
 
 function formatBilling(plan: Plan): string {
@@ -24,7 +26,7 @@ function formatPrice(plan: Plan): string {
   return `₹${plan.price_inr}/yr`;
 }
 
-export function PlansTable({ plans, onRefresh, onNewVersion }: PlansTableProps) {
+export function PlansTable({ plans, onRefresh, onNewVersion, onView, onEdit }: PlansTableProps) {
   const { getToken } = useAuth();
   const [deactivatingSlug, setDeactivatingSlug] = useState<string | null>(null);
 
@@ -98,8 +100,22 @@ export function PlansTable({ plans, onRefresh, onNewVersion }: PlansTableProps) 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onNewVersion(plan)}
+                    onClick={() => onView(plan)}
+                    className="rounded-lg border border-dash-panel-border px-3 py-1.5 text-xs font-medium text-dash-text-quiet transition-colors hover:text-white"
+                  >
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(plan)}
                     className="rounded-lg bg-dash-view-profile-bg px-3 py-1.5 text-xs font-medium text-dash-view-profile-text transition-opacity hover:opacity-90"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNewVersion(plan)}
+                    className="rounded-lg border border-dash-panel-border px-3 py-1.5 text-xs font-medium text-dash-text-quiet transition-colors hover:text-white"
                   >
                     New Version
                   </button>

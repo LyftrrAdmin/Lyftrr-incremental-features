@@ -5,11 +5,14 @@ from __future__ import annotations
 from app.services.bff_trajectory_catalog import (
     ProfileFields,
     _catalog_item_to_path_dict,
+    _display_role_title,
     _effort_from_doc,
     _roi_from_doc,
     _salary_lpa_from_doc,
     _skill_gap_count,
+    _timeline_from_doc,
     compose_requested_and_catalog_cards,
+    filter_catalog_by_stated_domain,
 )
 from tests.conftest import make_trajectory_item
 
@@ -205,3 +208,117 @@ def test_compose_puts_requested_ai_path_first_at_100_with_curated_neighbors() ->
     assert "traj_em" in neighbor_ids
     assert "traj_cfo_stub" not in neighbor_ids
     assert all(c["source"] == "curated" for c in cards[1:])
+
+
+def test_timeline_collapses_equal_years() -> None:
+    assert _timeline_from_doc(
+        {"total_duration_months_min": 12, "total_duration_months_max": 12}
+    ) == "1 year"
+    assert _timeline_from_doc(
+        {"total_duration_months_min": 12, "total_duration_months_max": 18}
+    ) == "1 year"
+    assert _timeline_from_doc(
+        {"total_duration_months_min": 24, "total_duration_months_max": 36}
+    ) == "2-3 years"
+
+
+def test_skill_gap_count_is_not_padded_to_twelve() -> None:
+    doc = {
+        "stages": [
+            {
+                "skills_to_acquire": [
+                    {"skill_name": "Draping"},
+                    {"skill_name": "Textile Sourcing"},
+                    {"skill_name": "Collection Planning"},
+                    {"skill_name": "Brand Storytelling"},
+                    {"skill_name": "Retail Merchandising"},
+                ]
+            }
+        ]
+    }
+    assert _skill_gap_count(doc, ProfileFields(skills=("python",))) == 5
+
+
+def test_display_role_title_unwraps_dict_and_repr() -> None:
+    assert (
+        _display_role_title({"title": "Product Manager (FinTech)", "alternate_titles": ["TPM"]})
+        == "Product Manager (FinTech)"
+    )
+    leaked = str({"title": "Finance Manager", "alternate_titles": ["FP&A Manager"]})
+    assert _display_role_title(leaked) == "Finance Manager"
+
+
+def test_compose_drops_off_domain_neighbors() -> None:
+    requested = make_trajectory_item(
+        trajectory_id="traj_fashion",
+        title="Fashion Designer to Head of Fashion",
+        start_title="Fashion Designer",
+        target_title="Head of Fashion",
+        document={"is_generated": True, "source_attribution": ["AI-generated on demand"]},
+    )
+    off_domain = make_trajectory_item(
+        trajectory_id="traj_digital",
+        title="Assistant Manager to VP of Digital Transformation",
+        start_title="Assistant Manager",
+        target_title="VP of Digital Transformation",
+        industry="Technology",
+        document={"source_attribution": ["Expert review"]},
+    )
+    nearby = make_trajectory_item(
+        trajectory_id="traj_design_lead",
+        title="Designer to Lead Product Designer",
+        start_title="Fashion Designer",
+        target_title="Lead Fashion Designer",
+        industry="Fashion",
+        document={"source_attribution": ["Expert review"]},
+    )
+    profile = ProfileFields(
+        current_role="Fashion Designer",
+        target_role="Head of Fashion",
+        industry="Fashion",
+        movement_type="grow_in_role",
+    )
+    filtered = filter_catalog_by_stated_domain(
+        [(off_domain, 75.0), (nearby, 73.0)],
+        profile,
+    )
+    ids = [item.trajectory_id for item, _ in filtered]
+    assert "traj_digital" not in ids
+    assert "traj_design_lead" in ids
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(requested, 54.0)],
+        catalog=[(off_domain, 75.0), (nearby, 73.0)],
+    )
+    neighbor_ids = [c["catalogTrajectoryId"] for c in cards[1:]]
+    assert "traj_digital" not in neighbor_ids
+    assert "traj_design_lead" in neighbor_ids
+
+
+def test_compose_drops_product_design_neighbors_for_fashion() -> None:
+    requested = make_trajectory_item(
+        trajectory_id="traj_fashion",
+        title="Fashion Designer to Head of Fashion",
+        start_title="Fashion Designer",
+        target_title="Head of Fashion",
+        document={"is_generated": True},
+    )
+    product_design = make_trajectory_item(
+        trajectory_id="traj_product_design",
+        title="Designer to Lead Product Designer (Design System Focus)",
+        start_title="Designer",
+        target_title="Lead Product Designer",
+        industry="Technology",
+        document={"source_attribution": ["Expert review"]},
+    )
+    profile = ProfileFields(
+        current_role="Fashion Designer",
+        target_role="Head of Fashion",
+        industry="Fashion",
+    )
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(requested, 54.0)],
+        catalog=[(product_design, 71.0)],
+    )
+    assert [c["catalogTrajectoryId"] for c in cards] == ["traj_fashion"]

@@ -6,9 +6,11 @@ Used by ``/internal/trajectory/*`` only (Node worker). Combines lexical retrieva
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import copy
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -66,6 +68,64 @@ log = logging.getLogger("app.bff_trajectory_catalog")
 MAX_PATH_CARDS = 4
 LEXICAL_FETCH_LIMIT = 16
 DENSE_FETCH_LIMIT = 10
+MAX_SKILLS_YOU_WILL_BUILD = 20
+_ROLE_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "assistant",
+        "associate",
+        "career",
+        "chief",
+        "designer",
+        "director",
+        "executive",
+        "for",
+        "from",
+        "head",
+        "in",
+        "intern",
+        "into",
+        "junior",
+        "lead",
+        "manager",
+        "of",
+        "officer",
+        "on",
+        "path",
+        "president",
+        "principal",
+        "role",
+        "senior",
+        "specialist",
+        "the",
+        "to",
+        "track",
+        "trainee",
+        "vice",
+        "with",
+    }
+)
+_DOMAIN_GROUPS = (
+    frozenset({"fashion", "apparel", "textile", "garment", "couture", "stylist"}),
+    frozenset(
+        {
+            "nurse",
+            "nursing",
+            "surgeon",
+            "surgical",
+            "clinical",
+            "hospital",
+            "physician",
+            "doctor",
+            "healthcare",
+        }
+    ),
+    frozenset({"finance", "financial", "accounting", "cfo", "fp&a", "treasury", "audit"}),
+    frozenset({"software", "sde", "swe", "engineer", "developer", "engineering"}),
+    frozenset({"product", "pm", "roadmap", "roadmapping"}),
+)
 
 
 @dataclass
@@ -367,6 +427,69 @@ def _tier_to_lpa_label(tier: Any) -> str | None:
     return None
 
 
+def _display_role_title(value: Any, fallback: str = "") -> str:
+    """Unwrap catalog role objects (and leaked dict reprs) to a display title."""
+    if isinstance(value, Mapping):
+        title = value.get("title") or value.get("canonical_title") or value.get("name")
+        return str(title or fallback).strip()
+    text = str(value or "").strip()
+    if text.startswith("{") and ("'title'" in text or '"title"' in text):
+        try:
+            parsed = ast.literal_eval(text)
+        except (ValueError, SyntaxError):
+            parsed = None
+        if isinstance(parsed, Mapping):
+            return _display_role_title(parsed, fallback)
+    return text or fallback
+
+
+def _tokenize_role_text(*parts: str) -> set[str]:
+    tokens: set[str] = set()
+    for part in parts:
+        for raw in re.findall(r"[a-z0-9&]+", (part or "").lower()):
+            if len(raw) < 3 or raw in _ROLE_STOPWORDS:
+                continue
+            tokens.add(raw)
+    expanded = set(tokens)
+    for group in _DOMAIN_GROUPS:
+        if expanded & group:
+            expanded |= group
+    return expanded
+
+
+def _stated_domain_tokens(profile: ProfileFields) -> set[str]:
+    return _tokenize_role_text(
+        profile.current_role,
+        profile.target_role,
+        profile.industry,
+        profile.professional_function,
+    )
+
+
+def _item_domain_tokens(item: TrajectorySearchItem) -> set[str]:
+    doc = item.document or {}
+    return _tokenize_role_text(
+        item.title or "",
+        item.start_title or "",
+        item.target_title or "",
+        item.industry or "",
+        str(doc.get("industry") or ""),
+        str(doc.get("function") or ""),
+    )
+
+
+def filter_catalog_by_stated_domain(
+    scored: List[Tuple[TrajectorySearchItem, float]],
+    profile: ProfileFields,
+) -> List[Tuple[TrajectorySearchItem, float]]:
+    """Keep catalog neighbors that share the Riser's stated domain tokens."""
+    stated = _stated_domain_tokens(profile)
+    if not stated:
+        return scored
+    kept = [(item, score) for item, score in scored if _item_domain_tokens(item) & stated]
+    return kept
+
+
 def _salary_block_to_lpa(block: Any) -> str | None:
     if not isinstance(block, dict):
         return None
@@ -419,9 +542,25 @@ def _effort_from_doc(doc: Dict[str, Any]) -> str:
 def _timeline_from_doc(doc: Dict[str, Any]) -> str:
     lo = doc.get("total_duration_months_min")
     hi = doc.get("total_duration_months_max")
-    if lo and hi:
-        return f"{max(1, int(int(lo) // 12))}-{max(1, int(int(hi) // 12))} years"
-    return "2-4 years"
+    if not lo and not hi:
+        return "2-4 years"
+    try:
+        start = max(1, int(lo or hi))
+        end = max(start, int(hi or lo))
+    except (TypeError, ValueError):
+        return "2-4 years"
+    start_years = max(1, start // 12) if start >= 12 else None
+    end_years = max(1, end // 12) if end >= 12 else None
+    if start_years is not None and end_years is not None:
+        if start_years == end_years:
+            return "1 year" if start_years == 1 else f"{start_years} years"
+        return f"{start_years}-{end_years} years"
+    if start < 12 and end < 12:
+        if start == end:
+            return f"{start} months"
+        return f"{start}-{end} months"
+    years = max(1, end // 12)
+    return "1 year" if years == 1 else f"~{years} years"
 
 
 def _catalog_key_from_skill_item(item: dict[str, Any]) -> str | None:
@@ -503,7 +642,7 @@ def _skills_you_will_build_names(doc: Dict[str, Any]) -> List[str]:
             return False
         seen.add(key)
         names.append(text)
-        return len(names) >= 12
+        return len(names) >= MAX_SKILLS_YOU_WILL_BUILD
 
     for stage in doc.get("stages") or []:
         if not isinstance(stage, dict):
@@ -538,7 +677,7 @@ def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
         if catalog_key and catalog_key in profile_keys:
             continue
         missing += 1
-    return max(0, min(12, missing))
+    return max(0, missing)
 
 
 def _path_source(doc: Dict[str, Any]) -> str:
@@ -602,6 +741,7 @@ def compose_requested_and_catalog_cards(
     catalog: List[Tuple[TrajectorySearchItem, float]],
 ) -> List[Dict[str, Any]]:
     """Requested AI path at 100% first, then distinct nearby curated cards."""
+    catalog = filter_catalog_by_stated_domain(catalog, profile)
     out: List[Dict[str, Any]] = []
     used_ids: set[str] = set()
     for item, _score in requested:
@@ -1118,7 +1258,8 @@ async def _build_path_cards_with_merged(
             reason="empty_retrieval_and_catalog",
         )
         return stub_paths_from_profile(profile), []
-    top = merged[:MAX_PATH_CARDS]
+    domain_kept = filter_catalog_by_stated_domain(merged, profile)
+    top = (domain_kept or merged)[:MAX_PATH_CARDS]
     best_tid = str(top[0][0].trajectory_id)
     out = []
     for item, score in top:
@@ -1172,14 +1313,88 @@ def _inr_median_to_career_value(salary_block: Any) -> int:
     return 400_000
 
 
-def _stage_timeline(stage: Dict[str, Any]) -> str:
+def _stage_timeline(
+    stage: Dict[str, Any],
+    *,
+    total_lo: Optional[int] = None,
+    total_hi: Optional[int] = None,
+    stage_count: int = 1,
+) -> str:
     dur = stage.get("duration_months")
-    if isinstance(dur, dict):
+    if isinstance(dur, Mapping):
         lo = dur.get("min")
         hi = dur.get("max")
-        if lo and hi:
-            return f"{int(lo)}–{int(hi)} months"
-    return "6-18 months"
+        try:
+            if lo is not None and hi is not None:
+                a, b = int(lo), int(hi)
+                if a == b:
+                    return f"{a} months"
+                return f"{min(a, b)}-{max(a, b)} months"
+            if lo is not None:
+                return f"{int(lo)} months"
+            if hi is not None:
+                return f"{int(hi)} months"
+        except (TypeError, ValueError):
+            pass
+    if isinstance(dur, (int, float)):
+        return f"{int(dur)} months"
+    count = max(1, stage_count)
+    if total_lo or total_hi:
+        try:
+            lo = int((total_lo or total_hi or 0) / count)
+            hi = int((total_hi or total_lo or 0) / count)
+        except (TypeError, ValueError):
+            return "—"
+        lo = max(1, lo)
+        hi = max(lo, hi)
+        if lo == hi:
+            return f"{lo} months"
+        return f"{lo}-{hi} months"
+    return "—"
+
+
+def _milestone_recommended_actions(
+    stage: Dict[str, Any],
+    milestone: Any,
+    index: int,
+) -> List[str]:
+    actions: List[str] = []
+    seen: set[str] = set()
+
+    def add(text: str) -> None:
+        cleaned = " ".join(str(text or "").split()).strip()
+        if not cleaned:
+            return
+        key = cleaned.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        actions.append(cleaned[:240])
+
+    name = ""
+    if isinstance(milestone, Mapping):
+        name = str(
+            milestone.get("milestone") or milestone.get("name") or ""
+        ).strip()
+        add(str(milestone.get("evidence") or ""))
+        add(str(milestone.get("how_to_achieve") or milestone.get("recommended_action") or ""))
+        add(str(milestone.get("description") or ""))
+    else:
+        name = str(milestone or "").strip()
+
+    skills = [s for s in (stage.get("skills_to_acquire") or []) if isinstance(s, Mapping)]
+    if skills:
+        skill = skills[index % len(skills)]
+        add(str(skill.get("how_to_acquire") or ""))
+        skill_name = str(skill.get("skill_name") or skill.get("skill") or "").strip()
+        if skill_name and len(actions) < 2:
+            add(f"Produce a work sample that demonstrates {skill_name} for this milestone.")
+
+    if name and len(actions) < 2:
+        add(f"Complete a concrete deliverable that proves: {name}.")
+    if len(actions) < 2:
+        add(f"Review progress on {name or 'this milestone'} with a senior peer and write the next action.")
+    return actions[:2]
 
 
 def map_catalog_document_to_milestones_payload(
@@ -1191,12 +1406,23 @@ def map_catalog_document_to_milestones_payload(
         raise ValueError("document has no stages")
     stages_out: List[Dict[str, Any]] = []
     all_skill_names: List[str] = []
+    total_lo = doc.get("total_duration_months_min")
+    total_hi = doc.get("total_duration_months_max")
+    try:
+        total_lo_i = int(total_lo) if total_lo is not None else None
+        total_hi_i = int(total_hi) if total_hi is not None else None
+    except (TypeError, ValueError):
+        total_lo_i, total_hi_i = None, None
+    usable_stages = [st for st in stages_in[:6] if isinstance(st, dict)]
 
-    for sn, st in enumerate(stages_in[:6]):
-        if not isinstance(st, dict):
-            continue
+    for sn, st in enumerate(usable_stages):
         title = str(st.get("title") or f"Stage {sn + 1}")[:120]
-        timeline = _stage_timeline(st)
+        timeline = _stage_timeline(
+            st,
+            total_lo=total_lo_i,
+            total_hi=total_hi_i,
+            stage_count=len(usable_stages),
+        )
         milestones_raw = st.get("milestones") or []
         mrows: List[Dict[str, Any]] = []
         for j, m in enumerate(milestones_raw[:8]):
@@ -1215,12 +1441,7 @@ def map_catalog_document_to_milestones_payload(
                     "name": name,
                     "description": desc or name[:300],
                     "rationale": rationale,
-                    "recommendedActions": [
-                        str(x.get("how_to_acquire"))[:240]
-                        for x in (st.get("skills_to_acquire") or [])[:2]
-                        if isinstance(x, dict) and x.get("how_to_acquire")
-                    ]
-                    or ["Discuss progress with your manager", "Block focus time weekly"],
+                    "recommendedActions": _milestone_recommended_actions(st, m, j),
                     "careerValueInr": _inr_median_to_career_value(
                         (st.get("salary_at_stage_end_inr") or {})
                     ),
@@ -1296,23 +1517,33 @@ def map_catalog_document_to_milestones_payload(
         log.debug("readiness.personalization skipped", exc_info=True)
 
     year_rows: List[Dict[str, Any]] = []
-    for i, st in enumerate(stages_in[:4]):
-        if not isinstance(st, dict):
-            continue
+    for i, st in enumerate(usable_stages[:4]):
         sar = st.get("salary_at_stage_end_inr")
-        label = f"Stage {int(st.get('stage_number') or i + 1)}"
+        role_label = _display_role_title(
+            st.get("role_during_stage"),
+            str(st.get("title") or f"Stage {int(st.get('stage_number') or i + 1)}"),
+        )
+        salary_label = "—"
         if isinstance(sar, dict):
             tier = sar.get("tier_2") or sar.get("tier_1") or {}
-            lo = tier.get("min")
-            hi = tier.get("max")
-            if lo and hi:
-                year_rows.append(
-                    {
-                        "label": label,
-                        "salaryLpa": f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}",
-                        "growthPct": min(80, 15 * (i + 1)),
-                    }
-                )
+            if isinstance(tier, dict):
+                lo = tier.get("min")
+                hi = tier.get("max")
+                med = tier.get("median")
+                try:
+                    if lo and hi:
+                        salary_label = f"{int(int(lo) / 100_000)}-{int(int(hi) / 100_000)}"
+                    elif med:
+                        salary_label = str(int(int(med) / 100_000))
+                except (TypeError, ValueError):
+                    salary_label = "—"
+        year_rows.append(
+            {
+                "label": role_label[:80],
+                "salaryLpa": salary_label,
+                "growthPct": min(80, 15 * (i + 1)),
+            }
+        )
 
     sp: List[Dict[str, Any]] = []
     for idx, nm in enumerate(all_skill_names[:6]):

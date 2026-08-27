@@ -19,6 +19,25 @@ const { mockGetLifters, mockGetLifterProfile, mockGetDb } = vi.hoisted(() => ({
 
 vi.mock('../../db', () => ({ getDb: mockGetDb }));
 
+// routes/connect.ts calls lib/plan-features.ts's hasFeature() directly
+// (replacing a hardcoded `ctx.plan === 'discover'` check — 2026-08-26, see
+// DRIFT-066) — that reads Redis before ever touching the DB. Without this
+// mock, getRedisClient() opens a real connection to the REDIS_URL set above
+// with nothing listening, hanging every test in this file until timeout.
+// Same fixture/pattern as connect-lifters.service.test.ts.
+const PLAN_FEATURES_CACHE_FIXTURE = JSON.stringify({
+  discover: { session_limit: 1, gates: { lifterBooking: false, communityAccess: false, milestoneTracking: false, roiSummary: false, roadmapDetail: false, trajectoryDetail: false, trajectoryRefinement: false, pulseInsights: false }, refinement_limit: 0, refinement_cooldown_days: 0, pulse_insights_per_week: 0 },
+  'rise-monthly': { session_limit: 4, gates: { lifterBooking: true, communityAccess: false, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: 5, refinement_cooldown_days: 7, pulse_insights_per_week: 3 },
+  'accelerate-monthly': { session_limit: null, gates: { lifterBooking: true, communityAccess: true, milestoneTracking: true, roiSummary: true, roadmapDetail: true, trajectoryDetail: true, trajectoryRefinement: true, pulseInsights: true }, refinement_limit: null, refinement_cooldown_days: 0, pulse_insights_per_week: null },
+});
+vi.mock('../../lib/redis', () => ({
+  getRedisClient: () => ({
+    get: vi.fn().mockResolvedValue(PLAN_FEATURES_CACHE_FIXTURE),
+    set: vi.fn().mockResolvedValue('OK'),
+    del: vi.fn().mockResolvedValue(1),
+  }),
+}));
+
 vi.mock('../../services/connect-lifters.service', async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -199,9 +218,28 @@ describe('GET /api/connect/lifters', () => {
       .get('/api/connect/lifters?industry=Technology&experience=6-10&price_max=2000')
       .set('x-lyftrr-test-user-id', 'user-riser');
 
+    // industry/experience are multi-select now — a single bare value still works,
+    // normalized to a one-element array by the contract schema.
     expect(mockGetLifters).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ industry: 'Technology', experience: '6-10', price_max: 2000 }),
+      expect.objectContaining({ industry: ['Technology'], experience: ['6-10'], price_max: 2000 }),
+    );
+  });
+
+  it('forwards multiple industry/experience values (comma-separated or repeated) as arrays', async () => {
+    mockGetDb.mockReturnValue(makeAuthDb());
+    mockGetLifters.mockResolvedValueOnce({ ...sampleResponse, lifters: [], total: 0 });
+    const app = buildApp();
+    await request(app)
+      .get('/api/connect/lifters?industry=Technology,Finance&experience=0-2&experience=3-5')
+      .set('x-lyftrr-test-user-id', 'user-riser');
+
+    expect(mockGetLifters).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        industry: ['Technology', 'Finance'],
+        experience: ['0-2', '3-5'],
+      }),
     );
   });
 

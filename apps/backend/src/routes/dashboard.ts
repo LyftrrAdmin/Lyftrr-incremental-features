@@ -4,7 +4,7 @@ import {
   requireRiserOrBoth,
 } from '../middleware/trajectory-auth';
 import { businessLogger } from '../lib/business-log';
-import { PLAN_LIMITS } from '@lyftrr/constants';
+import { hasFeature, getPulseInsightsPerWeek } from '../lib/plan-features';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import { getDashboardData } from '../services/dashboard.service';
 import { maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
@@ -51,13 +51,18 @@ async function authOr401(req: Request, res: Response) {
  * straight from the network payload. We send only a locked teaser shell
  * plus `blurred: true` so the frontend renders the upgrade CTA.
  */
-function gateLifterRecs(plan: PlanSlug, recs: LifterRec[]): LifterRec[] {
-  return plan === 'discover' ? [] : recs;
+// Reuses the 'lifterBooking' gate for the browsing/recs check too, not a
+// separate flag — in every tier's actual design the two have always moved
+// together (Discover gets neither, Rise+ gets both), and routes/connect.ts's
+// GET /api/connect/lifters browsing gate makes the same choice. Split into
+// its own gate key if that ever genuinely diverges.
+async function gateLifterRecs(plan: PlanSlug, recs: LifterRec[]): Promise<LifterRec[]> {
+  return (await hasFeature(plan, 'lifterBooking')) ? recs : [];
 }
 
-function gatePulseNudge(plan: PlanSlug, nudge: PulseNudge): PulseNudge {
+async function gatePulseNudge(plan: PlanSlug, nudge: PulseNudge): Promise<PulseNudge> {
   if (!nudge) return null;
-  if (plan !== 'discover') return { ...nudge, blurred: false };
+  if (await hasFeature(plan, 'pulseInsights')) return { ...nudge, blurred: false };
   return {
     id: nudge.id,
     title: 'Pulse insight',
@@ -67,14 +72,16 @@ function gatePulseNudge(plan: PlanSlug, nudge: PulseNudge): PulseNudge {
   };
 }
 
-/** Tier gates derived purely from the user's plan. Limits come from PLAN_LIMITS. */
-function computeGates(plan: PlanSlug): DashboardGates {
-  const isAccelerate = plan === 'accelerate';
-  return {
-    communityAccess: isAccelerate,
-    lifterBooking: isAccelerate,
-    pulseInsightsLimit: PLAN_LIMITS[plan].pulseInsightsPerWeek,
-  };
+/** Tier gates read from the plans table via lib/plan-features.ts — was
+ * hardcoded `plan === 'accelerate'` for both booleans and a separate
+ * PLAN_LIMITS constant for the numeric limit; now one source for all three. */
+async function computeGates(plan: PlanSlug): Promise<DashboardGates> {
+  const [communityAccess, lifterBooking, pulseInsightsLimit] = await Promise.all([
+    hasFeature(plan, 'communityAccess'),
+    hasFeature(plan, 'lifterBooking'),
+    getPulseInsightsPerWeek(plan),
+  ]);
+  return { communityAccess, lifterBooking, pulseInsightsLimit };
 }
 
 // GET /api/dashboard — aggregated Riser home (W16). Riser/both only.
@@ -105,12 +112,18 @@ dashboardRouter.get('/', async (req, res) => {
     ? toDashboardPulseNudge(latestPulseRow)
     : null;
 
+  const [gates, gatedLifterRecs, gatedPulseNudge] = await Promise.all([
+    computeGates(plan),
+    gateLifterRecs(plan, lifterRecs),
+    gatePulseNudge(plan, pulseNudge),
+  ]);
+
   const body: DashboardResponse = {
     plan,
-    gates: computeGates(plan),
+    gates,
     trajectoryProgress,
-    lifterRecs: gateLifterRecs(plan, lifterRecs),
-    pulseNudge: gatePulseNudge(plan, pulseNudge),
+    lifterRecs: gatedLifterRecs,
+    pulseNudge: gatedPulseNudge,
     roiSummary,
     upcomingSessions,
     recentActivity: [],

@@ -587,7 +587,7 @@ export default function DashboardSubscriptionUserPage() {
                   No trajectory yet
                 </p>
                 <Link
-                  href="/trajectory/options"
+                  href="/your-trajectory-matches"
                   className="brand-gradient-bg self-start rounded-lg px-5 py-2 font-outfit text-sm text-white transition-opacity hover:opacity-90"
                 >
                   Generate your trajectory →

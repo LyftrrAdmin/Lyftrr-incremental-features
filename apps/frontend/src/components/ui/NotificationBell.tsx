@@ -75,21 +75,29 @@ export function NotificationBell() {
   useEffect(() => {
     const ac = new AbortController();
     void (async () => {
-      const token = await clerkBearer();
-      if (!token) return;
-      await fetchSse(
-        `${config.NEXT_PUBLIC_API_URL}/api/notifications/events`,
-        token,
-        (raw) => {
-          let msg: NotificationView;
-          try { msg = JSON.parse(raw) as NotificationView; }
-          catch { return; }
-          if (!msg.id) return; // keep-alive pings have no payload
-          setNotifications((prev) => [msg, ...prev].slice(0, 20));
-          setUnreadCount((prev) => prev + 1);
-        },
-        ac.signal,
-      );
+      try {
+        const token = await clerkBearer();
+        if (!token) return;
+        await fetchSse(
+          `${config.NEXT_PUBLIC_API_URL}/api/notifications/events`,
+          token,
+          (raw) => {
+            let msg: NotificationView;
+            try { msg = JSON.parse(raw) as NotificationView; }
+            catch { return; }
+            if (!msg.id) return; // keep-alive pings have no payload
+            setNotifications((prev) => [msg, ...prev].slice(0, 20));
+            setUnreadCount((prev) => prev + 1);
+          },
+          ac.signal,
+        );
+      } catch (err) {
+        // A dropped/failed SSE connection is a documented, expected fallback
+        // case (see this effect's comment above) — the bell just keeps
+        // showing whatever `load()` fetched on mount. Log for visibility,
+        // never let it surface as an unhandled rejection / crash the page.
+        console.error('[NotificationBell] SSE connection failed', err);
+      }
     })();
     return () => ac.abort();
   }, []);

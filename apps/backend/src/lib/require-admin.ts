@@ -80,3 +80,37 @@ export async function requireAdminUser(
   }
   return { userId };
 }
+
+/**
+ * Like {@link requireAdminUser}, but additionally requires the caller's DB
+ * row to have `is_owner = true` — the protected root-admin account. Used by
+ * routes/admin/admins.ts's promote/demote (owner-only per product decision
+ * 2026-08-26): any admin can view the admins list, but only the owner can
+ * grant/revoke admin rights. Writes 401/403 and returns `null` on failure,
+ * same as requireAdminUser.
+ */
+export async function requireOwnerUser(
+  req: Request,
+  res: Response,
+): Promise<{ userId: string } | null> {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return null; // requireAdminUser already wrote 401/403
+
+  if (!admin.userId) {
+    res.status(403).json({ error: 'owner_required' });
+    return null;
+  }
+
+  const db = getDb();
+  const [row] = await db
+    .select({ is_owner: users.is_owner })
+    .from(users)
+    .where(eq(users.id, admin.userId))
+    .limit(1);
+
+  if (!row?.is_owner) {
+    res.status(403).json({ error: 'owner_required' });
+    return null;
+  }
+  return { userId: admin.userId };
+}

@@ -4,6 +4,7 @@ import { config } from '../config';
 import { getDb } from '../db';
 import { profiles, roleLevelSkills, userSkills } from '../db/schema';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
+import { resolveAndPersistProfileRoles } from './role-resolution.service';
 import { upsertUserSkills } from './user-skills.service';
 import {
   generateAnchorsThroughQueue,
@@ -110,7 +111,7 @@ export async function getNextQuestion(
   userId: string,
 ): Promise<NextQuestionResult> {
   const db = getDb();
-  const [profile] = await db
+  let [profile] = await db
     .select({
       levelId: profiles.resolved_current_level_id,
       meta: profiles.role_resolution_meta,
@@ -120,7 +121,27 @@ export async function getNextQuestion(
     .where(eq(profiles.user_id, userId))
     .limit(1);
 
-  if (!profile?.levelId) return { status: 'complete' };
+  if (!profile?.levelId) {
+    try {
+      await resolveAndPersistProfileRoles(userId);
+    } catch {
+      return { status: 'complete' };
+    }
+    const [again] = await db
+      .select({
+        levelId: profiles.resolved_current_level_id,
+        meta: profiles.role_resolution_meta,
+        resumeSkillEstimates: profiles.resume_skill_estimates,
+      })
+      .from(profiles)
+      .where(eq(profiles.user_id, userId))
+      .limit(1);
+    if (!again?.levelId) return { status: 'complete' };
+    profile = again;
+  }
+
+  const levelId = profile.levelId;
+  if (!levelId) return { status: 'complete' };
 
   const currentLeg = (profile.meta as RoleResolutionMeta | null)?.current;
   const domainTrack = currentLeg?.trackId ?? 'general';
@@ -134,7 +155,7 @@ export async function getNextQuestion(
       minProficiency: roleLevelSkills.min_proficiency,
     })
     .from(roleLevelSkills)
-    .where(eq(roleLevelSkills.level_id, profile.levelId));
+    .where(eq(roleLevelSkills.level_id, levelId));
 
   if (expectedRows.length === 0) return { status: 'complete' };
 
@@ -212,13 +233,17 @@ export async function submitAnswer(
   const res = await fetchAiJson<{
     upsert: { skillKey: string; proficiency: number; source: string };
   }>('/internal/baseline/score-answer', { skillKey, chosenAnchorLevel });
-  if (!res) return { status: 'unavailable' };
+  const upsert = res?.upsert ?? {
+    skillKey,
+    proficiency: chosenAnchorLevel,
+    source: 'baseline_questionnaire',
+  };
 
   await upsertUserSkills(userId, [
     {
-      skillKey: res.upsert.skillKey,
-      proficiency: res.upsert.proficiency,
-      source: res.upsert.source,
+      skillKey: upsert.skillKey,
+      proficiency: upsert.proficiency,
+      source: upsert.source,
     },
   ]);
 
