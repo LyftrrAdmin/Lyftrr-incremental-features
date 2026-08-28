@@ -503,9 +503,14 @@ def _build_suggested_near_term(
 
 def _goal_summary(profile: ProfileFields, selected_timeline: str) -> str:
     current = (profile.current_role or "Current role").strip()
-    yoe = profile.years_experience
-    if yoe > 0:
-        current = f"{current} ({yoe} yr)" if yoe == 1 else f"{current} ({yoe} yrs)"
+    # profile.years_experience is a lossy representative int derived from the
+    # user's actual experience *band* at the BFF->AI boundary (see
+    # EXPERIENCE_BAND_YEARS in libs/types) — never the real figure the user
+    # entered/selected, so it's never shown directly (e.g. the "0-2" band
+    # collapses to 1). years_experience_band, when present, is the real band.
+    band = (profile.raw_profile or {}).get("years_experience_band")
+    if band:
+        current = f"{current} ({band} yrs)"
     target = (profile.target_role or "target role").strip()
     if selected_timeline and selected_timeline != "Not specified":
         return f"{current} → {target} in {selected_timeline}"

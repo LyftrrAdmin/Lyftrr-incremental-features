@@ -2,7 +2,7 @@ import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 
 export type RoadmapStageStatus = 'completed' | 'active' | 'pending';
-export type RoadmapMilestoneStatus = 'not_started' | 'in_progress' | 'done';
+export type RoadmapMilestoneStatus = 'not_started' | 'in_progress' | 'review_pending' | 'done';
 
 export interface RoadmapMilestone {
   id: string;

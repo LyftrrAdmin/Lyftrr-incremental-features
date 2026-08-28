@@ -107,6 +107,17 @@ _ROLE_STOPWORDS = frozenset(
         "with",
     }
 )
+_GENERIC_DOMAIN_TOKENS = frozenset(
+    {
+        "design",
+        "digital",
+        "focus",
+        "system",
+        "tech",
+        "technology",
+        "transformation",
+    }
+)
 _DOMAIN_GROUPS = (
     frozenset({"fashion", "apparel", "textile", "garment", "couture", "stylist"}),
     frozenset(
@@ -462,8 +473,11 @@ def _stated_domain_tokens(profile: ProfileFields) -> set[str]:
         profile.current_role,
         profile.target_role,
         profile.industry,
-        profile.professional_function,
     )
+
+
+def _domain_group_indexes(tokens: set[str]) -> set[int]:
+    return {i for i, group in enumerate(_DOMAIN_GROUPS) if tokens & group}
 
 
 def _item_domain_tokens(item: TrajectorySearchItem) -> set[str]:
@@ -482,11 +496,21 @@ def filter_catalog_by_stated_domain(
     scored: List[Tuple[TrajectorySearchItem, float]],
     profile: ProfileFields,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
-    """Keep catalog neighbors that share the Riser's stated domain tokens."""
+    """Keep catalog neighbors that share the Riser's stated domain group."""
     stated = _stated_domain_tokens(profile)
     if not stated:
         return scored
-    kept = [(item, score) for item, score in scored if _item_domain_tokens(item) & stated]
+    stated_groups = _domain_group_indexes(stated)
+    kept: List[Tuple[TrajectorySearchItem, float]] = []
+    for item, score in scored:
+        item_tokens = _item_domain_tokens(item)
+        if stated_groups:
+            if _domain_group_indexes(item_tokens) & stated_groups:
+                kept.append((item, score))
+            continue
+        distinctive = stated - _GENERIC_DOMAIN_TOKENS
+        if distinctive and item_tokens & distinctive:
+            kept.append((item, score))
     return kept
 
 
@@ -666,6 +690,49 @@ def _skills_you_will_build_names(doc: Dict[str, Any]) -> List[str]:
     return names
 
 
+def _unique_skill_names(names: List[str], *, limit: int = MAX_SKILLS_YOU_WILL_BUILD) -> List[str]:
+    out: List[str] = []
+    seen: set[str] = set()
+    for raw in names:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _skill_progress_rows(
+    skill_names: List[str],
+    readiness_prof: Mapping[str, int],
+) -> List[Dict[str, Any]]:
+    """One acquiredPct row per skill to acquire — not a display-only sample."""
+    rows: List[Dict[str, Any]] = []
+    for idx, nm in enumerate(_unique_skill_names(skill_names)):
+        key = lookup_skill_key(nm)
+        if key is not None and key in readiness_prof:
+            acquired = int(round((int(readiness_prof[key]) / 3) * 100))
+            eta_months = max(1, 3 * (3 - int(readiness_prof[key])))
+        else:
+            # Display placeholder only — not a readiness signal.
+            seed = sum(ord(c) for c in nm) if nm else idx
+            acquired = 35 + seed % 40
+            eta_months = 3 + seed % 5
+        rows.append(
+            {
+                "skill": nm,
+                "acquiredPct": acquired,
+                "etaLabel": f"~{eta_months} months",
+            }
+        )
+    return rows
+
+
 def _skill_gap_count(doc: Dict[str, Any], profile: ProfileFields) -> int:
     names = _skills_you_will_build_names(doc)
     if not names:
@@ -773,6 +840,19 @@ def compose_requested_and_catalog_cards(
     return out
 
 
+def _path_card_title(item: TrajectorySearchItem, profile: ProfileFields) -> str:
+    start = (profile.current_role or "").strip()
+    target = (item.target_title or "").strip()
+    if not target:
+        raw_title = (item.title or "").strip()
+        parts = re.split(r"\s+to\s+", raw_title, maxsplit=1, flags=re.IGNORECASE)
+        if len(parts) == 2:
+            target = parts[1].strip()
+    if start and target:
+        return f"{start} to {target}"[:120]
+    return ((item.title or "").strip() or f"{item.start_title} to {item.target_title}")[:120]
+
+
 def _why_path(item: TrajectorySearchItem, profile: ProfileFields) -> str:
     sub = (item.subtitle or "").strip()
     if sub:
@@ -790,7 +870,7 @@ def _catalog_item_to_path_dict(
     profile: ProfileFields,
 ) -> Dict[str, Any]:
     doc = dict(item.document or {})
-    title = (item.title or "").strip() or f"{item.start_title} to {item.target_title}"
+    title = _path_card_title(item, profile)
     match_pct = int(round(max(0.0, min(100.0, score))))
     return {
         "pathName": title[:120],
@@ -1070,6 +1150,11 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
 
         items = filter_catalog_by_movement(items, movement, roles)
         items = filter_catalog_by_salary_dip(items, profile.salary_dip_comfort)
+        domain_kept = filter_catalog_by_stated_domain(
+            [(item, float(item.rank or 0.0)) for item in items],
+            profile,
+        )
+        items = [item for item, _ in domain_kept]
         ranked = sorted(
             items,
             key=lambda it: (
@@ -1259,7 +1344,15 @@ async def _build_path_cards_with_merged(
         )
         return stub_paths_from_profile(profile), []
     domain_kept = filter_catalog_by_stated_domain(merged, profile)
-    top = (domain_kept or merged)[:MAX_PATH_CARDS]
+    if not domain_kept:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.stub_fallback",
+            reason="domain_filter_empty",
+        )
+        return stub_paths_from_profile(profile), []
+    top = domain_kept[:MAX_PATH_CARDS]
     best_tid = str(top[0][0].trajectory_id)
     out = []
     for item, score in top:
@@ -1451,9 +1544,17 @@ def map_catalog_document_to_milestones_payload(
         skills_out: List[Dict[str, str]] = []
         for x in skills_raw:
             if isinstance(x, dict):
-                nm = str(x.get("skill_name") or "").strip()
+                nm = str(x.get("skill_name") or x.get("skill") or x.get("skill_key") or "").strip()
                 if nm:
-                    skills_out.append({"name": nm})
+                    row: Dict[str, str] = {"name": nm}
+                    # Same canonical-key resolution already used for
+                    # skill_gaps/skillProgress above — attaching it here too
+                    # lets the backend match this skill to its tagged
+                    # activities by exact key instead of fuzzy name text.
+                    catalog_key = _catalog_key_from_skill_item(x)
+                    if catalog_key:
+                        row["skillKey"] = catalog_key
+                    skills_out.append(row)
                     all_skill_names.append(nm)
         blockers_raw = st.get("blockers") or []
         blockers_out: List[Dict[str, str]] = []
@@ -1477,7 +1578,7 @@ def map_catalog_document_to_milestones_payload(
                 "name": title,
                 "timelineLabel": timeline,
                 "milestones": mrows,
-                "skills": skills_out[:8],
+                "skills": skills_out[:MAX_SKILLS_YOU_WILL_BUILD],
                 "blockers": blockers_out,
             }
         )
@@ -1545,24 +1646,8 @@ def map_catalog_document_to_milestones_payload(
             }
         )
 
-    sp: List[Dict[str, Any]] = []
-    for idx, nm in enumerate(all_skill_names[:6]):
-        key = lookup_skill_key(nm)
-        if key is not None and key in readiness_prof:
-            acquired = int(round((int(readiness_prof[key]) / 3) * 100))
-            eta_months = max(1, 3 * (3 - int(readiness_prof[key])))
-        else:
-            # Display placeholder only — not a readiness signal.
-            seed = sum(ord(c) for c in nm) if nm else idx
-            acquired = 35 + seed % 40
-            eta_months = 3 + seed % 5
-        sp.append(
-            {
-                "skill": nm,
-                "acquiredPct": acquired,
-                "etaLabel": f"~{eta_months} months",
-            }
-        )
+    progress_names = _skills_you_will_build_names(doc) or all_skill_names
+    sp = _skill_progress_rows(progress_names, readiness_prof)
 
     details_cache = {
         "skillGaps": skill_gaps[:6],

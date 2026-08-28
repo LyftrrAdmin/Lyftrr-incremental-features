@@ -54,6 +54,22 @@ resource "google_cloud_run_v2_job" "migrate" {
           name  = "CLERK_PUBLISHABLE_KEY"
           value = "pk_live_set_via_pipeline" # non-secret; real value set by deploy pipeline
         }
+        # Owner bootstrap (db/bootstrap/ensure-owner-account.ts) — idempotent
+        # and self-healing; a failure here is caught and logged, never fails
+        # this job or the deploy (see db/bootstrap/index.ts).
+        env {
+          name  = "OWNER_EMAIL"
+          value = "owner@lyftrr.com" # TODO: set the real prod owner email before applying
+        }
+        env {
+          name = "OWNER_DEFAULT_PASSWORD"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets["owner-default-password"].secret_id
+              version = "latest"
+            }
+          }
+        }
       }
     }
   }

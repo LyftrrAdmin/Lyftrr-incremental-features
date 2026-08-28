@@ -25,7 +25,13 @@ export interface Plan {
   display_name: string;
   price_inr: number;
   session_limit: number | null;
+  /** Computed, read-only preview of the real pricing-page copy — derived
+   * server-side from `gates`/quotas + `marketing_extras`. Not editable
+   * directly; edit `gates` or `marketing_extras` instead and this updates. */
   features: string[];
+  /** The only hand-typed pricing-page copy — bullets with no corresponding
+   * `gates`/quota entry (e.g. a money-back guarantee). Editable. */
+  marketing_extras: string[];
   gates: PlanGateFlags;
   refinement_limit: number | null;
   refinement_cooldown_days: number;

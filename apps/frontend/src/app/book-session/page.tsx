@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
@@ -392,7 +393,7 @@ function BookSessionContent() {
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
         <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Book a Session</h1>
         <nav aria-label="Breadcrumb" className="flex flex-wrap shrink-0 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-          <Link href="/dashboardsubscriptionuser" className="hover:opacity-80">
+          <Link href={RISER_HOME_URL} className="hover:opacity-80">
             Home
           </Link>
           <span className="mx-2">&gt;&gt;</span>

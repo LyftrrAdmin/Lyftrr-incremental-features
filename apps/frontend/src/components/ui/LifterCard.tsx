@@ -47,7 +47,7 @@ export function LifterCard({
 }) {
   return (
     <article
-      className={`flex h-full shrink-0 snap-start flex-col rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] ${className}`}
+      className={`flex shrink-0 snap-start flex-col rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] ${className}`}
     >
       <div className="flex items-start gap-3">
         {lifter.avatar ? (
@@ -69,7 +69,9 @@ export function LifterCard({
         </div>
       </div>
 
-      <p className="mt-3 flex-1 font-urbanist text-sm leading-relaxed text-text-muted">{lifter.bio}</p>
+      <p className={`mt-3 line-clamp-3 flex-1 font-urbanist text-sm leading-relaxed text-text-muted ${lifter.bio ? '' : 'italic opacity-60'}`}>
+        {lifter.bio || 'No bio yet.'}
+      </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
         {lifter.skills.map((skill) => (

@@ -32,6 +32,8 @@ import {
   regenerateTrajectoryForNewGoal,
   selectPath,
   GenerationInProgressError,
+  MilestoneActivitiesIncompleteError,
+  PulseInsightsNotAvailableError,
   saveTrajectoryPacing,
 } from '../services/trajectory.service';
 import {
@@ -214,7 +216,7 @@ trajectoryRouter.get('/events', async (req, res) => {
     // disconnect() aborts the in-flight unsubscribe, rejecting it with
     // "Connection is closed". Catch that so it isn't an unhandled rejection
     // (which crashes the process on Node >=15).
-    sub.unsubscribe(channel).catch(() => {});
+    sub.unsubscribe(channel).catch(() => { });
     sub.disconnect();
   });
 });
@@ -247,7 +249,7 @@ trajectoryRouter.get('/updates', async (req, res) => {
     // disconnect() aborts the in-flight unsubscribe, rejecting it with
     // "Connection is closed". Catch that so it isn't an unhandled rejection
     // (which crashes the process on Node >=15).
-    sub.unsubscribe(channel).catch(() => {});
+    sub.unsubscribe(channel).catch(() => { });
     sub.disconnect();
   });
 });
@@ -331,6 +333,44 @@ trajectoryRouter.get('/', async (req, res) => {
   }
 });
 
+// POST /api/trajectory/this-week-actions/regenerate — manual retry, only
+// when the last automatic weekly refresh actually failed. Backend is the
+// authority on eligibility — never trusts a client-side flag alone.
+trajectoryRouter.post('/this-week-actions/regenerate', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const db = getDb();
+  const [rt] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  if (!rt || !rt.this_week_actions_refresh_failed_at) {
+    res.status(400).json({
+      error: 'not_eligible',
+      message: "This Week's Missions are already up to date.",
+    });
+    return;
+  }
+  const ok = await refreshThisWeekActions(ctx.userId);
+  if (!ok) {
+    res.status(502).json({
+      error: 'ai_unavailable',
+      message: 'Could not generate your missions right now — please try again shortly.',
+    });
+    return;
+  }
+  const [fresh] = await db
+    .select()
+    .from(careerTrajectories)
+    .where(eq(careerTrajectories.user_id, ctx.userId))
+    .limit(1);
+  res.json({ thisWeekActions: fresh?.this_week_actions ?? [] });
+});
+
 const pacingSchema = z.object({
   weeklyHours: z.number().int().min(1).max(40),
   learningBudgetBand: z.enum(['2-5K', '5-10K', '10-20K', 'flexible']).optional(),
@@ -349,7 +389,7 @@ trajectoryRouter.post('/pacing', async (req, res) => {
   }
   try {
     const out = await saveTrajectoryPacing(ctx, parsed.data);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
     res.json(out);
   } catch (e) {
     if ((e as Error).message === 'no_trajectory') {
@@ -598,9 +638,9 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
     void runScopedRecalc(ctx.userId, req.params['id'] ?? '', parsed.data.status).catch(
-      () => {},
+      () => { },
     );
   } catch (e) {
     if (
@@ -608,6 +648,20 @@ trajectoryRouter.patch('/milestones/:id', async (req, res) => {
       (e as Error).message === 'not_found'
     ) {
       res.status(404).json({ error: 'not_found' });
+      return;
+    }
+    if (e instanceof MilestoneActivitiesIncompleteError) {
+      res.status(400).json({
+        error: 'activities_incomplete',
+        message: 'Complete all activities before marking this milestone as reviewed.',
+      });
+      return;
+    }
+    if (e instanceof PulseInsightsNotAvailableError) {
+      res.status(403).json({
+        error: 'pulse_insights_not_available',
+        message: 'Pulse Insights is not available on your current plan.',
+      });
       return;
     }
     throw e;
@@ -638,7 +692,7 @@ trajectoryRouter.patch('/activities/:id', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });
@@ -675,7 +729,7 @@ trajectoryRouter.patch('/skills', async (req, res) => {
       userId: ctx.userId,
     });
     res.json(out);
-    void refreshThisWeekActions(ctx.userId).catch(() => {});
+    void refreshThisWeekActions(ctx.userId).catch(() => { });
   } catch (e) {
     if ((e as Error).message === 'not_found') {
       res.status(404).json({ error: 'not_found' });

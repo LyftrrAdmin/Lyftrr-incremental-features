@@ -218,9 +218,28 @@ describe('GET /api/connect/lifters', () => {
       .get('/api/connect/lifters?industry=Technology&experience=6-10&price_max=2000')
       .set('x-lyftrr-test-user-id', 'user-riser');
 
+    // industry/experience are multi-select now — a single bare value still works,
+    // normalized to a one-element array by the contract schema.
     expect(mockGetLifters).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ industry: 'Technology', experience: '6-10', price_max: 2000 }),
+      expect.objectContaining({ industry: ['Technology'], experience: ['6-10'], price_max: 2000 }),
+    );
+  });
+
+  it('forwards multiple industry/experience values (comma-separated or repeated) as arrays', async () => {
+    mockGetDb.mockReturnValue(makeAuthDb());
+    mockGetLifters.mockResolvedValueOnce({ ...sampleResponse, lifters: [], total: 0 });
+    const app = buildApp();
+    await request(app)
+      .get('/api/connect/lifters?industry=Technology,Finance&experience=0-2&experience=3-5')
+      .set('x-lyftrr-test-user-id', 'user-riser');
+
+    expect(mockGetLifters).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        industry: ['Technology', 'Finance'],
+        experience: ['0-2', '3-5'],
+      }),
     );
   });
 

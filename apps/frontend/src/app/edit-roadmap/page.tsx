@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
@@ -22,6 +23,14 @@ import {
   type RoadmapData,
 } from '@/lib/rise-api';
 import { RefinementPreviewModal } from '@/components/ui/RefinementPreviewModal';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+
+function LockIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/images/profile-metric-padlock-icon.png" alt="" className={`${className} object-contain`} aria-hidden />
+  );
+}
 
 const MIN_MONTHS = 36;
 const MAX_MONTHS = 52;
@@ -67,7 +76,7 @@ export default function EditRoadmapPage() {
   const [stages, setStages] = useState<StageRow[]>([]);
   const [feedback, setFeedback] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [isDraggingTimeline, setIsDraggingTimeline] = useState(false);
+  const [, setIsDraggingTimeline] = useState(false);
   const [editingStageId, setEditingStageId] = useState<string | null>(null);
   // Baselines from the last load — timelineMonths/weeklyEffort are only sent
   // on save if they actually differ from these, so an unrelated edit (e.g.
@@ -169,36 +178,33 @@ export default function EditRoadmapPage() {
     if (!isLoaded || !isSignedIn) return;
     const ctrl = new AbortController();
 
-    void (async () => {
+    void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
       // Native EventSource cannot send an Authorization header, so we use a
-      // fetch-based SSE client that forwards the verified Clerk Bearer token.
-      let token: string | null = null;
-      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
-
-      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        signal: ctrl.signal,
-        openWhenHidden: true,
-        onmessage: (ev) => {
-          let msg: Record<string, unknown>;
-          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
-          catch { return; }
-          const type = msg['type'] as string;
-          if (
-            type === 'milestone_updated' ||
-            type === 'stats_updated' ||
-            type === 'roi_updated' ||
-            type === 'focus_updated' ||
-            type === 'skill_updated'
-          ) {
-            void load();
-          }
-        },
-        onerror: () => {
-          // Returning (not throwing) lets the client retry with backoff.
-        },
-      }).catch(() => { /* aborted on unmount */ });
-    })();
+      // fetch-based SSE client — with a fetch override that re-fetches the
+      // Clerk token on every attempt, including reconnects, since the token
+      // is short-lived and this connection has no other backstop.
+      fetch: createAuthedSseFetch(getToken),
+      signal: ctrl.signal,
+      openWhenHidden: true,
+      onmessage: (ev) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (
+          type === 'milestone_updated' ||
+          type === 'stats_updated' ||
+          type === 'roi_updated' ||
+          type === 'focus_updated' ||
+          type === 'skill_updated'
+        ) {
+          void load();
+        }
+      },
+      onerror: () => {
+        // Returning (not throwing) lets the client retry with backoff.
+      },
+    }).catch(() => { /* aborted on unmount */ });
 
     return () => ctrl.abort();
   }, [isLoaded, isSignedIn, getToken, load]);
@@ -207,6 +213,23 @@ export default function EditRoadmapPage() {
     () => ((timelineMonths - sliderMin) / (sliderMax - sliderMin)) * 100,
     [timelineMonths, sliderMin, sliderMax],
   );
+
+  // Same condition both action buttons already gated on — named once so the
+  // rest of the page (the editing controls themselves, the lock icon/copy)
+  // can react to it consistently instead of only the two buttons at the end
+  // silently refusing to do anything.
+  const isLocked = refinement != null && !refinement.canRefine;
+  // Plan doesn't include refinement at all (Discover: refinementsTotal is
+  // always 0) vs. a Rise/Accelerate user who's simply used this cycle's
+  // quota — different messaging, since only the first is an upsell.
+  const isPlanGated = refinement != null && !refinement.canRefine && refinement.refinementsTotal === 0;
+  const lockTitle = !isLocked
+    ? undefined
+    : isPlanGated
+      ? 'Upgrade to Rise to edit your roadmap'
+      : refinement?.nextRefineAt
+        ? `Next refinement available ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}`
+        : 'Refinement is not available right now';
 
   function handleStageDragStart(index: number) {
     setDragIndex(index);
@@ -447,26 +470,60 @@ export default function EditRoadmapPage() {
             <p className="mt-3 flex min-h-5 max-w-full items-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-dash-text-faint">
               Make changes to personalise your journey. Review your changes before saving
             </p>
-            {refinement ? (
+            {refinement && !isLocked ? (
               <p className="mt-2 font-outfit text-[14px] text-dash-insight-body">
                 Refinements remaining: {refinement.refinementsRemaining}/{refinement.refinementsTotal}
-                {!refinement.canRefine && refinement.nextRefineAt
-                  ? ` · Next: ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}`
-                  : ''}
               </p>
             ) : null}
           </div>
           <button
             type="button"
             onClick={() => void handleApplyChanges()}
-            disabled={submitting || previewOpen || (refinement != null && !refinement.canRefine)}
+            disabled={submitting || previewOpen || isLocked}
+            title={lockTitle}
             className="inline-flex h-[50px] w-[216px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            <span className="flex h-[13px] min-w-[123px] items-center justify-center text-center">
-              {submitting ? 'Applying…' : 'Save Changes'}
+            <span className="flex h-[13px] min-w-[123px] items-center justify-center gap-2 text-center">
+              {isLocked ? (
+                <>
+                  <LockIcon />
+                  Locked
+                </>
+              ) : submitting ? (
+                'Applying…'
+              ) : (
+                'Save Changes'
+              )}
             </span>
           </button>
         </header>
+
+        {/* Locked-state banner — explains *why* nothing on this page can be
+            saved before the Riser spends time editing, not just at the
+            Save button. Plan-gated (Discover, refinementsTotal always 0)
+            gets an upsell; a Rise/Accelerate user who's used this cycle's
+            quota gets a cooldown date instead — never the upsell, they
+            already have the feature. */}
+        {isLocked && refinement && (
+          isPlanGated ? (
+            <UpgradePrompt
+              icon={<LockIcon className="h-4 w-4 shrink-0" />}
+              message="Editing your roadmap (timeline, weekly effort, stages) is a Rise/Accelerate feature — you're on the free Discover plan."
+            />
+          ) : (
+            <p className="mt-4 flex items-center gap-2 font-outfit text-[14px] text-dash-insight-body">
+              <LockIcon className="h-4 w-4 shrink-0" />
+              <span>
+                You&apos;ve used all {refinement.refinementsTotal} refinements this cycle — the controls
+                below are locked until your next one is available
+                {refinement.nextRefineAt
+                  ? ` on ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}`
+                  : ''}
+                .
+              </span>
+            </p>
+          )
+        )}
 
         {submitMsg ? (
           <p className="mt-4 font-outfit text-[14px] text-brand-green">{submitMsg}</p>
@@ -524,8 +581,10 @@ export default function EditRoadmapPage() {
                   onChange={(e) => setTimelineMonths(Number(e.target.value))}
                   onPointerDown={() => setIsDraggingTimeline(true)}
                   onPointerUp={() => setIsDraggingTimeline(false)}
+                  disabled={isLocked}
+                  title={lockTitle}
                   aria-label="Overall timeline in months"
-                  className="edit-roadmap-range absolute left-0 top-1/2 z-30 h-[24.44px] w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent"
+                  className="edit-roadmap-range absolute left-0 top-1/2 z-30 h-[24.44px] w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent disabled:cursor-not-allowed"
                 />
               </div>
               <div className="relative mt-3 h-[29px]">
@@ -533,7 +592,9 @@ export default function EditRoadmapPage() {
                   className="absolute flex h-[29px] w-[131px] -translate-x-1/2 items-center justify-center whitespace-nowrap font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-insight-body"
                   style={{ left: `clamp(65.5px, ${timelinePct}%, calc(100% - 65.5px))` }}
                 >
-                  {isDraggingTimeline ? `${timelineMonths} months` : 'Current Roadmap'}
+                  {timelineMonths !== baselineTimelineMonthsRef.current
+                    ? `${timelineMonths} months`
+                    : 'Current Roadmap'}
                 </span>
               </div>
             </div>
@@ -555,7 +616,9 @@ export default function EditRoadmapPage() {
                     key={hours}
                     type="button"
                     onClick={() => setWeeklyEffort(hours)}
-                    className={`box-border flex h-[38px] w-[85px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] px-5 py-3 font-outfit text-[14px] font-normal leading-[13px] tracking-normal outline-none transition-opacity hover:opacity-90 focus:outline-none ${
+                    disabled={isLocked}
+                    title={lockTitle}
+                    className={`box-border flex h-[38px] w-[85px] shrink-0 items-center justify-center gap-2.5 rounded-[10px] px-5 py-3 font-outfit text-[14px] font-normal leading-[13px] tracking-normal outline-none transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:opacity-40 ${
                       selected
                         ? 'border-0 text-white'
                         : 'border border-solid border-dash-outline-border bg-dash-view-profile-bg text-dash-view-profile-text'
@@ -590,13 +653,14 @@ export default function EditRoadmapPage() {
                 return (
                   <div
                     key={stage.id}
-                    draggable={!isEditing}
+                    draggable={!isEditing && !isLocked}
                     onDragStart={() => handleStageDragStart(index)}
                     onDragOver={(event) => handleStageDragOver(event, index)}
                     onDragEnd={handleStageDragEnd}
-                    className={`box-border flex h-[60px] w-full max-w-[607px] cursor-grab items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] active:cursor-grabbing ${
-                      dragIndex === index ? 'opacity-70' : ''
-                    }`}
+                    title={isLocked ? lockTitle : undefined}
+                    className={`box-border flex h-[60px] w-full max-w-[607px] items-center gap-4 rounded-[15px] border-[0.36px] border-[#1E2227] bg-[#202732] px-5 shadow-[0px_0px_10.74px_0px_#00000014] ${
+                      isLocked ? 'cursor-not-allowed opacity-50' : 'cursor-grab active:cursor-grabbing'
+                    } ${dragIndex === index ? 'opacity-70' : ''}`}
                   >
                     <DragHandleIcon />
                     <span className="flex h-6 shrink-0 items-center font-outfit text-[14px] font-normal leading-[19px] tracking-normal text-dash-text-light-gray">
@@ -628,8 +692,10 @@ export default function EditRoadmapPage() {
                     <button
                       type="button"
                       onClick={() => setEditingStageId(isEditing ? null : stage.id)}
+                      disabled={isLocked}
+                      title={lockTitle}
                       aria-label={isEditing ? 'Done editing stage name' : `Edit stage ${stage.number} name`}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                     >
                       {isEditing ? (
                         <svg viewBox="0 0 12 12" fill="none" className="h-3 w-3" aria-hidden>
@@ -643,9 +709,10 @@ export default function EditRoadmapPage() {
                     <button
                       type="button"
                       onClick={() => removeStage(index)}
-                      disabled={stages.length <= 1}
+                      disabled={stages.length <= 1 || isLocked}
+                      title={lockTitle}
                       aria-label={`Delete stage ${stage.number}`}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-30"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-dash-text-light-gray transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
                     >
                       <svg viewBox="0 0 14 14" fill="none" className="h-3.5 w-3.5" aria-hidden>
                         <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" />
@@ -667,7 +734,9 @@ export default function EditRoadmapPage() {
                   },
                 ])
               }
-              className="mt-auto ml-auto flex h-[34px] w-[174px] items-center justify-end text-right font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green transition-opacity hover:opacity-90"
+              disabled={isLocked}
+              title={lockTitle}
+              className="mt-auto ml-auto flex h-[34px] w-[174px] items-center justify-end text-right font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:opacity-40"
             >
               + Add Custom Stage
             </button>
@@ -681,8 +750,10 @@ export default function EditRoadmapPage() {
               <textarea
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
+                disabled={isLocked}
+                title={lockTitle}
                 placeholder='e.g. "I want more system design practice, fewer theory-based tasks, and a roadmap focused on hands-on projects."'
-                className="mt-8 box-border h-[109px] w-full max-w-[594px] resize-none rounded-[12px] border-none bg-dash-select-bg px-4 py-3 font-outfit text-[16px] font-normal leading-none tracking-normal text-dash-text-heading outline-none placeholder:text-dash-select-placeholder focus:outline-none"
+                className="mt-8 box-border h-[109px] w-full max-w-[594px] resize-none rounded-[12px] border-none bg-dash-select-bg px-4 py-3 font-outfit text-[16px] font-normal leading-none tracking-normal text-dash-text-heading outline-none placeholder:text-dash-select-placeholder focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
               />
             </label>
 
@@ -715,7 +786,8 @@ export default function EditRoadmapPage() {
               </Link>
               <button
                 type="button"
-                disabled={submitting || (refinement != null && !refinement.canRefine)}
+                disabled={submitting || isLocked}
+                title={lockTitle}
                 onClick={() =>
                   void (async () => {
                     setSubmitting(true);
@@ -730,9 +802,16 @@ export default function EditRoadmapPage() {
                     }
                   })()
                 }
-                className="mt-3 inline-flex h-[40px] w-full max-w-[589px] items-center justify-center font-outfit text-[14px] font-normal text-brand-green transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="mt-3 inline-flex h-[40px] w-full max-w-[589px] items-center justify-center gap-2 font-outfit text-[14px] font-normal text-brand-green transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Reset to Original Path
+                {isLocked ? (
+                  <>
+                    <LockIcon className="h-3 w-3" />
+                    Locked
+                  </>
+                ) : (
+                  'Reset to Original Path'
+                )}
               </button>
             </div>
           </section>

@@ -5,6 +5,7 @@ import { plans, type PlanGateFlags } from '../../db/schema/plans';
 import { getRazorpay } from '../../lib/razorpay';
 import { requireAdmin } from '../../lib/require-admin';
 import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
+import { deriveFeatureBullets } from '../../lib/plan-feature-copy';
 
 export const adminPlansRouter = Router();
 
@@ -14,6 +15,23 @@ function billingPeriod(slug: string): string {
   if (slug.endsWith('-yearly')) return 'yearly';
   if (slug.endsWith('-monthly')) return 'monthly';
   return 'free';
+}
+
+// `features` in every response below is overridden with the same computed
+// value GET /api/payments/plans serves — a read-only preview of the real
+// pricing-page copy, not the (vestigial) stored column. `marketing_extras`
+// passes through raw and is the only part of this an admin can actually
+// edit; everything else in `features` comes from `gates`/quotas instead.
+function toAdminPlanView(p: DbPlan) {
+  return {
+    ...p,
+    features: deriveFeatureBullets(p.gates, {
+      session_limit: p.session_limit,
+      refinement_limit: p.refinement_limit,
+      pulse_insights_per_week: p.pulse_insights_per_week,
+    }),
+    billing_period: billingPeriod(p.slug),
+  };
 }
 
 // POST /api/admin/plans/purge-cache
@@ -40,8 +58,7 @@ adminPlansRouter.get('/', async (req, res) => {
   try {
     const db = getDb();
     const rows: DbPlan[] = await db.select().from(plans).orderBy(asc(plans.slug));
-    const result = rows.map((p) => ({ ...p, billing_period: billingPeriod(p.slug) }));
-    res.json({ plans: result });
+    res.json({ plans: rows.map(toAdminPlanView) });
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }
@@ -49,7 +66,7 @@ adminPlansRouter.get('/', async (req, res) => {
 
 // POST /api/admin/plans
 // Creates a new plan in Razorpay and upserts to DB.
-// Body: { slug, name, description?, amount_inr, period, interval?, session_limit?, features?,
+// Body: { slug, name, description?, amount_inr, period, interval?, session_limit?, marketing_extras?,
 //         gates?, refinement_limit?, refinement_cooldown_days?, pulse_insights_per_week? }
 adminPlansRouter.post('/', async (req, res) => {
   if (!await requireAdmin(req, res)) return;
@@ -62,7 +79,7 @@ adminPlansRouter.post('/', async (req, res) => {
     period,
     interval: planInterval,
     session_limit,
-    features,
+    marketing_extras,
     gates,
     refinement_limit,
     refinement_cooldown_days,
@@ -75,7 +92,7 @@ adminPlansRouter.post('/', async (req, res) => {
     period?: string;
     interval?: number;
     session_limit?: number | null;
-    features?: string[];
+    marketing_extras?: string[];
     gates?: PlanGateFlags;
     refinement_limit?: number | null;
     refinement_cooldown_days?: number;
@@ -128,7 +145,7 @@ adminPlansRouter.post('/', async (req, res) => {
         display_name: name,
         price_inr: amount_inr,
         session_limit: session_limit ?? null,
-        features: features ?? [],
+        marketing_extras: marketing_extras ?? [],
         gates: gates ?? undefined, // omit -> schema default (all-false) applies
         refinement_limit: refinement_limit ?? null,
         refinement_cooldown_days: refinement_cooldown_days ?? 0,
@@ -142,7 +159,7 @@ adminPlansRouter.post('/', async (req, res) => {
           display_name: name,
           price_inr: amount_inr,
           session_limit: session_limit ?? null,
-          features: features ?? [],
+          marketing_extras: marketing_extras ?? [],
           ...(gates ? { gates } : {}),
           refinement_limit: refinement_limit ?? null,
           refinement_cooldown_days: refinement_cooldown_days ?? 0,
@@ -154,7 +171,7 @@ adminPlansRouter.post('/', async (req, res) => {
       .returning();
 
     await invalidatePlanFeaturesCache();
-    res.status(201).json({ plan: { ...row, billing_period: billingPeriod(row!.slug) } });
+    res.status(201).json({ plan: toAdminPlanView(row!) });
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }
@@ -173,7 +190,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
   const {
     display_name,
     session_limit,
-    features,
+    marketing_extras,
     gates,
     refinement_limit,
     refinement_cooldown_days,
@@ -182,7 +199,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
   } = req.body as {
     display_name?: string;
     session_limit?: number | null;
-    features?: string[];
+    marketing_extras?: string[];
     gates?: Partial<PlanGateFlags>;
     refinement_limit?: number | null;
     refinement_cooldown_days?: number;
@@ -203,7 +220,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
       .set({
         ...(display_name !== undefined ? { display_name } : {}),
         ...(session_limit !== undefined ? { session_limit } : {}),
-        ...(features !== undefined ? { features } : {}),
+        ...(marketing_extras !== undefined ? { marketing_extras } : {}),
         // Merge, not replace — a partial {lifterBooking: true} shouldn't
         // silently reset every other gate on this plan to its default.
         ...(gates !== undefined ? { gates: { ...existing.gates, ...gates } } : {}),
@@ -216,7 +233,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
       .returning();
 
     await invalidatePlanFeaturesCache();
-    res.json({ plan: { ...row, billing_period: billingPeriod(row!.slug) } });
+    res.json({ plan: toAdminPlanView(row!) });
   } catch {
     res.status(500).json({ error: 'internal_error' });
   }

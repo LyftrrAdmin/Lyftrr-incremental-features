@@ -14,6 +14,8 @@ import { passwordMaskStyle } from "./password-mask-style";
 
 type InputTab = "phone" | "email";
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const PLAN_LABELS: Record<string, string> = {
   rise: "Rise",
   accelerate: "Accelerate",
@@ -63,8 +65,6 @@ export function AuthPanel() {
   const isPhoneInvalid = cleanPhone.length > 0 && !isPhoneValid;
   const showPhoneError = isPhoneInvalid || !!phoneError;
 
-  const isEmailReady = !!email && !!password;
-
   function handlePhoneChange(value: string) {
     const digits = value.replace(/\D/g, "").slice(0, 10);
     setPhone(digits);
@@ -80,7 +80,15 @@ export function AuthPanel() {
   }
 
   async function handleEmailProceed() {
-    if (!isEmailReady || !isLoaded || !signIn) return;
+    if (!isLoaded || !signIn) return;
+    if (!email || !password) {
+      setEmailError("Please enter your email and password.");
+      return;
+    }
+    if (!EMAIL_REGEX.test(email)) {
+      setEmailError("Please enter a valid email address.");
+      return;
+    }
     setIsEmailSubmitting(true);
     setEmailError("");
     try {
@@ -127,7 +135,7 @@ export function AuthPanel() {
     }
   }
 
-  const isProceedDisabled = tab === "phone" ? isPhoneInvalid : (!isEmailReady || isEmailSubmitting);
+  const isProceedDisabled = tab === "phone" ? isPhoneInvalid : isEmailSubmitting;
   const showRegisterLink = tab === "email" || (tab === "phone" && isPhoneValid);
 
   return (

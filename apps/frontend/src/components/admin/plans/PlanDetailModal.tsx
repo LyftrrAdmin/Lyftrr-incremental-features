@@ -57,7 +57,12 @@ export function PlanDetailModal({ plan, onClose }: Props) {
 
                   <div className="space-y-5">
                     <div>
-                      <h3 className="mb-2 font-outfit text-sm font-medium text-dash-text-quiet">Features</h3>
+                      <h3 className="mb-2 font-outfit text-sm font-medium text-dash-text-quiet">
+                        Live pricing-page copy
+                      </h3>
+                      <p className="mb-2 font-outfit text-xs text-dash-text-quiet">
+                        Computed from Gates + Quotas below, plus Marketing Extras — not directly editable.
+                      </p>
                       {plan.features.length > 0 ? (
                         <ul className="list-inside list-disc space-y-1 font-outfit text-sm text-auth-text">
                           {plan.features.map((f, i) => (
@@ -66,6 +71,25 @@ export function PlanDetailModal({ plan, onClose }: Props) {
                         </ul>
                       ) : (
                         <p className="font-outfit text-sm text-dash-text-quiet">No feature bullets set.</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="mb-2 font-outfit text-sm font-medium text-dash-text-quiet">
+                        Marketing Extras
+                      </h3>
+                      <p className="mb-2 font-outfit text-xs text-dash-text-quiet">
+                        Hand-authored copy with no corresponding gate/quota (e.g. a guarantee) — the only
+                        editable part of the pricing-page copy.
+                      </p>
+                      {plan.marketing_extras.length > 0 ? (
+                        <ul className="list-inside list-disc space-y-1 font-outfit text-sm text-auth-text">
+                          {plan.marketing_extras.map((f, i) => (
+                            <li key={i}>{f}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="font-outfit text-sm text-dash-text-quiet">None set.</p>
                       )}
                     </div>
 

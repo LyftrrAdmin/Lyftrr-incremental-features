@@ -1,3 +1,5 @@
+import { normalizeLookupToken } from './skills-catalog.service';
+
 export function stageCompletionPct(
   milestones: { status: string; completionPercent: number }[]
 ): number {
@@ -48,6 +50,12 @@ export function reconcileSkillProgress<
 >(
   skillProgress: T[],
   liveSkills: { skill_name: string; status: string }[],
+  // Optional: real, incremental progress measured from completed milestone
+  // activities (see computeSkillActivityPctMap in skills-catalog.service.ts),
+  // keyed by normalizeLookupToken(skillName). Takes priority over the frozen
+  // AI-cached estimate — it reflects actual measured work — but never over
+  // an explicit 'acquired' status, which is a stronger, deliberate signal.
+  proficiencyPctByName?: Map<string, number>,
 ): T[] {
   const norm = (s: string) => s.trim().toLowerCase();
   const acquiredSkillNames = new Set(
@@ -55,10 +63,41 @@ export function reconcileSkillProgress<
       .filter((s) => s.status === 'acquired')
       .map((s) => norm(s.skill_name)),
   );
-  return skillProgress.map((s) => ({
-    ...s,
-    acquiredPct: acquiredSkillNames.has(norm(s.skill)) ? 100 : s.acquiredPct,
-  }));
+  return skillProgress.map((s) => {
+    if (acquiredSkillNames.has(norm(s.skill))) return { ...s, acquiredPct: 100 };
+    const measured = proficiencyPctByName?.get(normalizeLookupToken(s.skill));
+    if (measured !== undefined) return { ...s, acquiredPct: measured };
+    return s;
+  });
+}
+
+/**
+ * Cached AI snapshots used to hard-cap skillProgress at 6. Fill any live
+ * trajectory_skills rows the cache omitted so Stage Details can show a
+ * percentage for every skill on the path.
+ */
+export function expandSkillProgress<
+  T extends { skill: string; acquiredPct: number; etaLabel: string },
+>(
+  skillProgress: T[],
+  liveSkills: { skill_name: string; status: string }[],
+): T[] {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const seen = new Set(skillProgress.map((s) => norm(s.skill)).filter(Boolean));
+  const extra: T[] = [];
+  for (const live of liveSkills) {
+    const name = live.skill_name.trim();
+    if (!name) continue;
+    const key = norm(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    extra.push({
+      skill: name,
+      acquiredPct: live.status === 'acquired' ? 100 : 0,
+      etaLabel: '~3 months',
+    } as T);
+  }
+  return skillProgress.concat(extra);
 }
 
 function monthsForUnit(n: number, unit: string): number {

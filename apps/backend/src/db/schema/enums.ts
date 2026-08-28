@@ -98,6 +98,14 @@ export const effortLevelEnum = pgEnum('effort_level', [
 export const milestoneStatusEnum = pgEnum('milestone_status', [
   'not_started',
   'in_progress',
+  // All activities checked off, but the Riser hasn't clicked Review yet —
+  // distinct from 'in_progress' (real work left) so callers can tell "ready
+  // to review" from "still working on it" without re-deriving it from
+  // completion_percent every time. Only patchActivityStatus's rollup
+  // (trajectory-activity-rollup.ts) and persistMilestonesPayload's
+  // zero-activity case (trajectory-job-processor.ts) ever set this —
+  // patchMilestone's Review action is what advances it to 'done'.
+  'review_pending',
   'done',
   'already_known',
   'not_relevant',

@@ -10,6 +10,7 @@ import {
 } from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { fetchTrajectory, postTrajectoryPacing } from '@/lib/rise-api';
@@ -146,7 +147,7 @@ export default function RoadmapLoadingPage() {
       }
 
       void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
-        headers: { Authorization: `Bearer ${token}` },
+        fetch: createAuthedSseFetch(getToken),
         signal: ctrl.signal,
         openWhenHidden: true,
         onmessage: (ev) => handleData(ev.data),

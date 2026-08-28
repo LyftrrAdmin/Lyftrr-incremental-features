@@ -8,10 +8,10 @@ import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
-import { RISE_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
+import { RISE_HOME_URL, RISER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
-  { label: 'Dashboard', href: '/dashboardsubscriptionuser' },
+  { label: 'Dashboard', href: RISER_HOME_URL },
   { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
   // Feeds isn't built yet — no backend route exists at all, so this is never
@@ -44,8 +44,8 @@ function isSettingsFamilyRoute(pathname: string) {
 function navIsActive(pathname: string, href: string) {
   if (href.includes('#')) return false;
   if (isSettingsFamilyRoute(pathname)) return false;
-  if (href === '/dashboardsubscriptionuser') {
-    return pathname === '/dashboardsubscriptionuser';
+  if (href === RISER_HOME_URL) {
+    return pathname === RISER_HOME_URL;
   }
   if (href === RISE_HOME_URL) {
     return (
@@ -73,14 +73,14 @@ function NavUnderline() {
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
   const { user } = useUser();
-  const displayName = user?.fullName || user?.firstName || 'Alex Smith';
+  const displayName = user?.fullName || user?.firstName || 'User Name';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
       <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <Link href="/dashboardsubscriptionuser" className="flex shrink-0 items-center gap-2">
+        <Link href={RISER_HOME_URL} className="flex shrink-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[26px] w-auto object-contain" />
         </Link>

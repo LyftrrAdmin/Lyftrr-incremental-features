@@ -63,6 +63,14 @@ export const careerTrajectories = pgTable('user_trajectories', {
   this_week_actions_refresh_on: timestamp('this_week_actions_refresh_on', {
     withTimezone: true,
   }),
+  /** Set when the periodic curate-focus refresh fails to produce a usable
+   * result (AI unreachable/timeout/empty); cleared on the next successful
+   * refresh. Drives whether the Riser can manually retry — never just
+   * because they finished this week's missions early. */
+  this_week_actions_refresh_failed_at: timestamp(
+    'this_week_actions_refresh_failed_at',
+    { withTimezone: true },
+  ),
 
   /** Optional cache for detailedInsights rows (worker). */
   details_cache: jsonb('details_cache').$type<Record<string, unknown>>(),

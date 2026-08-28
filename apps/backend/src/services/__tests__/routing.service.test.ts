@@ -44,13 +44,13 @@ describe('mapDedupOutcomeToCallbackResult', () => {
     if (result.outcome === 'new_user') expect(result.planTier).toBe('rise');
   });
 
-  it('maps returning_user (riser) to /dashboardsubscriptionuser', () => {
+  it('maps returning_user (riser) to /dashboard', () => {
     const result = mapDedupOutcomeToCallbackResult(
       { outcome: 'returning_user', userId: 'u1', userType: 'riser' },
       { nonce: 'n', planTier: undefined, linkPendingProviderId: undefined },
     );
     expect(result.outcome).toBe('returning_user');
-    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboardsubscriptionuser');
+    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboard');
   });
 
   it('maps returning_user (lifter) to /dashboardlifter', () => {

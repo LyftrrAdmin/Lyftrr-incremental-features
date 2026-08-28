@@ -87,7 +87,8 @@ jobs:
             --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY='${{ vars.PROD_NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}' \
             --build-arg NEXT_PUBLIC_CLERK_SIGN_IN_URL=/auth \
             --build-arg NEXT_PUBLIC_CLERK_SIGN_UP_URL=/auth \
-            --build-arg NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=/home \
+            --build-arg NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=/dashboard \
+            --build-arg NEXT_PUBLIC_APP_URL=https://app.lyftrr.com \
             --build-arg NEXT_PUBLIC_RAZORPAY_KEY_ID='${{ vars.PROD_NEXT_PUBLIC_RAZORPAY_KEY_ID }}' \
             -t ${REGISTRY}/frontend:${GITHUB_SHA} .
           docker push ${REGISTRY}/frontend:${GITHUB_SHA}

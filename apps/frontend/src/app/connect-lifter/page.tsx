@@ -7,7 +7,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
-import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
@@ -21,8 +21,9 @@ const RECOMMENDED_RISERS_LIMIT = 10;
 
 const PAGE_SIZE = 9;
 
-// Backend accepts ONE experience band (`experience` query param) — labels map to the real
-// EXPERIENCE_BANDS enum, and the checkbox group is single-select to match.
+// Labels map to the real EXPERIENCE_BANDS enum. Both this and the Industry group
+// below are real multi-select checkbox groups — the backend accepts one or more
+// values per filter (`?experience=0-2&experience=3-5` or comma-separated).
 const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
   { label: '0–2 years', value: '0-2' },
   { label: '3–5 years', value: '3-5' },
@@ -35,8 +36,8 @@ const PRICE_SLIDER_MIN = 100;
 const PRICE_SLIDER_MAX = 30100;
 
 type AppliedFilters = {
-  experience?: ExperienceBand;
-  industry?: string;
+  experience?: ExperienceBand[];
+  industry?: string[];
   priceMin: number;
   priceMax: number;
 };
@@ -228,8 +229,8 @@ function ConnectLifterContent() {
   // Draft filter state — committed to `applied` by the Apply Filters button.
   const [priceMin, setPriceMin] = useState(PRICE_SLIDER_MIN);
   const [priceMax, setPriceMax] = useState(PRICE_SLIDER_MAX);
-  const [experience, setExperience] = useState<ExperienceBand | null>(null);
-  const [industry, setIndustry] = useState<string | null>(null);
+  const [experience, setExperience] = useState<ExperienceBand[]>([]);
+  const [industry, setIndustry] = useState<string[]>([]);
   const [applied, setApplied] = useState<AppliedFilters>(DEFAULT_FILTERS);
 
   const [lifters, setLifters] = useState<LifterData[]>([]);
@@ -336,8 +337,8 @@ function ConnectLifterContent() {
 
   const applyFilters = () => {
     setApplied({
-      experience: experience ?? undefined,
-      industry: industry ?? undefined,
+      experience: experience.length > 0 ? experience : undefined,
+      industry: industry.length > 0 ? industry : undefined,
       priceMin,
       priceMax,
     });
@@ -374,7 +375,7 @@ function ConnectLifterContent() {
             </p>
           </div>
           <nav aria-label="Breadcrumb" className="shrink-0 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="hover:opacity-80">
+            <Link href={RISER_HOME_URL} className="hover:opacity-80">
               Home
             </Link>
             <span className="mx-2">&gt;&gt;</span>
@@ -454,8 +455,12 @@ function ConnectLifterContent() {
                 <FilterCheckbox
                   key={opt.value}
                   label={opt.label}
-                  checked={experience === opt.value}
-                  onChange={(checked) => setExperience(checked ? opt.value : null)}
+                  checked={experience.includes(opt.value)}
+                  onChange={(checked) =>
+                    setExperience((prev) =>
+                      checked ? [...prev, opt.value] : prev.filter((v) => v !== opt.value),
+                    )
+                  }
                 />
               ))}
             </div>
@@ -470,8 +475,12 @@ function ConnectLifterContent() {
                 <FilterCheckbox
                   key={opt}
                   label={opt}
-                  checked={industry === opt}
-                  onChange={(checked) => setIndustry(checked ? opt : null)}
+                  checked={industry.includes(opt)}
+                  onChange={(checked) =>
+                    setIndustry((prev) =>
+                      checked ? [...prev, opt] : prev.filter((v) => v !== opt),
+                    )
+                  }
                 />
               ))}
             </div>

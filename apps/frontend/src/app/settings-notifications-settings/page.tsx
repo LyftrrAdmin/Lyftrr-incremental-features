@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { Fragment, useEffect, useState } from 'react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
@@ -31,42 +32,10 @@ type NotificationItem = {
 };
 
 // This feed has no backend of its own yet — `in-app-notifications` exists as a DB
-// schema table but no route exposes it (DRIFT-018). Kept as mock, delete-only,
-// same as before this page was wired.
-const MOCK_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: '1',
-    title: 'Booking Confirmed',
-    body: 'Your session with Arun Kumar has been confirmed for July 20, 2:00 pm.',
-    time: '15m ago',
-    unread: true,
-  },
-  {
-    id: '2',
-    title: 'Reminder: Booking Upcoming',
-    body: 'Your booking is scheduled for today, in next 2 hours',
-    time: '1d ago',
-  },
-  {
-    id: '3',
-    title: 'Refund Initiation',
-    body: 'Your refund of ₹1,799 has been initiated and will be reflected on your account within 3 business days',
-    time: '2d ago',
-  },
-  {
-    id: '4',
-    title: 'Booking Cancelled!',
-    body: 'Your session with Swati Sharma has been cancelled.',
-    time: '2d ago',
-    link: { label: 'Click here to view details', action: 'session-cancelled' },
-  },
-  {
-    id: '5',
-    title: 'Session Rescheduled!',
-    body: 'Your session has been rescheduled for July 30, 3:00 pm.',
-    time: '2d ago',
-  },
-];
+// schema table but no route exposes it (DRIFT-018). Kept as client-only,
+// delete-only state, same as before this page was wired — starts empty now
+// (previously seeded with fabricated sample notifications, removed per QA row 142).
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 
 const NOTIFICATION_ITEM_LINK_CLASS =
   'inline cursor-pointer border-0 bg-transparent p-0 font-outfit font-light text-brand-green underline underline-offset-2 transition-opacity hover:opacity-80';
@@ -347,7 +316,7 @@ export default function SettingsNotificationsSettingsPage() {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [prefsLoading, setPrefsLoading] = useState(true);
   const [savingChannel, setSavingChannel] = useState<'push' | 'inApp' | null>(null);
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [sessionCancelledOpen, setSessionCancelledOpen] = useState(false);
   const [initiateRefundOpen, setInitiateRefundOpen] = useState(false);
   const [refundInitiatedOpen, setRefundInitiatedOpen] = useState(false);
@@ -405,7 +374,7 @@ export default function SettingsNotificationsSettingsPage() {
             </p>
           </div>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+            <Link href={RISER_HOME_URL} className="transition-colors hover:text-white">
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>
@@ -441,6 +410,12 @@ export default function SettingsNotificationsSettingsPage() {
                   onChange={(value) => void setChannel('inApp', value)}
                 />
               </div>
+
+              {notifications.length === 0 && (
+                <p className="py-3 font-outfit text-sm font-light text-dash-notif-body-text">
+                  No notifications yet.
+                </p>
+              )}
 
               <ul className="flex flex-col">
                 {notifications.map((item, index) => (

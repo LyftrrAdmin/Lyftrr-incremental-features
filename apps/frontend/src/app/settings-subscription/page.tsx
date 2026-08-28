@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import {
@@ -19,50 +20,26 @@ import {
 import { usePlan } from '@/contexts/PlanContext';
 import { usePlanCatalog } from '@/hooks/usePlanCatalog';
 
-type PlanFeature = { label: string; included: boolean };
 type PlanTier = 'discover' | 'rise' | 'accelerate';
 
-const FEATURES_BY_TIER: Record<PlanTier, readonly PlanFeature[]> = {
-  discover: [
-    { label: 'Preview Trajectory', included: true },
-    { label: '1 trajectory generation per month', included: true },
-    { label: 'Limited Skill Mapping', included: true },
-    { label: 'No Milestone Tracking', included: false },
-    { label: 'No Lifter Browsing', included: false },
-    { label: 'No Pulse Insights', included: false },
-  ],
-  rise: [
-    { label: 'Full AI Trajectory', included: true },
-    { label: 'Milestone Tracking + ROI', included: true },
-    { label: 'Weekly AI Actions', included: true },
-    { label: 'Pulse Insights (3/wk)', included: true },
-    { label: 'Lifter Browsing', included: true },
-    { label: 'No Session Booking', included: false },
-  ],
-  accelerate: [
-    { label: 'Everything in Rise', included: true },
-    { label: 'Unlimited Mentor Sessions', included: true },
-    { label: 'Community Access', included: true },
-    { label: 'Unlimited Pulse Insights', included: true },
-    { label: 'Priority AI regeneration', included: true },
-    { label: 'Advanced Career Analytics', included: true },
-  ],
-} as const;
-
-// Descriptions for each `included: false` label that can appear in
-// FEATURES_BY_TIER — "What you are missing" derives its cards from that same
-// per-tier feature list (via missingFeatures below) instead of a separately
-// hand-maintained list, so the two can no longer drift out of sync.
+// Descriptions for the "what you're missing" upsell cards — keyed by the
+// same positive capability labels usePlanCatalog's `missingFeatures` (via
+// GET /api/payments/plans -> deriveMissingCapabilities) returns, so this is
+// purely presentation copy layered on top of real, derived data instead of
+// a separately hand-maintained included/excluded list that could drift from
+// the plans' actual gates the way the old FEATURES_BY_TIER already had
+// (e.g. it claimed Rise had "No Session Booking" while lifterBooking was
+// really true).
 const MISSING_FEATURE_DESCRIPTIONS: Record<string, string> = {
-  'No Milestone Tracking': 'Track every milestone and see your ROI as you progress.',
-  'No Lifter Browsing': 'Browse and connect with expert Lifters on your path.',
-  'No Pulse Insights': 'Get regular AI-powered pulse insights on your progress.',
-  'No Session Booking': 'Book live sessions with expert Lifters.',
+  'Full trajectory details': "See your complete AI-generated career trajectory, not just a preview.",
+  'Detailed adaptive roadmap': 'Get a stage-by-stage roadmap that adapts as you progress.',
+  'ROI & career value tracking': "Track the real career value you're unlocking as you grow.",
+  'Milestone tracking': 'Track every milestone and see your ROI as you progress.',
+  'Trajectory refinement': 'Refine your trajectory as your goals change.',
+  'Lifter session booking': 'Book live sessions with expert Lifters.',
+  'Pulse insights': 'Get regular AI-powered pulse insights on your progress.',
+  'Community access': 'Connect with peers and the Lifter community.',
 };
-
-function missingFeatureTitle(label: string): string {
-  return label.replace(/^No\s+/, '');
-}
 
 const TRUST_ITEMS = [
   {
@@ -168,7 +145,7 @@ function PlanCard({
   price: ReactNode;
   priceClassName?: string;
   badge?: string;
-  features: readonly PlanFeature[];
+  features: readonly string[];
   isCurrent?: boolean;
   cta: ReactNode;
 }) {
@@ -189,32 +166,21 @@ function PlanCard({
 
       <p className={`mb-6 font-outfit text-[26px] font-medium ${priceClassName}`}>{price}</p>
 
+      {/* Every bullet here is real (derived from this plan's own gates/quotas
+          — see deriveFeatureBullets) — there's no "explicitly list what you
+          don't have" row on this card anymore; that's what the separate
+          "What you are missing" upsell section below is for. */}
       <ul className="mb-8 flex flex-1 flex-col gap-3">
-        {features.map(({ label, included }) => (
+        {features.map((label) => (
           <li key={label} className="flex items-center gap-2">
-            {included ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src="/images/compare-feature-check-icon.png"
-                alt=""
-                className="h-3 w-3 shrink-0 object-contain"
-                aria-hidden
-              />
-            ) : (
-              <svg viewBox="0 0 12 12" fill="none" aria-hidden className="h-3 w-3 shrink-0 text-dash-feature-excluded-text">
-                <path
-                  d="M2 2l8 8M10 2l-8 8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            )}
-            <span
-              className={`font-outfit text-sm ${included ? 'text-auth-placeholder' : 'text-dash-feature-excluded-text'}`}
-            >
-              {label}
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/compare-feature-check-icon.png"
+              alt=""
+              className="h-3 w-3 shrink-0 object-contain"
+              aria-hidden
+            />
+            <span className="font-outfit text-sm text-auth-placeholder">{label}</span>
           </li>
         ))}
       </ul>
@@ -255,6 +221,7 @@ export default function SettingsSubscriptionPage() {
   // Which tiers actually exist (is_active in the plans table) and at what
   // price — never a hardcoded 3-tier assumption. See hooks/usePlanCatalog.ts.
   const { entries: planEntries, error: catalogError, retry: retryCatalog } = usePlanCatalog();
+  const discoverEntry = planEntries.find((e) => e.tier === 'discover');
   const riseEntry = planEntries.find((e) => e.tier === 'rise');
   const accelerateEntry = planEntries.find((e) => e.tier === 'accelerate');
   const livePrices: Record<'rise' | 'accelerate', number> = {
@@ -349,13 +316,16 @@ export default function SettingsSubscriptionPage() {
   const isRise = currentTier === 'rise';
   const isAccelerate = currentTier === 'accelerate';
   const currentPrice = isAccelerate ? livePrices.accelerate : isRise ? livePrices.rise : 0;
-  const currentFeatures = FEATURES_BY_TIER[currentTier] ?? FEATURES_BY_TIER.discover;
-  const missingFeatures = currentFeatures
-    .filter((f) => !f.included)
-    .map((f) => ({
-      title: missingFeatureTitle(f.label),
-      description: MISSING_FEATURE_DESCRIPTIONS[f.label] ?? f.label,
-    }));
+  // Absent (e.g. the user's current tier was since deactivated but they're
+  // grandfathered on it) means empty here rather than a stale hardcoded
+  // fallback — showing nothing is more honest than copy that no longer
+  // matches what the plan actually grants.
+  const currentEntry = planEntries.find((e) => e.tier === currentTier);
+  const currentFeatures = currentEntry?.features ?? [];
+  const missingFeatures = (currentEntry?.missingFeatures ?? []).map((label) => ({
+    title: label,
+    description: MISSING_FEATURE_DESCRIPTIONS[label] ?? label,
+  }));
 
   if (!isLoaded || (isSignedIn && isLifterOnly)) {
     return (
@@ -381,7 +351,7 @@ export default function SettingsSubscriptionPage() {
             </p>
           </div>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+            <Link href={RISER_HOME_URL} className="transition-colors hover:text-white">
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>
@@ -433,16 +403,14 @@ export default function SettingsSubscriptionPage() {
 
                   <p className="mt-3 font-outfit text-[16px] font-medium text-auth-text">Features Included</p>
                   <div className="flex flex-wrap gap-2">
-                    {currentFeatures
-                      .filter((f) => f.included)
-                      .map((feature) => (
-                        <span
-                          key={feature.label}
-                          className="inline-flex items-center rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs"
-                        >
-                          <span className="brand-gradient-text">{feature.label}</span>
-                        </span>
-                      ))}
+                    {currentFeatures.map((label) => (
+                      <span
+                        key={label}
+                        className="inline-flex items-center rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs"
+                      >
+                        <span className="brand-gradient-text">{label}</span>
+                      </span>
+                    ))}
                   </div>
                 </div>
               </section>
@@ -515,7 +483,7 @@ export default function SettingsSubscriptionPage() {
                     titleClassName="brand-gradient-text"
                     price="Free Plan"
                     badge={isDiscover ? 'Current Plan' : undefined}
-                    features={FEATURES_BY_TIER.discover}
+                    features={discoverEntry?.features ?? []}
                     isCurrent={isDiscover}
                     cta={
                       <button type="button" disabled className={DISABLED_PLAN_BUTTON_CLASS}>
@@ -535,7 +503,7 @@ export default function SettingsSubscriptionPage() {
                           <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
                         </>
                       }
-                      features={FEATURES_BY_TIER.rise}
+                      features={riseEntry?.features ?? []}
                       isCurrent={isRise}
                       cta={
                         isRise ? (
@@ -571,7 +539,7 @@ export default function SettingsSubscriptionPage() {
                           <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
                         </>
                       }
-                      features={FEATURES_BY_TIER.accelerate}
+                      features={accelerateEntry?.features ?? []}
                       isCurrent={isAccelerate}
                       cta={
                         isAccelerate ? (

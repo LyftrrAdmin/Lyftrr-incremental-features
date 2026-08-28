@@ -1,24 +1,24 @@
-import { DashboardShell } from '@/components/dashboard/DashboardShell';
 import type { ReactNode } from 'react';
-import { Inter, Montserrat } from 'next/font/google';
+import { Outfit, Urbanist } from 'next/font/google';
 
-const inter = Inter({
+const outfit = Outfit({
   subsets: ['latin'],
+  weight: ['400', '500', '600'],
   display: 'swap',
-  variable: '--font-dash-body',
+  variable: '--font-outfit',
 });
 
-const montserrat = Montserrat({
+const urbanist = Urbanist({
   subsets: ['latin'],
-  weight: ['600', '700'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-dash-display',
+  variable: '--font-urbanist',
 });
 
-export default function DashboardLayout({ children }: { children: ReactNode }) {
+export default function DashboardSubscriptionUserLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={`${inter.variable} ${montserrat.variable}`}>
-      <DashboardShell>{children}</DashboardShell>
+    <div className={`${outfit.variable} ${urbanist.variable} min-h-screen bg-dash-header-bg`}>
+      {children}
     </div>
   );
 }

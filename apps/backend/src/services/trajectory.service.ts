@@ -32,12 +32,19 @@ import { recalculateAndCacheRoi } from './roi-cache';
 import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
 import {
   aggregateTrajectoryStats,
+  expandSkillProgress,
   parseTimelineLabelToMonths,
   reconcileSkillProgress,
   resolveCurrentStageIndex,
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
+import {
+  buildSkillLookupFromCatalog,
+  computeSkillActivityPctMap,
+  loadCatalogFromDb,
+  normalizeLookupToken,
+} from './skills-catalog.service';
 import {
   assertCanRefine,
   buildRefinementStatus,
@@ -77,6 +84,30 @@ export class GenerationInProgressError extends Error {
   }
 }
 
+/** ``patchMilestone`` to status 'done' but the milestone's own
+ * trajectory_activities are not all done yet. */
+export class MilestoneActivitiesIncompleteError extends Error {
+  constructor() {
+    super('Complete all activities before marking this milestone as reviewed.');
+    this.name = 'MilestoneActivitiesIncompleteError';
+  }
+}
+
+/** ``milestoneTracking`` gate (lib/plan-features.ts) is false for the
+ * caller's plan — QA row 106: milestone tracking must be blocked for a plan
+ * that doesn't include it. Never name a specific tier in the message — which
+ * plans have this gate is admin-managed and dynamic (/admin/plans), not
+ * fixed. Named/worded for the product's own term for this feature ("Pulse
+ * Insights") — still backed by the `milestoneTracking` DB gate flag, not the
+ * separate `pulseInsights` flag used for the AI dashboard insight cards;
+ * don't confuse the two when reading hasFeature() call sites. */
+export class PulseInsightsNotAvailableError extends Error {
+  constructor() {
+    super('Pulse Insights is not available on your current plan.');
+    this.name = 'PulseInsightsNotAvailableError';
+  }
+}
+
 type SnapshotProfileSource = {
   current_role: string | null;
   target_role: string | null;
@@ -103,6 +134,7 @@ export function toAiProfileSnapshot(
       current_role: '',
       target_role: '',
       years_experience: 0,
+      years_experience_band: null as ExperienceBand | null,
       skills: [] as string[],
       industry: '',
       career_ambition: undefined as string | undefined,
@@ -123,6 +155,10 @@ export function toAiProfileSnapshot(
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
     years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
+    // Carried alongside the lossy representative int above purely so AI-side
+    // display copy (e.g. the Reality Check goal summary) can show the user's
+    // actual selected band instead of a number they never entered.
+    years_experience_band: band ?? null,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
@@ -690,6 +726,7 @@ export async function selectPath(userId: string, pathExternalId: string) {
       roi_indicator: opt.roi_indicator,
       salary_lpa: opt.salary_lpa,
       timeline_label: opt.timeline_label,
+      weekly_hours_commitment: null,
       updated_at: new Date(),
     })
     .where(eq(careerTrajectories.id, rt.id));
@@ -822,7 +859,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     name: string;
     timelineLabel: string;
     milestoneCount: number;
-    skills: { name: string; status: string }[];
+    skills: { name: string; status: string; acquiredPct: number }[];
     milestones: {
       id: string;
       name: string;
@@ -864,6 +901,10 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     activitiesByMilestoneId.set(a.milestone_id, list);
   }
 
+  // Loaded once up front (rather than per-stage) so computeSkillActivityPctMap
+  // below never has to re-query the skills catalog for a fuzzy-match fallback.
+  const skillCatalogLookup = buildSkillLookupFromCatalog(await loadCatalogFromDb(db));
+
   const stageDtos: StageDto[] = [];
   const allMilestones: (typeof trajectoryMilestones.$inferSelect)[] = [];
   const allSkills: (typeof trajectorySkills.$inferSelect)[] = [];
@@ -886,13 +927,32 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         completionPercent: m.completion_percent,
       })),
     );
+    // Real, incremental progress measured from this stage's own tagged
+    // activities (see computeSkillActivityPctMap) — stage-scoped, uncapped,
+    // and the sole source of truth for this display (unlike the top-level
+    // skillProgress cache below, stage skills have no AI-provided percent to
+    // fall back to, so an unresolved/no-data skill defaults to 0%).
+    const stageActivities = ms.flatMap((m) => activitiesByMilestoneId.get(m.id) ?? []);
+    const stageSkillPct = await computeSkillActivityPctMap(
+      db,
+      sk,
+      stageActivities,
+      skillCatalogLookup,
+    );
     stageDtos.push({
       id: st.id,
       number: st.stage_number,
       name: st.name,
       timelineLabel: st.timeline_label,
       milestoneCount: ms.length,
-      skills: sk.map((s) => ({ name: s.skill_name, status: s.status })),
+      skills: sk.map((s) => ({
+        name: s.skill_name,
+        status: s.status,
+        acquiredPct:
+          s.status === 'acquired'
+            ? 100
+            : stageSkillPct.get(normalizeLookupToken(s.skill_name)) ?? 0,
+      })),
       milestones: ms.map((m) => ({
         id: formatMilestoneId(m.id),
         name: m.name,
@@ -907,6 +967,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       _stagePct: scp,
     });
   }
+
+  // Same measured signal as above, but trajectory-wide — used only to
+  // reconcile the top-level (frozen AI-cached) skillProgress list, which
+  // takes priority over that cache but (unlike the stage display above)
+  // falls back to it rather than 0 when there's no measured signal yet.
+  const skillProficiencyPct = await computeSkillActivityPctMap(
+    db,
+    allSkills,
+    activityRows.map((a) => ({ skillKey: a.skill_key, status: a.status })),
+    skillCatalogLookup,
+  );
 
   const trajProg = trajectoryProgressPct(
     stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
@@ -1006,11 +1077,20 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           // this field, so the two never disagree.
           skillProgress: isGated
             ? []
-            : reconcileSkillProgress(skillProgress.slice(0, 3), allSkills),
+            : reconcileSkillProgress(
+                expandSkillProgress(skillProgress, allSkills),
+                allSkills,
+                skillProficiencyPct,
+              ),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
+          // The weekly background refresh failed last time it ran — let the
+          // Riser manually retry instead of waiting silently until the next
+          // attempt. Never true just because they finished early.
+          thisWeekActionsCanRegenerate:
+            !isGated && !!rt.this_week_actions_refresh_failed_at,
           // Discover (free) gets stage shells only — name, timeline, milestone
           // count — so W11 renders. Milestone/skill details are the paid
           // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
@@ -1093,6 +1173,7 @@ export async function captureTrajectorySnapshotV1(
       skills: sk.map((s) => ({
         skillName: s.skill_name,
         status: s.status,
+        skillKey: s.skill_key,
       })),
     });
   }
@@ -1182,6 +1263,7 @@ async function restoreTrajectoryFromPreviousSnapshot(
         stage_id: sid,
         trajectory_id: trajectoryRowId,
         skill_name: sk.skillName.slice(0, 200),
+        skill_key: sk.skillKey ?? null,
         status: skStatus,
       });
     }
@@ -1380,6 +1462,12 @@ export async function patchMilestone(
     skillRatings?: { skillKey: string; skillName?: string; rating: number }[];
   },
 ) {
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  if (!(await hasFeature(plan, 'milestoneTracking'))) {
+    throw new PulseInsightsNotAvailableError();
+  }
+
   const db = getDb();
   const msId = parseMilestoneExternalId(externalMilestoneId);
   if (!msId) throw new Error('invalid_milestone');
@@ -1407,6 +1495,21 @@ export async function patchMilestone(
   const milestoneRow = row.trajectory_milestones;
   const stageRow = row.trajectory_stages;
   const trajectoryTimelineLabel = row.user_trajectories.timeline_label;
+
+  // Review action (status -> 'done') is the authoritative gate: a Riser must
+  // finish every sub-task activity under this milestone first. This is the
+  // system of record for that rule — the frontend's enabled-condition on the
+  // Review button is a courtesy UX gate, not the source of truth.
+  if (status === 'done') {
+    const activityRows = await db
+      .select({ status: trajectoryActivities.status })
+      .from(trajectoryActivities)
+      .where(eq(trajectoryActivities.milestone_id, msId));
+    const allActivitiesDone = activityRows.every((a) => a.status === 'done');
+    if (activityRows.length > 0 && !allActivitiesDone) {
+      throw new MilestoneActivitiesIncompleteError();
+    }
+  }
 
   const COMPLETED_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
   const newPct = COMPLETED_STATUSES.has(status)

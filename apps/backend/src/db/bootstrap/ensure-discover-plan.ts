@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { plans } from '../schema/plans';
 import type { DrizzleDB } from '../index';
 import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
@@ -6,7 +7,15 @@ import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
 // not in Razorpay, so it can't be lost/skipped by seed-plans.ts's
 // Razorpay-driven sync. This is the single owner of "what Discover looks
 // like"; seed-plans.ts calls this instead of duplicating it.
-const DISCOVER_FEATURES = [
+//
+// Every gate below is false, so deriveFeatureBullets() (lib/plan-feature-
+// copy.ts) contributes nothing for Discover — this entire list is
+// marketing_extras, not a gap in that derivation. "Basic roadmap
+// (stage-level)" in particular is a real, qualitatively-limited capability
+// that `roadmapDetail: false` can't itself express (it only says "no
+// *detailed* roadmap", not "no roadmap at all") — hand-typed copy is the
+// right call here, not a missing gate.
+const DISCOVER_MARKETING_EXTRAS = [
   '3–4 trajectory previews',
   'Basic roadmap (stage-level)',
   'Browse verified Lifters',
@@ -44,7 +53,7 @@ export async function ensureDiscoverPlan(db: DrizzleDB): Promise<void> {
       display_name: 'Discover',
       price_inr: 0,
       session_limit: 1,
-      features: DISCOVER_FEATURES,
+      marketing_extras: DISCOVER_MARKETING_EXTRAS,
       gates: DISCOVER_GATES,
       refinement_limit: 0,
       refinement_cooldown_days: 0,
@@ -55,10 +64,31 @@ export async function ensureDiscoverPlan(db: DrizzleDB): Promise<void> {
     .onConflictDoNothing()
     .returning({ slug: plans.slug });
 
-  // Only the common "row already exists" no-op case skips this — a fresh
-  // insert means whatever was cached (e.g. a stale "no discover row" state)
-  // is now wrong, so bust it rather than waiting out the 1-hour TTL.
-  if (inserted.length > 0) {
+  let changed = inserted.length > 0;
+
+  // The row already existed (fresh insert above no-opped) — narrow, one-time
+  // self-heal for an environment whose discover row predates the
+  // marketing_extras column: only backfill when it's still empty, so an
+  // admin's own edit via PATCH /api/admin/plans/discover is never overwritten.
+  if (!changed) {
+    const [existing] = await db
+      .select({ marketing_extras: plans.marketing_extras })
+      .from(plans)
+      .where(eq(plans.slug, 'discover'))
+      .limit(1);
+    if (existing && existing.marketing_extras.length === 0) {
+      await db
+        .update(plans)
+        .set({ marketing_extras: DISCOVER_MARKETING_EXTRAS })
+        .where(eq(plans.slug, 'discover'));
+      changed = true;
+    }
+  }
+
+  // Only an actual write skips this — a fresh insert or a self-heal backfill
+  // means whatever was cached (e.g. a stale "no discover row"/empty-extras
+  // state) is now wrong, so bust it rather than waiting out the 1-hour TTL.
+  if (changed) {
     await invalidatePlanFeaturesCache();
   }
 }

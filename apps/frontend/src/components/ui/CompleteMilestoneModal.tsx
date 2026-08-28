@@ -2,11 +2,6 @@
 
 import { useEffect, useState } from 'react';
 
-const DEFAULT_SKILL_ROWS = [
-  { id: 'system-design', label: 'System Design', initial: 2 },
-  { id: 'technical-writing', label: 'Technical Writing', initial: 2 },
-] as const;
-
 function TrendIcon() {
   return (
     <svg
@@ -61,24 +56,26 @@ export function CompleteMilestoneModal({
   milestoneTitle = 'Author & Drive adoption of 2+ RFCs',
   skills = [],
   submitting = false,
+  activitiesIncomplete = false,
 }: {
   open: boolean;
   onClose: () => void;
   onComplete?: (input: MilestoneCompletionInput) => void | Promise<void>;
   milestoneTitle?: string;
-  /** The specific milestone's own skills (real skill_key + display label); falls back to Figma defaults. */
+  /** The specific milestone's own skills. Empty means hide ratings — never invent tech defaults. */
   skills?: MilestoneSkillOption[];
   submitting?: boolean;
+  /** Defensive mirror of the Review button's own activities-done gate — this
+   * modal is only ever opened from that already-gated button today, but this
+   * keeps the submit action honest if that ever changes. */
+  activitiesIncomplete?: boolean;
 }) {
-  const skillRows =
-    skills.length > 0
-      ? skills.slice(0, 4).map((skill) => ({
-          id: skill.skillKey,
-          skillKey: skill.skillKey,
-          label: skill.label,
-          initial: 2,
-        }))
-      : DEFAULT_SKILL_ROWS.map((s) => ({ ...s, skillKey: s.id }));
+  const skillRows = skills.slice(0, 4).map((skill) => ({
+    id: skill.skillKey,
+    skillKey: skill.skillKey,
+    label: skill.label,
+    initial: 2,
+  }));
 
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
@@ -109,7 +106,7 @@ export function CompleteMilestoneModal({
   }
 
   async function handleComplete() {
-    if (submitting) return;
+    if (submitting || activitiesIncomplete) return;
     await onComplete?.({
       evidenceLink: link.trim() || undefined,
       evidenceNote: note.trim() || undefined,
@@ -214,6 +211,7 @@ export function CompleteMilestoneModal({
             aria-hidden
           />
 
+          {skillRows.length > 0 && (
           <div className="mt-6">
             <h3 className="flex h-[17px] w-[350px] max-w-full items-center font-outfit text-[18px] font-semibold leading-[13px] tracking-normal text-dash-label-text">
               Where are the skills now?
@@ -260,6 +258,7 @@ export function CompleteMilestoneModal({
               ))}
             </div>
           </div>
+          )}
 
           <div className="mt-10 box-border flex h-14 w-full max-w-[694px] items-center gap-3 rounded-[15px] bg-dash-commitment-tile-bg px-4">
             <TrendIcon />
@@ -273,6 +272,12 @@ export function CompleteMilestoneModal({
               </p>
             </div>
           </div>
+
+          {activitiesIncomplete && (
+            <p role="alert" className="mt-4 font-outfit text-[13px] font-normal leading-5 text-red-400">
+              Complete all tasks before you can review this milestone
+            </p>
+          )}
         </div>
 
         <div className="box-border flex h-[97px] w-full shrink-0 items-center justify-between gap-6 rounded-t-none rounded-b-[30px] border-0 bg-dash-footer-bg px-[44px] shadow-[0px_0px_15px_0px_var(--color-dash-shadow-soft)] outline-none ring-0">
@@ -291,7 +296,7 @@ export function CompleteMilestoneModal({
           <button
             type="button"
             onClick={() => void handleComplete()}
-            disabled={submitting}
+            disabled={submitting || activitiesIncomplete}
             className="inline-flex h-[50px] w-full max-w-[481px] items-center justify-center gap-2.5 overflow-hidden rounded-[10px] border-0 bg-dash-primary-btn-bg px-5 py-3 font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting ? 'Saving…' : 'Mark Milestone as Complete'}
