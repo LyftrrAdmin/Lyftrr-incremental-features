@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveFeatureBullets } from '../plan-feature-copy';
+import { deriveFeatureBullets, deriveMissingCapabilities, baseTier, nextTierUp } from '../plan-feature-copy';
 import type { PlanGateFlags } from '../../db/schema/plans';
 
 const ALL_FALSE: PlanGateFlags = {
@@ -94,5 +94,63 @@ describe('deriveFeatureBullets', () => {
       'Unlimited pulse insights',
       'Community access',
     ]);
+  });
+});
+
+const RISE_GATES: PlanGateFlags = {
+  lifterBooking: true, communityAccess: false, milestoneTracking: true,
+  roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+  trajectoryRefinement: true, pulseInsights: true,
+};
+
+const ACCELERATE_GATES: PlanGateFlags = {
+  lifterBooking: true, communityAccess: true, milestoneTracking: true,
+  roiSummary: true, roadmapDetail: true, trajectoryDetail: true,
+  trajectoryRefinement: true, pulseInsights: true,
+};
+
+describe('baseTier', () => {
+  it('strips -monthly/-yearly, leaves discover untouched', () => {
+    expect(baseTier('rise-monthly')).toBe('rise');
+    expect(baseTier('accelerate-yearly')).toBe('accelerate');
+    expect(baseTier('discover')).toBe('discover');
+  });
+});
+
+describe('nextTierUp', () => {
+  it('walks discover -> rise -> accelerate -> null', () => {
+    expect(nextTierUp('discover')).toBe('rise');
+    expect(nextTierUp('rise')).toBe('accelerate');
+    expect(nextTierUp('accelerate')).toBeNull();
+  });
+
+  it('returns null for an unrecognized tier', () => {
+    expect(nextTierUp('nonexistent')).toBeNull();
+  });
+});
+
+describe('deriveMissingCapabilities', () => {
+  it('returns nothing when there is no next tier (Accelerate)', () => {
+    expect(deriveMissingCapabilities(ACCELERATE_GATES, null)).toEqual([]);
+  });
+
+  it('discover vs rise: every rise gate except communityAccess', () => {
+    expect(deriveMissingCapabilities(ALL_FALSE, RISE_GATES)).toEqual([
+      'Full trajectory details',
+      'Detailed adaptive roadmap',
+      'ROI & career value tracking',
+      'Milestone tracking',
+      'Trajectory refinement',
+      'Lifter session booking',
+      'Pulse insights',
+    ]);
+  });
+
+  it('rise vs accelerate: exactly communityAccess', () => {
+    expect(deriveMissingCapabilities(RISE_GATES, ACCELERATE_GATES)).toEqual(['Community access']);
+  });
+
+  it('never lists a capability both tiers already share', () => {
+    expect(deriveMissingCapabilities(RISE_GATES, RISE_GATES)).toEqual([]);
   });
 });

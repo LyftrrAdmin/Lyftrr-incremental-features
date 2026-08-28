@@ -9,14 +9,14 @@ function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Pro
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
-import { auditLogs, plans, promoCodes, subscriptionRecords, users } from '../db/schema';
+import { auditLogs, plans, promoCodes, subscriptionRecords, users, type PlanGateFlags } from '../db/schema';
 import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { getRazorpay } from '../lib/razorpay';
 import { getRedisClient } from '../lib/redis';
 import { businessLogger } from '../lib/business-log';
 import { requireAdmin } from '../lib/require-admin';
 import { findPendingReferralCredit, markReferralCreditApplied } from '../services/referral.service';
-import { deriveFeatureBullets } from '../lib/plan-feature-copy';
+import { baseTier, deriveFeatureBullets, deriveMissingCapabilities, nextTierUp } from '../lib/plan-feature-copy';
 import { planTierRank, type PlanTier } from '@lyftrr/constants';
 
 // Smallest positive charge we'll ever collect for a paid plan order. A genuine
@@ -92,6 +92,16 @@ paymentsRouter.get('/plans', async (_req, res) => {
       rzpPlansById = new Map(items.map((p) => [p.id, p]));
     }
 
+    // One gates row per base tier — preferring -monthly, matching the exact
+    // convention lib/plan-features.ts's CANONICAL_SLUG already uses (a
+    // tier's monthly/yearly rows always carry identical gates) — used below
+    // to find "the next tier up"'s gates for the missing-capabilities upsell.
+    const gatesByTier = new Map<string, PlanGateFlags>();
+    for (const p of dbPlans) {
+      const tier = baseTier(p.slug);
+      if (!p.slug.endsWith('-yearly') || !gatesByTier.has(tier)) gatesByTier.set(tier, p.gates);
+    }
+
     // Merge: use Razorpay amount when available, fall back to DB price
     const merged = dbPlans.map((plan) => {
       const rzpPlan = plan.razorpay_plan_id ? rzpPlansById.get(plan.razorpay_plan_id) : null;
@@ -114,6 +124,12 @@ paymentsRouter.get('/plans', async (_req, res) => {
           }),
           ...plan.marketing_extras,
         ],
+        // "What you're missing, upgrade to get it" — capabilities the next
+        // tier up has that this one doesn't. Empty for the top tier.
+        missing_features: deriveMissingCapabilities(
+          plan.gates,
+          gatesByTier.get(nextTierUp(baseTier(plan.slug)) ?? '') ?? null,
+        ),
         razorpay_plan_id: plan.razorpay_plan_id,
         is_active:        plan.is_active,
       };

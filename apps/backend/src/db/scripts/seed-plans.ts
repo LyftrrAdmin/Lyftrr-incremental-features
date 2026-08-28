@@ -219,9 +219,14 @@ async function main() {
         roiSummary: false, roadmapDetail: false, trajectoryDetail: false,
         trajectoryRefinement: false, pulseInsights: false,
       };
-      const refinementLimit = SLUG_REFINEMENT_LIMIT[slug] ?? 0;
+      // `?? 0` would be wrong here: these maps use an explicit `null` to mean
+      // "unlimited" (see their own comments), and `??` treats that `null` the
+      // same as a missing key — silently turning "unlimited" into "blocked
+      // entirely" for every mapped slug. Only fall back to 0 when the slug
+      // genuinely isn't in the map at all.
+      const refinementLimit = slug in SLUG_REFINEMENT_LIMIT ? SLUG_REFINEMENT_LIMIT[slug]! : 0;
       const refinementCooldownDays = SLUG_REFINEMENT_COOLDOWN_DAYS[slug] ?? 0;
-      const pulseInsightsPerWeek = SLUG_PULSE_INSIGHTS_PER_WEEK[slug] ?? 0;
+      const pulseInsightsPerWeek = slug in SLUG_PULSE_INSIGHTS_PER_WEEK ? SLUG_PULSE_INSIGHTS_PER_WEEK[slug]! : 0;
 
       // plans.slug is the table's primary key — there is only ever one row
       // per slug. Only the newest version (i === 0) is written; an older
