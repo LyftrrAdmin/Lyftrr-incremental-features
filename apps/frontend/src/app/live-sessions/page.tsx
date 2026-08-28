@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -271,7 +272,7 @@ const SESSION_AGENDA_PLAY_ARROW_CLASS = 'h-[14px] w-[13px]';
 
 function LyftrrLogo() {
   return (
-    <Link href="/dashboardsubscriptionuser" className="flex shrink-0 items-center gap-2">
+    <Link href={RISER_HOME_URL} className="flex shrink-0 items-center gap-2">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className={HEADER_LYFTRR_WORDMARK_CLASS} />
     </Link>

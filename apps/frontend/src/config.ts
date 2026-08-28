@@ -10,7 +10,7 @@ const FrontendConfigSchema = z.object({
   // Must still match REDIRECT_PATHS.RISER_HOME by hand; every deployed environment
   // sets its own env value below anyway — .env drifting to a retired page (not this
   // default) is what actually caused the dev-app routing bug.
-  NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: z.string().default('/dashboardsubscriptionuser'),
+  NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: z.string().default('/dashboard'),
   NEXT_PUBLIC_API_URL:                z.string().url().default('http://localhost:3001'),
   NEXT_PUBLIC_RAZORPAY_KEY_ID:        z.string().optional(),
   // Single switch for the entire phone-based login/verification feature (tab,

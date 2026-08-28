@@ -7,7 +7,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
-import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
+import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
@@ -375,7 +375,7 @@ function ConnectLifterContent() {
             </p>
           </div>
           <nav aria-label="Breadcrumb" className="shrink-0 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="hover:opacity-80">
+            <Link href={RISER_HOME_URL} className="hover:opacity-80">
               Home
             </Link>
             <span className="mx-2">&gt;&gt;</span>

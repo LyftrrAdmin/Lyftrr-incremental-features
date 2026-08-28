@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServiceOfferingInput } from '@lyftrr/types';
@@ -487,7 +488,7 @@ export default function SettingsMySessionsPage() {
             </p>
           </div>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+            <Link href={RISER_HOME_URL} className="transition-colors hover:text-white">
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>

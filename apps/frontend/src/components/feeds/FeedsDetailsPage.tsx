@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { Avatar } from '@/components/ui/Avatar';
 import { EngagementBar, FeedsLeftSidebar, FeedsRightSidebar, HeartIcon } from '@/components/feeds/FeedsSidebars';
@@ -62,7 +63,7 @@ export function FeedsDetailsPage() {
         <header className="mb-8 flex items-center justify-between gap-4">
           <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Feeds</h1>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+            <Link href={RISER_HOME_URL} className="transition-colors hover:text-white">
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>

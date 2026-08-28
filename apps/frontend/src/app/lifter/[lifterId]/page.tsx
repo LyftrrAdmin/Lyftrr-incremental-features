@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { MatchBadge } from '@/components/ui/LifterCard';
 import {
@@ -161,7 +162,7 @@ function CurrentPositionCard({ profile }: { profile: LifterProfile }) {
   );
 }
 
-/** Mirrors dashboardsubscriptionuser's CommunityUnlockCard blur-and-lock pattern --
+/** Mirrors the dashboard page's CommunityUnlockCard blur-and-lock pattern --
  * not plan-gated like that one (no tier unlocks this), since there's no content/
  * insights platform behind it at all yet, for any plan. */
 function InsightsComingSoon() {
@@ -473,7 +474,7 @@ export default function LifterProfilePage() {
             </p>
           </div>
           <nav aria-label="Breadcrumb" className="shrink-0 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="hover:opacity-80">
+            <Link href={RISER_HOME_URL} className="hover:opacity-80">
               Home
             </Link>
             <span className="mx-2">&gt;&gt;</span>

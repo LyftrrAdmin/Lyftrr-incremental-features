@@ -30,7 +30,12 @@ const isPublicRoute = createRouteMatcher([
 // alongside the original Riser-facing "Lifters" tab); its own client-side guard
 // already correctly blocks a Lifter from the Lifters-tab content specifically.
 const isRiserOnlyRoute = createRouteMatcher([
-  '/dashboardsubscriptionuser(.*)',
+  // Exact match + a slash-prefixed wildcard, not '/dashboard(.*)': that
+  // pattern's bare (.*) suffix has no separator requirement, so it would also
+  // match '/dashboardlifter', '/dashboardrise' and '/dashboardprofile' (same
+  // class of bug '/connect' below is already guarding against).
+  '/dashboard',
+  '/dashboard/(.*)',
   '/rise(.*)',
   // Split into an exact match + a slash-prefixed wildcard rather than
   // '/connect(.*)': that pattern's bare (.*) suffix has no separator
@@ -175,12 +180,13 @@ export default clerkMiddleware(async (auth, request) => {
     return NextResponse.redirect(new URL(RISER_HOME_URL, request.url));
   }
 
-  // /dashboard is a legacy route (superseded by /dashboardsubscriptionuser and
-  // /dashboardlifter) kept around only so old links/nav entries don't 404 — it must
-  // never render its own stale content, so redirect at the route level, before the
-  // page ever loads, instead of touching the page component. Reuses the exact same
+  // /dashboardsubscriptionuser is a retired route (renamed to /dashboard — QA
+  // flagged the old name as an exposed implementation detail on a free account)
+  // kept around only so old links/bookmarks/nav entries don't 404 — it must never
+  // render its own stale content, so redirect at the route level, before the page
+  // ever loads, instead of touching the page component. Reuses the exact same
   // decision getPostAuthRedirect makes client-side, so the two can't drift.
-  if (request.nextUrl.pathname === '/dashboard') {
+  if (request.nextUrl.pathname === '/dashboardsubscriptionuser') {
     const dest = getPostAuthRedirect(onboardingComplete, false, userType);
     return NextResponse.redirect(new URL(dest, request.url));
   }
