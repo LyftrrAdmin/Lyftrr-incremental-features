@@ -220,22 +220,30 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
                             Unlimited
                           </label>
                         </div>
+                        {/* Persistent labels, not just placeholders — a placeholder
+                            disappears the moment the field has a real value (which
+                            is always, once a plan is live), leaving two identical-
+                            looking number boxes with no way to tell which is which. */}
                         <div className="grid grid-cols-2 gap-3">
-                          <input
-                            type="number"
-                            min={0}
-                            disabled={unlimitedRefinements}
-                            placeholder="Limit"
-                            className={INPUT_CLASS}
-                            {...register('refinement_limit', { valueAsNumber: true, min: 0 })}
-                          />
-                          <input
-                            type="number"
-                            min={0}
-                            placeholder="Cooldown (days)"
-                            className={INPUT_CLASS}
-                            {...register('refinement_cooldown_days', { valueAsNumber: true, min: 0 })}
-                          />
+                          <div>
+                            <label className="mb-1 block font-outfit text-xs text-dash-text-quiet">Limit</label>
+                            <input
+                              type="number"
+                              min={0}
+                              disabled={unlimitedRefinements}
+                              className={INPUT_CLASS}
+                              {...register('refinement_limit', { valueAsNumber: true, min: 0 })}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block font-outfit text-xs text-dash-text-quiet">Cooldown (days)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              className={INPUT_CLASS}
+                              {...register('refinement_cooldown_days', { valueAsNumber: true, min: 0 })}
+                            />
+                          </div>
                         </div>
                       </div>
 

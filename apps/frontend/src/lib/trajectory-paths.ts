@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollAfterSseGrace, pollTrajectoryPaths } from '@/lib/trajectory-polling';
 
 export interface TrajectoryPathOption {
@@ -248,9 +249,12 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       }
 
       // Native EventSource cannot send an Authorization header, so we use a
-      // fetch-based SSE client that forwards the verified Clerk Bearer token.
+      // fetch-based SSE client that forwards the verified Clerk Bearer token —
+      // refetched on every attempt (including internal reconnects) via
+      // createAuthedSseFetch, since Clerk tokens are short-lived and a
+      // static header baked in once here would 401 forever after expiry.
       void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        fetch: createAuthedSseFetch(getToken),
         signal: ctrl.signal,
         openWhenHidden: true,
         onmessage: (ev) => handleData(ev.data),

@@ -1,6 +1,6 @@
 // Hand-rolled SVG area chart — no charting library is installed anywhere in
 // this frontend; matches the existing hand-rolled-SVG precedent already set
-// by dashboardsubscriptionuser's ProgressRing/SkillRow rather than adding a
+// by the dashboard page's ProgressRing/SkillRow rather than adding a
 // new dependency for one chart.
 
 export interface EarningsAreaChartPoint {

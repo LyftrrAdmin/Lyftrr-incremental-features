@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
+import { formatLearningInvestment, formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
   fetchTrajectorySummary,
   type TrajectoryPathOption,
@@ -445,7 +445,11 @@ function TrajectoryDetailContent() {
                           const subtitle = [
                             node.timelineLabel,
                             node.milestoneCount ? `${node.milestoneCount} milestones` : null,
-                            node.salaryLpaLabel,
+                            // node.salaryLpaLabel — hidden (QA report): this figure comes from the
+                            // matched catalog trajectory's static start/stage salary, never the
+                            // user's real profile (no salary is ever collected), so it can show a
+                            // number far off from someone's actual experience/market rate. Re-enable
+                            // once the AI-side source is fixed to be personalized or removed.
                           ]
                             .filter(Boolean)
                             .join(' | ');
@@ -530,7 +534,7 @@ function TrajectoryDetailContent() {
                 </h2>
                 <div className="mt-4 grid min-h-0 grid-cols-1 gap-[19.5px] sm:grid-cols-2">
                   {[
-                    { value: summary.commitment.learningInvestmentLabel, label: 'Learning Investment', detail: summary.commitment.learningInvestmentCaption },
+                    { value: formatLearningInvestment(summary.commitment.learningInvestmentLabel), label: 'Learning Investment', detail: summary.commitment.learningInvestmentCaption },
                     { value: summary.commitment.averageTimelineLabel, label: 'Average Timeline', detail: summary.commitment.averageTimelineCaption },
                     { value: summary.commitment.weeklyEffortLabel, label: 'Weekly Effort', detail: summary.commitment.weeklyEffortCaption },
                     { value: summary.commitment.successRateLabel, label: 'Success Rate', detail: summary.commitment.successRateCaption },

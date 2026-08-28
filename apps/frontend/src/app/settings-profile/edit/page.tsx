@@ -2,6 +2,7 @@
 
 import type { ComponentProps, KeyboardEvent } from 'react';
 import Link from 'next/link';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
@@ -423,7 +424,7 @@ export default function SettingsProfileEditPage() {
             </p>
           </div>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/dashboardsubscriptionuser" className="transition-colors hover:text-white">
+            <Link href={RISER_HOME_URL} className="transition-colors hover:text-white">
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>
