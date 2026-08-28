@@ -1,0 +1,132 @@
+# Staging deploy: manual "promote to staging" from any ref (normally develop).
+# Staging is the pre-prod quality gate on GCP (see docs/Lyftrr-Staging-
+# Environment-Proposal.pdf): prod-parity infra, smallest tiers, test-tier keys.
+#
+# MANUAL-ONLY by design: staging sleeps by default (SQL stopped, min-0), so an
+# auto-trigger on develop pushes would deploy into a sleeping environment and
+# fail at the migration step. Wake staging first, then run this workflow.
+#
+# Wake (operator):  terraform apply  (recreates staging Redis, starts SQL)
+# Sleep (operator): SQL activation-policy NEVER + destroy -target staging redis
+#
+# Staging's NEXT_PUBLIC_* values are inlined below rather than kept in repo
+# variables: all three are non-secret by design (a publishable key and a
+# Razorpay key id both ship inside the browser bundle anyway), they never
+# rotate, and inlining keeps staging runnable without repo-admin rights.
+# Anything actually secret still comes from Secret Manager on the services.
+# Reused from prod setup: GCP_WIF_PROVIDER, GCP_DEPLOYER_SA (repo variables).
+
+name: Deploy staging (manual promote → Cloud Run)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false # never cancel mid-migration
+
+permissions:
+  contents: read
+  id-token: write # WIF
+
+env:
+  REGION: asia-south1
+  PROJECT: lyftrr-492808
+  REGISTRY: asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr
+  STAGING_API_URL: https://api-staging.lyftrr.com
+  STAGING_CLERK_PK: pk_test_ZGVzdGluZWQtbmV3dC02Mi5jbGVyay5hY2NvdW50cy5kZXYk # Clerk DEV instance
+  STAGING_RAZORPAY_KEY_ID: rzp_test_SpeGktQKufqjkn # dev/test Razorpay account
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      NX_DAEMON: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx nx run-many -t build
+      - run: npx nx run-many -t lint
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP (keyless / WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker ${REGION}-docker.pkg.dev --quiet
+
+      - name: Build and push backend image
+        run: |
+          docker build -f apps/backend/Dockerfile \
+            -t ${REGISTRY}/backend:staging-${GITHUB_SHA} .
+          docker push ${REGISTRY}/backend:staging-${GITHUB_SHA}
+
+      - name: Build and push frontend image (staging NEXT_PUBLIC_* baked in)
+        run: |
+          docker build -f apps/frontend/Dockerfile \
+            --build-arg NEXT_PUBLIC_API_URL="${STAGING_API_URL}" \
+            --build-arg NEXT_PUBLIC_BACKEND_URL="${STAGING_API_URL}" \
+            --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="${STAGING_CLERK_PK}" \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_IN_URL=/auth \
+            --build-arg NEXT_PUBLIC_CLERK_SIGN_UP_URL=/auth \
+            --build-arg NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=/home \
+            --build-arg NEXT_PUBLIC_RAZORPAY_KEY_ID="${STAGING_RAZORPAY_KEY_ID}" \
+            -t ${REGISTRY}/frontend:staging-${GITHUB_SHA} .
+          docker push ${REGISTRY}/frontend:staging-${GITHUB_SHA}
+
+      - name: Build and push AI image
+        run: |
+          docker build -f apps/AI/Dockerfile \
+            -t ${REGISTRY}/ai:staging-${GITHUB_SHA} .
+          docker push ${REGISTRY}/ai:staging-${GITHUB_SHA}
+
+      # ---- Migrations BEFORE new revisions (failed migration = failed deploy) ----
+      - name: Run backend migration job (staging)
+        run: |
+          gcloud run jobs update lyftrr-migrate-staging \
+            --image ${REGISTRY}/backend:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run jobs execute lyftrr-migrate-staging --region ${REGION} --wait
+
+      - name: Run AI migration job (staging)
+        run: |
+          gcloud run jobs update lyftrr-ai-migrate-staging \
+            --image ${REGISTRY}/ai:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run jobs execute lyftrr-ai-migrate-staging --region ${REGION} --wait
+
+      # ---- Roll out services (Terraform owns config; this only moves the image) ----
+      - name: Deploy staging services
+        run: |
+          gcloud run deploy lyftrr-api-staging \
+            --image ${REGISTRY}/backend:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run deploy lyftrr-worker-staging \
+            --image ${REGISTRY}/backend:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run deploy lyftrr-frontend-staging \
+            --image ${REGISTRY}/frontend:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run deploy lyftrr-ai-staging \
+            --image ${REGISTRY}/ai:staging-${GITHUB_SHA} --region ${REGION} --quiet
+          gcloud run deploy lyftrr-ai-celery-staging \
+            --image ${REGISTRY}/ai:staging-${GITHUB_SHA} --region ${REGION} --quiet
+
+      - name: Smoke check
+        run: |
+          # api-staging is ingress=LB-only; smoke through the public LB hostname.
+          echo "API: ${STAGING_API_URL}"
+          curl -fsS --max-time 30 "${STAGING_API_URL}/health" || (echo '::error::staging API health check failed' && exit 1)
