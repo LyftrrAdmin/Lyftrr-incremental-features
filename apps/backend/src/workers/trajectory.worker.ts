@@ -35,7 +35,8 @@ export function startTrajectoryWorker(): Worker<TrajectoryJobPayload> {
         typeof payload.kind === 'string' &&
         (payload.kind === 'generate_paths' ||
           payload.kind === 'generate_milestones' ||
-          payload.kind === 'refine')
+          payload.kind === 'refine' ||
+          payload.kind === 'refine_preview')
       ) {
         const t0 = Date.now();
         log.info({
