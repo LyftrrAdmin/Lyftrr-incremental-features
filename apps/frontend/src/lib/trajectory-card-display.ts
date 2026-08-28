@@ -32,3 +32,12 @@ export function formatSalaryLpa(salaryLpa: string | undefined): string {
   }
   return `Typ ${raw} LPA`;
 }
+
+// AI-provided bands ("2-5K", "5-10K", ...) are INR amounts with no currency
+// marker — prefix ₹ to match the convention used everywhere else money is
+// shown (e.g. connect-lifter's `₹${n}K`).
+export function formatLearningInvestment(label: string | undefined): string {
+  const raw = (label ?? '').trim();
+  if (!raw || raw === '—' || raw === '-') return '—';
+  return raw.startsWith('₹') ? raw : `₹${raw}`;
+}
