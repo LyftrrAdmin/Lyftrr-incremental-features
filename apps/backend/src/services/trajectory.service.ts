@@ -134,6 +134,7 @@ export function toAiProfileSnapshot(
       current_role: '',
       target_role: '',
       years_experience: 0,
+      years_experience_band: null as ExperienceBand | null,
       skills: [] as string[],
       industry: '',
       career_ambition: undefined as string | undefined,
@@ -154,6 +155,10 @@ export function toAiProfileSnapshot(
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
     years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
+    // Carried alongside the lossy representative int above purely so AI-side
+    // display copy (e.g. the Reality Check goal summary) can show the user's
+    // actual selected band instead of a number they never entered.
+    years_experience_band: band ?? null,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
