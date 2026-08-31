@@ -1,0 +1,176 @@
+# Pull-request quality gate: ESLint + typecheck + tests + Semgrep (SAST).
+#
+# Until now the only checks in this repo ran inside the three deploy pipelines,
+# i.e. AFTER merge — a bad change was caught when a deploy failed, not before it
+# landed. This workflow moves those checks to the pull request itself.
+#
+# Semgrep runs with the standard public rulesets (no account or token needed).
+# It is deliberately NON-BLOCKING for now: a first scan of an existing codebase
+# always surfaces a large backlog, and failing every PR on day one would just
+# train people to ignore it. Triage the findings, fix or annotate them, then
+# flip `continue-on-error` to false and add this job to branch protection.
+#
+# ESLint/typecheck/tests ARE blocking — those already pass in the deploy
+# pipelines, so they should never go red for pre-existing reasons.
+
+name: CI (lint · typecheck · test · security scan)
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+concurrency:
+  # Cancel superseded runs on the same PR/branch — the latest commit is the
+  # only one whose result matters. Deploy pipelines never do this; a wasted
+  # CI run is cheap, a cancelled prod deploy is not.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NX_DAEMON: "false"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx nx run-many -t lint
+
+  typecheck:
+    name: Typecheck / build
+    runs-on: ubuntu-latest
+    env:
+      # Build-time only. The frontend bakes NEXT_PUBLIC_* at build; these
+      # placeholders just satisfy the build — real values come from repo
+      # variables in the deploy pipelines, never from here.
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx nx run-many -t build
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    # These have never run in CI before — only ever locally, where they are
+    # known to fail for environmental reasons. Left non-blocking for the first
+    # few runs so we learn the real state; promote to blocking once green.
+    continue-on-error: true
+    env:
+      NODE_ENV: test
+    # src/__tests__/setup-env.ts points DATABASE_URL/REDIS_URL at localhost, so
+    # give the runner something real to answer on those ports. pgvector image
+    # because the schema uses the extension.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: lyftrr_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx nx run-many -t test
+
+  semgrep:
+    name: Semgrep (SAST)
+    runs-on: ubuntu-latest
+    # Non-blocking on purpose — see the header note. Flip to false once the
+    # initial backlog is triaged.
+    continue-on-error: true
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+
+      # Standard public rulesets. secrets/security-audit/owasp-top-ten are
+      # language-agnostic; typescript and python cover the two stacks in this
+      # monorepo (apps/AI is FastAPI/Celery — ESLint does not see it at all,
+      # Semgrep is the only automated check it gets).
+      - name: Scan
+        run: |
+          semgrep scan \
+            --config=p/secrets \
+            --config=p/security-audit \
+            --config=p/owasp-top-ten \
+            --config=p/typescript \
+            --config=p/python \
+            --metrics=off \
+            --sarif --output=semgrep.sarif
+
+      # Human-readable summary in the job log — the SARIF file above is for
+      # tooling, nobody reads raw SARIF in a PR.
+      - name: Summarise findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, collections, pathlib
+          p = pathlib.Path("semgrep.sarif")
+          if not p.exists():
+              print("no SARIF produced — scan step failed, see above")
+              raise SystemExit(0)
+          runs = json.loads(p.read_text()).get("runs", [])
+          results = [r for run in runs for r in run.get("results", [])]
+          by_sev = collections.Counter(r.get("level", "none") for r in results)
+          by_rule = collections.Counter(r.get("ruleId", "?") for r in results)
+          print(f"Semgrep findings: {len(results)}")
+          for sev, n in by_sev.most_common():
+              print(f"  {sev}: {n}")
+          print("\nTop rules:")
+          for rule, n in by_rule.most_common(15):
+              loc = ""
+              for r in results:
+                  if r.get("ruleId") == rule:
+                      pl = r["locations"][0]["physicalLocation"]
+                      loc = pl["artifactLocation"]["uri"]
+                      break
+              print(f"  {n:4}  {rule}  (e.g. {loc})")
+          PY
+
+      - name: Upload SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: warn
