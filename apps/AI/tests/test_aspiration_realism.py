@@ -62,6 +62,39 @@ def test_nurse_to_neurosurgeon_names_a_real_next_role() -> None:
     assert "nurse" in result["realisticNearestStep"].lower() or result[
         "realisticNearestStep"
     ] != profile.current_role
+    assert result["suggestedNearTermTargets"]
+    assert result["suggestedNearTermTargets"][0]["title"] == result["realisticNearestStep"]
+
+
+def test_qa_to_cto_exposes_heuristic_nearest_as_a_selectable_goal() -> None:
+    """Bala row 180: Reality Check showed Senior QA but disabled Nearer Goal."""
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="QA",
+        target_role="CTO",
+        years_experience=4,
+        target_timeline="3 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["requiresRealityCheck"] is True
+    assert result["realisticNearestStep"] == "Senior QA"
+    assert result["suggestedNearTermTargets"], (
+        "showing a nearest step without a selectable target hides Nearer Goal, Faster"
+    )
+    assert result["suggestedNearTermTargets"][0]["title"] == "Senior QA"
+
+
+def test_nearer_goal_is_not_the_same_as_the_stated_target() -> None:
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="Product Manager",
+        target_role="Senior Product Manager",
+        years_experience=4,
+        target_timeline="2 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    for row in result["suggestedNearTermTargets"]:
+        assert row["title"].strip().lower() != "senior product manager"
 
 
 def test_junior_to_ceo_triggers_reality_check() -> None:

@@ -50,6 +50,20 @@ describe('normalizeRealityCheck', () => {
     expect(result?.suggestedNearTermTargets).toHaveLength(1);
   });
 
+  it('hydrates Nearer Goal from realisticNearestStep when the AI left suggestions empty', () => {
+    const result = normalizeRealityCheck({
+      paths: [],
+      realityCheck: {
+        ...VALID_REALITY_CHECK,
+        goalSummary: 'QA (4 yrs) → CTO in 3 years',
+        realisticNearestStep: 'Senior QA',
+        realisticNearestStepCaption: 'achievable in 2 years from your current level',
+        suggestedNearTermTargets: [],
+      },
+    });
+    expect(result?.suggestedNearTermTargets[0]?.title).toBe('Senior QA');
+  });
+
   it('returns null when realityCheck is absent (a response with only paths, e.g. before AI PR #120 merges)', () => {
     expect(normalizeRealityCheck({ paths: [] })).toBeNull();
   });
@@ -86,6 +100,7 @@ vi.mock('../user-profile.service', () => ({
 
 vi.mock('../../workers/trajectory.queue', () => ({
   enqueueTrajectoryJob: vi.fn().mockResolvedValue(undefined),
+  cancelPendingTrajectoryJobsForUser: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../trajectory-redis', () => ({
@@ -310,9 +325,43 @@ describe('resolveRealityCheck', () => {
     expect(patchUserProfile).toHaveBeenCalled();
   });
 
-  it('nearer_goal: throws RealityCheckNoSuggestionError when the AI gave no suggestions', async () => {
+  it('nearer_goal: adopts realisticNearestStep when suggestedNearTermTargets is empty', async () => {
     const rawUuid = '11111111-2222-3333-4444-555555555555';
-    const payloadWithoutSuggestions = { ...VALID_REALITY_CHECK, suggestedNearTermTargets: [] };
+    const payloadWithoutSuggestions = {
+      ...VALID_REALITY_CHECK,
+      goalSummary: 'QA (4 yrs) → CTO in 3 years',
+      realisticNearestStep: 'Senior QA',
+      realisticNearestStepCaption: 'achievable in 2 years from your current level',
+      suggestedNearTermTargets: [],
+    };
+    const db = makeResolveDb({
+      realityCheckRow: { id: 'row-1', payload: payloadWithoutSuggestions },
+      careerTrajectory: { id: 'traj-1', status: 'generating', generation_id: rawUuid },
+    });
+    const { getDb } = await import('../../db');
+    (getDb as ReturnType<typeof vi.fn>).mockReturnValue(db);
+    const { patchUserProfile } = await import('../user-profile.service');
+
+    const result = await resolveRealityCheck(
+      'user-1',
+      formatGenerationId(rawUuid),
+      'nearer_goal',
+    );
+
+    expect(patchUserProfile).toHaveBeenCalledWith('user-1', {
+      targetRole: 'Senior QA',
+      targetTimeline: '2 years',
+    });
+    expect(result.regenerating).toBe(true);
+  });
+
+  it('nearer_goal: throws RealityCheckNoSuggestionError when there is no usable nearer step', async () => {
+    const rawUuid = '11111111-2222-3333-4444-555555555555';
+    const payloadWithoutSuggestions = {
+      ...VALID_REALITY_CHECK,
+      realisticNearestStep: 'your next role',
+      suggestedNearTermTargets: [],
+    };
     const db = makeResolveDb({
       realityCheckRow: { id: 'row-1', payload: payloadWithoutSuggestions },
     });
