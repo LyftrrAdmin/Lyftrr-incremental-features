@@ -18,8 +18,15 @@ name: CI (lint · typecheck · test · security scan)
 on:
   pull_request:
     branches: [develop, main]
-  push:
-    branches: [develop, main]
+  # Deliberately no `push` trigger for develop/main: the deploy workflows for
+  # those branches already run lint and build, so a push trigger here would
+  # just run them a second time on every merge. The gap this workflow fills is
+  # the pull request, where nothing ran at all.
+  schedule:
+    # Weekly full scan (Mon 03:00 UTC). PR runs only see changed branches;
+    # this catches drift and newly published Semgrep rules on code that has
+    # not been touched in a while.
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 concurrency:
