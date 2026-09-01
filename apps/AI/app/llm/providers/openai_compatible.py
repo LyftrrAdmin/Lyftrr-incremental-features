@@ -32,6 +32,10 @@ class OpenAICompatibleChatProvider(ChatProvider):
             "model": self._model,
             "messages": messages,
             "stream": False,
+            # Explicit output budget: some hosted OpenAI-compatible gateways
+            # default to a small completion limit, truncating large JSON
+            # documents (trajectory generation) mid-string.
+            "max_tokens": 8192,
         }
         temperature = kwargs.get("temperature")
         if isinstance(temperature, (int, float)):
