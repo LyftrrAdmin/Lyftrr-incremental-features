@@ -168,9 +168,11 @@ export async function patchActivityStatus(
     const msStatus =
       milestoneRow?.status === 'done'
         ? 'done'
-        : pct > 0
-          ? 'in_progress'
-          : 'not_started';
+        : pct >= 100
+          ? 'review_pending'
+          : pct > 0
+            ? 'in_progress'
+            : 'not_started';
     await db
       .update(trajectoryMilestones)
       .set({

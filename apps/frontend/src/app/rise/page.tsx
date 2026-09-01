@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useAuth } from '@/lib/clerk-react';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { config } from '@/config';
 import { LIFTER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
@@ -15,7 +16,9 @@ import {
   fetchRoadmap,
   fetchTrajectory,
   formatRoadmapDate,
+  formatThisWeekRefreshLabel,
   nextIncompleteMilestone,
+  regenerateThisWeekActions,
   roadmapStageStatusLabel,
   type RoadmapData,
   type RoadmapStage,
@@ -149,7 +152,10 @@ export default function RisePage() {
   const [recommendedLifterId, setRecommendedLifterId] = useState<string | null>(null);
   const [pulseCheckin, setPulseCheckin] = useState<PulseCheckin | null>(null);
   const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
+  const [pulseCheckinGated, setPulseCheckinGated] = useState(false);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
+  const [regeneratingMissions, setRegeneratingMissions] = useState(false);
+  const [regenerateMissionsError, setRegenerateMissionsError] = useState<string | null>(null);
 
   // Hoisted above the lifter-recommendation effect below so that effect can
   // vary its query by the Riser's *current* active stage/skill gap instead of
@@ -198,6 +204,27 @@ export default function RisePage() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn, load]);
 
+  // Only reachable when the last automatic weekly refresh actually failed
+  // (trajectory?.thisWeekActionsCanRegenerate) — the AI call this triggers
+  // can legitimately take over a minute, so this stays a deliberate,
+  // explicit user action rather than anything automatic.
+  const handleRegenerateMissions = useCallback(async () => {
+    setRegeneratingMissions(true);
+    setRegenerateMissionsError(null);
+    try {
+      await regenerateThisWeekActions();
+      await load();
+    } catch (err: unknown) {
+      setRegenerateMissionsError(
+        err instanceof Error && err.message === 'ai_unavailable'
+          ? 'Still could not reach the AI — please try again shortly.'
+          : 'Could not regenerate your missions right now.',
+      );
+    } finally {
+      setRegeneratingMissions(false);
+    }
+  }, [load]);
+
   // Live updates for already-committed DB state (milestone/stats/roi/focus/
   // skill changes made elsewhere, e.g. from stage-details or a backend job) —
   // same fetchEventSource pattern trajectory/generating and roadmap-loading
@@ -209,36 +236,33 @@ export default function RisePage() {
     if (!isLoaded || !isSignedIn) return;
     const ctrl = new AbortController();
 
-    void (async () => {
+    void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
       // Native EventSource cannot send an Authorization header, so we use a
-      // fetch-based SSE client that forwards the verified Clerk Bearer token.
-      let token: string | null = null;
-      try { token = await getToken(); } catch { /* stream just won't authenticate */ }
-
-      void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/updates`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        signal: ctrl.signal,
-        openWhenHidden: true,
-        onmessage: (ev) => {
-          let msg: Record<string, unknown>;
-          try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
-          catch { return; }
-          const type = msg['type'] as string;
-          if (
-            type === 'milestone_updated' ||
-            type === 'stats_updated' ||
-            type === 'roi_updated' ||
-            type === 'focus_updated' ||
-            type === 'skill_updated'
-          ) {
-            void load();
-          }
-        },
-        onerror: () => {
-          // Returning (not throwing) lets the client retry with backoff.
-        },
-      }).catch(() => { /* aborted on unmount */ });
-    })();
+      // fetch-based SSE client — with a fetch override that re-fetches the
+      // Clerk token on every attempt, including reconnects, since the token
+      // is short-lived and this connection has no other backstop.
+      fetch: createAuthedSseFetch(getToken),
+      signal: ctrl.signal,
+      openWhenHidden: true,
+      onmessage: (ev) => {
+        let msg: Record<string, unknown>;
+        try { msg = JSON.parse(ev.data) as Record<string, unknown>; }
+        catch { return; }
+        const type = msg['type'] as string;
+        if (
+          type === 'milestone_updated' ||
+          type === 'stats_updated' ||
+          type === 'roi_updated' ||
+          type === 'focus_updated' ||
+          type === 'skill_updated'
+        ) {
+          void load();
+        }
+      },
+      onerror: () => {
+        // Returning (not throwing) lets the client retry with backoff.
+      },
+    }).catch(() => { /* aborted on unmount */ });
 
     return () => ctrl.abort();
   }, [isLoaded, isSignedIn, getToken, load]);
@@ -282,9 +306,10 @@ export default function RisePage() {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
     fetchLatestPulseCheckin(ac.signal)
-      .then((checkin) => {
+      .then(({ checkin, isGated }) => {
         if (ac.signal.aborted) return;
         setPulseCheckin(checkin);
+        setPulseCheckinGated(isGated);
         setPulseCheckinLoaded(true);
       })
       .catch((err: unknown) => {
@@ -543,6 +568,9 @@ export default function RisePage() {
                   const ui = stageUiStatus(stage, stages);
                   const label = stageStatusLabel(stage, stages);
                   const insightRationale = stageInsightRationale(stage, trajectory);
+                  const hasReviewPending = stage.milestones.some(
+                    (m) => m.status === 'review_pending',
+                  );
                   return (
                     <li
                       key={stage.id}
@@ -601,9 +629,19 @@ export default function RisePage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="flex min-h-[22px] items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-auth-text">
-                            Stage {stage.number} | {stage.name}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <h3 className="flex min-h-[22px] items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-auth-text">
+                              Stage {stage.number} | {stage.name}
+                            </h3>
+                            {hasReviewPending && (
+                              <Link
+                                href={`/stage-details?stageId=${encodeURIComponent(stage.id)}`}
+                                className="inline-flex h-[26px] items-center gap-1 rounded-[8.09px] bg-dash-badge-gray-bg px-3 font-outfit text-[13px] font-medium text-brand-cyan transition-opacity hover:opacity-80"
+                              >
+                                Milestone ready for review →
+                              </Link>
+                            )}
+                          </div>
                           <StageBadge status={ui} label={label} />
                         </div>
                         <p className="mt-[11px] flex min-h-[19px] items-center font-outfit text-[16px] font-light leading-5 tracking-normal text-dash-text-description">
@@ -678,52 +716,82 @@ export default function RisePage() {
                   ? "You're all set for this month — see you next month!"
                   : '3 quick questions! Keep your roadmap honest & personalised'}
               </p>
-              <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                <div className="flex items-center gap-3">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/pulse-avatars.png"
-                    alt=""
-                    className="h-[39.89px] w-[130.31px] shrink-0 object-contain"
-                    aria-hidden
-                  />
-                  <p className="brand-gradient-text flex min-h-[26px] min-w-0 flex-1 items-center font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
-                    50+ risers did their pulse checkin today!
-                  </p>
-                </div>
-                <p className="mt-2 flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                  It only takes 2 minutes of your day!
-                </p>
-              </div>
-              {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
-                <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
-                  <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
-                    <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+              {pulseCheckinLoaded && pulseCheckinGated ? (
+                <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                  <UpgradePrompt message="Monthly pulse checkins unlock on the Rise plan." />
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setPulseModalOpen(true)}
-                  className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
-                >
-                  <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
-                    Take Pulse (2 mins)
-                  </span>
-                </button>
+                <>
+                  <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/pulse-avatars.png"
+                        alt=""
+                        className="h-[39.89px] w-[130.31px] shrink-0 object-contain"
+                        aria-hidden
+                      />
+                      <p className="brand-gradient-text flex min-h-[26px] min-w-0 flex-1 items-center font-outfit text-[20px] font-semibold leading-[26.59px] tracking-normal">
+                        50+ risers did their pulse checkin today!
+                      </p>
+                    </div>
+                    <p className="mt-2 flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+                      It only takes 2 minutes of your day!
+                    </p>
+                  </div>
+                  {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin) ? (
+                    <div className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-2 rounded-[10px] border border-brand-green bg-brand-green/10 px-5 font-outfit text-[16px] font-medium text-brand-green">
+                      <svg viewBox="0 0 12 12" fill="none" className="h-4 w-4 shrink-0" aria-hidden>
+                        <path d="M2.5 6.2l2.2 2.2 4.8-5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Checked in {pulseCheckin ? formatRoadmapDate(pulseCheckin.createdAt) : ''}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPulseModalOpen(true)}
+                      className="mt-[39px] flex h-[50px] w-full items-center justify-center gap-[10px] rounded-[10px] bg-auth-btn px-5 py-3 font-outfit text-[16px] font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+                    >
+                      <span className="flex h-[13px] w-[132px] items-center justify-center whitespace-nowrap text-center leading-[13px]">
+                        Take Pulse (2 mins)
+                      </span>
+                    </button>
+                  )}
+                </>
               )}
             </section>
           </div>
 
           <div className="flex flex-col gap-6">
             <section className="min-h-[412px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg/70 px-[37px] py-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
-              <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
-                This Week&rsquo;s Missions
-              </h2>
-              <p className="flex h-[34px] w-[191px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                Refreshes on Monday
-              </p>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex h-[34px] w-[439px] max-w-full items-center font-outfit text-[24px] font-semibold leading-5 tracking-normal text-auth-text">
+                    This Week&rsquo;s Missions
+                  </h2>
+                  <p className="flex h-[34px] w-[191px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
+                    {trajectory ? formatThisWeekRefreshLabel(trajectory.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
+                  </p>
+                </div>
+                {trajectory?.thisWeekActionsCanRegenerate && (
+                  <button
+                    type="button"
+                    onClick={handleRegenerateMissions}
+                    disabled={regeneratingMissions}
+                    className="mt-2 shrink-0 rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {regeneratingMissions ? 'Regenerating…' : 'Regenerate'}
+                  </button>
+                )}
+              </div>
+              {regeneratingMissions && (
+                <p className="mt-2 font-outfit text-[13px] text-dash-text-quiet">
+                  This can take up to a couple of minutes — hang tight.
+                </p>
+              )}
+              {regenerateMissionsError && (
+                <p className="mt-2 font-outfit text-[13px] text-red-400">{regenerateMissionsError}</p>
+              )}
               <div className="mt-5 flex flex-col gap-4">
                 {missions.length > 0 ? (
                   missions

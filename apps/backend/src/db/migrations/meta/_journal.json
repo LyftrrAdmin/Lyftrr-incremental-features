@@ -456,6 +456,34 @@
       "when": 1787755395943,
       "tag": "0064_add_users_is_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1787828057083,
+      "tag": "0065_add_this_week_actions_refresh_failed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1787834570258,
+      "tag": "0066_add_milestone_review_pending_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1787852081217,
+      "tag": "0067_add_trajectory_skills_skill_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1787858526219,
+      "tag": "0068_add_plans_marketing_extras",
+      "breakpoints": true
     }
   ]
 }

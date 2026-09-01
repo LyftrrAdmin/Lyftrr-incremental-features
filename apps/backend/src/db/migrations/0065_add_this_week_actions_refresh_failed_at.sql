@@ -1,0 +1,1 @@
+ALTER TABLE "user_trajectories" ADD COLUMN "this_week_actions_refresh_failed_at" timestamp with time zone;

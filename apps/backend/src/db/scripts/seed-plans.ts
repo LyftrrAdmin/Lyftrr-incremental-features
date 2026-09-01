@@ -14,9 +14,10 @@
  * Only RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET + DATABASE_URL are needed.
  * Switching test ↔ live is a key swap — no code changes.
  *
- * Feature bullets (the `features` column) are the actual pricing-page copy —
- * apps/frontend's usePlanCatalog hook reads them straight from GET
- * /api/payments/plans, no longer duplicated as static frontend config.
+ * Pricing-page bullets are NOT written here anymore — GET /api/payments/plans
+ * derives them fresh from `gates`/quotas (below) plus the `marketing_extras`
+ * this script writes for the handful of bullets with no gate/quota backing.
+ * See lib/plan-feature-copy.ts's deriveFeatureBullets().
  */
 import 'dotenv/config';
 import Razorpay from 'razorpay';
@@ -26,10 +27,17 @@ import { plans, type PlanGateFlags } from '../schema/plans';
 import { ensureDiscoverPlan } from '../bootstrap/ensure-discover-plan';
 import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
 
-// Feature bullets are the real pricing-page copy — this IS the canonical
-// source (the `features` column), read directly by the frontend's
-// usePlanCatalog hook via GET /api/payments/plans. Not duplicated in the
-// frontend anymore (previously apps/frontend/src/config/pricing.ts).
+// Only the bullets with NO corresponding `gates`/quota entry live here —
+// everything backed by a real gate or quota (trajectory detail, refinement
+// count, Lifter session count, pulse insights, community access, ...) is
+// derived fresh from PLAN_GATES/the quota maps below by
+// lib/plan-feature-copy.ts's deriveFeatureBullets(), called from GET
+// /api/payments/plans. This is what's actually written to the new
+// `marketing_extras` column — never `features` (see that column's comment;
+// it's vestigial now). Keeping only non-enforceable copy here is what makes
+// it impossible for this list to silently contradict a gate the way the old
+// `features` list did (e.g. it once claimed "2 free Lifter sessions/month"
+// for accelerate while session_limit was actually unlimited).
 //
 // accelerate-monthly/accelerate-yearly entries below (and in PLAN_GATES/
 // SLUG_REFINEMENT_LIMIT/etc. further down) exist so this script is ready to
@@ -47,34 +55,18 @@ import { invalidatePlanFeaturesCache } from '../../lib/plan-features';
 // Razorpay plan (it's free) and is never in this script's Razorpay-driven
 // loop. Its definition lives solely in bootstrap/ensure-discover-plan.ts,
 // called from main() below.
-const PLAN_FEATURES: Record<string, string[]> = {
+const PLAN_MARKETING_EXTRAS: Record<string, string[]> = {
   'rise-monthly': [
-    'Full trajectory details + ROI',
-    'Detailed adaptive roadmap',
-    'Refine trajectory (5/month)',
-    'Priority Lifter matching',
     '30-day money-back guarantee',
   ],
   'rise-yearly': [
-    'Full trajectory details + ROI',
-    'Detailed adaptive roadmap',
-    'Refine trajectory (5/month)',
-    'Priority Lifter matching',
     '30-day money-back guarantee',
     '~40% off vs monthly',
   ],
   'accelerate-monthly': [
-    'Everything in Rise',
-    'Unlimited trajectory refinements',
-    '2 free Lifter sessions/month',
-    'Pulse insights (weekly)',
     '1-on-1 onboarding call',
   ],
   'accelerate-yearly': [
-    'Everything in Rise',
-    'Unlimited trajectory refinements',
-    '2 free Lifter sessions/month',
-    'Pulse insights (weekly)',
     '1-on-1 onboarding call',
     '~40% off vs monthly',
   ],
@@ -199,8 +191,8 @@ async function main() {
       console.warn(`[seed-plans] skipping "${plan.item.name}" (${plan.id}) — no slug mapping`);
       continue;
     }
-    if (!PLAN_FEATURES[slug]) {
-      console.warn(`[seed-plans] skipping "${plan.item.name}" (${plan.id}) — no feature config for slug "${slug}"`);
+    if (!PLAN_GATES[slug]) {
+      console.warn(`[seed-plans] skipping "${plan.item.name}" (${plan.id}) — no gate config for slug "${slug}"`);
       continue;
     }
     const group = bySlug.get(slug) ?? [];
@@ -217,7 +209,7 @@ async function main() {
       const plan     = slugPlans[i]!;
       const isActive = i === 0; // only the newest version is active
       const priceInr = Math.round(plan.item.amount / 100);
-      const features = PLAN_FEATURES[slug]!;
+      const marketingExtras = PLAN_MARKETING_EXTRAS[slug] ?? [];
       const sessionLimit = parseSessionLimit(plan.notes?.['session_limit'], slug);
       // Safest default if a slug is somehow unmapped — matches the schema
       // column's own all-false default (db/schema/plans.ts), never PLAN_GATES
@@ -227,9 +219,14 @@ async function main() {
         roiSummary: false, roadmapDetail: false, trajectoryDetail: false,
         trajectoryRefinement: false, pulseInsights: false,
       };
-      const refinementLimit = SLUG_REFINEMENT_LIMIT[slug] ?? 0;
+      // `?? 0` would be wrong here: these maps use an explicit `null` to mean
+      // "unlimited" (see their own comments), and `??` treats that `null` the
+      // same as a missing key — silently turning "unlimited" into "blocked
+      // entirely" for every mapped slug. Only fall back to 0 when the slug
+      // genuinely isn't in the map at all.
+      const refinementLimit = slug in SLUG_REFINEMENT_LIMIT ? SLUG_REFINEMENT_LIMIT[slug]! : 0;
       const refinementCooldownDays = SLUG_REFINEMENT_COOLDOWN_DAYS[slug] ?? 0;
-      const pulseInsightsPerWeek = SLUG_PULSE_INSIGHTS_PER_WEEK[slug] ?? 0;
+      const pulseInsightsPerWeek = slug in SLUG_PULSE_INSIGHTS_PER_WEEK ? SLUG_PULSE_INSIGHTS_PER_WEEK[slug]! : 0;
 
       // plans.slug is the table's primary key — there is only ever one row
       // per slug. Only the newest version (i === 0) is written; an older
@@ -248,7 +245,7 @@ async function main() {
         display_name:     plan.item.name,
         price_inr:        priceInr,
         session_limit:    sessionLimit,
-        features,
+        marketing_extras: marketingExtras,
         gates,
         refinement_limit: refinementLimit,
         refinement_cooldown_days: refinementCooldownDays,
@@ -261,7 +258,7 @@ async function main() {
           display_name:     plan.item.name,
           price_inr:        priceInr,
           session_limit:    sessionLimit,
-          features,
+          marketing_extras: marketingExtras,
           gates,
           refinement_limit: refinementLimit,
           refinement_cooldown_days: refinementCooldownDays,

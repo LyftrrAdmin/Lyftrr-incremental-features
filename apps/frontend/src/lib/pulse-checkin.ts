@@ -20,11 +20,15 @@ export interface PulseCheckinInput {
   blockers?: string;
 }
 
-export async function fetchLatestPulseCheckin(signal?: AbortSignal): Promise<PulseCheckin | null> {
+export interface PulseCheckinStatus {
+  checkin: PulseCheckin | null;
+  isGated: boolean;
+}
+
+export async function fetchLatestPulseCheckin(signal?: AbortSignal): Promise<PulseCheckinStatus> {
   const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/dashboard/pulse/check-in`, { signal });
   if (!res.ok) throw new Error('pulse_checkin_fetch_failed');
-  const data = (await res.json()) as { checkin: PulseCheckin | null };
-  return data.checkin;
+  return (await res.json()) as PulseCheckinStatus;
 }
 
 export async function submitPulseCheckin(input: PulseCheckinInput): Promise<PulseCheckin> {

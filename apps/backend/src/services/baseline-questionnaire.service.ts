@@ -125,7 +125,7 @@ export async function getNextQuestion(
     try {
       await resolveAndPersistProfileRoles(userId);
     } catch {
-      return { status: 'complete' };
+      return { status: 'unavailable' };
     }
     const [again] = await db
       .select({
@@ -136,12 +136,12 @@ export async function getNextQuestion(
       .from(profiles)
       .where(eq(profiles.user_id, userId))
       .limit(1);
-    if (!again?.levelId) return { status: 'complete' };
+    if (!again?.levelId) return { status: 'unavailable' };
     profile = again;
   }
 
   const levelId = profile.levelId;
-  if (!levelId) return { status: 'complete' };
+  if (!levelId) return { status: 'unavailable' };
 
   const currentLeg = (profile.meta as RoleResolutionMeta | null)?.current;
   const domainTrack = currentLeg?.trackId ?? 'general';
@@ -157,7 +157,7 @@ export async function getNextQuestion(
     .from(roleLevelSkills)
     .where(eq(roleLevelSkills.level_id, levelId));
 
-  if (expectedRows.length === 0) return { status: 'complete' };
+  if (expectedRows.length === 0) return { status: 'unavailable' };
 
   const expectedSkills: ExpectedSkill[] = expectedRows.map((row) => ({
     skillKey: row.skillKey,
@@ -193,8 +193,11 @@ export async function getNextQuestion(
   if (!planRes) return { status: 'unavailable' };
 
   const { plan } = planRes;
-  if (plan.questionnaireComplete || plan.items.length === 0) {
+  if (plan.questionnaireComplete) {
     return { status: 'complete' };
+  }
+  if (plan.items.length === 0) {
+    return { status: 'unavailable' };
   }
 
   const next = plan.items[0];

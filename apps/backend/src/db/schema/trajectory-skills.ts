@@ -12,6 +12,12 @@ export const trajectorySkills = pgTable('trajectory_skills', {
   trajectory_id: uuid('trajectory_id').notNull().references(() => careerTrajectories.id, { onDelete: 'cascade' }),
 
   skill_name: text('skill_name').notNull(),
+  /** Catalog skill key (e.g. "devops"), resolved once by the AI when this row
+   * is written — the same canonical key it already tags matching
+   * trajectory_activities with. Nullable: rows written before this column
+   * existed, or a skill name the AI couldn't resolve to any catalog key,
+   * have no key here and fall back to a best-effort name match at read time. */
+  skill_key: text('skill_key'),
 
   // Updated by backend on PATCH /api/trajectory/skills
   status: skillStatusEnum('status').notNull().default('pending'),

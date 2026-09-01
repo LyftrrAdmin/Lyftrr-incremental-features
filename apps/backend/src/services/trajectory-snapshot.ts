@@ -19,6 +19,7 @@ export type SnapshotMilestone = {
 export type SnapshotSkill = {
   skillName: string;
   status: string;
+  skillKey?: string | null;
 };
 
 export type SnapshotStage = {
@@ -139,7 +140,7 @@ export type AiStageRow = {
   name: string;
   timelineLabel: string;
   milestones: AiMilestoneRow[];
-  skills: { name: string }[];
+  skills: { name: string; skillKey?: string }[];
   blockers?: AiStageBlocker[];
   /** Real `trajectory_stages.id` — backend-internal only, never sent to the
    * AI service. Used to identify a stage by identity instead of by name, so

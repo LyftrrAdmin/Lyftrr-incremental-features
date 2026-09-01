@@ -8,6 +8,7 @@ export interface LivePlan {
   price_paise: number;
   session_limit: number | null;
   features: string[];
+  missing_features: string[];
   razorpay_plan_id: string | null;
   is_active: boolean;
 }
@@ -20,6 +21,10 @@ export interface PlanCatalogEntry {
   /** From whichever billing period is present — monthly and yearly rows for
    * the same tier always carry identical features (same convention gates use). */
   features: string[];
+  /** Capabilities the next tier up has that this one doesn't — for a "what
+   * you're missing" upsell. Empty for the top tier. Same monthly-preferred
+   * convention as `features`. */
+  missingFeatures: string[];
 }
 
 function baseTier(slug: string): string {
@@ -65,10 +70,17 @@ export function usePlanCatalog(): {
         const byTier = new Map<string, PlanCatalogEntry>();
         for (const plan of plans) {
           const tier = baseTier(plan.slug);
-          const existing = byTier.get(tier) ?? { tier, features: plan.features };
+          const existing = byTier.get(tier) ?? { tier, features: [], missingFeatures: [] };
           if (plan.slug.endsWith('-yearly')) existing.yearly = plan;
           else existing.monthly = plan;
-          existing.features = plan.features;
+          // Prefer monthly's features (same convention the price/CTA logic
+          // already uses) — recomputed from final state each time, so
+          // processing order never decides the winner. Falls back to
+          // yearly's only when there's no monthly row at all. The two are
+          // expected to carry identical data, but one being briefly out of
+          // sync (e.g. a stale seed) must never silently blank out the other.
+          existing.features = existing.monthly?.features ?? existing.yearly?.features ?? [];
+          existing.missingFeatures = existing.monthly?.missing_features ?? existing.yearly?.missing_features ?? [];
           byTier.set(tier, existing);
         }
         setEntries(Array.from(byTier.values()).sort((a, b) => representativePrice(a) - representativePrice(b)));

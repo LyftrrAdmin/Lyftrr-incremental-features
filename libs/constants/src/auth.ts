@@ -22,7 +22,7 @@ export function planTierRank(tier: PlanTier): number {
 // dashboard independently in three different files.
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
-  RISER_HOME:   '/dashboardsubscriptionuser',
+  RISER_HOME:   '/dashboard',
   LIFTER_HOME:  '/dashboardlifter',
   RISE:         '/rise',
   LINK_ACCOUNT: '/auth/link-account',

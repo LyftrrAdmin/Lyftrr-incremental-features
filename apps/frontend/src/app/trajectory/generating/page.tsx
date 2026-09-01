@@ -12,6 +12,7 @@ import {
 } from '@lyftrr/constants';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 
@@ -179,7 +180,7 @@ export default function TrajectoryGeneratingPage() {
 
       // Open the authenticated stream first (don't await — it resolves on close).
       void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        fetch: createAuthedSseFetch(getToken),
         signal: ctrl.signal,
         openWhenHidden: true,
         onmessage: (ev) => handleData(ev.data),

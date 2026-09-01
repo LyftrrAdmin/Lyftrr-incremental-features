@@ -123,6 +123,13 @@ export default function RiserStep1Page() {
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Required-field warnings must only appear after the user has acted on that
+  // field (blur) or tried to proceed — showing them on first load, before any
+  // interaction, was inconsistent with step 2 (QA report).
+  const [touched, setTouched] = useState({ currentRole: false, company: false, experience: false });
+  function markTouched(field: keyof typeof touched) {
+    setTouched(prev => (prev[field] ? prev : { ...prev, [field]: true }));
+  }
 
   useEffect(() => {
     const role = state.riserData?.current_role as string | undefined;
@@ -411,11 +418,12 @@ export default function RiserStep1Page() {
                   type="text"
                   value={currentRole}
                   onChange={e => setCurrentRole(e.target.value)}
+                  onBlur={() => markTouched('currentRole')}
                   placeholder="Enter"
                   className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
                   style={{ background: C.inputBg, borderColor: C.inputBorder }}
                 />
-                {!currentRole.trim() && (
+                {touched.currentRole && !currentRole.trim() && (
                   <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
                 )}
               </div>
@@ -425,11 +433,12 @@ export default function RiserStep1Page() {
                   type="text"
                   value={company}
                   onChange={e => setCompany(e.target.value)}
+                  onBlur={() => markTouched('company')}
                   placeholder="Enter"
                   className="h-[52px] rounded-xl border px-4 font-urbanist text-[16px] text-white outline-none transition-colors"
                   style={{ background: C.inputBg, borderColor: C.inputBorder }}
                 />
-                {!company.trim() && (
+                {touched.company && !company.trim() && (
                   <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
                 )}
               </div>
@@ -442,6 +451,7 @@ export default function RiserStep1Page() {
                 <select
                   value={selectedExp}
                   onChange={e => setSelectedExp(e.target.value as ExperienceBand | '')}
+                  onBlur={() => markTouched('experience')}
                   className="w-full h-[52px] appearance-none rounded-xl border px-4 pr-10 font-urbanist text-[16px] outline-none transition-colors cursor-pointer"
                   style={{
                     background: C.inputBg,
@@ -460,7 +470,7 @@ export default function RiserStep1Page() {
                   <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
-              {selectedExp === '' && (
+              {touched.experience && selectedExp === '' && (
                 <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
               )}
             </div>

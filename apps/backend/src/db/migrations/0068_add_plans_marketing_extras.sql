@@ -1,0 +1,1 @@
+ALTER TABLE "plans" ADD COLUMN "marketing_extras" json DEFAULT '[]'::json NOT NULL;

@@ -68,6 +68,18 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "FRONTEND_URL"
         value = "https://${var.app_domain}"
       }
+      # Express `trust proxy` hop count for deriving req.ip from
+      # X-Forwarded-For (config.ts default is 1). Prod's real path has 2
+      # external hops in front of this service (Cloudflare + the GCP load
+      # balancer) — confirmed live 2026-08-28. This env block has
+      # ignore_changes below, so this value doesn't overwrite what's
+      # actually running; it exists so a full service recreate doesn't lose
+      # it. If it's ever changed live via gcloud/console, update this too so
+      # the two stay in sync for that scenario.
+      env {
+        name  = "TRUST_PROXY_HOPS"
+        value = "2"
+      }
 
       dynamic "env" {
         for_each = local.common_secret_env

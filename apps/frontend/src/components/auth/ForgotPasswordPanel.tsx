@@ -104,9 +104,15 @@ export function ForgotPasswordPanel() {
 
         {/* Subtitle */}
         <p className="font-urbanist font-normal text-lg xl:text-xl leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
-          {step === "request"
-            ? "Enter your email and we'll send you a reset code"
-            : "Enter the code sent to your email and choose a new password"}
+          {step === "request" ? (
+            "Enter your email and we'll send you a reset code"
+          ) : (
+            <>
+              Enter the code sent to{" "}
+              <span className="text-brand-green font-medium">{email}</span>
+              {" "}and choose a new password
+            </>
+          )}
         </p>
 
         {step === "request" ? (

@@ -159,8 +159,13 @@ dashboardRouter.get('/pulse/check-in', async (req, res) => {
     return;
   }
 
-  const latest = await getLatestPulseCheckin(ctx.userId);
-  res.json({ checkin: latest });
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  const [latest, isGated] = await Promise.all([
+    getLatestPulseCheckin(ctx.userId),
+    hasFeature(plan, 'pulseInsights').then((has) => !has),
+  ]);
+  res.json({ checkin: latest, isGated });
 });
 
 // POST /api/dashboard/pulse/check-in — persist this month's energy / life-change answers.
@@ -169,6 +174,16 @@ dashboardRouter.post('/pulse/check-in', async (req, res) => {
   if (!ctx) return;
   if (!requireRiserOrBoth(ctx)) {
     res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+
+  const planParse = planSlugSchema.safeParse(ctx.plan);
+  const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
+  if (!(await hasFeature(plan, 'pulseInsights'))) {
+    res.status(403).json({
+      error: 'pulse_insights_not_available',
+      message: 'Pulse Insights is not available on your current plan.',
+    });
     return;
   }
 

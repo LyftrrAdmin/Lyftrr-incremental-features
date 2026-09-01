@@ -29,15 +29,30 @@ import {
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
 import { recalculateAndCacheRoi } from './roi-cache';
-import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
+import {
+  cancelPendingTrajectoryJobsForUser,
+  enqueueTrajectoryJob,
+} from '../workers/trajectory.queue';
+import {
+  isUncommittedTrajectory,
+  nearerGoalSuggestion,
+  withHydratedNearerGoal,
+} from './reality-check-targets';
 import {
   aggregateTrajectoryStats,
+  expandSkillProgress,
   parseTimelineLabelToMonths,
   reconcileSkillProgress,
   resolveCurrentStageIndex,
   stageCompletionPct,
   trajectoryProgressPct,
 } from './trajectory-stats';
+import {
+  buildSkillLookupFromCatalog,
+  computeSkillActivityPctMap,
+  loadCatalogFromDb,
+  normalizeLookupToken,
+} from './skills-catalog.service';
 import {
   assertCanRefine,
   buildRefinementStatus,
@@ -127,6 +142,7 @@ export function toAiProfileSnapshot(
       current_role: '',
       target_role: '',
       years_experience: 0,
+      years_experience_band: null as ExperienceBand | null,
       skills: [] as string[],
       industry: '',
       career_ambition: undefined as string | undefined,
@@ -147,6 +163,10 @@ export function toAiProfileSnapshot(
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
     years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
+    // Carried alongside the lossy representative int above purely so AI-side
+    // display copy (e.g. the Reality Check goal summary) can show the user's
+    // actual selected band instead of a number they never entered.
+    years_experience_band: band ?? null,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
@@ -241,7 +261,9 @@ export async function postGenerate(userId: string, correlationId?: string) {
         jobId: originalJob?.public_job_id ?? formatJobId(),
         generationId: formatGenerationId(existing.generation_id),
         paths: readyPaths.map((r) => mapTrajectoryPathOptionRow(r)),
-        realityCheck: realityCheckRow?.payload ?? null,
+        realityCheck: realityCheckRow?.payload
+          ? withHydratedNearerGoal(realityCheckRow.payload)
+          : null,
       });
       return {
         alreadyReady: true as const,
@@ -397,7 +419,6 @@ export async function regenerateTrajectoryForNewGoal(
     .from(careerTrajectories)
     .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
-  if (!existing) throw new Error('no_trajectory');
 
   // Same "is a job actually in flight" check regeneratePathsForRealityCheckResolution
   // uses, for the same reason documented on it — career_trajectories.status
@@ -412,34 +433,54 @@ export async function regenerateTrajectoryForNewGoal(
       ),
     )
     .limit(1);
-  if (activeJob) throw new GenerationInProgressError();
+
+  // Bala row 186: testers who never selected a path still have a leftover
+  // generate_paths job from onboarding. That is not a started trajectory —
+  // supersede it instead of 409ing Change Career Goal.
+  if (activeJob && !isUncommittedTrajectory(existing)) {
+    throw new GenerationInProgressError();
+  }
+  if (activeJob && isUncommittedTrajectory(existing)) {
+    await cancelPendingTrajectoryJobsForUser(ctx.userId);
+    await db
+      .update(trajectoryGenerationJobs)
+      .set({ status: 'failed', updated_at: new Date() })
+      .where(
+        and(
+          eq(trajectoryGenerationJobs.user_id, ctx.userId),
+          sql`${trajectoryGenerationJobs.status} IN ('queued', 'processing')`,
+        ),
+      );
+  }
 
   await patchUserProfile(ctx.userId, { targetRole });
 
-  const snapshot = await captureTrajectorySnapshotV1(existing);
-  await db
-    .update(careerTrajectories)
-    .set({
-      previous_snapshot: snapshot as unknown as Record<string, unknown>,
-      selected_path_id: null,
-      path_name: null,
-      match_score_pct: null,
-      roi_indicator: null,
-      salary_lpa: null,
-      timeline_label: null,
-      updated_at: new Date(),
-    })
-    .where(eq(careerTrajectories.id, existing.id));
-  // Real stage/milestone content is already preserved in previous_snapshot
-  // above — safe to clear the live rows, same convention persistMilestonesPayload
-  // already uses (delete-then-repopulate) once a new goal's milestones exist.
-  await db
-    .delete(trajectoryStages)
-    .where(eq(trajectoryStages.trajectory_id, existing.id));
+  if (existing && !isUncommittedTrajectory(existing)) {
+    const snapshot = await captureTrajectorySnapshotV1(existing);
+    await db
+      .update(careerTrajectories)
+      .set({
+        previous_snapshot: snapshot as unknown as Record<string, unknown>,
+        selected_path_id: null,
+        path_name: null,
+        match_score_pct: null,
+        roi_indicator: null,
+        salary_lpa: null,
+        timeline_label: null,
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, existing.id));
+    // Real stage/milestone content is already preserved in previous_snapshot
+    // above — safe to clear the live rows, same convention persistMilestonesPayload
+    // already uses (delete-then-repopulate) once a new goal's milestones exist.
+    await db
+      .delete(trajectoryStages)
+      .where(eq(trajectoryStages.trajectory_id, existing.id));
+  }
 
   const result = await enqueueGenerationJob(
     ctx.userId,
-    { ...existing, selected_path_id: null },
+    existing ? { ...existing, selected_path_id: null } : undefined,
   );
   return { jobId: result.publicJobId, estimatedSeconds: result.estimatedSeconds };
 }
@@ -489,7 +530,9 @@ export async function getPathsResponse(userId: string) {
     generationId: formatGenerationId(genId),
     status: 'ready' as const,
     paths: pathDtos,
-    realityCheck: realityCheckRow?.payload ?? null,
+    realityCheck: realityCheckRow?.payload
+      ? withHydratedNearerGoal(realityCheckRow.payload)
+      : null,
     realityCheckAcknowledgedAt:
       realityCheckRow?.acknowledged_at?.toISOString() ?? null,
   };
@@ -575,7 +618,7 @@ export async function resolveRealityCheck(
       targetTimeline: row.payload.typicalTimelineLabel,
     });
   } else if (choice === 'nearer_goal') {
-    const suggestion = row.payload.suggestedNearTermTargets[0];
+    const suggestion = nearerGoalSuggestion(row.payload);
     if (!suggestion) throw new RealityCheckNoSuggestionError();
     await patchUserProfile(userId, {
       targetRole: suggestion.title,
@@ -714,6 +757,7 @@ export async function selectPath(userId: string, pathExternalId: string) {
       roi_indicator: opt.roi_indicator,
       salary_lpa: opt.salary_lpa,
       timeline_label: opt.timeline_label,
+      weekly_hours_commitment: null,
       updated_at: new Date(),
     })
     .where(eq(careerTrajectories.id, rt.id));
@@ -846,7 +890,7 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     name: string;
     timelineLabel: string;
     milestoneCount: number;
-    skills: { name: string; status: string }[];
+    skills: { name: string; status: string; acquiredPct: number }[];
     milestones: {
       id: string;
       name: string;
@@ -888,6 +932,10 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
     activitiesByMilestoneId.set(a.milestone_id, list);
   }
 
+  // Loaded once up front (rather than per-stage) so computeSkillActivityPctMap
+  // below never has to re-query the skills catalog for a fuzzy-match fallback.
+  const skillCatalogLookup = buildSkillLookupFromCatalog(await loadCatalogFromDb(db));
+
   const stageDtos: StageDto[] = [];
   const allMilestones: (typeof trajectoryMilestones.$inferSelect)[] = [];
   const allSkills: (typeof trajectorySkills.$inferSelect)[] = [];
@@ -910,13 +958,32 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         completionPercent: m.completion_percent,
       })),
     );
+    // Real, incremental progress measured from this stage's own tagged
+    // activities (see computeSkillActivityPctMap) — stage-scoped, uncapped,
+    // and the sole source of truth for this display (unlike the top-level
+    // skillProgress cache below, stage skills have no AI-provided percent to
+    // fall back to, so an unresolved/no-data skill defaults to 0%).
+    const stageActivities = ms.flatMap((m) => activitiesByMilestoneId.get(m.id) ?? []);
+    const stageSkillPct = await computeSkillActivityPctMap(
+      db,
+      sk,
+      stageActivities,
+      skillCatalogLookup,
+    );
     stageDtos.push({
       id: st.id,
       number: st.stage_number,
       name: st.name,
       timelineLabel: st.timeline_label,
       milestoneCount: ms.length,
-      skills: sk.map((s) => ({ name: s.skill_name, status: s.status })),
+      skills: sk.map((s) => ({
+        name: s.skill_name,
+        status: s.status,
+        acquiredPct:
+          s.status === 'acquired'
+            ? 100
+            : stageSkillPct.get(normalizeLookupToken(s.skill_name)) ?? 0,
+      })),
       milestones: ms.map((m) => ({
         id: formatMilestoneId(m.id),
         name: m.name,
@@ -931,6 +998,17 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       _stagePct: scp,
     });
   }
+
+  // Same measured signal as above, but trajectory-wide — used only to
+  // reconcile the top-level (frozen AI-cached) skillProgress list, which
+  // takes priority over that cache but (unlike the stage display above)
+  // falls back to it rather than 0 when there's no measured signal yet.
+  const skillProficiencyPct = await computeSkillActivityPctMap(
+    db,
+    allSkills,
+    activityRows.map((a) => ({ skillKey: a.skill_key, status: a.status })),
+    skillCatalogLookup,
+  );
 
   const trajProg = trajectoryProgressPct(
     stageDtos.map((s) => ({ milestoneCompletion: s._stagePct })),
@@ -1030,11 +1108,20 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
           // this field, so the two never disagree.
           skillProgress: isGated
             ? []
-            : reconcileSkillProgress(skillProgress.slice(0, 3), allSkills),
+            : reconcileSkillProgress(
+                expandSkillProgress(skillProgress, allSkills),
+                allSkills,
+                skillProficiencyPct,
+              ),
           thisWeekActions: isGated ? [] : thisWeekActions.slice(0, 3),
           thisWeekActionsRefreshOn:
             rt.this_week_actions_refresh_on?.toISOString() ??
             new Date().toISOString(),
+          // The weekly background refresh failed last time it ran — let the
+          // Riser manually retry instead of waiting silently until the next
+          // attempt. Never true just because they finished early.
+          thisWeekActionsCanRegenerate:
+            !isGated && !!rt.this_week_actions_refresh_failed_at,
           // Discover (free) gets stage shells only — name, timeline, milestone
           // count — so W11 renders. Milestone/skill details are the paid
           // "Full Roadmap" unlock; the frontend blur+CTA covers the empty
@@ -1117,6 +1204,7 @@ export async function captureTrajectorySnapshotV1(
       skills: sk.map((s) => ({
         skillName: s.skill_name,
         status: s.status,
+        skillKey: s.skill_key,
       })),
     });
   }
@@ -1206,6 +1294,7 @@ async function restoreTrajectoryFromPreviousSnapshot(
         stage_id: sid,
         trajectory_id: trajectoryRowId,
         skill_name: sk.skillName.slice(0, 200),
+        skill_key: sk.skillKey ?? null,
         status: skStatus,
       });
     }

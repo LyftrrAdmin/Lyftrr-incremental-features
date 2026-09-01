@@ -8,6 +8,7 @@ export const effortLevelSchema = z.enum(['low', 'medium', 'high', 'very_high']);
 export const milestoneStatusSchema = z.enum([
   'not_started',
   'in_progress',
+  'review_pending',
   'done',
   'already_known',
   'not_relevant',

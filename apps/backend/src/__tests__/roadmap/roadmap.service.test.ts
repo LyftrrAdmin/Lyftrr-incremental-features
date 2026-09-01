@@ -53,6 +53,7 @@ function skill(
 ): SkillRow {
   return {
     trajectory_id: 'traj-1',
+    skill_key: null,
     created_at: new Date('2026-01-01'),
     updated_at: new Date('2026-03-01'),
     ...partial,

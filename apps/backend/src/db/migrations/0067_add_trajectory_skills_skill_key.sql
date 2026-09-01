@@ -1,0 +1,1 @@
+ALTER TABLE "trajectory_skills" ADD COLUMN "skill_key" text;

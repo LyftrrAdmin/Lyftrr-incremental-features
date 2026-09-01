@@ -17,6 +17,21 @@ function makeInsertMock(returningRows: unknown[]) {
   return { insert, values, onConflictDoNothing, returning };
 }
 
+function makeSelectMock(rows: unknown[]) {
+  const limit = vi.fn().mockResolvedValue(rows);
+  const where = vi.fn(() => ({ limit }));
+  const from = vi.fn(() => ({ where }));
+  const select = vi.fn(() => ({ from }));
+  return { select, from, where, limit };
+}
+
+function makeUpdateMock() {
+  const where = vi.fn().mockResolvedValue(undefined);
+  const set = vi.fn(() => ({ where }));
+  const update = vi.fn(() => ({ set }));
+  return { update, set, where };
+}
+
 describe('ensureDiscoverPlan', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -62,12 +77,44 @@ describe('ensureDiscoverPlan', () => {
     expect(mockInvalidateCache).toHaveBeenCalledTimes(1);
   });
 
-  it('does not touch the cache on the common no-op case (row already existed)', async () => {
+  it('does not touch the cache when the row already existed with marketing_extras already set', async () => {
     const { insert } = makeInsertMock([]); // onConflictDoNothing → nothing returned
-    const db = { insert } as unknown as Parameters<typeof ensureDiscoverPlan>[0];
+    const { select } = makeSelectMock([{ marketing_extras: ['already set'] }]);
+    const { update, set } = makeUpdateMock();
+    const db = { insert, select, update } as unknown as Parameters<typeof ensureDiscoverPlan>[0];
 
     await ensureDiscoverPlan(db);
 
+    expect(set).not.toHaveBeenCalled();
     expect(mockInvalidateCache).not.toHaveBeenCalled();
+  });
+
+  it('self-heals marketing_extras when the existing row predates the column (still empty)', async () => {
+    const { insert } = makeInsertMock([]); // onConflictDoNothing → nothing returned
+    const { select } = makeSelectMock([{ marketing_extras: [] }]);
+    const { update, set, where } = makeUpdateMock();
+    const db = { insert, select, update } as unknown as Parameters<typeof ensureDiscoverPlan>[0];
+
+    await ensureDiscoverPlan(db);
+
+    expect(set).toHaveBeenCalledWith({
+      marketing_extras: [
+        '3–4 trajectory previews',
+        'Basic roadmap (stage-level)',
+        'Browse verified Lifters',
+        'No credit card required',
+      ],
+    });
+    expect(where).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('never self-heals when the row was just freshly inserted (avoids a redundant update)', async () => {
+    const { insert } = makeInsertMock([{ slug: 'discover' }]);
+    const db = { insert } as unknown as Parameters<typeof ensureDiscoverPlan>[0];
+
+    // No select/update on the db mock at all — this must throw if the
+    // self-heal branch is ever reached on the fresh-insert path.
+    await expect(ensureDiscoverPlan(db)).resolves.toBeUndefined();
   });
 });

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
+import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { DashboardTopBar } from './DashboardTopBar';
 import { LifterTopBar } from './LifterTopBar';
 import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeModal } from './SessionCancelModals';
@@ -31,7 +32,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
 }> = {
   riser: {
     TopBar: DashboardTopBar,
-    homeHref: '/dashboardsubscriptionuser',
+    homeHref: RISER_HOME_URL,
     tabRoutes: { Upcoming: '/sessions-upcoming', Completed: '/session-completed', Cancelled: null },
     emptyCopy: {
       Upcoming: 'No upcoming sessions yet — book one with a lifter.',
