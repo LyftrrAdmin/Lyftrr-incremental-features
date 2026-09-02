@@ -7,10 +7,17 @@ vi.mock('@/lib/clerk-react', () => ({
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: { firstName: 'Test' } }),
 }));
 
+// authedFetch() resolves a Clerk bearer token via clerkBearer(), which polls
+// window.Clerk for ~2s when unmocked — well past waitFor's default 1s timeout.
+vi.mock('@/lib/clerk-token', () => ({
+  clerkBearer: () => Promise.resolve('test-token'),
+}));
+
 beforeEach(() => {
   globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
+    headers: new Headers(),
     json: async () => ({ success: true }),
   });
 });

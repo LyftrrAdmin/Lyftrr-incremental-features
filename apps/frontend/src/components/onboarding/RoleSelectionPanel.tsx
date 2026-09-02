@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-// eslint-disable-next-line no-restricted-imports
-import { useUser } from '@clerk/nextjs';
+import { useUser } from '@/lib/clerk-react';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { config } from '@/config';
 import { getDraft, clearDraft, type DraftFlow, type OnboardingDraft } from '@/lib/onboarding-draft-api';
