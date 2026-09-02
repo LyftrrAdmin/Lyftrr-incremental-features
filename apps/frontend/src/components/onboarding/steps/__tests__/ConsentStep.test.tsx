@@ -2,8 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ConsentStep } from '../ConsentStep';
 
+// authedFetch() resolves a Clerk bearer token via clerkBearer(), which polls
+// window.Clerk for ~2s when unmocked — well past waitFor's default 1s timeout.
+vi.mock('@/lib/clerk-token', () => ({
+  clerkBearer: () => Promise.resolve('test-token'),
+}));
+
 // Mock fetch
-globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, consentRecordId: 'cid' }) });
+globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), json: async () => ({ success: true, consentRecordId: 'cid' }) });
 
 describe('ConsentStep', () => {
   it('checkbox is unchecked by default', () => {
