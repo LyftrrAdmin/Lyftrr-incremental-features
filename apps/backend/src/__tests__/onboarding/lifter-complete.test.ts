@@ -9,6 +9,24 @@ vi.mock('../../services/role-resolution.service', () => ({
   resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
 }));
 
+// completeLifterOnboarding validates expertiseAreas via validateProfileSkillKeys
+// (strict, catalog-only — no free-text creation) — this was never mocked
+// here, so it always hit the real skills catalog resolver against this
+// file's real (unseeded, in CI) DATABASE_URL, throwing
+// skills_catalog_unavailable once that catalog was genuinely empty rather
+// than "happens to already have matching rows" as it did locally.
+const { mockValidateProfileSkillKeys } = vi.hoisted(() => ({
+  mockValidateProfileSkillKeys: vi.fn(async (_db: unknown, keys: string[]) => keys),
+}));
+
+vi.mock('../../services/skills-validation.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/skills-validation.service')>();
+  return {
+    ...actual,
+    validateProfileSkillKeys: mockValidateProfileSkillKeys,
+  };
+});
+
 const offering: ServiceOfferingInput = {
   title: 'Resume Review',
   category: 'resume_review',
