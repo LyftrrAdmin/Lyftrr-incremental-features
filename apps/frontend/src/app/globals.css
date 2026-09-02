@@ -389,7 +389,7 @@
  * Root-level fluid scaling. Every default Tailwind size/spacing utility in
  * this codebase (text-sm, p-4, gap-3, ...) is rem-based, computed relative
  * to this root font-size — confirmed no @theme override of Tailwind's
- * default --text-*/--spacing scale exists in this file, so this one rule
+ * default text/spacing scale exists in this file, so this one rule
  * cascades through the whole app instead of needing a per-component clamp.
  *
  * Replaces the earlier per-component approach (see PlanCard below) that
