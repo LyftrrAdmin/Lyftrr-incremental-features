@@ -3,6 +3,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RoleCompanyStep } from '../RoleCompanyStep';
 
+// authedFetch() resolves a Clerk bearer token via clerkBearer(), which polls
+// window.Clerk for ~2s when unmocked — well past waitFor's default 1s timeout.
+vi.mock('@/lib/clerk-token', () => ({
+  clerkBearer: () => Promise.resolve('test-token'),
+}));
+
 // Mock fetch for parse-resume API
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -52,6 +58,7 @@ describe('RoleCompanyStep', () => {
     const user = userEvent.setup();
     mockFetch.mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       json: async () => ({ role: 'Product Manager', company: 'BigCo', skills: ['leadership'] }),
     });
 
