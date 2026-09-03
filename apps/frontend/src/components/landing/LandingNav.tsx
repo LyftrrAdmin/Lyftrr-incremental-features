@@ -10,9 +10,9 @@ export function LandingNav() {
       </Link>
 
       <div className="hidden items-center gap-8 text-sm font-medium text-[var(--color-text-secondary)] md:flex">
-        <Link href="#features" className="hover:text-white transition-colors">Discover</Link>
-        <Link href="#features" className="hover:text-white transition-colors">For Lifters</Link>
-        <Link href="#pricing" className="hover:text-white transition-colors">Pricing</Link>
+        <Link href="#features" className="inline-flex items-center py-3 hover:text-white transition-colors">Discover</Link>
+        <Link href="#features" className="inline-flex items-center py-3 hover:text-white transition-colors">For Lifters</Link>
+        <Link href="#pricing" className="inline-flex items-center py-3 hover:text-white transition-colors">Pricing</Link>
       </div>
 
       <NavAuthSection />

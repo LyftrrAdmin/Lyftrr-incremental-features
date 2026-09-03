@@ -508,7 +508,7 @@ export default function EditRoadmapPage() {
           isPlanGated ? (
             <UpgradePrompt
               icon={<LockIcon className="h-4 w-4 shrink-0" />}
-              message="Editing your roadmap (timeline, weekly effort, stages) is a Rise/Accelerate feature — you're on the free Discover plan."
+              message="Editing your roadmap (timeline, weekly effort, stages) is a Rise plan feature — you're on the free Discover plan."
             />
           ) : (
             <p className="mt-4 flex items-center gap-2 font-outfit text-[14px] text-dash-insight-body">
