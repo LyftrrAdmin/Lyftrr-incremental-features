@@ -11,10 +11,9 @@ import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
+import { EMAIL_REGEX } from "./email-validation";
 
 type InputTab = "phone" | "email";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const PLAN_LABELS: Record<string, string> = {
   rise: "Rise",

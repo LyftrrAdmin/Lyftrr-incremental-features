@@ -7,6 +7,7 @@ import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { passwordMaskStyle } from "./password-mask-style";
+import { EMAIL_REGEX } from "./email-validation";
 
 type Step = "request" | "reset";
 
@@ -32,7 +33,15 @@ export function ForgotPasswordPanel() {
   const { signIn, isLoaded, setActive } = useSignIn();
 
   async function handleRequestCode() {
-    if (!email || !isLoaded || !signIn) return;
+    if (!isLoaded || !signIn) return;
+    if (!email) {
+      setError("Please enter your email address.");
+      return;
+    }
+    if (!EMAIL_REGEX.test(email)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
     setIsSubmitting(true);
     setError("");
     try {
@@ -42,7 +51,11 @@ export function ForgotPasswordPanel() {
       const clerkErr = err as { errors?: { code: string }[] };
       const code = clerkErr?.errors?.[0]?.code;
       if (code === "form_identifier_not_found") {
-        setError("No account found with this email");
+        // Deliberately do NOT reveal whether the account exists (account
+        // enumeration) — advance to the code step exactly as on success.
+        // If the email has no account, no code was actually sent, so any
+        // code entered on the next step will fail with "Invalid code".
+        setStep("reset");
       } else {
         setError("Something went wrong. Please try again.");
       }
@@ -128,7 +141,7 @@ export function ForgotPasswordPanel() {
             {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
             <SubmitButton
               onClick={handleRequestCode}
-              disabled={!email || isSubmitting || !isLoaded}
+              disabled={isSubmitting || !isLoaded}
               loading={isSubmitting}
               label="Send reset code"
               loadingLabel="Sending…"
