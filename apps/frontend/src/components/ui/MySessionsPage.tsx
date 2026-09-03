@@ -33,7 +33,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
   riser: {
     TopBar: DashboardTopBar,
     homeHref: RISER_HOME_URL,
-    tabRoutes: { Upcoming: '/sessions-upcoming', Completed: '/session-completed', Cancelled: null },
+    tabRoutes: { Upcoming: '/sessions-upcoming', Completed: '/session-completed', Cancelled: '/session-cancelled' },
     emptyCopy: {
       Upcoming: 'No upcoming sessions yet — book one with a lifter.',
       Completed: 'No completed sessions yet.',
@@ -44,7 +44,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
   lifter: {
     TopBar: LifterTopBar,
     homeHref: '/dashboardlifter',
-    tabRoutes: { Upcoming: '/dashboardlifter/sessions-upcoming', Completed: '/dashboardlifter/session-completed', Cancelled: null },
+    tabRoutes: { Upcoming: '/dashboardlifter/sessions-upcoming', Completed: '/dashboardlifter/session-completed', Cancelled: '/dashboardlifter/session-cancelled' },
     emptyCopy: {
       Upcoming: 'No upcoming sessions yet.',
       Completed: 'No completed sessions yet.',
