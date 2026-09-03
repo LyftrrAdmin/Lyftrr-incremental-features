@@ -22,7 +22,7 @@
 import { getDb } from '../db';
 import { plans, type PlanGateFlags } from '../db/schema/plans';
 import { getRedisClient } from './redis';
-import type { PlanTier } from '@lyftrr/constants';
+import { PLAN_TIERS, type PlanTier } from '@lyftrr/constants';
 
 const CACHE_KEY = 'plan-features:v1';
 const CACHE_TTL_SEC = 60 * 60; // 1 hour — same convention as payments:plans:v1
@@ -135,6 +135,21 @@ export type PlanFeatureKey = keyof PlanGateFlags;
 export async function hasFeature(tier: PlanTier, feature: PlanFeatureKey): Promise<boolean> {
   const row = await getPlanRow(tier);
   return row.gates[feature];
+}
+
+/**
+ * The lowest tier above `currentTier` (in PLAN_TIERS order) whose gates
+ * unlock `feature` — or `null` if it's already unlocked, or no higher tier
+ * grants it. Lets "X unlocks on the Y plan" copy stay correct if which tier
+ * grants a feature ever changes, instead of a hand-typed plan name drifting
+ * out of sync with the actual `plans` table gates (see DRIFT-094 family).
+ */
+export async function tierThatUnlocks(feature: PlanFeatureKey, currentTier: PlanTier): Promise<PlanTier | null> {
+  const higherTiers = PLAN_TIERS.slice(PLAN_TIERS.indexOf(currentTier) + 1);
+  for (const tier of higherTiers) {
+    if (await hasFeature(tier, feature)) return tier;
+  }
+  return null;
 }
 
 export async function getSessionLimit(tier: PlanTier): Promise<number | null> {
