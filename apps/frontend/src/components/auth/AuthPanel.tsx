@@ -126,6 +126,8 @@ export function AuthPanel() {
       const code = clerkErr?.errors?.[0]?.code;
       if (code === "form_password_incorrect" || code === "form_identifier_not_found") {
         setEmailError("Invalid email or password");
+      } else if (code === "too_many_requests" || code === "verification_failed") {
+        setEmailError("Too many attempts! Try again in 1 minute");
       } else {
         setEmailError("Something went wrong. Please try again.");
       }

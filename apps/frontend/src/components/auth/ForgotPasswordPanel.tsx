@@ -8,6 +8,7 @@ import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { passwordMaskStyle } from "./password-mask-style";
 import { EMAIL_REGEX } from "./email-validation";
+import { SuccessDialog } from "@/components/ui/SuccessDialog";
 
 type Step = "request" | "reset";
 
@@ -32,6 +33,7 @@ export function ForgotPasswordPanel() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(RESEND_SECONDS);
   const [canResend, setCanResend] = useState(false);
+  const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
 
   const router = useRouter();
   const { signIn, isLoaded, setActive } = useSignIn();
@@ -136,11 +138,7 @@ export function ForgotPasswordPanel() {
         const result = await signIn.resetPassword({ password });
         if (result.status === "complete" && setActive) {
           await setActive({ session: result.createdSessionId });
-          // Route based on the now-active session's real role/onboarding status
-          // instead of a hardcoded URL — see AuthPanel.tsx's identical pattern.
-          // Without this, a password reset landed everyone on the Riser dashboard
-          // regardless of role.
-          router.push(getPostAuthRedirectForUser());
+          setToast({ title: "Password changed", message: "Your password has been reset successfully." });
           return;
         }
       }
@@ -293,6 +291,21 @@ export function ForgotPasswordPanel() {
           Sign In
         </a>
       </p>
+
+      {toast && (
+        <SuccessDialog
+          title={toast.title}
+          message={toast.message}
+          onDismiss={() => {
+            setToast(null);
+            // Route based on the now-active session's real role/onboarding status
+            // instead of a hardcoded URL — see AuthPanel.tsx's identical pattern.
+            // Without this, a password reset landed everyone on the Riser dashboard
+            // regardless of role.
+            router.push(getPostAuthRedirectForUser());
+          }}
+        />
+      )}
     </div>
   );
 }
