@@ -11,10 +11,9 @@ import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
+import { EMAIL_REGEX } from "./email-validation";
 
 type InputTab = "phone" | "email";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const PLAN_LABELS: Record<string, string> = {
   rise: "Rise",
@@ -30,7 +29,7 @@ const C = {
   subtitle:    "#A9A5A5",
   tabOff:      "#898989",
   divider:     "#322D43",
-  dividerLabel:"#605B73",
+  dividerLabel:"#9089AD", // was #605B73 — ~3.1:1 against the auth bg, failed WCAG AA 4.5:1 (D75)
   placeholder: "#93A9A2",
   inputBg:     "#354749",
   btnBg:       "#064655",
@@ -127,6 +126,8 @@ export function AuthPanel() {
       const code = clerkErr?.errors?.[0]?.code;
       if (code === "form_password_incorrect" || code === "form_identifier_not_found") {
         setEmailError("Invalid email or password");
+      } else if (code === "too_many_requests" || code === "verification_failed") {
+        setEmailError("Too many attempts! Try again in 1 minute");
       } else {
         setEmailError("Something went wrong. Please try again.");
       }
@@ -272,7 +273,7 @@ export function AuthPanel() {
         <div className="flex items-center gap-4 mb-6 xl:mb-8">
           <div className="flex-1 h-px" style={{ background: C.divider }} />
           <span
-            className="font-urbanist font-bold text-[10px] leading-[15px] tracking-[1px] uppercase whitespace-nowrap"
+            className="font-urbanist font-bold text-xs leading-[15px] tracking-[1px] uppercase whitespace-nowrap"
             style={{ color: C.dividerLabel }}
           >
             OR continue with

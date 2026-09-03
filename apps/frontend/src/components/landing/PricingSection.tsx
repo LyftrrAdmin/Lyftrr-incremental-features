@@ -37,6 +37,18 @@ function PricingSectionInner() {
   const [isAnnual, setIsAnnual] = useState(false);
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [activatingSubscriptionId, setActivatingSubscriptionId] = useState<string | null>(null);
+  // Set when the initial activation wait times out — payment succeeded on
+  // Razorpay's side but the webhook hasn't upgraded users.plan yet. We must
+  // never redirect to a "subscribed=true" page without backend-confirmed
+  // state (that's exactly how a real user ended up paid-but-shown-Discover),
+  // so this keeps the user here with an honest status instead of navigating
+  // away on a guess.
+  const [activationPending, setActivationPending] = useState<{
+    subscriptionId: string;
+    returnTo: string;
+    onboarded: boolean;
+  } | null>(null);
+  const [recheckingActivation, setRecheckingActivation] = useState(false);
   const [consentPending, setConsentPending] = useState<{ tierId: string; isAnnual: boolean } | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [promoState, setPromoState] = useState<{ valid: boolean; discountInr: number; label: string } | null>(null);
@@ -78,6 +90,39 @@ function PricingSectionInner() {
     handleCtaWithPromo(tierId, annual, appliedPromo);
   }
 
+  // Shared by both checkout entry points below. Polls for backend-confirmed
+  // activation; only navigates to the success page once that's true. On
+  // timeout, surfaces an honest "still confirming" state instead of guessing
+  // — never redirect to `?subscribed=true` without confirmed backend state.
+  async function confirmActivationThenNavigate(
+    subscriptionId: string,
+    returnTo: string,
+    onboarded: boolean,
+  ) {
+    setActivatingSubscriptionId(subscriptionId);
+    const isActive = await waitForSubscriptionActivation(subscriptionId);
+    setActivatingSubscriptionId(null);
+    if (isActive) {
+      setActivationPending(null);
+      router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
+    } else {
+      setActivationPending({ subscriptionId, returnTo, onboarded });
+    }
+  }
+
+  async function handleRecheckActivation() {
+    if (!activationPending) return;
+    setRecheckingActivation(true);
+    const { subscriptionId, returnTo, onboarded } = activationPending;
+    const isActive = await waitForSubscriptionActivation(subscriptionId, 5_000);
+    setRecheckingActivation(false);
+    if (isActive) {
+      setActivationPending(null);
+      router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
+    }
+    // Still not active — leave the pending notice up, nothing else to do.
+  }
+
   async function handleCtaWithPromo(tierId: string, forceAnnual: boolean, promoCode?: string) {
     if (!isSignedIn || !user) return;
     const planSlug = toPlanSlug(tierId, forceAnnual);
@@ -98,11 +143,8 @@ function PricingSectionInner() {
         userEmail: user.primaryEmailAddress?.emailAddress ?? "",
         onSuccess: async () => {
           clearTimeout(timeoutId);
-          setActivatingSubscriptionId(subscriptionId);
-          await waitForSubscriptionActivation(subscriptionId);
-          setActivatingSubscriptionId(null);
-          const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
+          const onboarded = !!user?.publicMetadata?.onboardingComplete;
+          await confirmActivationThenNavigate(subscriptionId, returnTo, onboarded);
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -173,14 +215,11 @@ function PricingSectionInner() {
         userEmail: user.primaryEmailAddress?.emailAddress ?? "",
         onSuccess: async () => {
           clearTimeout(timeoutId);
-          setActivatingSubscriptionId(subscriptionId);
-          // Poll until the webhook upgrades users.plan (max 10s).
-          // Without this, users land on /home with Discover-tier features
-          // because the webhook may not have fired yet.
-          await waitForSubscriptionActivation(subscriptionId);
-          setActivatingSubscriptionId(null);
-          const onboarded = user?.publicMetadata?.onboardingComplete;
-          router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
+          // Poll until the webhook upgrades users.plan (max 10s) before ever
+          // navigating — if it's not confirmed active yet, we show an honest
+          // pending state instead of a possibly-false "subscribed" redirect.
+          const onboarded = !!user?.publicMetadata?.onboardingComplete;
+          await confirmActivationThenNavigate(subscriptionId, returnTo, onboarded);
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -210,6 +249,24 @@ function PricingSectionInner() {
           </p>
         </AnimateIn>
 
+        {/* Payment captured, activation not yet confirmed — honest pending state,
+            never a silent "subscribed" redirect without backend confirmation. */}
+        {activationPending && (
+          <div className="mx-auto mb-10 max-w-xl rounded-xl border border-[var(--color-accent-gold)]/40 bg-[var(--color-accent-gold)]/10 px-6 py-4 text-center">
+            <p className="text-sm font-semibold text-white">Payment received — confirming your subscription…</p>
+            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+              This can take a minute. You don&apos;t need to pay again — we&apos;ll update this automatically once it&apos;s confirmed.
+            </p>
+            <button
+              onClick={handleRecheckActivation}
+              disabled={recheckingActivation}
+              className="mt-3 rounded-lg border border-white/20 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/5 disabled:opacity-50"
+            >
+              {recheckingActivation ? "Checking…" : "Check again"}
+            </button>
+          </div>
+        )}
+
         {/* Billing toggle */}
         <div className="mb-10 flex items-center justify-center gap-4">
           <button
@@ -229,6 +286,7 @@ function PricingSectionInner() {
             ].join(" ")}
             role="switch"
             aria-checked={isAnnual}
+            aria-label="Toggle between monthly and annual billing"
           >
             <span
               className={[

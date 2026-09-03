@@ -116,7 +116,7 @@ async function authOr401(req: Request, res: Response) {
 
 /** Map a service error to an HTTP response. Returns true if handled. */
 function handleServiceError(res: Response, err: unknown): boolean {
-  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'accelerate_required' }); return true; }
+  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'plan_upgrade_required' }); return true; }
   if (err instanceof SessionQuotaReachedError) { res.status(403).json({ error: 'session_quota_reached' }); return true; }
   if (err instanceof SessionNotFoundError)  { res.status(404).json({ error: 'session_not_found' }); return true; }
   if (err instanceof SessionForbiddenError) { res.status(403).json({ error: 'forbidden' }); return true; }

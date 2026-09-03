@@ -576,7 +576,7 @@ function TrajectoryDetailContent() {
               )}
 
               {summary && summary.skillsYouWillBuild.length > 0 && (
-              <section className="relative flex h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <section className="relative flex min-h-[176px] w-full animate-fade-up flex-col rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[37px] pb-6 pt-[33px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
                 <h2 className="flex h-5 w-[237px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
                   Skills you will build
                 </h2>

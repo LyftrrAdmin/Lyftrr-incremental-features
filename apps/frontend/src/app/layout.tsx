@@ -51,13 +51,21 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${outfit.variable} ${urbanist.variable} h-full antialiased`}
     >
-      {/* pb reserves room for AiDisclosureFooter's fixed bar so normal in-flow
-          page content never sits underneath it — sized generously for the
-          2-line wrap the disclaimer text takes below lg, single-line above it.
+      {/* paddingBottom reserves room for AiDisclosureFooter's fixed bar so
+          normal in-flow page content never sits underneath it. The footer
+          measures its own rendered height (it can wrap to more than one
+          line depending on viewport width) and publishes it via the
+          --ai-disclosure-footer-height CSS variable, so this always reserves
+          exactly enough space instead of guessing a fixed value. The 4rem
+          fallback only applies before the footer's first measurement.
           Purely a flow-content safeguard: it has no effect on fixed-position
           overlay screens (e.g. TwoPanelShell's overlay variant), which the
           footer already clears via its own z-index instead. */}
-      <body suppressHydrationWarning className="min-h-full flex flex-col pb-16 lg:pb-8 bg-[var(--color-base)] text-[var(--color-text-primary)]">
+      <body
+        suppressHydrationWarning
+        className="min-h-full flex flex-col bg-[var(--color-base)] text-[var(--color-text-primary)]"
+        style={{ paddingBottom: 'var(--ai-disclosure-footer-height, 4rem)' }}
+      >
         <ClerkProvider appearance={{ cssLayerName: "clerk" }}>
           <PlanProvider>
             <Suspense>

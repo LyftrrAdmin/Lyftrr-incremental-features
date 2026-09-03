@@ -2,8 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-// eslint-disable-next-line no-restricted-imports
-import { useAuth } from '@clerk/nextjs';
+import { useAuth } from '@/lib/clerk-react';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';

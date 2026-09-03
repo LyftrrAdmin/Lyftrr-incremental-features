@@ -4,7 +4,7 @@ import {
   requireRiserOrBoth,
 } from '../middleware/trajectory-auth';
 import { businessLogger } from '../lib/business-log';
-import { hasFeature, getPulseInsightsPerWeek } from '../lib/plan-features';
+import { hasFeature, getPulseInsightsPerWeek, tierThatUnlocks } from '../lib/plan-features';
 import { planSlugSchema, type PlanSlug } from '../contracts/trajectory';
 import { getDashboardData } from '../services/dashboard.service';
 import { maybeStaleFocusRefresh } from '../services/trajectory-job-processor';
@@ -76,12 +76,13 @@ async function gatePulseNudge(plan: PlanSlug, nudge: PulseNudge): Promise<PulseN
  * hardcoded `plan === 'accelerate'` for both booleans and a separate
  * PLAN_LIMITS constant for the numeric limit; now one source for all three. */
 async function computeGates(plan: PlanSlug): Promise<DashboardGates> {
-  const [communityAccess, lifterBooking, pulseInsightsLimit] = await Promise.all([
+  const [communityAccess, lifterBooking, pulseInsightsLimit, pulseInsightsUnlockTier] = await Promise.all([
     hasFeature(plan, 'communityAccess'),
     hasFeature(plan, 'lifterBooking'),
     getPulseInsightsPerWeek(plan),
+    tierThatUnlocks('pulseInsights', plan),
   ]);
-  return { communityAccess, lifterBooking, pulseInsightsLimit };
+  return { communityAccess, lifterBooking, pulseInsightsLimit, pulseInsightsUnlockTier };
 }
 
 // GET /api/dashboard — aggregated Riser home (W16). Riser/both only.
@@ -161,11 +162,12 @@ dashboardRouter.get('/pulse/check-in', async (req, res) => {
 
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan: PlanSlug = planParse.success ? planParse.data : 'discover';
-  const [latest, isGated] = await Promise.all([
+  const [latest, isGated, unlockTier] = await Promise.all([
     getLatestPulseCheckin(ctx.userId),
     hasFeature(plan, 'pulseInsights').then((has) => !has),
+    tierThatUnlocks('pulseInsights', plan),
   ]);
-  res.json({ checkin: latest, isGated });
+  res.json({ checkin: latest, isGated, unlockTier });
 });
 
 // POST /api/dashboard/pulse/check-in — persist this month's energy / life-change answers.

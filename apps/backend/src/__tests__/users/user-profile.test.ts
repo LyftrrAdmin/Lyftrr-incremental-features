@@ -60,6 +60,7 @@ const sampleProfile = {
   gender: null,
   linkedinUrl: null,
   certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
+  languages: ['English', 'Hindi'],
   totalSessions: 4,
   roiPublicInr: 150000,
 };
