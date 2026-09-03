@@ -10,6 +10,7 @@ import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { computeAge } from '@/lib/age';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -125,6 +126,7 @@ export default function SettingsProfileEditPage() {
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
 
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('');
@@ -436,7 +438,8 @@ export default function SettingsProfileEditPage() {
         gender: gender || null,
         languages,
       });
-      router.push('/settings-profile');
+      setToast({ title: 'Changes Saved!', message: 'Your profile has been updated.' });
+      setSaving(false);
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       setSaveError(
@@ -969,6 +972,17 @@ export default function SettingsProfileEditPage() {
           )}
         </div>
       </main>
+
+      {toast && (
+        <SuccessDialog
+          title={toast.title}
+          message={toast.message}
+          onDismiss={() => {
+            setToast(null);
+            router.push('/settings-profile');
+          }}
+        />
+      )}
     </div>
   );
 }
