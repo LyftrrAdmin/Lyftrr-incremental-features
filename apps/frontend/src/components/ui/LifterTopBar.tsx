@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { LIFTER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, AccountMenuSkeleton } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
@@ -31,7 +31,7 @@ function navIsActive(pathname: string, href: string) {
 // Lifter-facing pages ship here as they're added (Offerings, ...).
 export function LifterTopBar() {
   const pathname = usePathname();
-  const { user } = useUser();
+  const { user, isLoaded } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Lifter';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
@@ -83,7 +83,11 @@ export function LifterTopBar() {
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="lifter" />}
           <NotificationBell />
-          <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          {isLoaded ? (
+            <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          ) : (
+            <AccountMenuSkeleton />
+          )}
           <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
         </div>
       </div>

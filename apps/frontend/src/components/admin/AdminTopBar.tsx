@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
-import { AccountMenu } from '@/components/ui/AccountMenu';
+import { AccountMenu, AccountMenuSkeleton } from '@/components/ui/AccountMenu';
 import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from '@/components/ui/TopBarMobileMenu';
 import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 
@@ -38,7 +38,7 @@ function NavUnderline() {
 
 export function AdminTopBar() {
   const pathname = usePathname();
-  const { user } = useUser();
+  const { user, isLoaded } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Admin';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -72,7 +72,11 @@ export function AdminTopBar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-3">
-          <AccountMenu displayName={displayName} signOutRedirectUrl="/" />
+          {isLoaded ? (
+            <AccountMenu displayName={displayName} signOutRedirectUrl="/" />
+          ) : (
+            <AccountMenuSkeleton />
+          )}
           <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
         </div>
       </div>

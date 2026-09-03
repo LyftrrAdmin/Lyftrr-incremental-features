@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, AccountMenuSkeleton } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
@@ -73,7 +73,7 @@ function NavUnderline() {
 
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
-  const { user } = useUser();
+  const { user, isLoaded } = useUser();
   const displayName = user?.fullName || user?.firstName || 'User Name';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
@@ -127,7 +127,11 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         <div className="flex shrink-0 items-center gap-3">
           {isBoth && <DashboardRoleSwitch active="riser" />}
           <NotificationBell />
-          <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          {isLoaded ? (
+            <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          ) : (
+            <AccountMenuSkeleton />
+          )}
           {!hideNav && (
             <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
           )}
