@@ -119,6 +119,7 @@ export default function SettingsProfileEditPage() {
   const [skillSuggestions, setSkillSuggestions] = useState<SkillSuggestion[]>([]);
   const [skillSuggestionsOpen, setSkillSuggestionsOpen] = useState(false);
   const [skillHighlightIndex, setSkillHighlightIndex] = useState(0);
+  const [skillNotice, setSkillNotice] = useState<string | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
 
@@ -258,12 +259,48 @@ export default function SettingsProfileEditPage() {
     };
   }, [expertiseDraft]);
 
+  useEffect(() => {
+    if (!skillNotice) return;
+    const t = setTimeout(() => setSkillNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [skillNotice]);
+
   function addSkill(value: string) {
     const trimmed = value.trim();
     if (trimmed && !skills.includes(trimmed)) setSkills((prev) => [...prev, trimmed]);
     setSkillDraft('');
     setSkillSuggestions([]);
     setSkillSuggestionsOpen(false);
+  }
+
+  // Enter pressed before the debounced /api/skills/search above has returned
+  // (or before the user arrow-selected a suggestion) — resolve against the
+  // catalog right now instead of adding raw text, so a typed skill that the
+  // catalog normalizes to a different label (e.g. "Leadership" ->
+  // "Team Leadership") is disclosed instead of silently swapped only once the
+  // profile PATCH resolves it server-side.
+  async function addSkillWithResolve(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    try {
+      const res = await authedFetch(
+        `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(trimmed)}&limit=1`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { results?: SkillSuggestion[] };
+        const top = data.results?.[0];
+        if (top) {
+          if (top.label.trim().toLowerCase() !== trimmed.toLowerCase()) {
+            setSkillNotice(`"${trimmed}" matched to "${top.label}"`);
+          }
+          addSkill(top.label);
+          return;
+        }
+      }
+    } catch {
+      // best-effort — fall back to raw text below
+    }
+    addSkill(trimmed);
   }
 
   function handleSkillKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -282,7 +319,11 @@ export default function SettingsProfileEditPage() {
     if (event.key === 'Enter') {
       event.preventDefault();
       const picked = visible[Math.min(skillHighlightIndex, visible.length - 1)];
-      addSkill(picked ? picked.label : skillDraft);
+      if (picked) {
+        addSkill(picked.label);
+      } else {
+        void addSkillWithResolve(skillDraft);
+      }
       return;
     }
     if (event.key === 'Escape') setSkillSuggestionsOpen(false);
@@ -894,6 +935,9 @@ export default function SettingsProfileEditPage() {
                         </ul>
                       )}
                     </div>
+                    {skillNotice && (
+                      <p className="mt-1.5 font-outfit text-xs text-dash-text-faint">{skillNotice}</p>
+                    )}
                     {skills.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {skills.map((skill) => (
