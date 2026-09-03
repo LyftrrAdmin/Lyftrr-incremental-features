@@ -35,7 +35,7 @@
   /* Text */
   --color-text-primary:  #fff;
   --color-text-secondary:#a1a1aa;
-  --color-text-muted:    #71717a;
+  --color-text-muted:    #8A8A93; /* was #71717a — ~3.6:1 against --color-base, failed WCAG AA 4.5:1 (D74) */
 
   /* Typography */
   --font-display: 'Montserrat', sans-serif;
@@ -389,6 +389,15 @@ body {
   background: var(--color-base);
   color: var(--color-text-primary);
   font-family: var(--font-body);
+}
+
+/* Site-wide keyboard-focus indicator (D82) — most interactive elements had
+   none at all. Button.tsx manages its own ring via `focus:outline-none` +
+   box-shadow utilities, so this never double-outlines it; this only fills
+   the gap for plain links/buttons/inputs that don't set their own. */
+:focus-visible {
+  outline: 2px solid var(--color-accent-cyan);
+  outline-offset: 2px;
 }
 
 input::placeholder {

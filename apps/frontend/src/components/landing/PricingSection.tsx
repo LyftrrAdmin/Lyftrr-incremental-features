@@ -286,6 +286,7 @@ function PricingSectionInner() {
             ].join(" ")}
             role="switch"
             aria-checked={isAnnual}
+            aria-label="Toggle between monthly and annual billing"
           >
             <span
               className={[

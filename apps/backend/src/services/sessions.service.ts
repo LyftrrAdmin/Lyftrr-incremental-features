@@ -50,12 +50,10 @@ const UNIQUE_VIOLATION = '23505'; // Postgres: double-booking guard tripped.
 
 // ─── Typed errors (mapped to HTTP status in the route) ────────────────────────
 
-// 'accelerate_required' name kept for API/frontend backward-compat (existing
-// error-code contract) even though this is now a general "your plan can't
-// book at all" error (Discover), not specifically about Accelerate — see
+// General "your plan can't book at all" error (Discover) — see
 // SessionQuotaReachedError below for "your plan can book, but you're out of
 // quota this month" (Rise's real, distinct case).
-export class TierForbiddenError extends Error { constructor() { super('accelerate_required'); } }
+export class TierForbiddenError extends Error { constructor() { super('plan_upgrade_required'); } }
 /** Plan allows booking in general, but this Riser has used their monthly
  * quota (`plans.session_limit`) already — distinct from TierForbiddenError,
  * which means the plan can't book at all. Matches specs/006-ai-payments-

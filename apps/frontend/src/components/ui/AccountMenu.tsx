@@ -6,6 +6,24 @@ import { useClerk, useUser } from '@/lib/clerk-react';
 import { Avatar } from './Avatar';
 
 /**
+ * Placeholder matching AccountMenu's footprint while Clerk's `useUser()` is
+ * still resolving — every topbar should render this instead of AccountMenu
+ * until `isLoaded` is true, rather than falling back to a literal name like
+ * "User Name" (which briefly reads as a wrong/compromised account).
+ */
+export function AccountMenuSkeleton() {
+  return (
+    <div
+      aria-hidden
+      className="flex h-9 animate-pulse items-center gap-1.5 rounded-lg bg-elevated py-1.5 pl-1.5 pr-4"
+    >
+      <div className="h-6 w-6 rounded-full bg-white/10" />
+      <div className="hidden h-3.5 w-16 rounded bg-white/10 sm:block" />
+    </div>
+  );
+}
+
+/**
  * Shared account dropdown for every topbar in the app (riser DashboardTopBar,
  * admin AdminTopBar). One implementation, one place to fix — don't inline a
  * second copy in a new topbar.

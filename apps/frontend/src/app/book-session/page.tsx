@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { usePlan } from '@/contexts/PlanContext';
 import {
   fetchLifterAvailability,
   fetchLifterProfile,
@@ -107,7 +109,7 @@ function CalendarNavChevron({ direction }: { direction: 'left' | 'right' }) {
 }
 
 const BOOKING_ERROR_MESSAGES: Record<string, string> = {
-  accelerate_required: 'Booking sessions is available on the Accelerate plan.',
+  plan_upgrade_required: 'Booking sessions is available on the Rise plan.',
   slot_unavailable: 'That time was just taken — please pick another slot.',
   weekly_cap_reached: 'This lifter is fully booked that week — try another week.',
   already_requested: 'You already have a pending request with this lifter for that time.',
@@ -166,6 +168,8 @@ function BookSessionContent() {
   const router = useRouter();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
+  const { plan, loading: planLoading } = usePlan();
+  const bookingLocked = !planLoading && plan === 'discover';
   const searchParams = useSearchParams();
   const lifterId = searchParams.get('lifter') ?? '';
   const preselectedOfferingId = searchParams.get('offering');
@@ -185,6 +189,7 @@ function BookSessionContent() {
   const [booking, setBooking] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
+  const bookingErrorRef = useRef<HTMLParagraphElement>(null);
 
   // Profile (offerings + lifter name)
   useEffect(() => {
@@ -347,6 +352,7 @@ function BookSessionContent() {
           setBookingError(
             'Payment was not completed, so the lifter has not been notified. Pick your slot again to retry.',
           );
+          requestAnimationFrame(() => bookingErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
           void loadAvailability();
         },
       });
@@ -354,6 +360,7 @@ function BookSessionContent() {
       setBooking(false);
       const code = err instanceof Error ? err.message : '';
       setBookingError(BOOKING_ERROR_MESSAGES[code] ?? 'Could not book this session. Please try again.');
+      requestAnimationFrame(() => bookingErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
       if (code === 'slot_unavailable' || code === 'proposed_time_in_past') {
         setSelectedStart(null);
         void loadAvailability();
@@ -408,6 +415,12 @@ function BookSessionContent() {
           <span>Book Session</span>
         </nav>
       </div>
+
+      {bookingLocked && (
+        <div className="mt-6 rounded-[20px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
+          <UpgradePrompt message="Booking sessions is available on the Rise plan." />
+        </div>
+      )}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
@@ -567,9 +580,9 @@ function BookSessionContent() {
           </div>
 
           {bookingError && (
-            <p className="mt-4 font-outfit text-sm text-dash-badge-red" role="alert">
+            <p ref={bookingErrorRef} className="mt-4 font-outfit text-sm text-dash-badge-red" role="alert">
               {bookingError}
-              {bookingError === BOOKING_ERROR_MESSAGES['accelerate_required'] && (
+              {bookingError === BOOKING_ERROR_MESSAGES['plan_upgrade_required'] && (
                 <Link href="/settings-subscription" className="brand-gradient-text ml-2 font-medium hover:opacity-80">
                   Upgrade plan →
                 </Link>
@@ -589,7 +602,7 @@ function BookSessionContent() {
             <button
               type="button"
               onClick={() => void proceed()}
-              disabled={!selectedOffering || !selectedStart || booking}
+              disabled={!selectedOffering || !selectedStart || booking || bookingLocked}
               className="group flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn px-6 font-outfit text-sm text-white transition-colors duration-200 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-auth-btn"
             >
               <span className="transition-colors duration-200 group-hover:text-dash-tab-active-text">

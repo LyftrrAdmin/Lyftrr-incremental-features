@@ -94,6 +94,12 @@ const dashGatesSchema = z.object({
   communityAccess: z.boolean(), // true only on accelerate
   lifterBooking: z.boolean(), // true only on accelerate ("browse only" otherwise)
   pulseInsightsLimit: z.number().int().nullable(), // rise: 3, discover: 0, accelerate: null (unlimited)
+  // Lowest tier above the caller's current plan that unlocks Pulse insights,
+  // derived from the same `plans` table gates lib/plan-features.ts enforces —
+  // so this frontend copy can never drift from what's actually gated (see
+  // DRIFT: dashboard/rise pages hardcoded "unlock on the Rise plan" as a
+  // literal string). `null` when already unlocked, or no higher tier grants it.
+  pulseInsightsUnlockTier: planSlugSchema.nullable(),
 });
 
 // ── Top-level response ───────────────────────────────────────────────────────
