@@ -174,7 +174,7 @@ d('session booking (integration)', () => {
     expect(endExclusive.toISOString().slice(0, 10)).toBe('2026-07-13');
   });
 
-  it('rejects non-Accelerate tier with 403 (TierForbiddenError)', async () => {
+  it('rejects a Discover-plan Riser with 403 (TierForbiddenError)', async () => {
     await expect(
       bookSession(ctx(riserFreeId, 'discover'), { offering_id: offeringAId, proposed_time: MON }),
     ).rejects.toBeInstanceOf(TierForbiddenError);
