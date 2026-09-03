@@ -1,9 +1,11 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { AccountMenu } from '@/components/ui/AccountMenu';
+import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from '@/components/ui/TopBarMobileMenu';
 import { ADMIN_HOME_URL } from '@/lib/auth-redirect';
 
 // Verification/Skills only — Plans and Promo Codes are intentionally off; re-enable by
@@ -38,6 +40,7 @@ export function AdminTopBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const displayName = user?.fullName || user?.firstName || 'Admin';
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -70,8 +73,25 @@ export function AdminTopBar() {
 
         <div className="flex shrink-0 items-center gap-3">
           <AccountMenu displayName={displayName} signOutRedirectUrl="/" />
+          <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
         </div>
       </div>
+
+      <MobileNavOverlay open={mobileNavOpen} onClose={() => setMobileNavOpen(false)}>
+        {NAV_LINKS.map((link) => {
+          const active = navIsActive(pathname, link.href);
+          return (
+            <MobileNavLinkItem
+              key={link.label}
+              href={link.href}
+              active={active}
+              onClick={() => setMobileNavOpen(false)}
+            >
+              {link.label}
+            </MobileNavLinkItem>
+          );
+        })}
+      </MobileNavOverlay>
     </header>
   );
 }

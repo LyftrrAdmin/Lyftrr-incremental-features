@@ -8,6 +8,7 @@ import { AccountMenu } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
+import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from './TopBarMobileMenu';
 import { RISE_HOME_URL, RISER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
@@ -76,6 +77,12 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
   const displayName = user?.fullName || user?.firstName || 'User Name';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const openFeedsComingSoon = () => {
+    setMobileNavOpen(false);
+    setFeedsComingSoonOpen(true);
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -93,7 +100,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
                   <button
                     key={link.label}
                     type="button"
-                    onClick={() => setFeedsComingSoonOpen(true)}
+                    onClick={openFeedsComingSoon}
                     className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
                   >
                     {link.label}
@@ -121,8 +128,29 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
           {isBoth && <DashboardRoleSwitch active="riser" />}
           <NotificationBell />
           <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          {!hideNav && (
+            <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
+          )}
         </div>
       </div>
+
+      {!hideNav && (
+        <MobileNavOverlay open={mobileNavOpen} onClose={() => setMobileNavOpen(false)}>
+          {NAV_LINKS.map((link) => {
+            const active = link.href !== null && navIsActive(pathname, link.href);
+            return (
+              <MobileNavLinkItem
+                key={link.label}
+                href={link.href}
+                active={active}
+                onClick={link.href === null ? openFeedsComingSoon : () => setMobileNavOpen(false)}
+              >
+                {link.label}
+              </MobileNavLinkItem>
+            );
+          })}
+        </MobileNavOverlay>
+      )}
 
       <TopBarNavPopup
         open={feedsComingSoonOpen}
