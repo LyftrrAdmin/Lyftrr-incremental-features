@@ -59,7 +59,7 @@ resource "google_cloud_run_v2_job" "migrate" {
         # this job or the deploy (see db/bootstrap/index.ts).
         env {
           name  = "OWNER_EMAIL"
-          value = "owner@lyftrr.com" # TODO: set the real prod owner email before applying
+          value = "owner@lyftrr.com" # confirmed prod owner email (27-Aug)
         }
         env {
           name = "OWNER_DEFAULT_PASSWORD"

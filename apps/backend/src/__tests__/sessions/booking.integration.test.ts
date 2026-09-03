@@ -17,6 +17,21 @@ vi.mock('../../services/session-payment', () => ({
   })),
   refundSessionPayment: vi.fn(async () => undefined),
 }));
+// hasFeature/canBookAnotherSession (lib/plan-features.ts) read gates from the
+// `plans` DB table, populated only by seed-plans.ts (a manual script hitting
+// live Razorpay) — never run as part of test setup, so a fresh test DB has no
+// plan rows and every tier resolves to the fail-closed SAFE_DEFAULT (all
+// gates false, session_limit 0). This file is about session booking's state
+// machine, not plan-gating, and already stubs session-payment for the same
+// reason — mock plan-features the same way, but tier-aware: this file has its
+// own explicit "rejects non-Accelerate tier with 403" test that depends on
+// discover genuinely being denied, so this isn't a blanket allow. Matches the
+// real gates (only accelerate has lifterBooking today, per DRIFT-066 in the
+// real plans table) without depending on that table being seeded.
+vi.mock('../../lib/plan-features', () => ({
+  hasFeature: vi.fn(async (tier: string) => tier === 'accelerate'),
+  canBookAnotherSession: vi.fn(async () => true),
+}));
 import {
   bookSession,
   listSessions,
