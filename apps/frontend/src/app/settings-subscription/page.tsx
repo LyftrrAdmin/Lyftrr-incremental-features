@@ -59,7 +59,7 @@ const TRUST_ITEMS = [
   },
   {
     icon: '/images/trust-verified-icon.png',
-    title: 'No Hidden Changes',
+    title: 'No Hidden Charges',
     description: 'Transparent pricing. No surprises.',
   },
 ] as const;
@@ -383,7 +383,7 @@ export default function SettingsSubscriptionPage() {
                     <span className="text-brand-green">{currentPlanLabel}</span>{' '}
                     {currentPrice > 0 && (
                       <span>
-                        (Rs. {currentPrice.toLocaleString('en-IN')}{' '}
+                        (₹{currentPrice.toLocaleString('en-IN')}{' '}
                         <span className="relative top-[2px] text-sm text-dash-price-suffix">/ month</span>)
                       </span>
                     )}
@@ -499,7 +499,7 @@ export default function SettingsSubscriptionPage() {
                       badge={isRise ? 'Current Plan' : undefined}
                       price={
                         <>
-                          <span className="text-brand-green">Rs. {livePrices.rise.toLocaleString('en-IN')}</span>{' '}
+                          <span className="text-brand-green">₹{livePrices.rise.toLocaleString('en-IN')}</span>{' '}
                           <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
                         </>
                       }
@@ -535,7 +535,7 @@ export default function SettingsSubscriptionPage() {
                       badge={isAccelerate ? 'Current Plan' : undefined}
                       price={
                         <>
-                          <span className="text-dash-tag-purple-text">Rs. {livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
+                          <span className="text-dash-tag-purple-text">₹{livePrices.accelerate.toLocaleString('en-IN')}</span>{' '}
                           <span className="relative top-[2px] text-sm font-medium text-dash-price-suffix">/ month</span>
                         </>
                       }

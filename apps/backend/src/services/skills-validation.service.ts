@@ -7,9 +7,9 @@ import {
   loadCatalogFromDb,
   normalizeLookupToken,
 } from './skills-catalog.service';
+import { PROFILE_SKILLS_MIN, PROFILE_SKILLS_MAX } from '@lyftrr/constants';
 
-export const PROFILE_SKILLS_MIN = 3;
-export const PROFILE_SKILLS_MAX = 15;
+export { PROFILE_SKILLS_MIN, PROFILE_SKILLS_MAX };
 
 const SKILL_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 

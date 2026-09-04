@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
-import { PRIVACY_NOTICE_VERSION } from '@lyftrr/constants';
+import { PRIVACY_NOTICE_VERSION, PROFILE_SKILLS_MIN, PROFILE_SKILLS_MAX } from '@lyftrr/constants';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 import { authedFetch } from '@/lib/authed-fetch';
@@ -15,8 +15,8 @@ const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
 const EMPTY_STATE_FN = () => EMPTY_STATE;
 
-const MIN_SKILLS = 3;
-const MAX_SKILLS = 15;
+const MIN_SKILLS = PROFILE_SKILLS_MIN;
+const MAX_SKILLS = PROFILE_SKILLS_MAX;
 const MAX_SKILL_LENGTH = 60;
 
 type SkillSuggestion = { key: string; label: string; category: string };
