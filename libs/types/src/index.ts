@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR, LIFTER_EXPERTISE_MIN_AREAS } from '@lyftrr/constants';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AREAS } from '@lyftrr/constants';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -143,8 +143,8 @@ export const ServiceOfferingInputSchema = z.object({
   category:          z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
   duration_minutes:  z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
   // BUG-ONB-LIFTER-01 AC-8: the min bound here was 0 (any price, including free
-  // sessions) instead of the platform's real Rs 500 floor — fixed to use the
-  // shared bounds so onboarding and post-onboarding editing enforce the same range.
+  // sessions) — fixed to use the shared bounds (SESSION_VALUE_MIN_INR/MAX_INR)
+  // so onboarding and post-onboarding editing enforce the same range.
   price_inr:         z.number().int().min(SESSION_VALUE_MIN_INR).max(SESSION_VALUE_MAX_INR),
   description:       z.string().min(1).max(500),
   delivery_format:   z.enum(['video_call', 'async_feedback', 'chat']),
@@ -228,7 +228,7 @@ export const LifterStepDataSchema = z.object({
   key_achievements:            z.string().max(1000).optional(),
   accomplishment_tags:         z.array(z.string()).optional(),
   certifications:              z.array(CertificationEntrySchema).optional(),
-  expertise_areas:             z.array(z.string()).min(LIFTER_EXPERTISE_MIN_AREAS).max(5).optional(),
+  expertise_areas:             z.array(z.string()).min(LIFTER_EXPERTISE_MIN_AREAS).max(LIFTER_EXPERTISE_MAX_AREAS).optional(),
   who_do_you_help:             z.array(WhoDoYouHelpSchema).optional(),
   mentoring_years_experience:  MentoringExperienceBandSchema.optional(),
   service_offerings:           z.array(ServiceOfferingInputSchema).optional(),

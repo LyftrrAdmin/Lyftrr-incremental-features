@@ -12,6 +12,7 @@ export * from './peer-match-weights';
 export * from './session-value';
 export * from './trajectory';
 export * from './lifter-expertise';
+export * from './profile-skills';
 export * from './referral-cash-bonus';
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────

@@ -305,7 +305,7 @@ export default function LifterStep3Page() {
                       max={SESSION_VALUE_MAX_INR}
                       value={offering.price_inr}
                       onChange={(e) => updateOffering(i, { price_inr: e.target.value })}
-                      placeholder="1500"
+                      placeholder={String(SESSION_VALUE_MIN_INR)}
                       className={`${INPUT_CLASS} w-full pl-8`}
                     />
                   </div>
