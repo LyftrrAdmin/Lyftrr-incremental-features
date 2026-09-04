@@ -47,7 +47,7 @@ export function LandingFooter() {
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="text-sm text-[var(--color-text-secondary)] hover:text-white transition-colors"
+                      className="inline-flex items-center py-3 text-sm text-[var(--color-text-secondary)] hover:text-white transition-colors"
                     >
                       {link.label}
                     </Link>

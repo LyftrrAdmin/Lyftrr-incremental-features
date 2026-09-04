@@ -724,7 +724,7 @@ const patchOfferingRequestSchema = ServiceOfferingInputSchema.partial().strict()
 // table's own schema comment: "A brand-new or edited offering starts 'pending'
 // and stays invisible to Risers until admin-reviewed." price_inr is bounded via
 // the same shared ServiceOfferingInputSchema onboarding uses (closes
-// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, not the real Rs 500 floor).
+// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, allowing free sessions).
 lifterRouter.patch(
   '/offerings/:id',
   asyncRoute(async (req, res) => {

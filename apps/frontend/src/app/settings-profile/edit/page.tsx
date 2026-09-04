@@ -10,6 +10,7 @@ import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { computeAge } from '@/lib/age';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -30,6 +31,7 @@ import {
   type WhoDoYouHelp,
   type MentoringExperienceBand,
 } from '@lyftrr/types';
+import { PROFILE_SKILLS_MIN, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AREAS } from '@lyftrr/constants';
 
 type SkillSuggestion = { key: string; label: string; category: string };
 
@@ -40,16 +42,15 @@ const FIELD_LABEL_CLASS = 'mb-[6px] block font-outfit text-[13px] font-semibold 
 
 const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15px]`;
 
-// Mirrors apps/backend/src/services/skills-validation.service.ts's PROFILE_SKILLS_MIN.
-const PROFILE_SKILLS_MIN = 3;
-
 // Mirrors MIN_SIGNUP_AGE in RegisterPanel.tsx / user-provisioning.service.ts's
 // signup age-gate — this screen needs the same 18+ minimum on DOB edits.
 const MIN_PROFILE_AGE = 18;
 
-// Mirrors onboarding/lifter/step-2's MAX_EXPERTISE cap for the "Top 5 areas
-// of expertise" field — the PATCH contract itself doesn't enforce a max.
-const MAX_EXPERTISE_AREAS = 5;
+// The PATCH contract itself doesn't enforce these server-side (see
+// user-profile.service.ts's expertiseAreas validation) — gated client-side
+// only, matching onboarding/lifter/step-2's same shared-constant bounds.
+const MIN_EXPERTISE_AREAS = LIFTER_EXPERTISE_MIN_AREAS;
+const MAX_EXPERTISE_AREAS = LIFTER_EXPERTISE_MAX_AREAS;
 
 const EXPERIENCE_BANDS: { value: ExperienceBand; label: string }[] = [
   { value: '0-2', label: 'Early career (0-2 years)' },
@@ -119,11 +120,13 @@ export default function SettingsProfileEditPage() {
   const [skillSuggestions, setSkillSuggestions] = useState<SkillSuggestion[]>([]);
   const [skillSuggestionsOpen, setSkillSuggestionsOpen] = useState(false);
   const [skillHighlightIndex, setSkillHighlightIndex] = useState(0);
+  const [skillNotice, setSkillNotice] = useState<string | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
 
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('');
@@ -258,12 +261,48 @@ export default function SettingsProfileEditPage() {
     };
   }, [expertiseDraft]);
 
+  useEffect(() => {
+    if (!skillNotice) return;
+    const t = setTimeout(() => setSkillNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [skillNotice]);
+
   function addSkill(value: string) {
     const trimmed = value.trim();
     if (trimmed && !skills.includes(trimmed)) setSkills((prev) => [...prev, trimmed]);
     setSkillDraft('');
     setSkillSuggestions([]);
     setSkillSuggestionsOpen(false);
+  }
+
+  // Enter pressed before the debounced /api/skills/search above has returned
+  // (or before the user arrow-selected a suggestion) — resolve against the
+  // catalog right now instead of adding raw text, so a typed skill that the
+  // catalog normalizes to a different label (e.g. "Leadership" ->
+  // "Team Leadership") is disclosed instead of silently swapped only once the
+  // profile PATCH resolves it server-side.
+  async function addSkillWithResolve(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    try {
+      const res = await authedFetch(
+        `${config.NEXT_PUBLIC_API_URL}/api/skills/search?q=${encodeURIComponent(trimmed)}&limit=1`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { results?: SkillSuggestion[] };
+        const top = data.results?.[0];
+        if (top) {
+          if (top.label.trim().toLowerCase() !== trimmed.toLowerCase()) {
+            setSkillNotice(`"${trimmed}" matched to "${top.label}"`);
+          }
+          addSkill(top.label);
+          return;
+        }
+      }
+    } catch {
+      // best-effort — fall back to raw text below
+    }
+    addSkill(trimmed);
   }
 
   function handleSkillKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -282,7 +321,11 @@ export default function SettingsProfileEditPage() {
     if (event.key === 'Enter') {
       event.preventDefault();
       const picked = visible[Math.min(skillHighlightIndex, visible.length - 1)];
-      addSkill(picked ? picked.label : skillDraft);
+      if (picked) {
+        addSkill(picked.label);
+      } else {
+        void addSkillWithResolve(skillDraft);
+      }
       return;
     }
     if (event.key === 'Escape') setSkillSuggestionsOpen(false);
@@ -395,7 +438,8 @@ export default function SettingsProfileEditPage() {
         gender: gender || null,
         languages,
       });
-      router.push('/settings-profile');
+      setToast({ title: 'Changes Saved!', message: 'Your profile has been updated.' });
+      setSaving(false);
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       setSaveError(
@@ -744,6 +788,11 @@ export default function SettingsProfileEditPage() {
                         ))}
                       </div>
                     )}
+                    {expertiseAreas.length < MIN_EXPERTISE_AREAS && (
+                      <p className="mt-1.5 font-outfit text-xs text-accent-red">
+                        Please keep at least {MIN_EXPERTISE_AREAS} areas of expertise.
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-6">
@@ -894,6 +943,9 @@ export default function SettingsProfileEditPage() {
                         </ul>
                       )}
                     </div>
+                    {skillNotice && (
+                      <p className="mt-1.5 font-outfit text-xs text-dash-text-faint">{skillNotice}</p>
+                    )}
                     {skills.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {skills.map((skill) => (
@@ -913,7 +965,7 @@ export default function SettingsProfileEditPage() {
                 <div className="mt-8 flex justify-end">
                   <button
                     type="button"
-                    disabled={saving || isDobUnderage}
+                    disabled={saving || isDobUnderage || (isLifterOrBoth && expertiseAreas.length < MIN_EXPERTISE_AREAS)}
                     onClick={() => void handleSave()}
                     className="flex h-[44px] items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-6 font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                   >
@@ -925,6 +977,17 @@ export default function SettingsProfileEditPage() {
           )}
         </div>
       </main>
+
+      {toast && (
+        <SuccessDialog
+          title={toast.title}
+          message={toast.message}
+          onDismiss={() => {
+            setToast(null);
+            router.push('/settings-profile');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { getDb, schema } from '../db';
 import { consentRecords, verificationStatus } from '../db/schema';
 import { eq, and, isNull } from 'drizzle-orm';
@@ -47,7 +48,7 @@ const clerkAdapter = new ClerkAuthAdapter();
 const resumeUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024,
+    fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES,
     files: 1,
   },
 });

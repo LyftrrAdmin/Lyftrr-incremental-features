@@ -29,7 +29,15 @@ import {
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
 import { recalculateAndCacheRoi } from './roi-cache';
-import { enqueueTrajectoryJob } from '../workers/trajectory.queue';
+import {
+  cancelPendingTrajectoryJobsForUser,
+  enqueueTrajectoryJob,
+} from '../workers/trajectory.queue';
+import {
+  isUncommittedTrajectory,
+  nearerGoalSuggestion,
+  withHydratedNearerGoal,
+} from './reality-check-targets';
 import {
   aggregateTrajectoryStats,
   expandSkillProgress,
@@ -134,6 +142,7 @@ export function toAiProfileSnapshot(
       current_role: '',
       target_role: '',
       years_experience: 0,
+      years_experience_band: null as ExperienceBand | null,
       skills: [] as string[],
       industry: '',
       career_ambition: undefined as string | undefined,
@@ -154,6 +163,10 @@ export function toAiProfileSnapshot(
     current_role: p.current_role ?? '',
     target_role: p.target_role ?? '',
     years_experience: band ? EXPERIENCE_BAND_YEARS[band] : 0,
+    // Carried alongside the lossy representative int above purely so AI-side
+    // display copy (e.g. the Reality Check goal summary) can show the user's
+    // actual selected band instead of a number they never entered.
+    years_experience_band: band ?? null,
     skills: sk,
     industry: p.industry ?? '',
     career_ambition: p.career_ambition ?? undefined,
@@ -248,7 +261,9 @@ export async function postGenerate(userId: string, correlationId?: string) {
         jobId: originalJob?.public_job_id ?? formatJobId(),
         generationId: formatGenerationId(existing.generation_id),
         paths: readyPaths.map((r) => mapTrajectoryPathOptionRow(r)),
-        realityCheck: realityCheckRow?.payload ?? null,
+        realityCheck: realityCheckRow?.payload
+          ? withHydratedNearerGoal(realityCheckRow.payload)
+          : null,
       });
       return {
         alreadyReady: true as const,
@@ -404,7 +419,6 @@ export async function regenerateTrajectoryForNewGoal(
     .from(careerTrajectories)
     .where(eq(careerTrajectories.user_id, ctx.userId))
     .limit(1);
-  if (!existing) throw new Error('no_trajectory');
 
   // Same "is a job actually in flight" check regeneratePathsForRealityCheckResolution
   // uses, for the same reason documented on it — career_trajectories.status
@@ -419,34 +433,54 @@ export async function regenerateTrajectoryForNewGoal(
       ),
     )
     .limit(1);
-  if (activeJob) throw new GenerationInProgressError();
+
+  // Bala row 186: testers who never selected a path still have a leftover
+  // generate_paths job from onboarding. That is not a started trajectory —
+  // supersede it instead of 409ing Change Career Goal.
+  if (activeJob && !isUncommittedTrajectory(existing)) {
+    throw new GenerationInProgressError();
+  }
+  if (activeJob && isUncommittedTrajectory(existing)) {
+    await cancelPendingTrajectoryJobsForUser(ctx.userId);
+    await db
+      .update(trajectoryGenerationJobs)
+      .set({ status: 'failed', updated_at: new Date() })
+      .where(
+        and(
+          eq(trajectoryGenerationJobs.user_id, ctx.userId),
+          sql`${trajectoryGenerationJobs.status} IN ('queued', 'processing')`,
+        ),
+      );
+  }
 
   await patchUserProfile(ctx.userId, { targetRole });
 
-  const snapshot = await captureTrajectorySnapshotV1(existing);
-  await db
-    .update(careerTrajectories)
-    .set({
-      previous_snapshot: snapshot as unknown as Record<string, unknown>,
-      selected_path_id: null,
-      path_name: null,
-      match_score_pct: null,
-      roi_indicator: null,
-      salary_lpa: null,
-      timeline_label: null,
-      updated_at: new Date(),
-    })
-    .where(eq(careerTrajectories.id, existing.id));
-  // Real stage/milestone content is already preserved in previous_snapshot
-  // above — safe to clear the live rows, same convention persistMilestonesPayload
-  // already uses (delete-then-repopulate) once a new goal's milestones exist.
-  await db
-    .delete(trajectoryStages)
-    .where(eq(trajectoryStages.trajectory_id, existing.id));
+  if (existing && !isUncommittedTrajectory(existing)) {
+    const snapshot = await captureTrajectorySnapshotV1(existing);
+    await db
+      .update(careerTrajectories)
+      .set({
+        previous_snapshot: snapshot as unknown as Record<string, unknown>,
+        selected_path_id: null,
+        path_name: null,
+        match_score_pct: null,
+        roi_indicator: null,
+        salary_lpa: null,
+        timeline_label: null,
+        updated_at: new Date(),
+      })
+      .where(eq(careerTrajectories.id, existing.id));
+    // Real stage/milestone content is already preserved in previous_snapshot
+    // above — safe to clear the live rows, same convention persistMilestonesPayload
+    // already uses (delete-then-repopulate) once a new goal's milestones exist.
+    await db
+      .delete(trajectoryStages)
+      .where(eq(trajectoryStages.trajectory_id, existing.id));
+  }
 
   const result = await enqueueGenerationJob(
     ctx.userId,
-    { ...existing, selected_path_id: null },
+    existing ? { ...existing, selected_path_id: null } : undefined,
   );
   return { jobId: result.publicJobId, estimatedSeconds: result.estimatedSeconds };
 }
@@ -496,7 +530,9 @@ export async function getPathsResponse(userId: string) {
     generationId: formatGenerationId(genId),
     status: 'ready' as const,
     paths: pathDtos,
-    realityCheck: realityCheckRow?.payload ?? null,
+    realityCheck: realityCheckRow?.payload
+      ? withHydratedNearerGoal(realityCheckRow.payload)
+      : null,
     realityCheckAcknowledgedAt:
       realityCheckRow?.acknowledged_at?.toISOString() ?? null,
   };
@@ -582,7 +618,7 @@ export async function resolveRealityCheck(
       targetTimeline: row.payload.typicalTimelineLabel,
     });
   } else if (choice === 'nearer_goal') {
-    const suggestion = row.payload.suggestedNearTermTargets[0];
+    const suggestion = nearerGoalSuggestion(row.payload);
     if (!suggestion) throw new RealityCheckNoSuggestionError();
     await patchUserProfile(userId, {
       targetRole: suggestion.title,

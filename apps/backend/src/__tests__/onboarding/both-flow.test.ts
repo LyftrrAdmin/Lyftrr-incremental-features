@@ -9,6 +9,25 @@ vi.mock('../../services/role-resolution.service', () => ({
   resolveAndPersistProfileRoles: vi.fn().mockResolvedValue(undefined),
 }));
 
+// completeBothRiserPhase resolves riser skills via resolveOrCreateProfileSkills
+// (free text accepted, creates unverified rows for unknown entries) — this
+// was never mocked here, so it always hit the real skills catalog resolver
+// against this file's real (unseeded, in CI) DATABASE_URL. Harmless when the
+// catalog happened to resolve everything locally; fatal against a genuinely
+// empty/uncorrupted CI catalog, which either throws skills_catalog_unavailable
+// or falls through to a real db.insert this file's mocked `db` doesn't support.
+const { mockResolveOrCreateProfileSkills } = vi.hoisted(() => ({
+  mockResolveOrCreateProfileSkills: vi.fn(async (_db: unknown, keys: string[]) => keys),
+}));
+
+vi.mock('../../services/skills-validation.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/skills-validation.service')>();
+  return {
+    ...actual,
+    resolveOrCreateProfileSkills: mockResolveOrCreateProfileSkills,
+  };
+});
+
 const riserData: RiserStepData = {
   current_role: 'Product Manager',
   current_company: 'StartupCo',

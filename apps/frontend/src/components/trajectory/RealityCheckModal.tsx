@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { nearerGoalSuggestion } from '@/lib/reality-check-targets';
 import type { RealityCheck, RealityCheckChoice } from '@/lib/trajectory-paths';
 
 interface RealityCheckModalProps {
@@ -128,7 +129,7 @@ export function RealityCheckModal({
   onEditAspirations,
 }: RealityCheckModalProps) {
   const [choice, setChoice] = useState<RealityCheckChoice | null>(null);
-  const nearestSuggestion = realityCheck.suggestedNearTermTargets[0] ?? null;
+  const nearestSuggestion = nearerGoalSuggestion(realityCheck);
 
   return (
     <div

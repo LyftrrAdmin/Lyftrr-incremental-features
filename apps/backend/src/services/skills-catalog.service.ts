@@ -40,8 +40,17 @@ function normalizeQuery(q: string): string {
     .trim();
 }
 
-/** Canonical token used for alias/label → key resolution (resume + onboarding). */
+/**
+ * Canonical token used for alias/label → key resolution (resume + onboarding).
+ * `value` is typed as `string` (every real DB/catalog row satisfies that),
+ * but callers ultimately source aliases from a Redis-cached JSON blob
+ * (getCatalogFromRedis) that isn't schema-validated on read — a malformed or
+ * partially-written cache entry could otherwise throw here and take down
+ * skill resolution (and onboarding completion) entirely, not just fail to
+ * resolve one alias. Guard defensively rather than trust the cache.
+ */
 export function normalizeLookupToken(value: string): string {
+  if (typeof value !== 'string') return '';
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
@@ -88,10 +97,11 @@ export function buildSkillLookupFromCatalog(catalog: CatalogSkill[]): Map<string
   }
 
   for (const skill of catalog) {
+    if (!skill?.key) continue; // guard against a malformed cached entry, see normalizeLookupToken's comment
     add(skill.key, skill.key);
     add(skill.key.replace(/_/g, ' '), skill.key);
     add(skill.label, skill.key);
-    for (const alias of skill.aliases) {
+    for (const alias of Array.isArray(skill.aliases) ? skill.aliases : []) {
       add(alias, skill.key);
     }
   }

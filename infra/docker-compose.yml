@@ -81,6 +81,9 @@ services:
         # Landing page /api/* = Node backend (dev-api). Prefer BACKEND_URL if API_URL points at dev-ai (FastAPI).
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        # Our own public origin — proxy.ts's redirects use this instead of request.url
+        # (DRIFT-045). Set the real value in apps/frontend/.env for any non-local deploy.
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
         # Required for `npm run build` inside the image — same values as apps/frontend/.env (use deploy script --env-file).
         NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
         NEXT_PUBLIC_CLERK_SIGN_IN_URL: ${NEXT_PUBLIC_CLERK_SIGN_IN_URL:-/sign-in}

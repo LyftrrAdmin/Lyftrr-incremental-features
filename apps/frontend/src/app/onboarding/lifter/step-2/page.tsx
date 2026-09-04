@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { useAuth } from '@/lib/clerk-react';
-import { SKILLS, LIFTER_EXPERTISE_MIN_AREAS } from '@lyftrr/constants';
+import { SKILLS, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AREAS } from '@lyftrr/constants';
 import { WHO_DO_YOU_HELP_OPTIONS, MENTORING_EXPERIENCE_BANDS, type WhoDoYouHelp, type MentoringExperienceBand } from '@lyftrr/types';
 import { config } from '@/config';
 import { saveDraft } from '@/lib/onboarding-draft-api';
@@ -23,7 +23,7 @@ function labelForKey(key: string): string {
 }
 
 const MIN_EXPERTISE = LIFTER_EXPERTISE_MIN_AREAS;
-const MAX_EXPERTISE = 5;
+const MAX_EXPERTISE = LIFTER_EXPERTISE_MAX_AREAS;
 
 const INPUT_CLASS =
   'h-[46px] xl:h-[48px] 2xl:h-[56px] rounded-xl bg-auth-input px-4 font-urbanist text-[16px] text-white outline-none border border-transparent focus:border-brand-cyan transition-colors';
@@ -180,7 +180,7 @@ export default function LifterStep2Page() {
               <span
                 className={`font-outfit text-xs ${expertise.length < MIN_EXPERTISE ? 'text-amber-500' : 'text-brand-green'}`}
               >
-                {expertise.length}/{MIN_EXPERTISE} selected
+                {expertise.length}/{MAX_EXPERTISE} selected
               </span>
             </div>
 

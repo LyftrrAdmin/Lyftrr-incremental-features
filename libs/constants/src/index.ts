@@ -12,7 +12,15 @@ export * from './peer-match-weights';
 export * from './session-value';
 export * from './trajectory';
 export * from './lifter-expertise';
+export * from './profile-skills';
 export * from './referral-cash-bonus';
+export * from './service-offering-limits';
+export * from './lifter-availability-limits';
+export * from './lifter-profile-limits';
+export * from './riser-profile-limits';
+export * from './session-limits';
+export * from './video';
+export * from './upload-limits';
 
 // ─── Privacy ─────────────────────────────────────────────────────────────────
 

@@ -518,11 +518,17 @@ function StageDetailsContent() {
                 }}
               />
             </div>
-            <div className="mt-[33px] flex h-[29px] w-full max-w-[566px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg">
-              <p className="brand-gradient-text flex h-[21px] w-[354px] max-w-full items-center justify-center text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-                Keep going! You are on great track.
-              </p>
-            </div>
+            {roadmap.isGated ? (
+              <div className="mt-[33px] w-full max-w-[566px]">
+                <UpgradePrompt message="Your stage progress unlocks on the Rise plan." />
+              </div>
+            ) : (
+              <div className="mt-[33px] flex h-[29px] w-full max-w-[566px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg">
+                <p className="brand-gradient-text flex h-[21px] w-[354px] max-w-full items-center justify-center text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
+                  Keep going! You are on great track.
+                </p>
+              </div>
+            )}
           </section>
 
           <section className="py-7 pl-[38px] pr-[48px]">

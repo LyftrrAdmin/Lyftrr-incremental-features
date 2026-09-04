@@ -41,6 +41,12 @@ _HIGH_AI_RISK = frozenset({"high", "critical", "very_high", "severe"})
 
 MAX_NEAR_TERM_TARGETS = 3
 _MONTHS_PER_LEVEL_ESTIMATE = 24
+_PLACEHOLDER_NEAREST = frozenset(
+    {
+        "your next role",
+        "a nearer role on this track",
+    }
+)
 
 
 def parse_timeline_to_months(raw: Optional[str]) -> Optional[int]:
@@ -501,11 +507,24 @@ def _build_suggested_near_term(
     return out
 
 
+def _is_usable_nearer_step(title: str, target_role: str) -> bool:
+    step = (title or "").strip()
+    if not step or step.lower() in _PLACEHOLDER_NEAREST:
+        return False
+    target = (target_role or "").strip()
+    return not target or step.lower() != target.lower()
+
+
 def _goal_summary(profile: ProfileFields, selected_timeline: str) -> str:
     current = (profile.current_role or "Current role").strip()
-    yoe = profile.years_experience
-    if yoe > 0:
-        current = f"{current} ({yoe} yr)" if yoe == 1 else f"{current} ({yoe} yrs)"
+    # profile.years_experience is a lossy representative int derived from the
+    # user's actual experience *band* at the BFF->AI boundary (see
+    # EXPERIENCE_BAND_YEARS in libs/types) — never the real figure the user
+    # entered/selected, so it's never shown directly (e.g. the "0-2" band
+    # collapses to 1). years_experience_band, when present, is the real band.
+    band = (profile.raw_profile or {}).get("years_experience_band")
+    if band:
+        current = f"{current} ({band} yrs)"
     target = (profile.target_role or "target role").strip()
     if selected_timeline and selected_timeline != "Not specified":
         return f"{current} → {target} in {selected_timeline}"
@@ -658,6 +677,20 @@ def assess_aspiration_realism(
         if nearest
         else format_months_as_timeline_label(_MONTHS_PER_LEVEL_ESTIMATE)
     )
+    long_term_target = (
+        profile.target_role
+        or (roles.target.canonical_title if roles.target else "")
+        or ""
+    )
+    if not suggestions and _is_usable_nearer_step(nearest_title, long_term_target):
+        suggestions = [
+            {
+                "title": nearest_title,
+                "timelineLabel": nearest_timeline,
+                "catalogTrajectoryId": None,
+                "rationale": "Realistic nearest step from your current level",
+            }
+        ]
 
     typical_label = format_months_as_timeline_label(
         catalog_min or 36,

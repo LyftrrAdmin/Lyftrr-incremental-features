@@ -159,10 +159,6 @@ export default function BaselineAssessmentPage() {
         />
 
         <section className="absolute left-[340px] top-[178px] z-10 flex min-h-[500px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-dash-panel-bg">
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-full rounded-t-[30px] border border-b-0 border-dash-panel-border"
-            aria-hidden
-          />
           <div className="relative z-10 flex w-[681px] max-w-[calc(100%-80px)] flex-col gap-10 px-[40px] py-[40px]">
             {question && (
               <div

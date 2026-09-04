@@ -17,10 +17,11 @@ import { handleSessionCompleted } from './session-payment';
 import { refreshReputationScore } from './reputation.service';
 import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
+import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
-const JOIN_EARLY_MS = 5 * 60 * 1000;
+const JOIN_EARLY_MS = VIDEO_JOIN_EARLY_MINUTES * 60 * 1000;
 const JOIN_LATE_MS = 10 * 60 * 1000;
 // Reliability scoring's own "arrived late" threshold — distinct from JOIN_LATE_MS
 // above, which governs whether joining is allowed *at all* (relative to the

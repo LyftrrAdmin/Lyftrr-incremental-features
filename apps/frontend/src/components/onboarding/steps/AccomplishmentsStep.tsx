@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { LifterStepData } from '@lyftrr/types';
+import { LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH } from '@lyftrr/constants';
 
 interface AccomplishmentsStepProps {
   onComplete: (data: Partial<LifterStepData>) => void;
@@ -49,19 +50,19 @@ export function AccomplishmentsStep({ onComplete, onBack, defaultValues }: Accom
       >
         <div className="flex flex-col gap-2">
           <label htmlFor="key_achievements" className="text-sm font-medium text-text-primary">
-            Key Achievements <span className="text-xs text-text-secondary">(optional, max 1000 chars)</span>
+            Key Achievements <span className="text-xs text-text-secondary">(optional, max {LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH} chars)</span>
           </label>
           <textarea
             id="key_achievements"
             rows={4}
-            maxLength={1000}
+            maxLength={LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH}
             placeholder="Describe your proudest professional achievements…"
             {...register('key_achievements', {
               onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setCharCount(e.target.value.length),
             })}
             className="input resize-none"
           />
-          <p className="text-xs text-text-secondary text-right">{charCount}/1000</p>
+          <p className="text-xs text-text-secondary text-right">{charCount}/{LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH}</p>
         </div>
 
         <div className="flex flex-col gap-2">

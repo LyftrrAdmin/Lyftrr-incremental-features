@@ -10,7 +10,6 @@ describe('validateNavConfig', () => {
       sidebar: [
         { id: 'test', icon: 'Home', label: 'Test', href: '/', roles: ['admin' as never] },
       ],
-      bottomNav: [],
     };
     expect(() => validateNavConfig(invalidConfig)).toThrowError(/invalid role/i);
     expect(() => validateNavConfig(invalidConfig)).toThrowError('admin');
@@ -22,10 +21,6 @@ describe('validateNavConfig', () => {
         { id: 'home',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['riser'] },
         { id: 'rise',    icon: 'Rise',    label: 'Rise',    href: '/rise',    roles: ['riser', 'both'] },
         { id: 'connect', icon: 'Connect', label: 'Connect', href: '/connect', roles: ['lifter', 'both'] },
-      ],
-      bottomNav: [
-        { id: 'home-m',    icon: 'Home',    label: 'Home',    href: '/home',    roles: ['riser', 'lifter', 'both'] },
-        { id: 'profile-m', icon: 'Profile', label: 'Profile', href: '/profile', roles: ['riser', 'lifter', 'both'] },
       ],
     };
     expect(() => validateNavConfig(validConfig)).not.toThrow();

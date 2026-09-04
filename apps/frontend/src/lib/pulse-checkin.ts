@@ -23,6 +23,11 @@ export interface PulseCheckinInput {
 export interface PulseCheckinStatus {
   checkin: PulseCheckin | null;
   isGated: boolean;
+  /** Lowest tier above the caller's current plan that unlocks Pulse insights
+   * — null once unlocked. Derived server-side from the same `plans` gates
+   * lib/plan-features.ts enforces, so "unlock on the X plan" copy can't
+   * drift from what's actually gated. */
+  unlockTier: 'discover' | 'rise' | 'accelerate' | null;
 }
 
 export async function fetchLatestPulseCheckin(signal?: AbortSignal): Promise<PulseCheckinStatus> {

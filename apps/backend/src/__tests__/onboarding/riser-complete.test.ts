@@ -2,15 +2,25 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { completeRiserOnboarding } from '../../services/onboarding.service';
 import type { RiserStepData } from '@lyftrr/types';
 
-const { mockValidateProfileSkillKeys } = vi.hoisted(() => ({
-  mockValidateProfileSkillKeys: vi.fn(),
+// completeRiserOnboarding resolves skills via resolveOrCreateProfileSkills
+// (free text accepted, creates unverified rows for unknown entries) — NOT
+// validateProfileSkillKeys (that's the stricter catalog-only path used by
+// lifter expertiseAreas). This mock previously targeted the wrong export,
+// so it silently never intercepted anything: completeRiserOnboarding always
+// hit the real skills catalog resolver + a real db.insert for unmatched
+// skills. Harmless when the catalog happened to resolve everything; fatal
+// once these tests actually ran against a real, mostly-empty CI database
+// for the first time (see ci.yml's own header comment) and needed a real
+// db.insert the test's mocked `db` doesn't support.
+const { mockResolveOrCreateProfileSkills } = vi.hoisted(() => ({
+  mockResolveOrCreateProfileSkills: vi.fn(),
 }));
 
 vi.mock('../../services/skills-validation.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/skills-validation.service')>();
   return {
     ...actual,
-    validateProfileSkillKeys: mockValidateProfileSkillKeys,
+    resolveOrCreateProfileSkills: mockResolveOrCreateProfileSkills,
   };
 });
 
@@ -69,7 +79,7 @@ function makeMockDb(hasConsent = true) {
 
 describe('completeRiserOnboarding()', () => {
   beforeEach(() => {
-    mockValidateProfileSkillKeys.mockImplementation(async (_db, keys: string[]) => keys);
+    mockResolveOrCreateProfileSkills.mockImplementation(async (_db, keys: string[]) => keys);
   });
 
   it('requires active consent — rejects when no consent record exists', async () => {

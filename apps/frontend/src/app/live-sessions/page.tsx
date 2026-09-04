@@ -37,6 +37,7 @@ import {
   type ReactionEmoji,
   type SessionMessageView,
 } from '@/lib/session-messages';
+import { VIDEO_JOIN_EARLY_MINUTES, DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 
 // Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
 // /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
@@ -53,7 +54,7 @@ function sessionCompletedPathFor(otherPartyRole: 'riser' | 'lifter', sessionId: 
   return `${base}/${sessionId}`;
 }
 
-const JOIN_EARLY_MINUTES = 5;
+const JOIN_EARLY_MINUTES = VIDEO_JOIN_EARLY_MINUTES;
 
 // Distinct HMS broadcast-message type for Raise Hand signals — keeps them out
 // of the chat thread (which only ever renders the default 'chat' type).
@@ -73,7 +74,7 @@ const RAISE_HAND_MESSAGE_TYPE = 'raise_hand';
 // no existing connection at all — that doesn't apply here).
 const PERSISTED_MESSAGE_TYPE = 'chat_message';
 const CHAT_ATTACHMENT_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
-const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+const CHAT_ATTACHMENT_MAX_BYTES = DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES;
 
 // Reaction toggles ride the same broadcast channel as chat/attachments — both
 // participants already hold this connection open for the whole call, so

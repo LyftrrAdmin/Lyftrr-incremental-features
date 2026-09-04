@@ -21,6 +21,11 @@ function getGreeting() {
   return 'Good Evening';
 }
 
+/** 'rise' -> 'Rise'. Tier values are already the canonical slug, no lookup needed. */
+function capitalizeTier(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
 /** Backend sends pathName as one string, e.g. "Product Manager → Senior PM". */
 function splitPathName(pathName: string): [string, string | null] {
   const [from, ...rest] = pathName.split('→');
@@ -597,7 +602,7 @@ export default function DashboardSubscriptionUserPage() {
             <div>
               <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">This Week&apos;s Missions</h2>
               <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
-                {tp ? formatThisWeekRefreshLabel(tp.thisWeekActionsRefreshOn) : 'Refreshes weekly'}
+                {tp ? formatThisWeekRefreshLabel(tp.thisWeekActionsRefreshOn) : 'No trajectory yet'}
               </p>
             </div>
             {actions.length > 0 && (
@@ -719,7 +724,13 @@ export default function DashboardSubscriptionUserPage() {
                   Unlock industry insights
                 </h3>
                 <div className="mt-3">
-                  <UpgradeNote message="Pulse insights are available on Rise and Accelerate plans." />
+                  <UpgradeNote
+                    message={
+                      data?.gates.pulseInsightsUnlockTier
+                        ? `Pulse insights unlock on the ${capitalizeTier(data.gates.pulseInsightsUnlockTier)} plan.`
+                        : 'Pulse insights unlock on a higher plan.'
+                    }
+                  />
                 </div>
               </div>
             ) : (

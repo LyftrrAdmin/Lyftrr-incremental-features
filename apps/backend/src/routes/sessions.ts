@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { config } from '../config';
 import { getDb } from '../db';
 import { sessions, sessionPayments, profiles, serviceOfferings } from '../db/schema';
@@ -97,12 +98,12 @@ export const sessionsRouter = Router();
 
 const disputeEvidenceUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 const chatAttachmentUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 async function authOr401(req: Request, res: Response) {
@@ -116,7 +117,7 @@ async function authOr401(req: Request, res: Response) {
 
 /** Map a service error to an HTTP response. Returns true if handled. */
 function handleServiceError(res: Response, err: unknown): boolean {
-  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'accelerate_required' }); return true; }
+  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'plan_upgrade_required' }); return true; }
   if (err instanceof SessionQuotaReachedError) { res.status(403).json({ error: 'session_quota_reached' }); return true; }
   if (err instanceof SessionNotFoundError)  { res.status(404).json({ error: 'session_not_found' }); return true; }
   if (err instanceof SessionForbiddenError) { res.status(403).json({ error: 'forbidden' }); return true; }

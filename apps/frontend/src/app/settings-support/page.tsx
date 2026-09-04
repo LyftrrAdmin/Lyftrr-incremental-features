@@ -89,7 +89,11 @@ function RaiseConcernModal({
   if (!open) return null;
 
   async function handleSubmit() {
-    if (!title.trim() || !description.trim() || submitting) return;
+    if (submitting) return;
+    if (!title.trim() || !description.trim()) {
+      setError('Please fill in both the title and description.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {

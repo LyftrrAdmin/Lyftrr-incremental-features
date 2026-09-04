@@ -1,14 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
 import { EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 import { passwordMaskStyle } from "./password-mask-style";
+import { EMAIL_REGEX } from "./email-validation";
+import { SuccessDialog } from "@/components/ui/SuccessDialog";
 
 type Step = "request" | "reset";
+
+const RESEND_SECONDS = 30;
 
 const C = {
   subtitle:    "#A9A5A5",
@@ -27,12 +31,36 @@ export function ForgotPasswordPanel() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(RESEND_SECONDS);
+  const [canResend, setCanResend] = useState(false);
+  const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
 
   const router = useRouter();
   const { signIn, isLoaded, setActive } = useSignIn();
 
+  // Restart the resend countdown each time the code step is (re-)entered.
+  useEffect(() => {
+    if (step !== "reset") return;
+    setResendSeconds(RESEND_SECONDS);
+    setCanResend(false);
+  }, [step]);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) { setCanResend(true); return; }
+    const t = setTimeout(() => setResendSeconds(s => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendSeconds]);
+
   async function handleRequestCode() {
-    if (!email || !isLoaded || !signIn) return;
+    if (!isLoaded || !signIn) return;
+    if (!email) {
+      setError("Please enter your email address.");
+      return;
+    }
+    if (!EMAIL_REGEX.test(email)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
     setIsSubmitting(true);
     setError("");
     try {
@@ -42,7 +70,11 @@ export function ForgotPasswordPanel() {
       const clerkErr = err as { errors?: { code: string }[] };
       const code = clerkErr?.errors?.[0]?.code;
       if (code === "form_identifier_not_found") {
-        setError("No account found with this email");
+        // Deliberately do NOT reveal whether the account exists (account
+        // enumeration) — advance to the code step exactly as on success.
+        // If the email has no account, no code was actually sent, so any
+        // code entered on the next step will fail with "Invalid code".
+        setStep("reset");
       } else {
         setError("Something went wrong. Please try again.");
       }
@@ -53,8 +85,51 @@ export function ForgotPasswordPanel() {
 
   const isResetReady = code.length > 0 && password.length >= 8 && password === confirmPassword;
 
+  async function handleResend() {
+    if (!canResend || !isLoaded || !signIn) return;
+    setCanResend(false);
+    setResendSeconds(RESEND_SECONDS);
+    setCode("");
+    setError("");
+    try {
+      await signIn.create({ identifier: email, strategy: "reset_password_email_code" });
+    } catch (err: unknown) {
+      const clerkErr = err as { errors?: { code: string }[] };
+      const code = clerkErr?.errors?.[0]?.code;
+      // Same anti-enumeration behavior as the initial request — stay silent
+      // for an unknown email, only surface genuinely unexpected failures.
+      if (code !== "form_identifier_not_found") {
+        setError("Something went wrong. Please try again.");
+      }
+    }
+  }
+
+  function handleChangeEmail() {
+    setStep("request");
+    setCode("");
+    setPassword("");
+    setConfirmPassword("");
+    setError("");
+  }
+
   async function handleResetPassword() {
-    if (!isResetReady || !isLoaded || !signIn) return;
+    if (!isLoaded || !signIn) return;
+    if (code.length === 0) {
+      setError("Please enter the 6-digit code.");
+      return;
+    }
+    if (code.length < 6) {
+      setError("The code must be 6 digits.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords don't match");
+      return;
+    }
     setIsSubmitting(true);
     setError("");
     try {
@@ -63,11 +138,7 @@ export function ForgotPasswordPanel() {
         const result = await signIn.resetPassword({ password });
         if (result.status === "complete" && setActive) {
           await setActive({ session: result.createdSessionId });
-          // Route based on the now-active session's real role/onboarding status
-          // instead of a hardcoded URL — see AuthPanel.tsx's identical pattern.
-          // Without this, a password reset landed everyone on the Riser dashboard
-          // regardless of role.
-          router.push(getPostAuthRedirectForUser());
+          setToast({ title: "Password changed", message: "Your password has been reset successfully." });
           return;
         }
       }
@@ -104,9 +175,15 @@ export function ForgotPasswordPanel() {
 
         {/* Subtitle */}
         <p className="font-urbanist font-normal text-lg xl:text-xl leading-relaxed m-0 mb-6 xl:mb-8" style={{ color: C.subtitle }}>
-          {step === "request"
-            ? "Enter your email and we'll send you a reset code"
-            : "Enter the code sent to your email and choose a new password"}
+          {step === "request" ? (
+            "Enter your email and we'll send you a reset code"
+          ) : (
+            <>
+              Enter the code sent to{" "}
+              <span className="text-brand-green font-medium">{email}</span>
+              {" "}and choose a new password
+            </>
+          )}
         </p>
 
         {step === "request" ? (
@@ -122,7 +199,7 @@ export function ForgotPasswordPanel() {
             {error && <p className="font-outfit text-xs text-red-500 m-0">{error}</p>}
             <SubmitButton
               onClick={handleRequestCode}
-              disabled={!email || isSubmitting || !isLoaded}
+              disabled={isSubmitting || !isLoaded}
               loading={isSubmitting}
               label="Send reset code"
               loadingLabel="Sending…"
@@ -141,6 +218,28 @@ export function ForgotPasswordPanel() {
               className={`w-full h-[52px] xl:h-[58px] backdrop-blur-sm rounded-xl border px-[18px] font-urbanist font-normal text-[16px] text-white outline-none ${error ? "border-red-500" : "border-transparent"}`}
               style={{ background: C.inputBg }}
             />
+            <p className="font-urbanist text-sm m-0" style={{ color: C.subtitle }}>
+              Didn&apos;t receive the code?{" "}
+              {canResend ? (
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  className="text-brand-green font-semibold bg-transparent border-none cursor-pointer p-0 underline-offset-2 hover:underline"
+                >
+                  Resend
+                </button>
+              ) : (
+                <span>You can resend in <span className="text-brand-green">{resendSeconds} secs</span></span>
+              )}
+              {" · "}
+              <button
+                type="button"
+                onClick={handleChangeEmail}
+                className="text-brand-green font-semibold bg-transparent border-none cursor-pointer p-0 underline-offset-2 hover:underline"
+              >
+                Change email
+              </button>
+            </p>
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
@@ -173,7 +272,7 @@ export function ForgotPasswordPanel() {
             )}
             <SubmitButton
               onClick={handleResetPassword}
-              disabled={!isResetReady || isSubmitting || !isLoaded}
+              disabled={isSubmitting || !isLoaded}
               loading={isSubmitting}
               label="Reset password"
               loadingLabel="Resetting…"
@@ -192,6 +291,21 @@ export function ForgotPasswordPanel() {
           Sign In
         </a>
       </p>
+
+      {toast && (
+        <SuccessDialog
+          title={toast.title}
+          message={toast.message}
+          onDismiss={() => {
+            setToast(null);
+            // Route based on the now-active session's real role/onboarding status
+            // instead of a hardcoded URL — see AuthPanel.tsx's identical pattern.
+            // Without this, a password reset landed everyone on the Riser dashboard
+            // regardless of role.
+            router.push(getPostAuthRedirectForUser());
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -35,7 +35,7 @@
   /* Text */
   --color-text-primary:  #fff;
   --color-text-secondary:#a1a1aa;
-  --color-text-muted:    #71717a;
+  --color-text-muted:    #8A8A93; /* was #71717a — ~3.6:1 against --color-base, failed WCAG AA 4.5:1 (D74) */
 
   /* Typography */
   --font-display: 'Montserrat', sans-serif;
@@ -385,10 +385,53 @@
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */
 
+/*
+ * Root-level fluid scaling. Every default Tailwind size/spacing utility in
+ * this codebase (text-sm, p-4, gap-3, ...) is rem-based, computed relative
+ * to this root font-size — confirmed no @theme override of Tailwind's
+ * default text/spacing scale exists in this file, so this one rule
+ * cascades through the whole app instead of needing a per-component clamp.
+ *
+ * Replaces the earlier per-component approach (see PlanCard below) that
+ * only fixed one page — that pattern (fixed sizes tied to discrete
+ * xl/2xl breakpoints, cramped below ~1536px, static above it) is app-wide,
+ * so the fix belongs here instead.
+ *
+ * Anchored so 1920px viewport width renders at *exactly* today's default
+ * 16px (1rem) root — i.e. this must not change anything for the reference
+ * resolution the site currently looks right at:
+ *   floor  1280px -> 14px
+ *   ceil   2560px -> 18px
+ *   slope = (18 - 14) / (2560 - 1280) = 0.003125
+ *   value(1920px) = 14 + (1920 - 1280) * 0.003125 = 14 + 2 = 16px  ✓
+ * calc() can't divide a length by a length, only by a plain number, so the
+ * slope is precomputed rather than expressed as a live division.
+ *
+ * NOTE: below 1280px viewport width this settles flat at 14px (87.5% of
+ * the default 16px), not the default 16px, since 1280 was chosen as the
+ * floor for the desktop-scaling problem this was built to fix, not audited
+ * against any existing mobile/tablet breakpoint styling. Flagging this as
+ * a real behavioral change worth a deliberate call, not silently assuming
+ * it's fine — did not verify whether any <1280px layout depends on the
+ * true 16px default.
+ */
+html {
+  font-size: clamp(14px, calc(14px + (100vw - 1280px) * 0.003125), 18px);
+}
+
 body {
   background: var(--color-base);
   color: var(--color-text-primary);
   font-family: var(--font-body);
+}
+
+/* Site-wide keyboard-focus indicator (D82) — most interactive elements had
+   none at all. Button.tsx manages its own ring via `focus:outline-none` +
+   box-shadow utilities, so this never double-outlines it; this only fills
+   the gap for plain links/buttons/inputs that don't set their own. */
+:focus-visible {
+  outline: 2px solid var(--color-accent-cyan);
+  outline-offset: 2px;
 }
 
 input::placeholder {

@@ -61,8 +61,8 @@ export default function ChangeCareerGoalPage() {
       <div className="w-full max-w-[550px] rounded-[24px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
         <h1 className="font-outfit text-[26px] font-semibold text-dash-text-heading">Change Career Goal</h1>
         <p className="mt-2 font-outfit text-sm text-dash-insight-body">
-          We&apos;ll build a brand-new roadmap based on your new goal, your experience, and the progress
-          you&apos;ve already made. Your current roadmap is kept, just no longer active.
+          We&apos;ll build a new roadmap from this goal and your experience. If you already have a
+          roadmap, it is kept but no longer active. If you have not started one yet, this starts it.
         </p>
 
         <div className="mt-8 flex flex-col gap-1.5">

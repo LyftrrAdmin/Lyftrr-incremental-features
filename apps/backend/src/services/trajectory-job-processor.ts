@@ -66,6 +66,7 @@ import {
   trajectoryProgressPct,
 } from './trajectory-stats';
 import { enqueueTrajectoryJob, type TrajectoryJobPayload } from '../workers/trajectory.queue';
+import { withHydratedNearerGoal } from './reality-check-targets';
 import type { z } from 'zod';
 
 const log = pino({
@@ -157,7 +158,7 @@ export function normalizeRealityCheck(raw: unknown): RealityCheck | null {
   const parsed = realityCheckSchema.safeParse(
     (raw as { realityCheck?: unknown } | null)?.realityCheck,
   );
-  return parsed.success ? parsed.data : null;
+  return parsed.success ? withHydratedNearerGoal(parsed.data) : null;
 }
 
 interface FetchedPaths {
