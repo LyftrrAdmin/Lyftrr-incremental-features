@@ -17,7 +17,8 @@ describe('ServiceOfferingsStep', () => {
     await user.type(screen.getByLabelText(/offering title/i), 'Resume Review');
     await user.type(screen.getByLabelText(/description/i), 'Detailed review with feedback and action items');
     await user.selectOptions(screen.getByLabelText(/duration/i), '30');
-    await user.type(screen.getByLabelText(/price/i), '499');
+    await user.clear(screen.getByLabelText(/price/i));
+    await user.type(screen.getByLabelText(/price/i), '500');
 
     await user.click(screen.getByRole('button', { name: /add offering/i }));
 
@@ -34,6 +35,7 @@ describe('ServiceOfferingsStep', () => {
     await user.type(screen.getByLabelText(/offering title/i), 'Mock Interview');
     await user.type(screen.getByLabelText(/description/i), 'Practice interview with detailed feedback on answers');
     await user.selectOptions(screen.getByLabelText(/duration/i), '45');
+    await user.clear(screen.getByLabelText(/price/i));
     await user.type(screen.getByLabelText(/price/i), '799');
 
     await user.click(screen.getByRole('button', { name: /add offering/i }));
@@ -48,6 +50,7 @@ describe('ServiceOfferingsStep', () => {
     await user.type(screen.getByLabelText(/offering title/i), 'Career Guidance');
     await user.type(screen.getByLabelText(/description/i), 'Holistic career guidance for your next big move');
     await user.selectOptions(screen.getByLabelText(/duration/i), '60');
+    await user.clear(screen.getByLabelText(/price/i));
     await user.type(screen.getByLabelText(/price/i), '999');
 
     await user.click(screen.getByRole('button', { name: /add offering/i }));
