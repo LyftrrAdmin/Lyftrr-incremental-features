@@ -6,12 +6,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { fetchSession, type SessionDetail } from '@/lib/sessions';
+import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
 
-// Mirrors video.service.ts's JOIN_EARLY_MS — the backend's own join-window
-// floor. Device preview here is independent of that window (plain
+// Device preview here is independent of the backend's join window (plain
 // getUserMedia, no 100ms room/token needed), but the Join Session button
 // itself must respect the same rule the backend will enforce anyway.
-const JOIN_EARLY_MINUTES = 5;
+const JOIN_EARLY_MINUTES = VIDEO_JOIN_EARLY_MINUTES;
 
 function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
   return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';

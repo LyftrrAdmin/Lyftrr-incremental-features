@@ -8,6 +8,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 import { usePlan } from '@/contexts/PlanContext';
+import { SESSION_TOPIC_NOTES_MAX_LENGTH } from '@lyftrr/constants';
 import {
   fetchLifterAvailability,
   fetchLifterProfile,
@@ -573,7 +574,7 @@ function BookSessionContent() {
               id="book-session-expectations"
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
-              maxLength={1000}
+              maxLength={SESSION_TOPIC_NOTES_MAX_LENGTH}
               placeholder="Share what you hope to get out of this session..."
               className="mt-3 h-[137px] w-full resize-none rounded-xl bg-auth-input px-4 py-3 font-outfit text-[16px] text-auth-placeholder outline-none placeholder:text-auth-placeholder/60"
             />

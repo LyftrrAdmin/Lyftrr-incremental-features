@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SESSION_TOPIC_NOTES_MAX_LENGTH } from '@lyftrr/constants';
 
 // Stored enum (kept as-is). Ticket vocabulary maps onto it:
 //   CONFIRMED → ACCEPTED, IN_SESSION → IN_PROGRESS.
@@ -12,7 +13,7 @@ export const bookSessionRequestSchema = z
   .object({
     offering_id:  z.string().uuid(),
     proposed_time: z.string().datetime(),       // ISO-8601, e.g. 2026-07-06T09:00:00Z
-    topic_notes:  z.string().trim().max(1000).optional(),
+    topic_notes:  z.string().trim().max(SESSION_TOPIC_NOTES_MAX_LENGTH).optional(),
   })
   .strict();
 

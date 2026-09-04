@@ -3,7 +3,13 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
-import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
+import {
+  SESSION_VALUE_MIN_INR,
+  SESSION_VALUE_MAX_INR,
+  SERVICE_OFFERING_DURATION_OPTIONS_MINUTES,
+  SERVICE_OFFERING_TITLE_MAX_LENGTH,
+  SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH,
+} from '@lyftrr/constants';
 
 interface ServiceOfferingsStepProps {
   onComplete: (data: Partial<LifterStepData> & { service_offerings: ServiceOfferingInput[] }) => void;
@@ -66,7 +72,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
           <input
             id="offering-title"
             type="text"
-            maxLength={120}
+            maxLength={SERVICE_OFFERING_TITLE_MAX_LENGTH}
             placeholder="e.g. Resume Review, Mock Interview"
             {...register('title', { required: true })}
             className="input"
@@ -80,7 +86,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
           <textarea
             id="offering-description"
             rows={2}
-            maxLength={500}
+            maxLength={SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH}
             placeholder="Describe what you'll help with…"
             {...register('description', { required: true })}
             className="input resize-none"
@@ -93,7 +99,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
               Duration (min)
             </label>
             <select id="offering-duration" {...register('duration_minutes')} className="input">
-              {[15, 30, 45, 60, 90].map((d) => (
+              {SERVICE_OFFERING_DURATION_OPTIONS_MINUTES.map((d) => (
                 <option key={d} value={d}>{d} min</option>
               ))}
             </select>

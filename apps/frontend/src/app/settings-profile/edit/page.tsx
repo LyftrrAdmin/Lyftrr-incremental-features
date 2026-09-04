@@ -31,7 +31,7 @@ import {
   type WhoDoYouHelp,
   type MentoringExperienceBand,
 } from '@lyftrr/types';
-import { PROFILE_SKILLS_MIN } from '@lyftrr/constants';
+import { PROFILE_SKILLS_MIN, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AREAS } from '@lyftrr/constants';
 
 type SkillSuggestion = { key: string; label: string; category: string };
 
@@ -46,9 +46,11 @@ const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15p
 // signup age-gate — this screen needs the same 18+ minimum on DOB edits.
 const MIN_PROFILE_AGE = 18;
 
-// Mirrors onboarding/lifter/step-2's MAX_EXPERTISE cap for the "Top 5 areas
-// of expertise" field — the PATCH contract itself doesn't enforce a max.
-const MAX_EXPERTISE_AREAS = 5;
+// The PATCH contract itself doesn't enforce these server-side (see
+// user-profile.service.ts's expertiseAreas validation) — gated client-side
+// only, matching onboarding/lifter/step-2's same shared-constant bounds.
+const MIN_EXPERTISE_AREAS = LIFTER_EXPERTISE_MIN_AREAS;
+const MAX_EXPERTISE_AREAS = LIFTER_EXPERTISE_MAX_AREAS;
 
 const EXPERIENCE_BANDS: { value: ExperienceBand; label: string }[] = [
   { value: '0-2', label: 'Early career (0-2 years)' },
@@ -786,6 +788,11 @@ export default function SettingsProfileEditPage() {
                         ))}
                       </div>
                     )}
+                    {expertiseAreas.length < MIN_EXPERTISE_AREAS && (
+                      <p className="mt-1.5 font-outfit text-xs text-accent-red">
+                        Please keep at least {MIN_EXPERTISE_AREAS} areas of expertise.
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-6">
@@ -958,7 +965,7 @@ export default function SettingsProfileEditPage() {
                 <div className="mt-8 flex justify-end">
                   <button
                     type="button"
-                    disabled={saving || isDobUnderage}
+                    disabled={saving || isDobUnderage || (isLifterOrBoth && expertiseAreas.length < MIN_EXPERTISE_AREAS)}
                     onClick={() => void handleSave()}
                     className="flex h-[44px] items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-6 font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                   >

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { LifterStepData } from '@lyftrr/types';
+import { LIFTER_MAX_SESSIONS_PER_WEEK_MIN, LIFTER_MAX_SESSIONS_PER_WEEK_MAX } from '@lyftrr/constants';
 
 interface AvailabilityStepProps {
   onComplete: (data: Partial<LifterStepData>) => void;
@@ -92,9 +93,13 @@ export function AvailabilityStep({ onComplete, onBack, defaultValues }: Availabi
           <input
             id="max_sessions_per_week"
             type="number"
-            min={1}
-            max={20}
-            {...register('max_sessions_per_week', { valueAsNumber: true, min: 1, max: 20 })}
+            min={LIFTER_MAX_SESSIONS_PER_WEEK_MIN}
+            max={LIFTER_MAX_SESSIONS_PER_WEEK_MAX}
+            {...register('max_sessions_per_week', {
+              valueAsNumber: true,
+              min: LIFTER_MAX_SESSIONS_PER_WEEK_MIN,
+              max: LIFTER_MAX_SESSIONS_PER_WEEK_MAX,
+            })}
             className="input"
           />
         </div>

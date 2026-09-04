@@ -10,6 +10,7 @@ import {
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
 import { fetchMyReferralStats, formatInr, formatRewardLabel, type ReferralStats } from '@/lib/referrals';
+import { LIFTER_REFERRAL_CONVERSION_BONUS_INR } from '@lyftrr/constants';
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -37,7 +38,7 @@ function StatCard({ label, value, icon }: { label: string; value: string; icon: 
  * current one is filled.
  */
 function lifterCashProgress(earnedInr: number) {
-  const CASH_MILESTONE_INR = 500;
+  const CASH_MILESTONE_INR = LIFTER_REFERRAL_CONVERSION_BONUS_INR;
   const bracketStart = Math.floor(earnedInr / CASH_MILESTONE_INR) * CASH_MILESTONE_INR;
   const nextMilestone = earnedInr % CASH_MILESTONE_INR === 0 ? earnedInr + CASH_MILESTONE_INR : bracketStart + CASH_MILESTONE_INR;
   const remaining = nextMilestone - earnedInr;

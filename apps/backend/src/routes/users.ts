@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { desc, eq } from 'drizzle-orm';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
 import { isGcsConfigured, uploadPublicObject } from '../lib/gcs';
@@ -229,7 +230,7 @@ const AVATAR_MIME_EXT: Record<string, string> = {
 
 const avatarUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 // POST /api/users/me/avatar — multipart field "avatar". Uploads to the public
