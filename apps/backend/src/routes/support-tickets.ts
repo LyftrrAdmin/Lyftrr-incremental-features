@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { checkIsAdmin } from '../lib/require-admin';
 import { createRateLimitMiddleware } from '../middleware/rate-limit';
@@ -45,7 +46,7 @@ export const supportTicketsRouter = Router();
 
 const attachmentUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 // POST /api/support-tickets — multipart, field "attachment" (optional). Available

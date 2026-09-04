@@ -5,7 +5,15 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import type { ServiceOfferingInput } from '@lyftrr/types';
-import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
+import {
+  SESSION_VALUE_MIN_INR,
+  SESSION_VALUE_MAX_INR,
+  SERVICE_OFFERING_DURATION_OPTIONS_MINUTES,
+  SERVICE_OFFERING_HELPING_TAGS_MAX,
+  SERVICE_OFFERING_TITLE_MAX_LENGTH,
+  SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH,
+  LIFTER_AVAILABILITY_BLOCKS_MAX,
+} from '@lyftrr/constants';
 import { saveDraft } from '@/lib/onboarding-draft-api';
 import { fetchLifterMe } from '@/lib/lifter-me';
 import { OnboardingStepBar } from '@/components/onboarding/OnboardingStepBar';
@@ -25,7 +33,7 @@ const CATEGORY_LABELS: Record<ServiceOfferingInput['category'], string> = {
   other:              'Other',
 };
 
-const DURATION_OPTIONS = [30, 45, 60, 90] as const;
+const DURATION_OPTIONS = SERVICE_OFFERING_DURATION_OPTIONS_MINUTES;
 // Video is the only delivery format the backend actually implements — every
 // accepted session gets a 100ms room regardless of delivery_format (see
 // video.service.ts's ensureVideoRoom), so Async/Phone would silently behave
@@ -46,7 +54,7 @@ const BACKEND_TO_DAY = Object.fromEntries(
 ) as Record<string, typeof DAYS[number]>;
 
 const MAX_OFFERINGS = 5;
-const MAX_HELPING_TAGS = 10;
+const MAX_HELPING_TAGS = SERVICE_OFFERING_HELPING_TAGS_MAX;
 
 interface OfferingDraft {
   title: string;
@@ -72,7 +80,7 @@ interface AvailBlockDraft {
   end: string;
 }
 
-const MAX_AVAIL_BLOCKS = 5;
+const MAX_AVAIL_BLOCKS = LIFTER_AVAILABILITY_BLOCKS_MAX;
 
 function emptyAvailBlock(): AvailBlockDraft {
   return { days: [], start: '09:00', end: '17:00' };
@@ -278,6 +286,7 @@ export default function LifterStep3Page() {
                   value={offering.title}
                   onChange={(e) => updateOffering(i, { title: e.target.value })}
                   placeholder="Session Title"
+                  maxLength={SERVICE_OFFERING_TITLE_MAX_LENGTH}
                   className={INPUT_CLASS}
                 />
               </div>
@@ -354,7 +363,7 @@ export default function LifterStep3Page() {
                   onChange={(e) => updateOffering(i, { description: e.target.value })}
                   placeholder="e.g. 1:1 session to help you grow as an engineering leader."
                   rows={3}
-                  maxLength={500}
+                  maxLength={SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH}
                   className="w-full rounded-xl bg-auth-input px-4 py-3 font-urbanist text-[16px] text-white outline-none border border-transparent focus:border-brand-cyan transition-colors resize-none"
                 />
               </div>
