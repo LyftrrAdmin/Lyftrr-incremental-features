@@ -332,8 +332,8 @@ export default function SettingsMySessionsPage() {
       setFieldError('Enter a description.');
       return;
     }
-    if (!Number.isInteger(price) || price < 500 || price > 10_000) {
-      setFieldError('Price must be between ₹500 and ₹10,000.');
+    if (!Number.isInteger(price) || price < SESSION_VALUE_MIN_INR || price > SESSION_VALUE_MAX_INR) {
+      setFieldError(`Price must be between ₹${SESSION_VALUE_MIN_INR} and ₹${SESSION_VALUE_MAX_INR.toLocaleString('en-IN')}.`);
       return;
     }
 
