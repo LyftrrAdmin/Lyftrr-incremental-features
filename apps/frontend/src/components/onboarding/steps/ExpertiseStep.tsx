@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { SKILLS } from '@lyftrr/constants';
+import { SKILLS, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AREAS } from '@lyftrr/constants';
 import type { LifterStepData } from '@lyftrr/types';
 
 interface ExpertiseStepProps {
@@ -11,7 +11,8 @@ interface ExpertiseStepProps {
   defaultValues?: Partial<LifterStepData>;
 }
 
-const MAX_EXPERTISE = 5;
+const MIN_EXPERTISE = LIFTER_EXPERTISE_MIN_AREAS;
+const MAX_EXPERTISE = LIFTER_EXPERTISE_MAX_AREAS;
 
 export function ExpertiseStep({ onComplete, onBack, defaultValues }: ExpertiseStepProps) {
   const [selectedAreas, setSelectedAreas] = useState<string[]>(defaultValues?.expertise_areas ?? []);
@@ -29,12 +30,12 @@ export function ExpertiseStep({ onComplete, onBack, defaultValues }: ExpertiseSt
     <div className="flex flex-col gap-6 max-w-lg mx-auto">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-text-primary">Your expertise areas</h1>
-        <span className="text-sm text-text-secondary font-medium">
+        <span className={`text-sm font-medium ${selectedAreas.length < MIN_EXPERTISE ? 'text-amber-500' : 'text-text-secondary'}`}>
           {selectedAreas.length}/{MAX_EXPERTISE} selected
         </span>
       </div>
       <p className="text-sm text-text-secondary">
-        Select up to {MAX_EXPERTISE} areas where you can guide others.
+        Select {MIN_EXPERTISE}-{MAX_EXPERTISE} areas where you can guide others.
       </p>
       <form
         onSubmit={handleSubmit(() => onComplete({ expertise_areas: selectedAreas }))}
@@ -63,13 +64,16 @@ export function ExpertiseStep({ onComplete, onBack, defaultValues }: ExpertiseSt
               );
             })}
           </div>
+          {selectedAreas.length < MIN_EXPERTISE && (
+            <p className="text-xs text-amber-500">Select at least {MIN_EXPERTISE} areas to continue.</p>
+          )}
         </div>
 
         <div className="flex gap-3 mt-2">
           <button type="button" onClick={onBack} className="btn-secondary flex-1">
             Back
           </button>
-          <button type="submit" className="btn-primary flex-1">
+          <button type="submit" disabled={selectedAreas.length < MIN_EXPERTISE} className="btn-primary flex-1 disabled:opacity-40 disabled:cursor-not-allowed">
             Continue
           </button>
         </div>

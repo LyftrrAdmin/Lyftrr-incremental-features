@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { reportSessionIssue, REPORT_ISSUE_REASONS, type ReportIssueReason } from '@/lib/feedback';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 
 const REASON_LABEL: Record<ReportIssueReason, string> = {
   mentor_no_show: 'Mentor did not show up',
@@ -12,7 +13,7 @@ const REASON_LABEL: Record<ReportIssueReason, string> = {
 };
 
 const EVIDENCE_ACCEPT = 'image/jpeg,image/png,application/pdf';
-const EVIDENCE_MAX_BYTES = 5 * 1024 * 1024;
+const EVIDENCE_MAX_BYTES = DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES;
 
 export function ReportIssueModal({
   open,

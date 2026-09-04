@@ -11,6 +11,7 @@ import { config } from '@/config';
 import { OnboardingStepBar } from '@/components/onboarding/OnboardingStepBar';
 import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
 import type { ExperienceBand } from '@lyftrr/types';
+import { LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { lifterData: {} as Record<string, unknown> };
@@ -376,10 +377,10 @@ function LifterStep1Content() {
                 {...register('key_achievements', { required: true })}
                 placeholder="e.g. Led the migration of Flipkart core platform to microservice, improving scalability and reducing downtime by 40%"
                 rows={4}
-                maxLength={500}
+                maxLength={LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH}
                 className="w-full rounded-xl bg-auth-input px-4 py-3 font-urbanist text-[16px] text-white outline-none border border-transparent focus:border-brand-cyan transition-colors resize-none"
               />
-              <span className="absolute bottom-3 right-4 font-outfit text-[11px] text-auth-muted">{achievement.length}/500</span>
+              <span className="absolute bottom-3 right-4 font-outfit text-[11px] text-auth-muted">{achievement.length}/{LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH}</span>
             </div>
           </div>
 

@@ -5,6 +5,15 @@ import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ServiceOfferingInput } from '@lyftrr/types';
+import {
+  SESSION_VALUE_MIN_INR,
+  SESSION_VALUE_MAX_INR,
+  SERVICE_OFFERING_DURATION_OPTIONS_MINUTES,
+  SERVICE_OFFERING_HELPING_TAGS_MAX,
+  SERVICE_OFFERING_TITLE_MAX_LENGTH,
+  SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH,
+  LIFTER_AVAILABILITY_BLOCKS_MAX,
+} from '@lyftrr/constants';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -62,7 +71,7 @@ const SESSION_FORMAT_OPTIONS: { value: ServiceOfferingInput['delivery_format']; 
   { value: 'video_call', label: FORMAT_LABELS.video_call },
 ];
 
-const DURATION_OPTIONS = [15, 30, 45, 60, 90] as const;
+const DURATION_OPTIONS = SERVICE_OFFERING_DURATION_OPTIONS_MINUTES;
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu',
@@ -153,7 +162,7 @@ interface AvailBlockDraft {
   end: string;
 }
 
-const MAX_AVAIL_BLOCKS = 5;
+const MAX_AVAIL_BLOCKS = LIFTER_AVAILABILITY_BLOCKS_MAX;
 
 function emptyAvailBlock(): AvailBlockDraft {
   return { days: new Set(), start: '09:00', end: '18:00' };
@@ -295,7 +304,7 @@ export default function SettingsMySessionsPage() {
 
   function addTag() {
     const tag = form.tagInput.trim();
-    if (!tag || form.helping_with_tags.includes(tag) || form.helping_with_tags.length >= 10) {
+    if (!tag || form.helping_with_tags.includes(tag) || form.helping_with_tags.length >= SERVICE_OFFERING_HELPING_TAGS_MAX) {
       setForm((f) => ({ ...f, tagInput: '' }));
       return;
     }
@@ -323,8 +332,8 @@ export default function SettingsMySessionsPage() {
       setFieldError('Enter a description.');
       return;
     }
-    if (!Number.isInteger(price) || price < 500 || price > 10_000) {
-      setFieldError('Price must be between ₹500 and ₹10,000.');
+    if (!Number.isInteger(price) || price < SESSION_VALUE_MIN_INR || price > SESSION_VALUE_MAX_INR) {
+      setFieldError(`Price must be between ₹${SESSION_VALUE_MIN_INR} and ₹${SESSION_VALUE_MAX_INR.toLocaleString('en-IN')}.`);
       return;
     }
 
@@ -618,7 +627,7 @@ export default function SettingsMySessionsPage() {
                       value={form.title}
                       onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                       placeholder="e.g. Resume Review, Mock Interview"
-                      maxLength={120}
+                      maxLength={SERVICE_OFFERING_TITLE_MAX_LENGTH}
                       disabled={submitting}
                       className={INPUT_CLASS}
                     />
@@ -651,11 +660,11 @@ export default function SettingsMySessionsPage() {
                         id="session-price"
                         type="number"
                         inputMode="numeric"
-                        min={500}
-                        max={10_000}
+                        min={SESSION_VALUE_MIN_INR}
+                        max={SESSION_VALUE_MAX_INR}
                         value={form.price_inr}
                         onChange={(e) => setForm((f) => ({ ...f, price_inr: e.target.value }))}
-                        placeholder="500 – 10,000"
+                        placeholder={`${SESSION_VALUE_MIN_INR} – ${SESSION_VALUE_MAX_INR.toLocaleString('en-IN')}`}
                         disabled={submitting}
                         className={INPUT_CLASS}
                       />
@@ -706,7 +715,7 @@ export default function SettingsMySessionsPage() {
                     <textarea
                       id="session-description"
                       rows={3}
-                      maxLength={500}
+                      maxLength={SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH}
                       value={form.description}
                       onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                       placeholder="e.g. 1:1 session to help you grow as an engineering leader."
@@ -732,7 +741,7 @@ export default function SettingsMySessionsPage() {
                       }}
                       onBlur={addTag}
                       placeholder="Enter"
-                      disabled={submitting || form.helping_with_tags.length >= 10}
+                      disabled={submitting || form.helping_with_tags.length >= SERVICE_OFFERING_HELPING_TAGS_MAX}
                       className={INPUT_CLASS}
                     />
                     {form.helping_with_tags.length > 0 && (

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { RiserStepData } from '@lyftrr/types';
+import { RISER_CAREER_AMBITION_MAX_LENGTH } from '@lyftrr/constants';
 
 interface CareerGoalStepProps {
   onComplete: (data: Partial<RiserStepData>) => void;
@@ -71,14 +72,14 @@ export function CareerGoalStep({ onComplete, onBack, defaultValues }: CareerGoal
           <textarea
             id="career_ambition"
             rows={3}
-            maxLength={500}
+            maxLength={RISER_CAREER_AMBITION_MAX_LENGTH}
             placeholder="e.g. Lead a product team at a Series B startup"
             {...register('career_ambition', {
               onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setAmbitionLen(e.target.value.length),
             })}
             className="input resize-none"
           />
-          <p className="text-xs text-text-secondary text-right">{ambitionLen}/500</p>
+          <p className="text-xs text-text-secondary text-right">{ambitionLen}/{RISER_CAREER_AMBITION_MAX_LENGTH}</p>
         </div>
 
         <div className="flex gap-3 mt-2">

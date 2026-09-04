@@ -6,7 +6,7 @@ import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore, useState } from 'react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import { PRIVACY_NOTICE_VERSION, SKILLS } from '@lyftrr/constants';
+import { PRIVACY_NOTICE_VERSION, SKILLS, PROFILE_SKILLS_MIN } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => { };
 const EMPTY_STATE = { riserData: {} as Record<string, unknown>, path: undefined as string | undefined };
@@ -73,7 +73,7 @@ export default function RiserReviewPage() {
   const completeness = Math.min(100, Math.round(
     (riserData.current_role ? 20 : 0) +
     (riserData.target_role ? 20 : 0) +
-    (skills.length >= 3 ? 25 : 0) +
+    (skills.length >= PROFILE_SKILLS_MIN ? 25 : 0) +
     (riserData.industry ? 20 : 0) +
     (riserData.career_ambition ? 15 : 0)
   ));
