@@ -257,8 +257,7 @@ function LifterStep1Content() {
     !!String(currentRole).trim() &&
     !!String(currentCompany).trim() &&
     !!String(industry).trim() &&
-    !!String(achievement).trim() &&
-    !!linkedinUrl;
+    !!String(achievement).trim();
 
   return (
     <div className="flex flex-col flex-1 px-6 py-5 sm:px-8 sm:py-6 lg:px-10 xl:px-12 2xl:px-[59px] 2xl:py-8">
@@ -327,13 +326,16 @@ function LifterStep1Content() {
             </select>
           </div>
 
-          {/* Connect LinkedIn — mandatory: canContinue below is gated on linkedinUrl */}
+          {/* Connect LinkedIn — optional: LinkedIn's OAuth app is still in Development
+              access on their side (only the app's registered team members can complete
+              it — see go-live-drift-log.md GO-57), so this can't be required until that
+              app is verified. canContinue no longer gates on linkedinUrl. */}
           <div className="rounded-xl bg-auth-input px-5 py-4">
             <div className="flex items-center gap-4">
               <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0">in</div>
               <div className="flex-1 min-w-0">
                 <p className="font-outfit text-sm font-semibold text-white">
-                  {linkedinUrl ? 'LinkedIn connected' : 'Connect LinkedIn (required)'}
+                  {linkedinUrl ? 'LinkedIn connected' : 'Connect LinkedIn (optional)'}
                 </p>
                 {linkedinUrl ? (
                   <a
