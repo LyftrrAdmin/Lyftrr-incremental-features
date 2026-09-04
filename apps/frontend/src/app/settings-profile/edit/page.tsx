@@ -31,6 +31,7 @@ import {
   type WhoDoYouHelp,
   type MentoringExperienceBand,
 } from '@lyftrr/types';
+import { PROFILE_SKILLS_MIN } from '@lyftrr/constants';
 
 type SkillSuggestion = { key: string; label: string; category: string };
 
@@ -40,9 +41,6 @@ const FIELD_INPUT_CLASS =
 const FIELD_LABEL_CLASS = 'mb-[6px] block font-outfit text-[13px] font-semibold text-dash-label-text';
 
 const FIELD_TEXTAREA_CLASS = `${FIELD_INPUT_CLASS} h-[137px] resize-none py-[15px]`;
-
-// Mirrors apps/backend/src/services/skills-validation.service.ts's PROFILE_SKILLS_MIN.
-const PROFILE_SKILLS_MIN = 3;
 
 // Mirrors MIN_SIGNUP_AGE in RegisterPanel.tsx / user-provisioning.service.ts's
 // signup age-gate — this screen needs the same 18+ minimum on DOB edits.
