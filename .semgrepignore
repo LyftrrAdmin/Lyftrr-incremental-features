@@ -1,0 +1,22 @@
+# Paths Semgrep should not scan.
+# Semgrep already ignores common vendor dirs by default; this file adds the
+# ones specific to this monorepo, plus generated output that would otherwise
+# drown the real findings.
+
+node_modules/
+dist/
+build/
+.next/
+coverage/
+.nx/
+.venv/
+__pycache__/
+
+# Terraform provider plugins / state cache — vendored binaries, not our code.
+infra/terraform/.terraform/
+
+# Lockfiles: huge, generated, and nothing actionable in them.
+package-lock.json
+
+# Generated documentation artifacts.
+docs/*.pdf

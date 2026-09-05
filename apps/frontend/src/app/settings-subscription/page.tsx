@@ -156,7 +156,7 @@ function PlanCard({
       }`}
     >
       <div className="mb-4 flex items-center justify-between gap-2">
-        <p className={`font-outfit text-[16px] font-semibold ${titleClassName}`}>{title}</p>
+        <p className={`font-outfit text-base font-semibold ${titleClassName}`}>{title}</p>
         {badge && (
           <span className="rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs">
             <span className="brand-gradient-text">{badge}</span>
@@ -164,7 +164,7 @@ function PlanCard({
         )}
       </div>
 
-      <p className={`mb-6 font-outfit text-[26px] font-medium ${priceClassName}`}>{price}</p>
+      <p className={`mb-6 font-outfit text-[1.625rem] font-medium ${priceClassName}`}>{price}</p>
 
       {/* Every bullet here is real (derived from this plan's own gates/quotas
           — see deriveFeatureBullets) — there's no "explicitly list what you
