@@ -22,6 +22,7 @@ import {
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
 import { lookupIfsc } from '../lib/ifsc';
+import { initialOfferingApprovalFields } from '../lib/offering-approval';
 import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
 import { getAvailability, saveAvailability, AvailabilityConflictError } from '../services/availability.service';
@@ -761,9 +762,8 @@ lifterRouter.patch(
       .update(serviceOfferings)
       .set({
         ...parsed.data,
-        approval_status: 'pending',
+        ...initialOfferingApprovalFields(),
         reviewed_by: null,
-        reviewed_at: null,
         rejection_reason: null,
         updated_at: new Date(),
       })
@@ -795,7 +795,7 @@ lifterRouter.post(
     const db = getDb();
     const [created] = await db
       .insert(serviceOfferings)
-      .values({ ...parsed.data, lifter_id: lifter.id })
+      .values({ ...parsed.data, lifter_id: lifter.id, ...initialOfferingApprovalFields() })
       .returning();
 
     res.status(201).json({ offering: created });
