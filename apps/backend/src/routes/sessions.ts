@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { config } from '../config';
 import { getDb } from '../db';
-import { sessions, sessionPayments, profiles, serviceOfferings } from '../db/schema';
+import { sessions, sessionPayments, serviceOfferings } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import { users } from '../db/schema';
 import {
@@ -227,21 +227,12 @@ sessionsRouter.post('/:id/accept', async (req, res) => {
   if (!ctx) return;
   const id = parseId(req, res);
   if (!id) return;
-  const db = getDb();
-  const [profile] = await db
-    .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
-    .from(profiles)
-    .where(eq(profiles.user_id, ctx.userId))
-    .limit(1);
 
-  if (!profile?.razorpayx_contact_id) {
-    res.status(400).json({
-      error: 'fund_account_required',
-      message: 'Add a bank account or UPI ID in your profile settings before accepting sessions.',
-    });
-    return;
-  }
-
+  // No fund-account guard here anymore — a Lifter can accept before adding a
+  // payout method. releaseEscrow (session-payment.ts) already handles that
+  // case at actual payout time: it notifies the Lifter and defers rather than
+  // failing silently, and an admin can manually retry once one's added (see
+  // routes/admin/stuck-payouts.ts).
   try {
     const session = await acceptSessionAndCreateRoom(ctx, id);
     businessLogger(req)?.info({ event: 'session.accept', userId: ctx.userId, sessionId: id, status: session.status });

@@ -180,7 +180,7 @@ export async function updateSessionAgenda(
   return res.json() as Promise<SessionView>;
 }
 
-/** Lifter accepts a PENDING request. 400 `fund_account_required` if no payout account is on file yet. */
+/** Lifter accepts a PENDING request — no payout account required yet; see session-payment.ts's releaseEscrow for how a missing one is handled at actual payout time. */
 export async function acceptSession(id: string, signal?: AbortSignal): Promise<SessionView> {
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/accept`,

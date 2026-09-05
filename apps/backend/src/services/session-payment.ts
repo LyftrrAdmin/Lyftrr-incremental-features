@@ -659,6 +659,39 @@ export async function resolveDispute(
   });
 }
 
+// ── 6b. Admin: manually retry a payout stuck in escrow ───────────────────────
+// Session accept no longer blocks on the lifter having a payout method, so
+// releaseEscrow's existing defensive notify-and-give-up path (missing
+// razorpayx_contact_id / no active fund account) is now the normal outcome
+// for a lifter who hasn't added one yet, not just a rare backstop. This lets
+// an admin manually re-fire the release once the lifter has since added a
+// fund account — same idea as reReleaseReversedPayouts below, but admin-
+// triggered against any payment still stuck in `in_escrow`.
+export async function retryStuckPayout(
+  sessionPaymentId: string,
+  adminUserId: string,
+): Promise<void> {
+  const db = getDb();
+  const [sp] = await db
+    .select({ status: sessionPayments.status })
+    .from(sessionPayments)
+    .where(eq(sessionPayments.id, sessionPaymentId))
+    .limit(1);
+
+  if (!sp) throw new Error('session_payment_not_found');
+  if (sp.status !== 'in_escrow') throw new Error('payment_not_stuck');
+
+  // Money moves first — only audit-log the retry once releaseEscrow actually
+  // succeeds (mirrors resolveDispute's ordering above), so a still-failing
+  // retry (e.g. the lifter's fund account is still missing) never gets
+  // recorded as if it worked.
+  await releaseEscrow(sessionPaymentId);
+
+  await audit('STUCK_PAYOUT_RETRIED', 'session_payment', sessionPaymentId, adminUserId, {
+    trigger: 'admin_manual_retry',
+  });
+}
+
 // ── 7. Update payout status (called from RazorPayX webhook) ─────────────────
 
 export async function updatePayoutStatus(

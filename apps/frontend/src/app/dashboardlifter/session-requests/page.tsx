@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
@@ -36,7 +35,7 @@ function formatDeadline(iso: string | null, now: number): { label: string; urgen
 }
 
 type ActionKind = 'accept' | 'decline';
-type ActionError = { text: string; showPaymentsLink: boolean };
+type ActionError = { text: string };
 
 export default function SessionRequestsPage() {
   const { user } = useUser();
@@ -82,7 +81,7 @@ export default function SessionRequestsPage() {
 
   async function handleAccept(id: string): Promise<boolean> {
     setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
+    setActionErrors((prev) => ({ ...prev, [id]: { text: '' } }));
     try {
       await acceptSession(id);
       setRequests((prev) => prev.filter((r) => r.session_id !== id));
@@ -92,11 +91,9 @@ export default function SessionRequestsPage() {
       setActionErrors((prev) => ({
         ...prev,
         [id]:
-          message === 'fund_account_required'
-            ? { text: 'Add a bank account or UPI ID before accepting sessions.', showPaymentsLink: true }
-            : message === 'payment_required'
-              ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly.", showPaymentsLink: false }
-              : { text: 'Could not accept this request. Try again.', showPaymentsLink: false },
+          message === 'payment_required'
+            ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly." }
+            : { text: 'Could not accept this request. Try again.' },
       }));
       return false;
     } finally {
@@ -106,7 +103,7 @@ export default function SessionRequestsPage() {
 
   async function handleDecline(id: string): Promise<boolean> {
     setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
+    setActionErrors((prev) => ({ ...prev, [id]: { text: '' } }));
     try {
       await declineSession(id);
       setRequests((prev) => prev.filter((r) => r.session_id !== id));
@@ -114,7 +111,7 @@ export default function SessionRequestsPage() {
     } catch {
       setActionErrors((prev) => ({
         ...prev,
-        [id]: { text: 'Could not decline this request. Try again.', showPaymentsLink: false },
+        [id]: { text: 'Could not decline this request. Try again.' },
       }));
       return false;
     } finally {
@@ -132,7 +129,7 @@ export default function SessionRequestsPage() {
   async function handleSuggestAlternative(id: string) {
     if (!altTimeValue) return;
     setActioningId(id);
-    setActionErrors((prev) => ({ ...prev, [id]: { text: '', showPaymentsLink: false } }));
+    setActionErrors((prev) => ({ ...prev, [id]: { text: '' } }));
     try {
       const iso = new Date(altTimeValue).toISOString();
       await rescheduleSession(id, iso);
@@ -144,7 +141,7 @@ export default function SessionRequestsPage() {
     } catch {
       setActionErrors((prev) => ({
         ...prev,
-        [id]: { text: 'Could not send that time. Try again.', showPaymentsLink: false },
+        [id]: { text: 'Could not send that time. Try again.' },
       }));
     } finally {
       setActioningId(null);
@@ -289,14 +286,6 @@ export default function SessionRequestsPage() {
                   {actionErrors[r.session_id]?.text && (
                     <p className="mt-2 font-urbanist text-xs text-dash-badge-red">
                       {actionErrors[r.session_id]!.text}
-                      {actionErrors[r.session_id]!.showPaymentsLink && (
-                        <>
-                          {' '}
-                          <Link href="/dashboardlifter/payments" className="underline hover:text-dash-badge-red/80">
-                            Set it up →
-                          </Link>
-                        </>
-                      )}
                     </p>
                   )}
                 </div>
