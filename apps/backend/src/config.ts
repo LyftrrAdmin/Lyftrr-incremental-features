@@ -64,6 +64,15 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  /** Whether a brand-new or edited service offering needs admin review before
+   * Risers can see it. Default false (auto-approved) — a business decision
+   * with no fixed timeline. true re-enables real review; kept flag-controlled
+   * so manual review can come back without a code change if it's needed
+   * again. */
+  REQUIRE_OFFERING_APPROVAL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
   // production sets these false on the API service (workers/migrations/cron run
   // as separate Cloud Run services/jobs — see docs/production-architecture-gcp.md).
