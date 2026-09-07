@@ -99,6 +99,13 @@ resource "google_sql_database_instance" "staging" {
     disk_type         = "PD_SSD"
     disk_autoresize   = false
 
+    # Sleep is staging's NORMAL state (7-Sep decision): wake only for test
+    # windows, via gcloud (`--activation-policy=ALWAYS`), and sleep it after.
+    # Declaring NEVER here means routine applies don't silently wake (and
+    # bill) the instance; the transient ALWAYS during a test window is
+    # acceptable drift the next apply puts back to sleep.
+    activation_policy = "NEVER"
+
     ip_configuration {
       ipv4_enabled    = false
       private_network = google_compute_network.vpc.id
@@ -680,6 +687,7 @@ resource "google_compute_backend_service" "frontend_staging" {
   name                  = "lyftrr-be-frontend-staging"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.cloudflare_only.id
   backend {
     group = google_compute_region_network_endpoint_group.frontend_staging.id
   }
@@ -689,6 +697,7 @@ resource "google_compute_backend_service" "api_staging" {
   name                  = "lyftrr-be-api-staging"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.cloudflare_only.id
   backend {
     group = google_compute_region_network_endpoint_group.api_staging.id
   }
