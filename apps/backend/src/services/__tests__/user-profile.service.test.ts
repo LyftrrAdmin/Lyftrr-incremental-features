@@ -150,6 +150,7 @@ describe('getUserProfile', () => {
       totalSessions: 2,
       roiPublicInr: null,
       roleResolution: undefined,
+      isDeleteEnabled: true,
     });
   });
 

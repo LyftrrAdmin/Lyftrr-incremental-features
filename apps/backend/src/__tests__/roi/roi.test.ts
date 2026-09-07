@@ -45,6 +45,7 @@ function makeAuthDb(opts: {
               clerk_id: 'clerk_1',
               plan: opts.plan ?? 'rise',
               user_type: opts.userType ?? 'riser',
+              account_status: 'active',
             },
           ]),
         }),

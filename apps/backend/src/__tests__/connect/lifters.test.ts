@@ -68,6 +68,7 @@ function makeAuthDb(
               clerk_id: 'clerk_1',
               plan,
               user_type: userType,
+              account_status: 'active',
             },
           ]),
         }),

@@ -44,6 +44,9 @@ export const userProfileResponseSchema = z.object({
   // Career-value-unlocked total shown on the public profile card. Riser/both
   // only — null for a lifter-only user (ROI has no meaning on that side).
   roiPublicInr: z.number().int().nonnegative().nullable(),
+  // Platform-wide kill switch (config.DELETE_ACCOUNT_ENABLED) for the
+  // self-serve Delete Account control — clients must hide it entirely when false.
+  isDeleteEnabled: z.boolean(),
   roleResolution: z
     .object({
       current: z

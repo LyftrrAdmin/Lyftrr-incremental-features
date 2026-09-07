@@ -40,6 +40,9 @@ export interface SessionView {
   /** Raw actor id, null until CANCELLED. Compare to `lifter_id`/`riser_id` to
    * tell which side cancelled — never a separately-stored role. */
   cancelled_by: string | null;
+  /** Free-text reason the cancelling party gave at cancel time. Null if none
+   * was given (it's optional) or the session was never cancelled. */
+  cancellation_reason: string | null;
   /** Ordered, Lifter-authored agenda for this session. Null/empty means the
    * Lifter hasn't set one yet — render a real empty state, not a default. */
   agenda: SessionAgendaItem[] | null;
@@ -66,6 +69,8 @@ export type SessionPaymentStatus =
   | 'refunded'
   | 'payout_reversed';
 
+export type LifterPayoutStatus = 'queued' | 'processing' | 'processed' | 'failed' | 'reversed';
+
 export interface SessionDetail extends SessionView {
   other_party: SessionOtherParty;
   /** Null for legacy sessions with no payment row. `'created'` means unpaid — not yet safe for the lifter to accept. */
@@ -75,6 +80,12 @@ export interface SessionDetail extends SessionView {
   /** From the booked offering — lets a declined session link to Connect
    * pre-filtered to the same category, instead of a bare browse. */
   offering_category: string | null;
+  /** Real payment/escrow state — no fabricated multi-step refund timeline,
+   * that level of history isn't tracked. Null with no payment row. */
+  escrow_release_at: string | null;
+  payment_updated_at: string | null;
+  /** Null unless a payout has actually been queued for this session's payment. */
+  lifter_payout_status: LifterPayoutStatus | null;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */
@@ -259,13 +270,37 @@ export async function declineSession(id: string, signal?: AbortSignal): Promise<
 }
 
 /** Either participant cancels an upcoming session; disables the 100ms room if one exists. */
-export async function cancelSession(id: string, signal?: AbortSignal): Promise<SessionView> {
+export async function cancelSession(id: string, reason?: string, signal?: AbortSignal): Promise<SessionView> {
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/cancel`,
-    { method: 'POST', signal },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+      signal,
+    },
   );
   if (!res.ok) await throwApiError(res, `cancel_${res.status}`);
   return res.json() as Promise<SessionView>;
+}
+
+/** Downloads a session's real PDF invoice — throws `invoice_${status}` (e.g.
+ * `invoice_409` when no captured payment exists yet) rather than a blank file. */
+export async function downloadSessionInvoice(id: string, signal?: AbortSignal): Promise<void> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/invoice`,
+    { signal },
+  );
+  if (!res.ok) await throwApiError(res, `invoice_${res.status}`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `lyftrr-invoice-${id}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 /** Lifter proposes an alternative time for a pending/accepted request. Moves the

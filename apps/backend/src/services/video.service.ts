@@ -394,6 +394,7 @@ export async function cancelSessionAndDisableRoom(
   ctx: TrajectoryAuthContext,
   sessionId: string,
   now = new Date(),
+  reason?: string,
 ): Promise<SessionView> {
   const db = getDb();
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
@@ -411,7 +412,7 @@ export async function cancelSessionAndDisableRoom(
 
   const [cancelled] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId, cancellation_reason: reason ?? null })
     .where(eq(sessions.id, sessionId))
     .returning();
 
@@ -426,6 +427,7 @@ export async function cancelSessionAndDisableRoom(
       to: 'CANCELLED',
       video_room_id: row.video_room_id ?? null,
       video_room_disabled: Boolean(row.video_room_id),
+      reason: reason ?? null,
     },
   });
 

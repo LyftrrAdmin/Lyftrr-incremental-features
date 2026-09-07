@@ -1,6 +1,7 @@
 import { and, asc, count, eq, ilike, inArray, not, or, sql } from 'drizzle-orm';
 import { getDb } from '../db';
 import {
+  availabilityWindows,
   lifterSkills,
   profiles,
   serviceOfferings,
@@ -152,6 +153,35 @@ export async function getLifters(
       ? inArray(profiles.years_experience, params.experience)
       : undefined;
 
+  // Case-insensitive, JSON-element match against the real onboarding-collected
+  // languages array (profiles.languages, populated by settings-profile/edit) —
+  // quote-wrapped so a value only matches a real array element, not an
+  // incidental substring, same `::text ILIKE` idiom this file already uses for
+  // expertise_areas (searchFilter below) rather than a new jsonb-casting
+  // technique for one more filter.
+  const languageFilter =
+    params.language && params.language.length > 0
+      ? or(
+          ...params.language.map((lang) => {
+            const pattern = `%"${escapeLikePattern(lang)}"%`;
+            return sql`${profiles.languages}::text ILIKE ${pattern}`;
+          }),
+        )
+      : undefined;
+
+  // Coarse "do they generally take sessions on this day" filter — EXISTS a
+  // recurring availability_windows row for one of the selected days. Same
+  // EXISTS-subquery shape as categoryFilter below. See the `availability`
+  // param's doc comment in contracts/connect.ts for what this deliberately
+  // does not account for (blackouts, already-booked slots).
+  const availabilityFilter =
+    params.availability && params.availability.length > 0
+      ? sql`${users.id} IN (
+          SELECT ${availabilityWindows.lifter_id} FROM ${availabilityWindows}
+          WHERE ${inArray(availabilityWindows.day_of_week, params.availability)}
+        )`
+      : undefined;
+
   // Lifters with at least one active, approved offering in this category —
   // an EXISTS-style subquery so it composes into whereClause like priceFilter,
   // without adding a join that would fan out rows per matching offering.
@@ -229,6 +259,8 @@ export async function getLifters(
     LIFTER_TYPES,
     industryFilter,
     experienceFilter,
+    languageFilter,
+    availabilityFilter,
     categoryFilter,
     searchFilter,
     priceFilter,

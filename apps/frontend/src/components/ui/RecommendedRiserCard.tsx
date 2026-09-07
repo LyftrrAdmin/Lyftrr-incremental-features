@@ -17,8 +17,18 @@ export function RecommendedRiserCard({
   className?: string;
   viewProfileHref: string;
   onConnect?: () => void;
-  connectionState?: 'idle' | 'connecting' | 'connected';
+  connectionState?: 'idle' | 'connecting' | 'pending' | 'accepted' | 'declined';
 }) {
+  const connectLabel =
+    connectionState === 'connecting'
+      ? 'Connecting…'
+      : connectionState === 'pending'
+        ? 'Requested'
+        : connectionState === 'accepted'
+          ? 'Connected'
+          : connectionState === 'declined'
+            ? 'Not Available'
+            : '+ Connect';
   const title = [riser.current_role, riser.current_company].filter(Boolean).join(', ');
 
   return (
@@ -81,7 +91,7 @@ export function RecommendedRiserCard({
           disabled={connectionState !== 'idle'}
           className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {connectionState === 'connected' ? 'Requested' : connectionState === 'connecting' ? 'Connecting…' : '+ Connect'}
+          {connectLabel}
         </button>
       </div>
     </article>

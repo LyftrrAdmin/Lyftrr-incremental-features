@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import type { DayOfWeek } from '@/lib/lifter-availability';
 
 export type ExperienceBand = '0-2' | '3-5' | '6-10' | '10-15' | '15+';
 
@@ -93,6 +94,12 @@ export interface LiftersQuery {
   /** Backend defaults to 'relevance' when omitted. 'rating' still accepted as a
    * legacy alias for 'rating_desc', but prefer the explicit direction. */
   sort?: 'relevance' | 'rating' | 'rating_desc' | 'rating_asc';
+  /** Multi-select (connect-lifter's Language checkbox group) — matches any
+   * Lifter whose profile.languages includes at least one of the given values. */
+  language?: string | string[];
+  /** Multi-select (connect-lifter's Availability checkbox group) — matches any
+   * Lifter with a recurring availability window on at least one given day. */
+  availability?: DayOfWeek | DayOfWeek[];
 }
 
 export function initialsFromName(name: string): string {
@@ -157,6 +164,24 @@ export async function fetchLifters(
   }
   if (query.sort) {
     params.set('sort', query.sort);
+  }
+  const languageValues =
+    query.language === undefined
+      ? []
+      : Array.isArray(query.language)
+        ? query.language
+        : [query.language];
+  if (languageValues.length > 0) {
+    params.set('language', languageValues.join(','));
+  }
+  const availabilityValues =
+    query.availability === undefined
+      ? []
+      : Array.isArray(query.availability)
+        ? query.availability
+        : [query.availability];
+  if (availabilityValues.length > 0) {
+    params.set('availability', availabilityValues.join(','));
   }
 
   const res = await authedFetch(

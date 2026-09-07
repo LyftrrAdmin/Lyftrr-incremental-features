@@ -17,7 +17,7 @@ export const adminUsersRouter = Router();
 const listQuerySchema = z.object({
   search:         z.string().max(200).optional(),
   user_type:      z.enum(['riser', 'lifter', 'both']).optional(),
-  account_status: z.enum(['active', 'suspended']).optional(),
+  account_status: z.enum(['active', 'suspended', 'deleted']).optional(),
   page:           z.coerce.number().int().min(1).default(1),
   limit:          z.coerce.number().int().min(1).max(100).default(20),
 });

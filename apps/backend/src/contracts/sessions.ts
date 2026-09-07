@@ -31,6 +31,14 @@ export const respondToRescheduleRequestSchema = z
   })
   .strict();
 
+// POST /api/sessions/:id/cancel body — reason is optional so existing callers
+// that send no body keep working unchanged.
+export const cancelSessionRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
 export const sessionAgendaItemSchema = z.object({
   label: z.string().trim().min(1).max(200),
   duration_minutes: z.number().int().positive().max(180),
@@ -86,6 +94,9 @@ export const sessionViewSchema = z.object({
   // Raw actor id, null until CANCELLED. "Was it the lifter" is derived by
   // comparing to lifter_id — never a separately-stored role that could drift.
   cancelled_by: z.string().uuid().nullable(),
+  // Free-text reason given at cancel time — null if the canceller didn't give
+  // one (optional field) or the session was never cancelled.
+  cancellation_reason: z.string().nullable(),
   // Ordered, Lifter-authored agenda for this session — null/empty means the
   // Lifter hasn't set one yet, not a fabricated default.
   agenda: z.array(sessionAgendaItemSchema).nullable(),
@@ -112,6 +123,12 @@ export const SESSION_PAYMENT_STATUSES = [
   'created', 'paid', 'in_escrow', 'released', 'disputed', 'refunded', 'payout_reversed',
 ] as const;
 
+// Mirrors lifterPayoutStatusEnum (db/schema/enums.ts) — kept as a plain string
+// union here rather than importing the DB enum, matching SESSION_PAYMENT_STATUSES.
+export const LIFTER_PAYOUT_STATUSES = [
+  'queued', 'processing', 'processed', 'failed', 'reversed',
+] as const;
+
 // Read-endpoint view: a session enriched with the caller-relative other party.
 // `payment_status` is null for legacy sessions with no session_payments row —
 // lets the Lifter UI show "payment processing" and gate Accept without a second call.
@@ -124,6 +141,13 @@ export const sessionDetailSchema = sessionViewSchema.extend({
   // From the booked offering — lets a declined session's recovery UI link to
   // Connect pre-filtered to the same category, instead of a bare browse.
   offering_category: z.string().nullable(),
+  // Real payment/refund state — no fabricated step-by-step timeline (that level
+  // of history isn't tracked anywhere yet). Null whenever no session_payments
+  // row exists (legacy session, or payment never created).
+  escrow_release_at: z.string().nullable(),
+  payment_updated_at: z.string().nullable(),
+  // Null unless a payout has actually been queued for this session's payment.
+  lifter_payout_status: z.enum(LIFTER_PAYOUT_STATUSES).nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the
@@ -176,6 +200,7 @@ export const sessionRoomResponseSchema = z.object({
 export type BookSessionRequest  = z.infer<typeof bookSessionRequestSchema>;
 export type RescheduleRequest   = z.infer<typeof rescheduleRequestSchema>;
 export type RespondToRescheduleRequest = z.infer<typeof respondToRescheduleRequestSchema>;
+export type CancelSessionRequest = z.infer<typeof cancelSessionRequestSchema>;
 export type ListSessionsQuery   = z.infer<typeof listSessionsQuerySchema>;
 export type SessionView         = z.infer<typeof sessionViewSchema>;
 export type SessionOtherParty   = z.infer<typeof sessionOtherPartySchema>;

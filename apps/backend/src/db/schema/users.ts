@@ -26,6 +26,10 @@ export const users = pgTable('users', {
   suspended_at:    timestamp('suspended_at'),
   suspended_reason: text('suspended_reason'),
   suspended_by:    uuid('suspended_by').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  // Self-serve deletion (account-deletion.service.ts). Soft delete only — see
+  // accountStatusEnum's comment for why a physical row delete isn't viable here.
+  deleted_at:      timestamp('deleted_at'),
+  deletion_reason: text('deletion_reason'),
   created_at:      timestamp('created_at').notNull().defaultNow(),
   updated_at:      timestamp('updated_at').notNull().defaultNow(),
 });

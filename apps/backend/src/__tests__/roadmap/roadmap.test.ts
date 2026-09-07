@@ -42,6 +42,7 @@ function makeAuthDb(userType: 'riser' | 'lifter' = 'riser') {
               clerk_id: 'clerk_1',
               plan: 'rise',
               user_type: userType,
+              account_status: 'active',
             },
           ]),
         }),
