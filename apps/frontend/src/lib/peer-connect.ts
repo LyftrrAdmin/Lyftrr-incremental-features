@@ -70,6 +70,17 @@ export async function fetchCompatiblePeers(
   return res.json() as Promise<PeersResponse>;
 }
 
+/** Thrown for a non-2xx response. `connectionStatus` carries the existing
+ * pair's status when the backend rejected the request as a duplicate
+ * (already_connected's body includes it — see peer-connect.service.ts's
+ * AlreadyConnectedError) — lets callers show "Requested"/"Connected" instead
+ * of just failing silently. */
+export class ConnectRequestError extends Error {
+  constructor(message: string, public readonly connectionStatus?: 'pending' | 'accepted') {
+    super(message);
+  }
+}
+
 export async function sendConnectRequest(
   recipientId: string,
   signal?: AbortSignal,
@@ -82,8 +93,9 @@ export async function sendConnectRequest(
   });
   if (res.status === 401) throw new Error('unauthorized');
   if (!res.ok) {
-    const j = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(j.error ?? `connect_request_${res.status}`);
+    const j = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
+    const connectionStatus = j.status === 'pending' || j.status === 'accepted' ? j.status : undefined;
+    throw new ConnectRequestError(j.error ?? `connect_request_${res.status}`, connectionStatus);
   }
   return res.json() as Promise<SendConnectRequestResult>;
 }

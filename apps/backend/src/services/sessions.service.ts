@@ -106,6 +106,7 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     created_at:   row.created_at.toISOString(),
     lifter_summary: row.lifter_summary ?? null,
     cancelled_by: row.cancelled_by ?? null,
+    cancellation_reason: row.cancellation_reason ?? null,
     agenda:       row.agenda ?? null,
   });
 }
@@ -252,14 +253,24 @@ async function loadUserDisplay(
   return map;
 }
 
+/** Real payment/payout state to attach to a session's detail view — no
+ * fabricated step-by-step refund timeline, just the actual current status and
+ * the real timestamps we do track. */
+interface SessionDetailExtras {
+  paymentStatus: SessionDetail['payment_status'];
+  durationMinutes: number | null;
+  offeringCategory: string | null;
+  escrowReleaseAt: string | null;
+  paymentUpdatedAt: string | null;
+  lifterPayoutStatus: SessionDetail['lifter_payout_status'];
+}
+
 /** Attach the caller-relative other party (riser sees lifter, lifter sees riser). */
 function toDetailView(
   row: typeof sessions.$inferSelect,
   callerId: string,
   display: Map<string, { name: string; title: string }>,
-  paymentStatus: SessionDetail['payment_status'],
-  durationMinutes: number | null,
-  offeringCategory: string | null,
+  extras: SessionDetailExtras,
 ): SessionDetail {
   const otherId = otherPartyId(row, callerId);
   const info = display.get(otherId);
@@ -271,9 +282,12 @@ function toDetailView(
       name:    info?.name ?? '',
       title:   info?.title ?? '',
     },
-    payment_status: paymentStatus,
-    duration_minutes: durationMinutes,
-    offering_category: offeringCategory,
+    payment_status: extras.paymentStatus,
+    duration_minutes: extras.durationMinutes,
+    offering_category: extras.offeringCategory,
+    escrow_release_at: extras.escrowReleaseAt,
+    payment_updated_at: extras.paymentUpdatedAt,
+    lifter_payout_status: extras.lifterPayoutStatus,
   };
 }
 
@@ -330,10 +344,14 @@ export async function listSessions(
       payment_status: sessionPayments.status,
       duration_minutes: serviceOfferings.duration_minutes,
       offering_category: serviceOfferings.category,
+      escrow_release_at: sessionPayments.escrow_release_at,
+      payment_updated_at: sessionPayments.updated_at,
+      lifter_payout_status: lifterPayouts.status,
     })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
+    .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
     .where(where)
     .orderBy(desc(sessions.created_at))
     .limit(query.limit)
@@ -342,7 +360,14 @@ export async function listSessions(
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
   return {
     sessions: rows.map((r) =>
-      toDetailView(r, ctx.userId, display, r.payment_status ?? null, r.duration_minutes ?? null, r.offering_category ?? null),
+      toDetailView(r, ctx.userId, display, {
+        paymentStatus: r.payment_status ?? null,
+        durationMinutes: r.duration_minutes ?? null,
+        offeringCategory: r.offering_category ?? null,
+        escrowReleaseAt: r.escrow_release_at?.toISOString() ?? null,
+        paymentUpdatedAt: r.payment_updated_at?.toISOString() ?? null,
+        lifterPayoutStatus: r.lifter_payout_status ?? null,
+      }),
     ),
     total,
     page: query.page,
@@ -837,8 +862,14 @@ export async function getSessionForUser(
   const display = await loadUserDisplay([otherPartyId(row, ctx.userId)]);
   const db = getDb();
   const [payment] = await db
-    .select({ status: sessionPayments.status })
+    .select({
+      status: sessionPayments.status,
+      escrow_release_at: sessionPayments.escrow_release_at,
+      updated_at: sessionPayments.updated_at,
+      lifter_payout_status: lifterPayouts.status,
+    })
     .from(sessionPayments)
+    .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
     .where(eq(sessionPayments.session_id, sessionId))
     .limit(1);
   const offering = row.offering_id
@@ -850,14 +881,14 @@ export async function getSessionForUser(
           .limit(1)
       )[0]
     : undefined;
-  return toDetailView(
-    row,
-    ctx.userId,
-    display,
-    payment?.status ?? null,
-    offering?.duration ?? null,
-    offering?.category ?? null,
-  );
+  return toDetailView(row, ctx.userId, display, {
+    paymentStatus: payment?.status ?? null,
+    durationMinutes: offering?.duration ?? null,
+    offeringCategory: offering?.category ?? null,
+    escrowReleaseAt: payment?.escrow_release_at?.toISOString() ?? null,
+    paymentUpdatedAt: payment?.updated_at?.toISOString() ?? null,
+    lifterPayoutStatus: payment?.lifter_payout_status ?? null,
+  });
 }
 
 // ─── Booking ──────────────────────────────────────────────────────────────────

@@ -56,6 +56,8 @@ export interface UserProfile {
   languages: string[];
   totalSessions: number;
   roiPublicInr: number | null;
+  // Platform-wide kill switch — hide the Delete Account control entirely when false.
+  isDeleteEnabled: boolean;
 }
 
 export type PatchUserProfile = {
@@ -208,6 +210,20 @@ export async function resetMyAccount(): Promise<void> {
   if (res.status === 401) throw new Error('unauthorized');
   if (res.status === 403) throw new Error('forbidden');
   if (!res.ok) throw new Error(`reset_${res.status}`);
+}
+
+/** Ends the account (soft delete: account_status='deleted') — distinct from
+ *  resetMyAccount above, which wipes data but keeps the account itself. */
+export async function deleteMyAccount(reason?: string): Promise<void> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/users/me/delete-account`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('delete_account_disabled');
+  if (res.status === 409) throw new Error('already_deleted');
+  if (!res.ok) throw new Error(`delete_account_${res.status}`);
 }
 
 export async function patchUserProfile(body: PatchUserProfile): Promise<UserProfile> {

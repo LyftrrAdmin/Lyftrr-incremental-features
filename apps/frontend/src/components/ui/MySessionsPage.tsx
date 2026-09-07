@@ -61,7 +61,7 @@ const TAB_STATUSES: Record<SessionTab, SessionStatus[]> = {
   Cancelled: ['CANCELLED', 'EXPIRED'],
 };
 
-const STATUS_LABEL: Record<SessionStatus, string> = {
+export const STATUS_LABEL: Record<SessionStatus, string> = {
   PENDING: 'Awaiting acceptance',
   ACCEPTED: 'Accepted',
   SCHEDULED: 'Scheduled',
@@ -77,7 +77,7 @@ const STATUS_LABEL: Record<SessionStatus, string> = {
 
 // Not every session_payment_status is worth surfacing to the Riser — `payout_reversed`
 // is a lifter-payout-internal concern. Anything unmapped here just renders nothing.
-const PAYMENT_STATUS_META: Partial<Record<SessionPaymentStatus, { label: string; className: string }>> = {
+export const PAYMENT_STATUS_META: Partial<Record<SessionPaymentStatus, { label: string; className: string }>> = {
   created:   { label: 'Payment processing', className: 'text-dash-badge-gold' },
   paid:      { label: 'Payment confirmed', className: 'text-dash-success-green' },
   in_escrow: { label: 'Escrow secured', className: 'text-dash-success-green' },
@@ -88,7 +88,7 @@ const PAYMENT_STATUS_META: Partial<Record<SessionPaymentStatus, { label: string;
 
 const SESSIONS_PER_PAGE = 9;
 
-function formatSessionDate(iso: string | null): string {
+export function formatSessionDate(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -351,12 +351,12 @@ function CompletedSessionCard({
           Raise Dispute
         </button>
       )}
-      <button
-        type="button"
+      <Link
+        href={`/session-detail?session=${session.id}&role=${role}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
       >
         View Details
-      </button>
+      </Link>
     </SessionCardShell>
   );
 }
@@ -388,12 +388,12 @@ function CancelledSessionCard({
           Explore other lifters
         </Link>
       )}
-      <button
-        type="button"
+      <Link
+        href={`/session-detail?session=${session.id}&role=${role}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
       >
         View Details
-      </button>
+      </Link>
     </SessionCardShell>
   );
 }
@@ -521,11 +521,11 @@ export function MySessionsPage({
     setRescheduleOpen(true);
   };
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = async (reason: string) => {
     if (!cancelFlowSession) return;
     setCancelSubmitting(true);
     try {
-      await cancelSession(cancelFlowSession.id);
+      await cancelSession(cancelFlowSession.id, reason);
       setSessions((prev) => prev.filter((s) => s.id !== cancelFlowSession.id));
       closeCancelFlow();
     } catch {

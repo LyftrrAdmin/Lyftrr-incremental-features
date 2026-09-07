@@ -6,7 +6,7 @@ import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 
 type UserType = 'riser' | 'lifter' | 'both';
-type AccountStatus = 'active' | 'suspended';
+type AccountStatus = 'active' | 'suspended' | 'deleted';
 
 interface AdminUser {
   id: string;
@@ -35,11 +35,15 @@ const STATUS_FILTERS: { label: string; value: AccountStatus | '' }[] = [
   { label: 'All statuses', value: '' },
   { label: 'Active', value: 'active' },
   { label: 'Suspended', value: 'suspended' },
+  { label: 'Deleted', value: 'deleted' },
 ];
 
 const STATUS_STYLE: Record<AccountStatus, string> = {
   active: 'bg-dash-success-green/15 text-dash-success-green border-dash-success-green/30',
   suspended: 'bg-dash-badge-red/15 text-dash-badge-red border-dash-badge-red/30',
+  // Self-deleted (account-deletion.service.ts) — distinct from admin-initiated
+  // 'suspended': neutral, not alarm-red, since this wasn't a moderation action.
+  deleted: 'bg-dash-text-quiet/15 text-dash-text-quiet border-dash-text-quiet/30',
 };
 
 function initialsFromName(name: string): string {
@@ -275,6 +279,10 @@ export default function AdminUsersPage() {
                   <div className="flex shrink-0 items-center gap-2">
                     {u.is_admin ? (
                       <span className="font-outfit text-xs text-dash-text-quiet">Staff account</span>
+                    ) : u.account_status === 'deleted' ? (
+                      // Self-serve deletion — no admin restore action exists for this
+                      // (distinct from admin-initiated 'suspended', which does).
+                      <span className="font-outfit text-xs text-dash-text-quiet">Account deleted by user</span>
                     ) : u.account_status === 'active' ? (
                       <button
                         type="button"

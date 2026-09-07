@@ -9,6 +9,7 @@ import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { useUser } from '@/lib/clerk-react';
 import { getPostAuthRedirectForUser } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
+import { useRiserConnect } from '@/hooks/useRiserConnect';
 import {
   fetchLifterMe,
   fetchLifterDashboard,
@@ -23,7 +24,6 @@ import {
   type SkillInDemand,
   type RecommendedRiser,
 } from '@/lib/lifter-dashboard-extras';
-import { sendConnectRequest } from '@/lib/peer-connect';
 
 function formatRequestedFor(iso: string | null): string {
   if (!iso) return '—';
@@ -291,8 +291,7 @@ export default function DashboardLifterPage() {
   const [snapshotMonths, setSnapshotMonths] = useState<LifterEarningsMonthsRange>(6);
   const [skillsInDemand, setSkillsInDemand] = useState<SkillInDemand[] | null>(null);
   const [recommendedRisers, setRecommendedRisers] = useState<RecommendedRiser[] | null>(null);
-  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
-  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
+  const { connectionStateFor, handleConnect } = useRiserConnect();
 
   useEffect(() => {
     const ac = new AbortController();
@@ -357,21 +356,6 @@ export default function DashboardLifterPage() {
     })();
     return () => ac.abort();
   }, [snapshotMonths]);
-
-  async function handleConnect(riserId: string) {
-    if (connectingRiserId) return;
-    setConnectingRiserId(riserId);
-    try {
-      await sendConnectRequest(riserId);
-      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
-    } catch {
-      // Best-effort — the button just stays actionable so the Lifter can retry.
-      // (Peer-connect requests currently require a Riser/Both-type caller — a
-      // Lifter-only account will see this fail; flagged separately.)
-    } finally {
-      setConnectingRiserId(null);
-    }
-  }
 
   // A non-Lifter should never actually see this page — this only happens when a
   // role-blind redirect sends them here by mistake. Bounce them to their real home
@@ -515,13 +499,7 @@ export default function DashboardLifterPage() {
                           className="w-[280px] shrink-0 sm:w-[300px] lg:w-[321px]"
                           viewProfileHref={`/dashboardlifter/risers`}
                           onConnect={() => void handleConnect(riser.riser_id)}
-                          connectionState={
-                            connectedRiserIds.has(riser.riser_id)
-                              ? 'connected'
-                              : connectingRiserId === riser.riser_id
-                                ? 'connecting'
-                                : 'idle'
-                          }
+                          connectionState={connectionStateFor(riser)}
                         />
                       ))}
                     </div>

@@ -498,6 +498,20 @@
       "when": 1788618497694,
       "tag": "0070_add_stuck_payout_retried_action",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1788757573256,
+      "tag": "0071_stormy_lionheart",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1788757737622,
+      "tag": "0072_confused_wrecking_crew",
+      "breakpoints": true
     }
   ]
 }

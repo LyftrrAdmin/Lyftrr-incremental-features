@@ -134,6 +134,10 @@ const BackendConfigSchema = z.object({
    * the owner changes it afterward via Clerk's existing self-service flow. */
   OWNER_EMAIL: z.string().email().optional(),
   OWNER_DEFAULT_PASSWORD: z.string().min(8).optional(),
+  /** Self-serve "Delete Account" kill switch — surfaced to clients as
+   * profile.isDeleteEnabled. Flip to false to hide the control platform-wide
+   * (e.g. mobile team's own review gate) without a deploy touching any UI code. */
+  DELETE_ACCOUNT_ENABLED: z.coerce.boolean().default(true),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

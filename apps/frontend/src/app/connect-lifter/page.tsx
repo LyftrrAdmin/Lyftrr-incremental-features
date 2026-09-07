@@ -11,8 +11,9 @@ import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
-import { sendConnectRequest } from '@/lib/peer-connect';
-import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
+import { useRiserConnect } from '@/hooks/useRiserConnect';
+import { INDUSTRY_OPTIONS, LANGUAGE_OPTIONS } from '@/lib/user-profile';
+import { DAYS_OF_WEEK, type DayOfWeek } from '@/lib/lifter-availability';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 
 // recommended-risers is a capped, non-paginated top-N (max 10) list — no
@@ -35,9 +36,19 @@ const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
 const PRICE_SLIDER_MIN = 100;
 const PRICE_SLIDER_MAX = 30100;
 
+// Capitalized labels over the real day_of_week enum (availability_windows) —
+// same real multi-select shape as Experience/Industry above (backend accepts
+// one or more comma-separated/repeated values).
+const AVAILABILITY_OPTIONS: { label: string; value: DayOfWeek }[] = DAYS_OF_WEEK.map((day) => ({
+  label: day[0]!.toUpperCase() + day.slice(1),
+  value: day,
+}));
+
 type AppliedFilters = {
   experience?: ExperienceBand[];
   industry?: string[];
+  language?: string[];
+  availability?: DayOfWeek[];
   priceMin: number;
   priceMax: number;
 };
@@ -231,6 +242,8 @@ function ConnectLifterContent() {
   const [priceMax, setPriceMax] = useState(PRICE_SLIDER_MAX);
   const [experience, setExperience] = useState<ExperienceBand[]>([]);
   const [industry, setIndustry] = useState<string[]>([]);
+  const [language, setLanguage] = useState<string[]>([]);
+  const [availability, setAvailability] = useState<DayOfWeek[]>([]);
   const [applied, setApplied] = useState<AppliedFilters>(DEFAULT_FILTERS);
 
   const [lifters, setLifters] = useState<LifterData[]>([]);
@@ -262,6 +275,8 @@ function ConnectLifterContent() {
             q: debouncedQuery || undefined,
             experience: applied.experience,
             industry: applied.industry,
+            language: applied.language,
+            availability: applied.availability,
             category,
             price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
             price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
@@ -296,8 +311,7 @@ function ConnectLifterContent() {
   const [risers, setRisers] = useState<RecommendedRiser[]>([]);
   const [risersLoading, setRisersLoading] = useState(false);
   const [risersError, setRisersError] = useState<string | null>(null);
-  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
-  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
+  const { connectionStateFor, handleConnect: handleConnectRiser } = useRiserConnect();
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !isLifter) return;
@@ -319,26 +333,12 @@ function ConnectLifterContent() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isLifter]);
 
-  async function handleConnectRiser(riserId: string) {
-    if (connectingRiserId) return;
-    setConnectingRiserId(riserId);
-    try {
-      await sendConnectRequest(riserId);
-      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
-    } catch {
-      // Best-effort — the button just stays actionable so the Lifter can retry.
-      // (Peer-connect requests currently require a Riser/Both-type caller — a
-      // Lifter-only account will see this fail; same known limitation as the
-      // dashboardlifter "Recommended Risers" carousel, flagged separately.)
-    } finally {
-      setConnectingRiserId(null);
-    }
-  }
-
   const applyFilters = () => {
     setApplied({
       experience: experience.length > 0 ? experience : undefined,
       industry: industry.length > 0 ? industry : undefined,
+      language: language.length > 0 ? language : undefined,
+      availability: availability.length > 0 ? availability : undefined,
       priceMin,
       priceMax,
     });
@@ -479,6 +479,46 @@ function ConnectLifterContent() {
                   onChange={(checked) =>
                     setIndustry((prev) =>
                       checked ? [...prev, opt] : prev.filter((v) => v !== opt),
+                    )
+                  }
+                />
+              ))}
+            </div>
+
+            <div className="my-5">
+              <FilterDivider />
+            </div>
+
+            <h3 className="font-urbanist text-[16px] font-semibold text-white">Language</h3>
+            <div className="mt-3 flex flex-col">
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <FilterCheckbox
+                  key={opt}
+                  label={opt}
+                  checked={language.includes(opt)}
+                  onChange={(checked) =>
+                    setLanguage((prev) =>
+                      checked ? [...prev, opt] : prev.filter((v) => v !== opt),
+                    )
+                  }
+                />
+              ))}
+            </div>
+
+            <div className="my-5">
+              <FilterDivider />
+            </div>
+
+            <h3 className="font-urbanist text-[16px] font-semibold text-white">Availability</h3>
+            <div className="mt-3 flex flex-col">
+              {AVAILABILITY_OPTIONS.map((opt) => (
+                <FilterCheckbox
+                  key={opt.value}
+                  label={opt.label}
+                  checked={availability.includes(opt.value)}
+                  onChange={(checked) =>
+                    setAvailability((prev) =>
+                      checked ? [...prev, opt.value] : prev.filter((v) => v !== opt.value),
                     )
                   }
                 />
@@ -642,13 +682,7 @@ function ConnectLifterContent() {
                         riser={riser}
                         viewProfileHref="/dashboardlifter/risers"
                         onConnect={() => void handleConnectRiser(riser.riser_id)}
-                        connectionState={
-                          connectedRiserIds.has(riser.riser_id)
-                            ? 'connected'
-                            : connectingRiserId === riser.riser_id
-                              ? 'connecting'
-                              : 'idle'
-                        }
+                        connectionState={connectionStateFor(riser)}
                       />
                     ))}
                   </div>

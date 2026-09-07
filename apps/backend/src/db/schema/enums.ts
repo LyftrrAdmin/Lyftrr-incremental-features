@@ -2,10 +2,14 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
-// 'suspended' blocks all authenticated actions going forward (see
-// authenticateTrajectoryRequest) — it does not cascade to existing sessions,
-// payments, or disputes, which are left untouched by design.
-export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended']);
+// 'suspended' (admin-initiated) and 'deleted' (self-serve, see
+// account-deletion.service.ts) both block all authenticated actions going
+// forward (see authenticateTrajectoryRequest's `!== 'active'` check) — neither
+// cascades to existing sessions, payments, or disputes, which are left
+// untouched by design. 'deleted' is a soft delete only: sessions/session_payments
+// etc reference users.id with onDelete:'restrict', so a physical row delete
+// would throw a live FK violation for any user with session history.
+export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended', 'deleted']);
 
 // Mirrors user_settings.notification_prefs' 4 categories (contracts/user-settings.ts
 // NOTIFICATION_CATEGORIES) — every dispatched notification is tagged with the same

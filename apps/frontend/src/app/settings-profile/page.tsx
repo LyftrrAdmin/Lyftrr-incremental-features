@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useEffect, useState } from 'react';
-import { useAuth } from '@/lib/clerk-react';
+import { useAuth, useClerk } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
@@ -15,6 +15,7 @@ import {
   userTypeLabel,
   fetchUserProfile,
   resetMyAccount,
+  deleteMyAccount,
   type UserProfile,
 } from '@/lib/user-profile';
 import { fetchRoadmap, type RoadmapData } from '@/lib/roadmap';
@@ -66,8 +67,14 @@ function splitExperienceLabel(label: string): { stage: string; duration: string 
   return { stage: match[1] ?? label, duration: match[2] ?? '' };
 }
 
+const DELETE_ACCOUNT_ERROR_MESSAGES: Record<string, string> = {
+  delete_account_disabled: 'Account deletion is temporarily unavailable. Please contact support.',
+  already_deleted: 'This account has already been deleted.',
+};
+
 export default function SettingsProfilePage() {
   const { isLoaded, isSignedIn } = useAuth();
+  const { signOut } = useClerk();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
   const [sessionCount, setSessionCount] = useState<number | null>(null);
@@ -76,6 +83,9 @@ export default function SettingsProfilePage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function handleReset() {
     setResetting(true);
@@ -88,6 +98,20 @@ export default function SettingsProfilePage() {
       setResetError('Reset failed. Please try again.');
       setResetting(false);
       setConfirmReset(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteMyAccount();
+      await signOut({ redirectUrl: '/' });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setDeleteError(DELETE_ACCOUNT_ERROR_MESSAGES[code] ?? 'Delete failed. Please try again.');
+      setDeleting(false);
+      setConfirmDelete(false);
     }
   }
 
@@ -435,6 +459,59 @@ export default function SettingsProfilePage() {
                         Cancel
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {profile.isDeleteEnabled && (
+                  <div className="mt-6 border-t border-accent-red/20 pt-6">
+                    <h4 className="font-outfit text-sm font-semibold text-accent-red lg:text-base">
+                      Delete account
+                    </h4>
+                    <p className="mt-2 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
+                      Permanently ends your LYFTRR account. You&apos;ll be signed out immediately and
+                      won&apos;t be able to sign back in. This cannot be undone.
+                    </p>
+
+                    {deleteError && (
+                      <p className="mt-3 font-outfit text-sm text-accent-red" role="alert">
+                        {deleteError}
+                      </p>
+                    )}
+
+                    {!confirmDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="mt-4 rounded-[10px] border border-accent-red/50 px-4 py-2 font-outfit text-sm font-medium text-accent-red transition-colors hover:bg-accent-red/10"
+                      >
+                        Delete account
+                      </button>
+                    ) : (
+                      <div className="mt-4 space-y-3">
+                        <p className="font-outfit text-sm font-medium text-accent-red">
+                          Are you sure? Your account will be permanently deleted and you&apos;ll be
+                          signed out.
+                        </p>
+                        <div className="flex gap-3">
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => void handleDelete()}
+                            className="rounded-[10px] bg-accent-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                          >
+                            {deleting ? 'Deleting…' : 'Yes, delete my account'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => setConfirmDelete(false)}
+                            className="rounded-[10px] border border-dash-panel-border px-4 py-2 font-outfit text-sm text-dash-text-body-muted transition-colors hover:text-auth-text disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
