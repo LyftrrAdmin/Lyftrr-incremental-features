@@ -28,6 +28,7 @@ resource "google_compute_backend_service" "frontend" {
   name                  = "lyftrr-be-frontend"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.cloudflare_only.id
   backend {
     group = google_compute_region_network_endpoint_group.frontend.id
   }
@@ -37,6 +38,7 @@ resource "google_compute_backend_service" "api" {
   name                  = "lyftrr-be-api"
   load_balancing_scheme = "EXTERNAL_MANAGED"
   protocol              = "HTTPS"
+  security_policy       = google_compute_security_policy.cloudflare_only.id
   # No timeout_sec: not supported (nor enforced) with serverless NEGs — SSE
   # stream lifetime is governed by the Cloud Run service timeout (3600s).
   backend {
@@ -104,14 +106,30 @@ resource "google_compute_managed_ssl_certificate" "lyftrr" {
   }
 }
 
+# Cloudflare Origin CA certificate (*.lyftrr.com + lyftrr.com, valid to 2041).
+# Created OUTSIDE Terraform (gcloud, 7-Sep) so the private key never enters
+# Terraform state — referenced here read-only. Serves CF→origin TLS once the
+# proxy records go orange; passes Full (strict) because Cloudflare trusts its
+# own Origin CA. If it must ever be rotated: create the new cert with gcloud,
+# update the name here, apply, then delete the old one.
+data "google_compute_ssl_certificate" "cf_origin" {
+  name = "lyftrr-cf-origin"
+}
+
 resource "google_compute_target_https_proxy" "lyftrr" {
   name    = "lyftrr-https-proxy"
   url_map = google_compute_url_map.lyftrr.id
   # Prod + staging certs side by side (SNI selects). Staging cert lives in
   # staging.tf; while it provisions, prod TLS is unaffected.
+  # The Google-managed certs stop auto-renewing once DNS goes orange (their
+  # validation needs the A records pointing straight at the LB) — the CF
+  # origin cert takes over from them; they can be removed after cutover is
+  # proven, and MUST be removed before their expiry (~10 Nov 2026) so an
+  # expired exact-match cert can never shadow the wildcard on SNI selection.
   ssl_certificates = [
     google_compute_managed_ssl_certificate.lyftrr.id,
     google_compute_managed_ssl_certificate.staging.id,
+    data.google_compute_ssl_certificate.cf_origin.id,
   ]
 }
 
