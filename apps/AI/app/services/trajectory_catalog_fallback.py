@@ -43,6 +43,8 @@ class ProfileFallbackContext:
     skill_keys: List[str] | None = None
     movement_type: str | None = None
     salary_dip_comfort: str | None = None
+    years_experience: int | None = None
+    level_distance: int | None = None
 
 
 def normalize_profile_fingerprint(

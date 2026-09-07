@@ -66,10 +66,21 @@ The object must match the same schema as seeded catalog items: include at minimu
     career_capital_gained: [strings],
     market_demand_2026, automation_risk
   }
-- stages: 2–4 objects with stage_number, title, role_during_stage (string title only, never an object), objective,
+- stages: objects with stage_number, title, role_during_stage (string title only, never an object), objective,
   milestones[{milestone, typical_timeline_months, evidence}],
   skills_to_acquire[{skill_name, skill_key (catalog key when known), skill_category, how_to_acquire, proficiency_target}],
-  blockers[{blocker, severity, why_it_happens, how_to_overcome}] (can be empty arrays if unknown)
+  blockers[{blocker, severity, why_it_happens, how_to_overcome}] (can be empty arrays if unknown).
+  Choose the NUMBER of stages based on the actual effort required to close the gap between the start and
+  target roles — do not default to a fixed count regardless of the transition. Use the level distance,
+  years of experience, and skill/domain gap given in the prompt as your guide:
+    * A small, adjacent move (same level, closely related skills, e.g. a lateral title change) needs 1–2 stages.
+    * A typical single-level promotion or moderate skill-set change needs 2–3 stages.
+    * A multi-level jump, a cross-functional pivot, or a transition requiring substantial new domain
+      expertise needs 4–6 stages, each covering a distinct, meaningfully different phase of the journey.
+  Every stage must represent real, non-redundant progress — never split one phase into multiple stages
+  just to hit a target count, and never compress a genuinely multi-year, multi-skill transition into 2
+  stages just for brevity. total_duration_months_max should scale consistently with the stage count and
+  content (more/longer stages implies a longer total_duration_months_max, not a fixed range).
 - data_confidence_score: 0.35
 - source_attribution: ["AI-generated on demand"]
 - india_context: { notice_period_impact: {}, regulatory_certifications: [] } if applicable; else minimal objects
@@ -321,6 +332,14 @@ def _profile_prompt(ctx: "ProfileFallbackContext") -> str:
             )
     if ctx.movement is not None:
         lines.append(f"- Movement class: {ctx.movement.value}")
+    if ctx.years_experience:
+        lines.append(f"- Years of experience: {ctx.years_experience}")
+    if ctx.level_distance is not None:
+        lines.append(
+            f"- Level distance between current and target role: {ctx.level_distance} "
+            "(0 = same level/lateral, 1 = one promotion/step, 2+ = multi-level or major pivot — "
+            "use this to size the number of stages per the system instructions, not a fixed default)."
+        )
     if ctx.start_level_id:
         lines.append(f"- Start level id (taxonomy): {ctx.start_level_id}")
     if ctx.target_level_id:
