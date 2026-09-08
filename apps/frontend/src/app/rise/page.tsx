@@ -12,6 +12,7 @@ import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 import { PulseCheckinModal } from '@/components/ui/PulseCheckinModal';
 import { fetchLifters } from '@/lib/connect';
 import { fetchLatestPulseCheckin, isPulseCheckinDue, type PulseCheckin } from '@/lib/pulse-checkin';
+import { formatMonthsDuration } from '@/lib/trajectory-card-display';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -119,17 +120,6 @@ function missionIcon(index: number): { src: string; size: number } {
   return index % 2 === 0
     ? { src: '/images/mission-mentor-icon.png', size: 19.23 }
     : { src: '/images/mission-code-icon.png', size: 19.33 };
-}
-
-/** Durations over 24 months read as years (+ leftover months) instead of a
- * raw month count — e.g. 30 -> "2 years 6 months" rather than "30 months". */
-function formatMonthsDuration(months: number): string {
-  if (months <= 24) return `${months} month${months === 1 ? '' : 's'}`;
-  const years = Math.floor(months / 12);
-  const remainderMonths = months % 12;
-  const yearsLabel = `${years} year${years === 1 ? '' : 's'}`;
-  if (remainderMonths === 0) return yearsLabel;
-  return `${yearsLabel} ${remainderMonths} month${remainderMonths === 1 ? '' : 's'}`;
 }
 
 /** pathName is consistently formatted as "<current role> to <target role>"

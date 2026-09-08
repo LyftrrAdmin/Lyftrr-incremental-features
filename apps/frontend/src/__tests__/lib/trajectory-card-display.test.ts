@@ -30,8 +30,13 @@ describe('formatSalaryLpa', () => {
     expect(formatSalaryLpa('')).toBe('—');
   });
 
-  it('prefixes a numeric range with Typ and LPA', () => {
-    expect(formatSalaryLpa('8-25')).toBe('Typ 8-25 LPA');
-    expect(formatSalaryLpa('45')).toBe('Typ 45 LPA');
+  it('prefixes a numeric range with Typ, ₹ and LPA', () => {
+    expect(formatSalaryLpa('8-25')).toBe('Typ ₹8-25 LPA');
+    expect(formatSalaryLpa('45')).toBe('Typ ₹45 LPA');
+  });
+
+  it('inserts ₹ even when the input already has Typ/LPA', () => {
+    expect(formatSalaryLpa('80-250 LPA')).toBe('Typ ₹80-250 LPA');
+    expect(formatSalaryLpa('Typ 80-250 LPA')).toBe('Typ ₹80-250 LPA');
   });
 });

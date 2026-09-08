@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
 import { config } from '@/config';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
+import { formatMonthsDuration } from '@/lib/trajectory-card-display';
 
 interface SkillRef {
   name: string;
@@ -234,7 +235,7 @@ export default function TrajectorySummaryPage() {
               )}
               {tr.stats.estCompletionMonths > 0 && (
                 <p className="text-[10px] text-zinc-600 shrink-0">
-                  ~{tr.stats.estCompletionMonths} mo to complete
+                  ~{formatMonthsDuration(tr.stats.estCompletionMonths)} to complete
                 </p>
               )}
             </div>
