@@ -55,6 +55,20 @@ function PricingSectionInner() {
   const [promoChecking, setPromoChecking] = useState(false);
   const { displayTiers: liveTiers, isPriceLoading, catalogError, retryCatalog } = useDisplayTiers();
 
+  // Real, computed savings — never a hardcoded claim. `null` when no tier
+  // actually has both a monthly and yearly plan (D116: PROD once had zero
+  // yearly rows provisioned, yet the page still hardcoded "Save 50%" and
+  // rendered a toggle whose Annual side did nothing). The toggle itself is
+  // hidden below unless this is non-null.
+  const yearlyDiscountPct = liveTiers.reduce<number | null>((max, tier) => {
+    if (!tier.monthly || !tier.yearly || tier.monthly.price_inr <= 0) return max;
+    const monthlyEquivOfYearly = tier.yearly.price_inr / 12;
+    const pct = Math.round((1 - monthlyEquivOfYearly / tier.monthly.price_inr) * 100);
+    if (pct <= 0) return max;
+    return max === null ? pct : Math.max(max, pct);
+  }, null);
+  const hasAnyYearlyPlan = yearlyDiscountPct !== null;
+
   function switchBilling(annual: boolean) {
     setIsAnnual(annual);
     // Switching billing period while a modal is open is ambiguous — reset so
@@ -245,7 +259,8 @@ function PricingSectionInner() {
             Pick the plan that fits your ambition.
           </h2>
           <p className="text-sm text-[var(--color-text-secondary)]">
-            Start Free. Upgrade when the roadmap is too deep to explore. Annual billing saves up to 50%.
+            Start Free. Upgrade when the roadmap is too deep to explore.
+            {hasAnyYearlyPlan && ` Annual billing saves up to ${yearlyDiscountPct}%.`}
           </p>
         </AnimateIn>
 
@@ -267,7 +282,10 @@ function PricingSectionInner() {
           </div>
         )}
 
-        {/* Billing toggle */}
+        {/* Billing toggle — hidden entirely when no tier actually has a
+            yearly plan provisioned, rather than showing a toggle whose
+            Annual side silently does nothing (D116). */}
+        {hasAnyYearlyPlan && (
         <div className="mb-10 flex items-center justify-center gap-4">
           <button
             onClick={() => switchBilling(false)}
@@ -304,10 +322,11 @@ function PricingSectionInner() {
           >
             Annual
             <span className="rounded-md bg-[var(--color-accent-cyan)]/20 px-2 py-0.5 text-xs font-bold text-[var(--color-accent-cyan)]">
-              Save 50%
+              Save {yearlyDiscountPct}%
             </span>
           </button>
         </div>
+        )}
 
         {/* Pricing cards — only tiers GET /api/payments/plans actually returned render here */}
         {!isPriceLoading && catalogError && liveTiers.length === 0 ? (
