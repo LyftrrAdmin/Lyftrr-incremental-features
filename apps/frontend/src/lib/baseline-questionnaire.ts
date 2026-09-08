@@ -31,6 +31,9 @@ export type NextBaselineQuestion =
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
+      /** Skills already resolved as of this call — server-derived, safe to use
+       * for progress display across a remount (unlike a client-side counter). */
+      resolvedCount: number;
     }
   | { status: 'complete' }
   | { status: 'unavailable' };

@@ -27,10 +27,6 @@ export default function BaselineAssessmentPage() {
   );
   const [selectedLevel, setSelectedLevel] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  // remainingCount reflects items left in a single plan-session batch, not the
-  // whole session (each call here serves exactly one) — so progress is tracked
-  // by how many questions this session has actually answered, not that field.
-  const [answeredCount, setAnsweredCount] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -82,7 +78,6 @@ export default function BaselineAssessmentPage() {
         setSubmitError('Could not save that answer. Try Next again.');
         return;
       }
-      setAnsweredCount((n) => n + 1);
     } catch {
       setSubmitError('Could not save that answer. Try Next again.');
       return;
@@ -108,8 +103,12 @@ export default function BaselineAssessmentPage() {
     );
   }
 
-  const totalSteps = question ? Math.max(question.totalExpected, answeredCount + 1) : 0;
-  const currentStep = answeredCount + 1;
+  // Both server-derived (resolvedCount/totalExpected come from a fresh,
+  // stateless recompute against user_skills on every call) so progress stays
+  // correct even after a remount — unlike a client-accumulated counter, which
+  // would reset to 0 and understate an in-progress session.
+  const totalSteps = question ? question.totalExpected : 0;
+  const currentStep = question ? question.resolvedCount + 1 : 0;
 
   const options = question
     ? [HAVENT_USED_OPTION, ...[...question.ladder.anchors].sort((a, b) => a.level - b.level)]
