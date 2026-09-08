@@ -11,6 +11,14 @@ export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 // would throw a live FK violation for any user with session history.
 export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended', 'deleted']);
 
+// The real source of truth for a plan row's billing cadence — previously
+// re-derived on every read from the plan's `slug` suffix (e.g. 'rise-yearly'),
+// which an admin's "Billing Period" form selection had zero enforced
+// relationship to (Razorpay was told the right period at creation time; our
+// own DB row and every downstream read silently trusted the slug string
+// instead). 'free' covers plans with no recurring charge (e.g. 'discover').
+export const planBillingPeriodEnum = pgEnum('plan_billing_period', ['monthly', 'yearly', 'free']);
+
 // Mirrors user_settings.notification_prefs' 4 categories (contracts/user-settings.ts
 // NOTIFICATION_CATEGORIES) — every dispatched notification is tagged with the same
 // category its channel preferences are checked against.

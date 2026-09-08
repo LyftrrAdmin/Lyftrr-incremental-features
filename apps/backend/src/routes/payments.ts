@@ -110,6 +110,7 @@ paymentsRouter.get('/plans', async (_req, res) => {
         display_name:     plan.display_name,
         price_inr:        rzpPlan ? Math.round(rzpPlan.item.amount / 100) : plan.price_inr,
         price_paise:      rzpPlan ? rzpPlan.item.amount : plan.price_inr * 100,
+        billing_period:   plan.billing_period,
         session_limit:    plan.session_limit,
         // Derived fresh from this row's own gates/quotas, never the stored
         // `features` column (vestigial — see its schema comment) — so this

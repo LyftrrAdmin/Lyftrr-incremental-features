@@ -1,4 +1,5 @@
 import { pgTable, text, integer, boolean, json, timestamp } from 'drizzle-orm/pg-core';
+import { planBillingPeriodEnum } from './enums';
 
 // Structured, machine-readable boolean feature flags for this plan — distinct
 // from `features` below, which is human-readable marketing copy for the
@@ -20,6 +21,11 @@ export const plans = pgTable('plans', {
   slug:          text('slug').primaryKey(),           // 'discover' | 'rise-monthly' | 'rise-yearly' | 'accelerate-monthly' | 'accelerate-yearly'
   display_name:  text('display_name').notNull(),
   price_inr:     integer('price_inr').notNull(),      // fallback price; Razorpay is the live source of truth
+  // The real source of truth for monthly-vs-yearly — set once at creation
+  // from the admin form's "Billing Period" field (also what's sent to
+  // Razorpay's plans.create()), never re-derived from `slug` afterward. See
+  // planBillingPeriodEnum's comment for why this replaced slug-suffix sniffing.
+  billing_period: planBillingPeriodEnum('billing_period').notNull().default('free'),
   session_limit: integer('session_limit'),            // null = unlimited
   // Vestigial as of the marketing_extras split below — no longer written or
   // read anywhere; GET /api/payments/plans now computes its `features`
