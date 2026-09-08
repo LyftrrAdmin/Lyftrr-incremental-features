@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import {
+  baselineRoleMapDraftCopy,
+  baselineUnavailableCopy,
   fetchNextBaselineQuestion,
   submitBaselineAnswer,
   type NextBaselineQuestion,
@@ -32,6 +34,8 @@ export default function BaselineAssessmentPage() {
   // by how many questions this session has actually answered, not that field.
   const [answeredCount, setAnsweredCount] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
+  const unavailableCopy = baselineUnavailableCopy(unavailableReason);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const loadNext = useCallback(async (signal?: AbortSignal) => {
@@ -51,6 +55,7 @@ export default function BaselineAssessmentPage() {
         setLoadState('complete');
       } else {
         setQuestion(null);
+        setUnavailableReason(next.reason ?? null);
         setLoadState('unavailable');
       }
     } catch {
@@ -114,6 +119,12 @@ export default function BaselineAssessmentPage() {
   const options = question
     ? [HAVENT_USED_OPTION, ...[...question.ladder.anchors].sort((a, b) => a.level - b.level)]
     : [];
+
+  // Null unless the backend flagged the skill map as drafted — a caveat on a
+  // working questionnaire, so it stays out of the unavailable card's styling.
+  const roleMapDraftNotice = question
+    ? baselineRoleMapDraftCopy(question.roleMapDraft, question.roleTitle)
+    : null;
 
   const handleOptionsKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
@@ -191,9 +202,20 @@ export default function BaselineAssessmentPage() {
             {loadState === 'unavailable' && (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
                 <p className="text-sm text-dash-select-placeholder">
-                  We couldn&apos;t generate a skill check for this role. You can retry or continue to pace your roadmap.
+                  {unavailableCopy.message}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
+                  {unavailableCopy.fixHref && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(unavailableCopy.fixHref as string)
+                      }
+                      className="rounded-[10px] border border-dash-card-border px-5 py-3 text-sm font-medium text-dash-text-heading transition-opacity hover:opacity-90"
+                    >
+                      {unavailableCopy.fixLabel}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void loadNext()}
@@ -242,6 +264,19 @@ export default function BaselineAssessmentPage() {
                     </p>
                   )}
                 </div>
+
+                {roleMapDraftNotice && (
+                  <p className="font-outfit text-[13px] leading-snug text-dash-text-quiet">
+                    {roleMapDraftNotice}{' '}
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboardprofile')}
+                      className="underline underline-offset-2 transition-opacity hover:opacity-90"
+                    >
+                      Update my role
+                    </button>
+                  </p>
+                )}
 
                 <div
                   className="flex w-[681px] max-w-full flex-col gap-6"

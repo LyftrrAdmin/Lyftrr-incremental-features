@@ -66,8 +66,19 @@ async function fetchSkillProficiency(
   return out;
 }
 
+/**
+ * Resolve both role legs through the AI service.
+ *
+ * `userId` opts this call into LLM role synthesis for the *current* leg: the AI
+ * service only synthesizes when `allow_synthesis` and its own
+ * `role_synthesis_enabled` flag are both on, and it uses the id for the
+ * per-user cap and for attribution on the provenance row. It is threaded from
+ * the caller rather than read from a global so the cap can never be attributed
+ * to the wrong user.
+ */
 export async function callAiResolveProfileRoles(
   input: RoleResolutionInput,
+  userId?: string | null,
 ): Promise<ResolveProfileRolesResult | null> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
@@ -94,6 +105,8 @@ export async function callAiResolveProfileRoles(
         resolve_target: input.resolveTarget,
         industry: input.industry,
         professional_function: input.professionalFunction,
+        allow_synthesis: true,
+        user_id: userId ?? null,
       }),
       signal: ctrl.signal,
     });
@@ -262,7 +275,7 @@ export async function resolveAndPersistProfileRoles(
     };
   }
 
-  const result = await callAiResolveProfileRoles(input);
+  const result = await callAiResolveProfileRoles(input, userId);
   if (!result) return null;
 
   const meta: RoleResolutionMeta = {};

@@ -15,7 +15,8 @@
             "SDE-1", "SDE 1", "SDE1", "SDE I", "SDE-I", "sde1", "sd1", "sd e 1",
             "Software Engineer I", "Junior Software Engineer", "Junior Engineer",
             "Software Developer", "Entry Level", "New Grad", "L3", "Associate Software Engineer",
-            "Junior Developer", "Programmer Analyst", "Technology Analyst"
+            "Junior Developer", "Programmer Analyst", "Technology Analyst",
+            "SDE", "Software Development Engineer"
           ]
         },
         {
@@ -34,7 +35,7 @@
           "canonical_title": "Staff Engineer",
           "aliases": [
             "SDE-3", "SDE 3", "SDE3", "SDE III", "Staff Software Engineer",
-            "Staff Engineer", "Principal Engineer", "Senior Staff Engineer"
+            "Staff Engineer"
           ]
         },
         {
@@ -135,8 +136,7 @@
           "ordinal": 1,
           "canonical_title": "Systems Engineer",
           "aliases": [
-            "Systems Engineer", "IT Analyst", "Associate Software Engineer",
-            "Full Stack Developer", "Backend Engineer"
+            "Systems Engineer", "IT Analyst", "Full Stack Developer"
           ]
         },
         {

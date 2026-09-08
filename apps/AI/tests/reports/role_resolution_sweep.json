@@ -1,0 +1,445 @@
+{
+  "chosen": {
+    "fuzzy_min_ratio": 90.0,
+    "fuzzy_track_margin": 5.0,
+    "function_prior_bonus": 10.0,
+    "cross_track_margin": 10.0,
+    "unhinted_min_score": 55.0,
+    "fuzzy_metric": "min(token_set_ratio, token_sort_ratio)"
+  },
+  "dev_set": {
+    "file": "tests/fixtures/role_resolution_dev_cases.json",
+    "size": 47
+  },
+  "baseline_at_chosen_values": {
+    "resolution_rate": 1.0,
+    "track_precision": 1.0,
+    "ordinal_accuracy": 0.8696,
+    "method_mix": {
+      "alias_plus_skill": 31,
+      "fuzzy_alias": 8,
+      "skill_overlap": 7
+    },
+    "sde_vs_manager_rejected": true
+  },
+  "invariant_violations_at_chosen_values": 0,
+  "pair_table": [
+    {
+      "a": "software development engineer",
+      "b": "software development manager",
+      "token_set_ratio": 87.7,
+      "token_sort_ratio": 87.7,
+      "composite_min": 87.7,
+      "expectation": "must NOT match"
+    },
+    {
+      "a": "software development engineer",
+      "b": "software engineer",
+      "token_set_ratio": 100.0,
+      "token_sort_ratio": 73.9,
+      "composite_min": 73.9,
+      "expectation": "superset; margin decides"
+    },
+    {
+      "a": "sde",
+      "b": "software engineer",
+      "token_set_ratio": 20.0,
+      "token_sort_ratio": 20.0,
+      "composite_min": 20.0,
+      "expectation": "acronym: no string metric bridges this"
+    },
+    {
+      "a": "swe",
+      "b": "software engineer",
+      "token_set_ratio": 30.0,
+      "token_sort_ratio": 30.0,
+      "composite_min": 30.0,
+      "expectation": "acronym: no string metric bridges this"
+    },
+    {
+      "a": "staff engineerr",
+      "b": "staff engineer",
+      "token_set_ratio": 96.6,
+      "token_sort_ratio": 96.6,
+      "composite_min": 96.6,
+      "expectation": "typo: must match"
+    },
+    {
+      "a": "data scientists",
+      "b": "data scientist",
+      "token_set_ratio": 96.6,
+      "token_sort_ratio": 96.6,
+      "composite_min": 96.6,
+      "expectation": "plural: must match"
+    },
+    {
+      "a": "engineering manger",
+      "b": "engineering manager",
+      "token_set_ratio": 97.3,
+      "token_sort_ratio": 97.3,
+      "composite_min": 97.3,
+      "expectation": "typo: must match"
+    },
+    {
+      "a": "site reliability engineer",
+      "b": "engineer",
+      "token_set_ratio": 100.0,
+      "token_sort_ratio": 48.5,
+      "composite_min": 48.5,
+      "expectation": "degenerate subset: must NOT match"
+    },
+    {
+      "a": "software development engineer in test",
+      "b": "software engineer",
+      "token_set_ratio": 100.0,
+      "token_sort_ratio": 63.0,
+      "composite_min": 63.0,
+      "expectation": "degenerate subset: must NOT match"
+    },
+    {
+      "a": "technical program manager",
+      "b": "program manager",
+      "token_set_ratio": 100.0,
+      "token_sort_ratio": 75.0,
+      "composite_min": 75.0,
+      "expectation": "subset: exact alias handles it"
+    },
+    {
+      "a": "software engineer",
+      "b": "systems engineer",
+      "token_set_ratio": 72.7,
+      "token_sort_ratio": 72.7,
+      "composite_min": 72.7,
+      "expectation": "different track: must NOT match"
+    },
+    {
+      "a": "software engineer",
+      "b": "product engineer",
+      "token_set_ratio": 66.7,
+      "token_sort_ratio": 66.7,
+      "composite_min": 66.7,
+      "expectation": "different level: must NOT match"
+    }
+  ],
+  "experiments": {
+    "E1_fuzzy_min_ratio": [
+      {
+        "fuzzy_min_ratio": 85,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_min_ratio": 88,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_min_ratio": 90,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_min_ratio": 92,
+        "resolution_rate": 1.0,
+        "track_precision": 0.9783,
+        "ordinal_accuracy": 0.8478,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 7,
+          "skill_overlap": 8
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_min_ratio": 95,
+        "resolution_rate": 1.0,
+        "track_precision": 0.9565,
+        "ordinal_accuracy": 0.8261,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 3,
+          "skill_overlap": 12
+        },
+        "sde_vs_manager_rejected": true
+      }
+    ],
+    "E2_fuzzy_track_margin": [
+      {
+        "fuzzy_track_margin": 0,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_track_margin": 3,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_track_margin": 5,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "fuzzy_track_margin": 10,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      }
+    ],
+    "E3_function_prior": [
+      {
+        "function_prior_bonus": 0,
+        "cross_track_margin": 5,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 0,
+        "cross_track_margin": 10,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 0,
+        "cross_track_margin": 15,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 5,
+        "cross_track_margin": 5,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 5,
+        "cross_track_margin": 10,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 5,
+        "cross_track_margin": 15,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 10,
+        "cross_track_margin": 5,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 10,
+        "cross_track_margin": 10,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 10,
+        "cross_track_margin": 15,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 15,
+        "cross_track_margin": 5,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 15,
+        "cross_track_margin": 10,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      },
+      {
+        "function_prior_bonus": 15,
+        "cross_track_margin": 15,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true
+      }
+    ],
+    "E4_unhinted_min_score": [
+      {
+        "unhinted_min_score": 45,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true,
+        "target_leg_invariant_violations": 0
+      },
+      {
+        "unhinted_min_score": 55,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true,
+        "target_leg_invariant_violations": 0
+      },
+      {
+        "unhinted_min_score": 65,
+        "resolution_rate": 1.0,
+        "track_precision": 1.0,
+        "ordinal_accuracy": 0.8696,
+        "method_mix": {
+          "alias_plus_skill": 31,
+          "fuzzy_alias": 8,
+          "skill_overlap": 7
+        },
+        "sde_vs_manager_rejected": true,
+        "target_leg_invariant_violations": 0
+      }
+    ]
+  },
+  "notes": [
+    "Held-out set is deliberately not read here.",
+    "E1 is the only experiment with a gradient on this dev set: track precision is 1.0 at 85-90 and falls to 0.978 at 92 and 0.957 at 95, because rejected fuzzy matches fall through to the skills tier and land on a neighbouring track. 90 is chosen as the highest value that keeps precision at 1.0, which is also the lowest value that rejects the 87.7 SDE-vs-manager pair.",
+    "E2, E3 and E4 are flat here. That is a finding, not a bug in the sweep: the dev titles that reach those code paths are already decided by an exact or normalized alias, so those three constants are justified by the pair table and by the design argument (a prior worth about one YoE step) rather than by a metric gradient. Re-run this sweep once the editorial queue has real post-fix misses to add.",
+    "Overrides are applied by patching role_resolution.get_settings rather than os.environ, because app.config.get_settings is lru_cached: mutating the environment mid-process changes nothing unless the cache is cleared, which would silently flatten every row of this report.",
+    "token_set_ratio alone scores a one-word alias base 100 against any title containing it, so the accepted score is min(token_set_ratio, token_sort_ratio).",
+    "Dev-set metrics are flat across most of E1-E4 because the dev titles are dominated by exact and normalized alias hits; the sweep's job is to show which values break something, and none of the listed ones do except where the table says so."
+  ]
+}

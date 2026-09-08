@@ -1,0 +1,861 @@
+[
+  {
+    "id": "legal_1",
+    "title": "Junior Legal Associate",
+    "industry": "Legal Services",
+    "professional_function": "Legal",
+    "years_experience": 2,
+    "skill_keys": [
+      "communication",
+      "critical_thinking"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "contract",
+      "research",
+      "compliance",
+      "legal",
+      "draft"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "system_design",
+      "api_design"
+    ]
+  },
+  {
+    "id": "legal_2",
+    "title": "Corporate Counsel",
+    "industry": "Legal Services",
+    "professional_function": "Legal",
+    "years_experience": 8,
+    "skill_keys": [
+      "communication",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "contract",
+      "compliance",
+      "negotiat",
+      "advis",
+      "legal",
+      "risk"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "api_design"
+    ]
+  },
+  {
+    "id": "legal_3",
+    "title": "Compliance Analyst",
+    "industry": "Financial Services",
+    "professional_function": "Legal",
+    "years_experience": 3,
+    "skill_keys": [
+      "analytics_thinking",
+      "critical_thinking"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      1,
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "compliance",
+      "regulat",
+      "risk",
+      "audit",
+      "polic"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "api_design"
+    ]
+  },
+  {
+    "id": "legal_4",
+    "title": "Contract Manager",
+    "industry": "Manufacturing",
+    "professional_function": "Legal",
+    "years_experience": 6,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "communication"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      2,
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "contract",
+      "negotiat",
+      "vendor",
+      "risk",
+      "complian"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "api_design"
+    ]
+  },
+  {
+    "id": "legal_5",
+    "title": "Paralegal",
+    "industry": "Legal Services",
+    "professional_function": "Legal",
+    "years_experience": 4,
+    "skill_keys": [
+      "communication",
+      "collaboration"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "research",
+      "document",
+      "legal",
+      "draft",
+      "case"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "system_design"
+    ]
+  },
+  {
+    "id": "legal_6",
+    "title": "General Counsel",
+    "industry": "Technology",
+    "professional_function": "Legal",
+    "years_experience": 16,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "communication",
+      "critical_thinking"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "legal",
+      "governance",
+      "risk",
+      "strateg",
+      "board",
+      "complian"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "api_design"
+    ]
+  },
+  {
+    "id": "design_1",
+    "title": "Junior UX Designer",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 1,
+    "skill_keys": [
+      "creativity",
+      "collaboration"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "user",
+      "research",
+      "wireframe",
+      "prototyp",
+      "visual",
+      "usability",
+      "design"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "design_2",
+    "title": "Senior Product Designer",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 7,
+    "skill_keys": [
+      "creativity",
+      "stakeholder_mgmt",
+      "communication"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "design",
+      "user",
+      "research",
+      "prototyp",
+      "system",
+      "interaction"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "design_3",
+    "title": "UX Researcher",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 4,
+    "skill_keys": [
+      "analytics_thinking",
+      "communication"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "research",
+      "user",
+      "interview",
+      "usability",
+      "synthes",
+      "qualitativ"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "design_4",
+    "title": "Design Systems Lead",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 10,
+    "skill_keys": [
+      "creativity",
+      "mentoring",
+      "collaboration"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "design",
+      "system",
+      "component",
+      "accessib",
+      "consistenc",
+      "document"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "design_5",
+    "title": "Graphic Designer",
+    "industry": "Media",
+    "professional_function": "Design",
+    "years_experience": 3,
+    "skill_keys": [
+      "creativity"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      1,
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "visual",
+      "brand",
+      "typograph",
+      "layout",
+      "design",
+      "illustrat"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "design_6",
+    "title": "Head of Design",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 14,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "mentoring",
+      "creativity"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "design",
+      "strateg",
+      "team",
+      "leader",
+      "vision",
+      "stakeholder"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "marketing_1",
+    "title": "Marketing Executive",
+    "industry": "Consumer Goods",
+    "professional_function": "Marketing",
+    "years_experience": 2,
+    "skill_keys": [
+      "communication",
+      "creativity"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "campaign",
+      "content",
+      "brand",
+      "market",
+      "social",
+      "communicat"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "marketing_2",
+    "title": "Digital Marketing Manager",
+    "industry": "E-commerce",
+    "professional_function": "Marketing",
+    "years_experience": 6,
+    "skill_keys": [
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      2,
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "campaign",
+      "digital",
+      "analytic",
+      "seo",
+      "paid",
+      "conversion",
+      "market"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "marketing_3",
+    "title": "Content Strategist",
+    "industry": "Technology",
+    "professional_function": "Marketing",
+    "years_experience": 5,
+    "skill_keys": [
+      "creativity",
+      "communication"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "content",
+      "strateg",
+      "editorial",
+      "audience",
+      "seo",
+      "brand"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "payroll"
+    ]
+  },
+  {
+    "id": "marketing_4",
+    "title": "Brand Manager",
+    "industry": "Consumer Goods",
+    "professional_function": "Marketing",
+    "years_experience": 8,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "creativity",
+      "analytics_thinking"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "brand",
+      "position",
+      "campaign",
+      "market",
+      "research",
+      "stakeholder"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "marketing_5",
+    "title": "Growth Marketer",
+    "industry": "Technology",
+    "professional_function": "Marketing",
+    "years_experience": 4,
+    "skill_keys": [
+      "analytics_thinking",
+      "problem_solving"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "growth",
+      "experiment",
+      "acquisition",
+      "funnel",
+      "analytic",
+      "retention"
+    ],
+    "forbid_skill_concepts": [
+      "contract_drafting",
+      "payroll"
+    ]
+  },
+  {
+    "id": "marketing_6",
+    "title": "VP Marketing",
+    "industry": "Technology",
+    "professional_function": "Marketing",
+    "years_experience": 15,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "communication",
+      "analytics_thinking"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "market",
+      "strateg",
+      "team",
+      "budget",
+      "brand",
+      "leader"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "contract_drafting"
+    ]
+  },
+  {
+    "id": "finance_1",
+    "title": "Junior Financial Analyst",
+    "industry": "Financial Services",
+    "professional_function": "Finance",
+    "years_experience": 1,
+    "skill_keys": [
+      "analytics_thinking",
+      "critical_thinking"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "financial",
+      "model",
+      "report",
+      "analys",
+      "excel",
+      "forecast",
+      "account"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "finance_2",
+    "title": "Financial Controller",
+    "industry": "Manufacturing",
+    "professional_function": "Finance",
+    "years_experience": 10,
+    "skill_keys": [
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      3,
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "account",
+      "report",
+      "control",
+      "audit",
+      "complian",
+      "financial",
+      "close"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "finance_3",
+    "title": "FP&A Manager",
+    "industry": "Technology",
+    "professional_function": "Finance",
+    "years_experience": 7,
+    "skill_keys": [
+      "analytics_thinking",
+      "communication",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "forecast",
+      "budget",
+      "planning",
+      "financial",
+      "model",
+      "variance",
+      "analys"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "finance_4",
+    "title": "Treasury Analyst",
+    "industry": "Financial Services",
+    "professional_function": "Finance",
+    "years_experience": 4,
+    "skill_keys": [
+      "analytics_thinking"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "cash",
+      "liquid",
+      "risk",
+      "treasury",
+      "financial",
+      "forecast",
+      "bank"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "finance_5",
+    "title": "Accounts Payable Specialist",
+    "industry": "Retail",
+    "professional_function": "Finance",
+    "years_experience": 3,
+    "skill_keys": [
+      "collaboration",
+      "communication"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "invoice",
+      "payable",
+      "reconcil",
+      "vendor",
+      "account",
+      "process"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "finance_6",
+    "title": "Chief Financial Officer",
+    "industry": "Technology",
+    "professional_function": "Finance",
+    "years_experience": 20,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "communication",
+      "analytics_thinking"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      5
+    ],
+    "expect_skill_concepts": [
+      "financial",
+      "strateg",
+      "board",
+      "capital",
+      "governance",
+      "report",
+      "risk"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_1",
+    "title": "HR Executive",
+    "industry": "Technology",
+    "professional_function": "HR",
+    "years_experience": 2,
+    "skill_keys": [
+      "communication",
+      "collaboration"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      1,
+      2
+    ],
+    "expect_skill_concepts": [
+      "employee",
+      "recruit",
+      "onboard",
+      "polic",
+      "hr",
+      "record",
+      "people"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_2",
+    "title": "Talent Acquisition Specialist",
+    "industry": "Technology",
+    "professional_function": "HR",
+    "years_experience": 4,
+    "skill_keys": [
+      "communication",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "recruit",
+      "sourc",
+      "interview",
+      "candidat",
+      "hiring",
+      "pipeline"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_3",
+    "title": "HR Business Partner",
+    "industry": "Financial Services",
+    "professional_function": "HR",
+    "years_experience": 8,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "communication",
+      "critical_thinking"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "employee",
+      "stakeholder",
+      "performance",
+      "people",
+      "polic",
+      "advis",
+      "relation"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_4",
+    "title": "Learning and Development Manager",
+    "industry": "Technology",
+    "professional_function": "HR",
+    "years_experience": 9,
+    "skill_keys": [
+      "mentoring",
+      "communication",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      3,
+      4
+    ],
+    "expect_skill_concepts": [
+      "training",
+      "learning",
+      "develop",
+      "program",
+      "facilitat",
+      "skill"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_5",
+    "title": "Compensation and Benefits Analyst",
+    "industry": "Manufacturing",
+    "professional_function": "HR",
+    "years_experience": 5,
+    "skill_keys": [
+      "analytics_thinking",
+      "communication"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      2,
+      3
+    ],
+    "expect_skill_concepts": [
+      "compensat",
+      "benefit",
+      "benchmark",
+      "salar",
+      "analys",
+      "polic"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  },
+  {
+    "id": "hr_6",
+    "title": "Head of People",
+    "industry": "Technology",
+    "professional_function": "HR",
+    "years_experience": 15,
+    "skill_keys": [
+      "stakeholder_mgmt",
+      "mentoring",
+      "communication"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "people",
+      "strateg",
+      "culture",
+      "talent",
+      "leader",
+      "organiz"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "wireframe"
+    ]
+  }
+]

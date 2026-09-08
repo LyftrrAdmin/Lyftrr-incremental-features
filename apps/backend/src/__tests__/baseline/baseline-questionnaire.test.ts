@@ -190,6 +190,8 @@ describe('baseline-questionnaire.service', () => {
         skillLabel: 'Python',
         domainTrack: 'product_ic_eng',
         roleTitle: null,
+        // Curated resolution: nothing to caveat.
+        roleMapDraft: false,
         suggestedLevel: null,
         ladder: LADDER,
         totalExpected: 1,

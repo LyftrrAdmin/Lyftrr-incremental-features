@@ -54,15 +54,76 @@ export type NextQuestionResult =
       skillLabel: string;
       domainTrack: string;
       roleTitle: string | null;
+      /**
+       * True when the level behind this questionnaire was LLM-synthesized
+       * rather than curated, so the client can say so. A boolean rather than
+       * the resolution method itself: the client has no other use for the
+       * method string, and leaking it would invite branching on it.
+       */
+      roleMapDraft: boolean;
       suggestedLevel: number | null;
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
     }
   | { status: 'complete' }
-  | { status: 'unavailable' };
+  | { status: 'unavailable'; reason: UnavailableReason };
 
-export type SubmitAnswerResult = { status: 'ok' } | { status: 'unavailable' };
+/**
+ * Why a skill check could not be produced. Additive on the wire: clients must
+ * treat an unrecognised value as the generic case.
+ */
+export type UnavailableReason =
+  | 'unresolved_role'
+  | 'no_expected_skills'
+  | 'ai_unavailable'
+  | 'empty_plan'
+  | 'anchor_timeout';
+
+export type SubmitAnswerResult =
+  | { status: 'ok' }
+  | { status: 'unavailable'; reason: UnavailableReason };
+
+/**
+ * Single exit for every unavailable branch: emits one structured counter line
+ * and returns the typed result. Deliberately carries no role title or other
+ * free-text profile field — reason and ids only.
+ */
+function unavailable(
+  reason: UnavailableReason,
+  ctx: { userId: string; levelId?: string | null },
+): { status: 'unavailable'; reason: UnavailableReason } {
+  log.warn({
+    event: 'baseline.next.unavailable',
+    reason,
+    userId: ctx.userId,
+    levelId: ctx.levelId ?? null,
+  });
+  return { status: 'unavailable', reason };
+}
+
+/** The resolution method the AI service stamps on a synthesized level. */
+const SYNTHESIZED_METHOD = 'llm_synthesized';
+
+/** Track-id prefix the AI service gives every synthetic track. */
+const SYNTHETIC_TRACK_PREFIX = 'synth_';
+
+/**
+ * Track id -> BARS anchor domain track.
+ *
+ * Strips the `synth_` prefix so every synthetic role in a function shares one
+ * anchor cache key `(skill_key, domain_track, taxonomy_version)` instead of
+ * regenerating `communication` once per synthetic track. Curated ids pass
+ * through untouched — if a curated track ever starts with `synth_`, rename the
+ * track, not this helper.
+ */
+export function domainTrackFromTrackId(
+  trackId: string | null | undefined,
+): string {
+  if (!trackId) return 'general';
+  if (!trackId.startsWith(SYNTHETIC_TRACK_PREFIX)) return trackId;
+  return trackId.slice(SYNTHETIC_TRACK_PREFIX.length) || 'general';
+}
 
 /** min_proficiency (0-3) -> the AI service's target-proficiency vocabulary. */
 function minProficiencyToTarget(min: number): string {
@@ -125,7 +186,7 @@ export async function getNextQuestion(
     try {
       await resolveAndPersistProfileRoles(userId);
     } catch {
-      return { status: 'unavailable' };
+      return unavailable('unresolved_role', { userId });
     }
     const [again] = await db
       .select({
@@ -136,16 +197,17 @@ export async function getNextQuestion(
       .from(profiles)
       .where(eq(profiles.user_id, userId))
       .limit(1);
-    if (!again?.levelId) return { status: 'unavailable' };
+    if (!again?.levelId) return unavailable('unresolved_role', { userId });
     profile = again;
   }
 
   const levelId = profile.levelId;
-  if (!levelId) return { status: 'unavailable' };
+  if (!levelId) return unavailable('unresolved_role', { userId });
 
   const currentLeg = (profile.meta as RoleResolutionMeta | null)?.current;
-  const domainTrack = currentLeg?.trackId ?? 'general';
+  const domainTrack = domainTrackFromTrackId(currentLeg?.trackId);
   const roleTitle = currentLeg?.canonicalTitle ?? null;
+  const roleMapDraft = currentLeg?.method === SYNTHESIZED_METHOD;
   const resumeSkillEstimates = profile.resumeSkillEstimates ?? {};
 
   const expectedRows = await db
@@ -157,7 +219,8 @@ export async function getNextQuestion(
     .from(roleLevelSkills)
     .where(eq(roleLevelSkills.level_id, levelId));
 
-  if (expectedRows.length === 0) return { status: 'unavailable' };
+  if (expectedRows.length === 0)
+    return unavailable('no_expected_skills', { userId, levelId });
 
   const expectedSkills: ExpectedSkill[] = expectedRows.map((row) => ({
     skillKey: row.skillKey,
@@ -190,14 +253,14 @@ export async function getNextQuestion(
     '/internal/baseline/plan-session',
     { expectedSkills, knownSkills, domainTrack },
   );
-  if (!planRes) return { status: 'unavailable' };
+  if (!planRes) return unavailable('ai_unavailable', { userId, levelId });
 
   const { plan } = planRes;
   if (plan.questionnaireComplete) {
     return { status: 'complete' };
   }
   if (plan.items.length === 0) {
-    return { status: 'unavailable' };
+    return unavailable('empty_plan', { userId, levelId });
   }
 
   const next = plan.items[0];
@@ -206,7 +269,7 @@ export async function getNextQuestion(
     domainTrack: next.domainTrack,
     roleProficiencyTarget: next.targetProficiency,
   });
-  if (!ladder) return { status: 'unavailable' };
+  if (!ladder) return unavailable('anchor_timeout', { userId, levelId });
 
   return {
     status: 'question',
@@ -214,6 +277,7 @@ export async function getNextQuestion(
     skillLabel: next.skillLabel,
     domainTrack: next.domainTrack,
     roleTitle,
+    roleMapDraft,
     // Pre-select this option — the Riser accepts it with Next, or picks a
     // different one to correct it (TI-FE-01.2). Only ever a suggestion; the
     // real answer is whatever chosenAnchorLevel actually gets submitted.
