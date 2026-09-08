@@ -14,6 +14,12 @@ const isPublicRoute = createRouteMatcher([
   '/status',          // system health / db-status page — no auth required
   '/terms(.*)',       // legal pages — linked from the pre-auth Register screen
   '/privacy(.*)',
+  '/dpdpa(.*)',
+  '/product(.*)',     // landing-page footer marketing pages (Discover, Rise, For a Riser/Lifter, Roadmap)
+  '/about(.*)',       // landing-page footer Company pages (Coming Soon placeholders)
+  '/blog(.*)',
+  '/careers(.*)',
+  '/contact(.*)',
   '/api(.*)',
   '/_next(.*)',
   '/favicon.ico',

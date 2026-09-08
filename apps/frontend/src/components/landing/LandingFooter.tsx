@@ -2,23 +2,23 @@ import Link from "next/link";
 
 const LINKS = {
   Product: [
-    { label: "Discover", href: "#" },
-    { label: "Rise", href: "#pricing" },
-    { label: "For a Riser", href: "#" },
-    { label: "For a Lifter", href: "#" },
-    { label: "Roadmap", href: "#" },
+    { label: "Discover", href: "/product/discover" },
+    { label: "Rise", href: "/product/rise" },
+    { label: "For a Riser", href: "/product/for-a-riser" },
+    { label: "For a Lifter", href: "/product/for-a-lifter" },
+    { label: "Roadmap", href: "/product/roadmap" },
   ],
   Company: [
-    { label: "About", href: "#" },
-    { label: "Blog", href: "#" },
-    { label: "Careers", href: "#" },
-    { label: "Contact", href: "#" },
+    { label: "About", href: "/about" },
+    { label: "Blog", href: "/blog" },
+    { label: "Careers", href: "/careers" },
+    { label: "Contact", href: "/contact" },
   ],
   Legal: [
     { label: "Privacy", href: "/privacy" },
     { label: "Terms", href: "/terms" },
     { label: "GDPR", href: "#" },
-    { label: "DPDPA", href: "#" },
+    { label: "DPDPA", href: "/dpdpa" },
   ],
 };
 

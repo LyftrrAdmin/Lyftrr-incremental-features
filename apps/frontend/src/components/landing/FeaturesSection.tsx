@@ -9,7 +9,7 @@ const FEATURES = [
   {
     icon: "⭐",
     title: "Learn from verified Lifters.",
-    body: "Get 1:1 mentorship from senior professionals who've made the moves you want to make — LinkedIn-verified experience. Operate more earnings, incomparable pricing.",
+    body: "Get 1:1 mentorship from senior professionals who've made the moves you want to make — LinkedIn-verified experience, with transparent, Lifter-set pricing.",
   },
   {
     icon: "₹",
