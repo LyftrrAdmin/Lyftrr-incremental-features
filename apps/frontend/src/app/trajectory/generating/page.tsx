@@ -178,6 +178,36 @@ export default function TrajectoryGeneratingPage() {
       let token: string | null = null;
       try { token = await getToken(); } catch { /* handled below */ }
 
+      // UI-only guard for DRIFT-072: postGenerate() re-serves the original
+      // path options even after a path has been selected and a roadmap
+      // built — the backend is intentionally left as-is for now, so this
+      // checks real commitment state via GET /api/trajectory/status before
+      // ever calling /generate. Failing this check open (falling through to
+      // the normal flow) is deliberate — never block a genuinely new user's
+      // first generation on an errored/ambiguous status check.
+      // Debug escape hatch: ?debugShowPaths=1 skips this guard entirely so
+      // the real paths can still be inspected on a committed account —
+      // default (no param) keeps the redirect.
+      const debugShowPaths =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('debugShowPaths') === '1';
+      if (token && !debugShowPaths) {
+        try {
+          const outcome = await pollTrajectoryStatus(token, { maxAttempts: 1, firstDelayMs: 0 });
+          if (outcome === 'complete') {
+            doneRef.current = true;
+            pathsShownRef.current = true;
+            clearTimeout(slowNoticeTimer);
+            clearTimeout(staleNoticeTimer);
+            router.replace(RISE_HOME_URL);
+            return;
+          }
+        } catch {
+          if (ctrl.signal.aborted) return;
+          /* network hiccup — fall through to the normal generate flow */
+        }
+      }
+
       // Open the authenticated stream first (don't await — it resolves on close).
       void fetchEventSource(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/events`, {
         fetch: createAuthedSseFetch(getToken),

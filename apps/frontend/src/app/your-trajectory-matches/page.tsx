@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import { config } from '@/config';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import { authedFetch } from '@/lib/authed-fetch';
 import { formatSalaryLpa, formatTimelineLabel, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
@@ -227,9 +228,18 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
     return () => window.removeEventListener('popstate', handlePopState);
   }, [status]);
 
+  // DRIFT-072 (D130): a Riser who already selected a path and built a roadmap
+  // must never see this page replay the original picker/Reality Check — send
+  // them back to their actual trajectory instead.
+  useEffect(() => {
+    if (status === 'already_committed') router.replace(RISE_HOME_URL);
+  }, [status, router]);
+
   return (
     <main className="pb-16 pt-10">
-      {status === 'loading' && <TrajectoryGenerationModal slow={isSlow} stale={isStale} />}
+      {(status === 'loading' || status === 'already_committed') && (
+        <TrajectoryGenerationModal slow={isSlow} stale={isStale} />
+      )}
 
       {status === 'error' && (
         <div className="flex flex-col items-center gap-4 py-16 text-center">

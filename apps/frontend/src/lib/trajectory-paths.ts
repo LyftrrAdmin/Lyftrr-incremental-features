@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
-import { pollAfterSseGrace, pollTrajectoryPaths } from '@/lib/trajectory-polling';
+import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 export interface TrajectoryPathOption {
   id: string;
@@ -123,7 +123,7 @@ export async function fetchTrajectorySummary(
   return res.json() as Promise<TrajectorySummaryResult>;
 }
 
-export type TrajectoryPathsStatus = 'loading' | 'ready' | 'error';
+export type TrajectoryPathsStatus = 'loading' | 'ready' | 'error' | 'already_committed';
 
 export interface TrajectoryPathGenerationResult {
   status: TrajectoryPathsStatus;
@@ -246,6 +246,36 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         token = await getToken();
       } catch {
         /* handled below via the generate call's own failure path */
+      }
+
+      // UI-only guard for DRIFT-072: postGenerate() re-serves the original
+      // path options + Reality Check even after a path has been selected and
+      // a roadmap built — the backend is intentionally left as-is for now, so
+      // this checks the one endpoint that already knows the real commitment
+      // state (GET /api/trajectory/status) before ever calling /generate.
+      // Failing this check open (falling through to the normal flow) is
+      // deliberate — an errored/ambiguous status check must never itself
+      // block a genuinely new user from generating their first trajectory.
+      // Debug escape hatch: ?debugShowPaths=1 skips this guard entirely so
+      // the real paths/Reality Check can still be inspected on a committed
+      // account — default (no param) keeps the redirect.
+      const debugShowPaths =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('debugShowPaths') === '1';
+      if (token && !debugShowPaths) {
+        try {
+          const outcome = await pollTrajectoryStatus(token, { maxAttempts: 1, firstDelayMs: 0, signal: ctrl.signal });
+          if (outcome === 'complete') {
+            pathsShownRef.current = true;
+            setStatus('already_committed');
+            clearTimeout(slowNoticeTimer);
+            clearTimeout(staleNoticeTimer);
+            return;
+          }
+        } catch {
+          if (ctrl.signal.aborted) return;
+          /* network hiccup — fall through to the normal generate flow */
+        }
       }
 
       // Native EventSource cannot send an Authorization header, so we use a
