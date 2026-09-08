@@ -234,3 +234,204 @@ WHERE created_at < now() - interval '90 days' AND raw_response IS NOT NULL;
 | Router wiring | `apps/AI/app/routers/internal_taxonomy.py` |
 | Contamination invariant | `apps/AI/tests/test_role_synthesis_isolation.py` |
 | Eval harness and report | `apps/AI/scripts/eval_role_synthesis.py`, `apps/AI/tests/reports/role_synthesis_eval.json` |
+
+---
+
+## 12. Target-role readiness (phase 3)
+
+What changes: the baseline questionnaire asks about the Riser's **goal** role rather than their
+current one. The goal role's level is synthesized when it is not in the curated taxonomy — the same
+machinery as above, pointed at a second title.
+
+**The one property to protect here.** A synthetic level must never reach
+`profiles.resolved_target_level_id`. The trajectory and the Reality Check score the Riser's *goal*
+against that column; a level an LLM invented for "CTO" is not a goal anyone can be measured against.
+That is why there is a third column, `profiles.questionnaire_target_level_id`, which only the
+questionnaire reads.
+
+This is not theoretical, and it is worth knowing why the guard exists. Synthesis writes a
+`role_aliases` row, and exact alias lookup is reachable for synthetic levels by design — that row
+*is* the cache. Alias lookup does not know which leg is asking. So before this guard, a Riser whose
+*current* role had been synthesized created an alias, and any Riser who later named that same title
+as their **goal** resolved straight onto the synthetic level. `_split_target_resolution()` in
+`apps/AI/app/routers/internal_taxonomy.py` is what prevents it; a curated level serves both legs, a
+synthetic one serves only the questionnaire.
+
+### 12.0 Apply migration 012 FIRST — before the api service deploys
+
+This is an ordering requirement, not a formality, and getting it wrong breaks the site for everyone
+rather than degrading quietly.
+
+The backend's phase-3 code reads and writes `profiles.questionnaire_target_level_id`
+**unconditionally** — it is not behind `TARGET_ROLE_READINESS_ENABLED`. And nothing in the backend
+creates that column: `infra/sql/*` owns these tables and is applied by the **AI container's**
+entrypoint, while the backend's own drizzle migrations never touch them. So if the api service ships
+before the AI container rebuilds, every role resolution and every `/api/baseline/next` call fails
+with an undefined-column error.
+
+```bash
+# 1. Apply it (idempotent -- safe to re-run, and the AI container re-applies it anyway)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f infra/sql/012_questionnaire_target_level.sql
+
+# 2. Prove it landed BEFORE deploying the api service
+psql "$DATABASE_URL" -c "
+  select
+    (select count(*) from information_schema.columns
+      where table_name='profiles' and column_name='questionnaire_target_level_id') as profiles_col,
+    (select count(*) from information_schema.columns
+      where table_name='role_level_synthesis' and column_name='synthesis_origin') as synth_col;"
+# both must be 1
+```
+
+Phase 2 carries the same coupling — `role_level_synthesis` and `is_synthetic` are also created only
+by `infra/sql` — but there it only reaches the admin editorial screen. Phase 3 puts it on the path
+every Riser takes, which is why it gets its own step here.
+
+Running the local stack directly (uvicorn, not the container) applies no `infra/sql` at all, so the
+same step is a prerequisite there. See `my_docs/docs/local-stack-runbook.md`.
+
+### 12.1 Is it on?
+
+Two independent switches, on purpose. The first is expensive and irreversible (it writes rows); the
+second is what Risers actually see. Turn on the first, let it soak, then the second.
+
+| Switch | Where | Default | Effect |
+|---|---|---|---|
+| `ROLE_SYNTHESIS_TARGET_ENABLED` | AI service environment | `false` | whether goal-role levels get synthesized at all |
+| `allow_target_synthesis` | per request, sent by the backend | `false` (sent as `true`) | the backend always opts in; the AI env var is the real gate |
+| `TARGET_ROLE_READINESS_ENABLED` | backend environment | `false` | whether the questionnaire uses the goal-role pool |
+
+```bash
+# On the server, in /home/Lyftrr
+docker compose exec ai env | grep ROLE_SYNTHESIS_TARGET       # nothing = off
+docker compose exec api env | grep TARGET_ROLE_READINESS      # nothing = off
+```
+
+`ROLE_SYNTHESIS_ENABLED` (§1) must also be true — the target stage reuses the same provider path and
+the same daily caps.
+
+### 12.2 Kill switches, and which one to reach for
+
+Match the switch to the symptom. Neither needs a rebuild, and neither is retroactive.
+
+| Symptom | Switch | Blast radius |
+|---|---|---|
+| The questions are wrong, irrelevant, or Risers are complaining | `TARGET_ROLE_READINESS_ENABLED=false` on the **api** service | Instant return to current-role questions. Synthetic goal levels stay in the database, harmlessly — nothing reads them |
+| Synthesis is failing, slow, or costing too much | `ROLE_SYNTHESIS_TARGET_ENABLED=false` on the **ai** service | No new goal levels are written. Existing ones keep serving from the alias cache, so questionnaires that already work keep working |
+| One specific goal level is nonsense | Reject it — §5, unchanged | That level is deleted, referencing profiles are cleared, and those Risers fall back to current-role questions on their next question |
+
+```bash
+# questions wrong -> stop reading the goal pool
+docker compose up -d api
+
+# synthesis wrong -> stop writing goal levels
+docker compose up -d ai
+```
+
+A Riser mid-questionnaire re-plans on their next question, because the plan is a pure function of
+(expected skills, known skills) and known is read live. Nothing is lost: answers are keyed on
+(user, skill) and are not level-scoped, so every answer already given still counts.
+
+### 12.3 Inspect what is happening
+
+```sql
+-- Which legs have been synthesized. Read `synthesis_origin` as "the leg that
+-- synthesized this title FIRST" -- normalized_title is the primary key and a
+-- repeat request takes the cache-hit path, so a row marked 'current' may well
+-- also be somebody's goal.
+SELECT synthesis_origin, status, count(*)
+FROM role_level_synthesis
+GROUP BY 1, 2 ORDER BY 3 DESC;
+
+-- Coverage: how many Risers have a goal-role level to be asked about.
+SELECT count(*)                                                          AS profiles,
+       count(*) FILTER (WHERE nullif(btrim(target_role), '') IS NOT NULL) AS with_goal,
+       count(*) FILTER (WHERE questionnaire_target_level_id IS NOT NULL)  AS with_goal_level
+FROM profiles;
+
+-- THE BACKFILL BACKLOG. Risers who named a goal but have no goal level yet.
+-- Each one costs a single re-resolve on their next /api/baseline/next, once.
+-- Expect this to fall steadily after the flag goes on; if it does not, target
+-- synthesis is failing or capped -- check §12.4.
+SELECT count(*) FROM profiles
+WHERE nullif(btrim(target_role), '') IS NOT NULL
+  AND questionnaire_target_level_id IS NULL;
+
+-- THE ALARM QUERY. Must always be 0 for an aspirational goal. A non-zero result
+-- means a synthetic level reached the trajectory column and the Reality Check is
+-- scoring goals against an invention.
+SELECT p.user_id
+FROM profiles p
+JOIN role_levels l ON l.level_id = p.resolved_target_level_id
+WHERE l.is_synthetic;
+```
+
+If that last query ever returns a row: set `TARGET_ROLE_READINESS_ENABLED=false`, null the column for
+those profiles (`UPDATE profiles SET resolved_target_level_id = NULL WHERE user_id = ...`), and treat
+it as a release blocker. The tests that are supposed to make it impossible are
+`apps/backend/src/services/__tests__/target-readiness-invariants.test.ts` and the two leak tests in
+`apps/AI/tests/test_internal_taxonomy_resolve.py`.
+
+### 12.4 Read the logs
+
+New events, all on the api service. Ids and reasons only — no role titles, by design.
+
+| Event | Means | What to do |
+|---|---|---|
+| `baseline.next.planned` | one question was planned. Carries `relatedness`, `poolSource`, `poolSize`, `origin`, `capped` | the case mix is the thing to watch; see below |
+| `baseline.next.pool_fallback` `reason=no_expectation_rows` | the goal level exists but carries no skills. **A synthesis-quality problem** | inspect that level; reject it (§5) if it is junk |
+| `baseline.next.pool_fallback` `reason=no_target_level` | no goal level at all. **A gate, cap, title-rejection or timeout problem** | check §12.1, then `taxonomy.synthesis.*` for the reason |
+| `baseline.next.target_backfill` | a profile was re-resolved to acquire a goal level. `acquired` says whether it worked | a burst is expected right after enabling; a steady stream is not |
+
+The two `pool_fallback` reasons look alike and have different fixes, which is why they are separate
+values. Do not aggregate them together.
+
+```bash
+docker compose logs api --since 1h | grep baseline.next.pool_fallback | tail -20
+docker compose logs api --since 1h | grep baseline.next.planned \
+  | grep -o '"relatedness":"[a-z_]*"' | sort | uniq -c    # the case mix
+```
+
+### 12.5 Alerts
+
+| Signal | Threshold | Why it matters |
+|---|---|---|
+| `taxonomy.synthesis.failed` (either leg) | > 10% of `started` over 1 h | §6's existing alert; the events now carry `leg`, so split by it |
+| `baseline.next.pool_fallback` | > 25% of planned questions, for a cohort that has goal roles | the feature is nominally on and mostly not working |
+| Case mix shift (`relatedness` on `baseline.next.planned`) | any 20 pp week-over-week move | both cost and question difficulty move with the mix; a sudden shift usually means an onboarding change, not a taxonomy one |
+| Resolve p95 | > 18 s | the backend aborts at 20 s and discards work the AI service has already committed |
+| `role_level_synthesis` row growth | > 2x the phase-2 daily rate | two legs now synthesize, so some rise is expected; 2x is not |
+| Questionnaire completion rate | > 5 pp below the pre-launch baseline, 3-day rolling | the guardrail the rollout gates on. The baseline lives in `docs/phase3-baseline-metrics.md` |
+
+### 12.6 Two things that will look like bugs and are not
+
+**"The cap is set to 8 but Risers get asked more than 8 questions."** Correct and expected. The
+backend serves one question per call and re-plans every time, so `maxSkills` cannot limit a session
+— it only makes `remainingCount` and `timeboxed` meaningful. The sitting is capped by the client,
+which is the only component that knows how many questions have been answered just now. A Riser who
+presses "Keep going" starts a fresh sitting, deliberately.
+
+**"`min_proficiency` is 1 everywhere, so the goal role's bar is the same as the current role's."**
+Also correct today. Every curated `role_level_skills` row has `min_proficiency = 1` — the seed JSON
+carries no such field and both the loader and the DDL default it to 1. So "the goal sets the bar"
+only has teeth for *synthesized* goal levels, where the model does choose bars. Backfilling the
+curated levels is a separate data task and changes questionnaire behaviour independently of this
+feature.
+
+### 12.7 Rolling it out, in order
+
+The order is the point: the expensive, irreversible half gets proven while the visible half is still
+off.
+
+1. Capture the pre-launch baseline (`docs/phase3-baseline-metrics.md`) — **before anything is
+   enabled**, because enabling starts moving the number.
+2. `ROLE_SYNTHESIS_TARGET_ENABLED=true` on dev. Goal levels start being written; the alias cache
+   warms; the editorial queue fills. **Risers see no change.**
+3. Soak 3 days. Watch `taxonomy.synthesis.*`, row growth, resolve p95, and the backfill backlog
+   query. Review the new goal levels in the editorial queue, target-origin first.
+4. `TARGET_ROLE_READINESS_ENABLED=true` on dev. Now the questions change.
+5. Soak 3 days, then canary a small share in production, then full rollout once completion rate
+   holds within 5 pp of the baseline over 7 days.
+
+Roll back by reversing whichever step matches the symptom (§12.2). Neither flag is retroactive, so
+rolling back is a restart, not a repair.

@@ -75,8 +75,8 @@ DETERMINISTIC_FUNCTION_MAP = {
 }
 
 
-def _load_cases() -> List[Dict[str, Any]]:
-    with FIXTURES.open(encoding="utf-8") as f:
+def _load_cases(path: Path | None = None) -> List[Dict[str, Any]]:
+    with (path or FIXTURES).open(encoding="utf-8") as f:
         cases = json.load(f)
     assert isinstance(cases, list) and cases
     return cases
@@ -312,12 +312,12 @@ def _thresholds(summary: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-async def run(*, cache_dir: Path | None) -> Dict[str, Any]:
+async def run(*, cache_dir: Path | None, fixture: Path | None = None) -> Dict[str, Any]:
     load_taxonomy_from_json()
     load_skills_from_json()
     load_role_level_skills_from_json()
 
-    cases = _load_cases()
+    cases = _load_cases(fixture)
     model = role_synthesis._model_id()
     rows: List[Dict[str, Any]] = []
     for case in cases:
@@ -333,7 +333,7 @@ async def run(*, cache_dir: Path | None) -> Dict[str, Any]:
     summary = _summarize(rows, cases)
     return {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "fixture_set": FIXTURES.name,
+        "fixture_set": (fixture or FIXTURES).name,
         "fixture_set_hash": fixture_set_hash(cases),
         "prompt_version": PROMPT_VERSION,
         "model": model,
@@ -381,9 +381,24 @@ def main() -> int:
         action="store_true",
         help="validate the fixtures and print the plan without calling the provider",
     )
+    parser.add_argument(
+        "--fixture",
+        default="",
+        help="case file to evaluate (default: tests/fixtures/role_synthesis_cases.json). "
+        "Phase 3 uses this to run the same metric set over goal-role titles, which are a "
+        "different population: aspirational, and often more senior than anything the "
+        "Riser has held.",
+    )
     args = parser.parse_args()
 
-    cases = _load_cases()
+    fixture_path = Path(args.fixture) if args.fixture else FIXTURES
+    if not fixture_path.is_absolute():
+        # Accept a path relative to apps/AI as well as to the caller's cwd, so
+        # the same command works from the repo root and from apps/AI.
+        candidate = ROOT / fixture_path
+        if candidate.exists():
+            fixture_path = candidate
+    cases = _load_cases(fixture_path)
     if args.dry_run:
         print(f"{len(cases)} cases, fixture_set_hash={fixture_set_hash(cases)}")
         for case in cases:
@@ -398,7 +413,7 @@ def main() -> int:
         return 0
 
     cache_dir = Path(args.cache_dir) if args.cache_dir else None
-    report = asyncio.run(run(cache_dir=cache_dir))
+    report = asyncio.run(run(cache_dir=cache_dir, fixture=fixture_path))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

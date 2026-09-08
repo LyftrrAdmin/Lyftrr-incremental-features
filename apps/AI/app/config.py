@@ -172,6 +172,16 @@ class Settings(BaseSettings):
     # Written to role_level_synthesis.prompt_version. Bumping it does not
     # re-synthesize existing rows -- they are stable by design.
     role_synthesis_prompt_version: str = "v1"
+    # Phase-3 target-leg synthesis. A separate switch from role_synthesis_enabled
+    # on purpose: the two legs have different blast radii. Synthesizing an
+    # aspirational *target* title writes a level nobody holds, so it is the half
+    # of the feature worth being able to stop without also stopping the current-
+    # leg synthesis that phase 2 shipped. With this false no target LLM call can
+    # happen no matter what a caller asks for, and the result -- when it is true
+    # -- reaches only ResolveProfileRolesResponse.questionnaire_target. It never
+    # reaches `target`, because the trajectory scores the user's goal against
+    # that field.
+    role_synthesis_target_enabled: bool = False
     # Schema reflection: extra regenerations after first failed validation (BARS-style).
     llm_max_schema_reflect: int = Field(default=2, validation_alias="LLM_MAX_SCHEMA_REFLECT")
     # LLM observability (Langfuse + optional Vertex/GenAI OTEL). Off unless explicitly enabled.

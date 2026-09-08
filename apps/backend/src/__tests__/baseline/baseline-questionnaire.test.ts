@@ -123,7 +123,7 @@ describe('baseline-questionnaire.service', () => {
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'unavailable' });
+      expect(result).toEqual({ status: 'unavailable', reason: 'unresolved_role' });
     });
 
     it('returns unavailable when role_level_skills has no rows for the level', async () => {
@@ -131,7 +131,7 @@ describe('baseline-questionnaire.service', () => {
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'unavailable' });
+      expect(result).toEqual({ status: 'unavailable', reason: 'no_expected_skills' });
     });
 
     it('returns unavailable when the plan-session call fails', async () => {
@@ -143,7 +143,7 @@ describe('baseline-questionnaire.service', () => {
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'unavailable' });
+      expect(result).toEqual({ status: 'unavailable', reason: 'ai_unavailable' });
     });
 
     it('returns unavailable when the planner returns no items without completing', async () => {
@@ -157,7 +157,7 @@ describe('baseline-questionnaire.service', () => {
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'unavailable' });
+      expect(result).toEqual({ status: 'unavailable', reason: 'empty_plan' });
     });
 
     it('returns complete when plan-session reports questionnaireComplete', async () => {
@@ -259,7 +259,7 @@ describe('baseline-questionnaire.service', () => {
 
       const result = await getNextQuestion('user-1');
 
-      expect(result).toEqual({ status: 'unavailable' });
+      expect(result).toEqual({ status: 'unavailable', reason: 'anchor_timeout' });
     });
   });
 

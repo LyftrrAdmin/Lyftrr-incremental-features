@@ -289,9 +289,9 @@ async def test_a_synthesized_level_can_be_referenced_by_a_profile(db: Any, user_
 
     profile_id = await db.fetchval(
         """
-        INSERT INTO profiles (id, user_id, resolved_current_level_id, role_resolution_meta)
-        VALUES (gen_random_uuid(), $1, $2, $3::jsonb)
-        RETURNING id
+        INSERT INTO profiles (user_id, resolved_current_level_id, role_resolution_meta)
+        VALUES ($1, $2, $3::jsonb)
+        RETURNING user_id
         """,
         user_id,
         written.level_id,
@@ -308,7 +308,7 @@ async def test_a_synthesized_level_can_be_referenced_by_a_profile(db: Any, user_
     )
     try:
         stored = await db.fetchrow(
-            "SELECT resolved_current_level_id, role_resolution_meta FROM profiles WHERE id = $1",
+            "SELECT resolved_current_level_id, role_resolution_meta FROM profiles WHERE user_id = $1",
             profile_id,
         )
         assert stored["resolved_current_level_id"] == written.level_id
@@ -322,7 +322,7 @@ async def test_a_synthesized_level_can_be_referenced_by_a_profile(db: Any, user_
         with pytest.raises(asyncpg.exceptions.ForeignKeyViolationError):
             await db.execute("DELETE FROM role_levels WHERE level_id = $1", written.level_id)
     finally:
-        await db.execute("DELETE FROM profiles WHERE id = $1", profile_id)
+        await db.execute("DELETE FROM profiles WHERE user_id = $1", profile_id)
 
 
 # ---------------------------------------------------------------------------
@@ -351,10 +351,11 @@ async def test_the_reject_sequence_succeeds_against_the_real_schema(
 
     profile_id = await db.fetchval(
         """
-        INSERT INTO profiles (id, user_id, resolved_current_level_id,
-                              resolved_target_level_id, role_resolution_meta)
-        VALUES (gen_random_uuid(), $1, $2, $2, $3::jsonb)
-        RETURNING id
+        INSERT INTO profiles (user_id, resolved_current_level_id,
+                              resolved_target_level_id,
+                              questionnaire_target_level_id, role_resolution_meta)
+        VALUES ($1, $2, $2, $2, $3::jsonb)
+        RETURNING user_id
         """,
         user_id,
         written.level_id,
@@ -362,6 +363,10 @@ async def test_the_reject_sequence_succeeds_against_the_real_schema(
             {
                 "current": {"levelId": written.level_id, "method": "llm_synthesized"},
                 "target": {"levelId": written.level_id, "method": "llm_synthesized"},
+                "questionnaireTarget": {
+                    "levelId": written.level_id,
+                    "method": "llm_synthesized",
+                },
             }
         ),
     )
@@ -382,9 +387,24 @@ async def test_the_reject_sequence_succeeds_against_the_real_schema(
             UPDATE profiles
             SET resolved_current_level_id = NULL,
                 resolved_target_level_id = NULL,
+                -- The phase-3 column too -- but note this line is NOT what
+                -- clears it. Its FK is ON DELETE SET NULL, so the database
+                -- clears it either way, and deleting this line leaves this test
+                -- passing (verified). Unlike the two columns above, whose FKs
+                -- have no cascade and genuinely block the delete until nulled.
+                -- It is nulled explicitly anyway, for two reasons: the count
+                -- returned to the reviewer should be the real number of affected
+                -- profiles rather than an undercount, and the behaviour should
+                -- not silently depend on which FK action a future migration
+                -- happens to pick. The FK action itself is pinned by
+                -- test_the_questionnaire_target_fk_clears_rather_than_blocks.
+                questionnaire_target_level_id = NULL,
                 role_resolution_meta = (role_resolution_meta - 'current') - 'target'
-            WHERE resolved_current_level_id = $1 OR resolved_target_level_id = $1
-            RETURNING id
+                                       - 'questionnaireTarget'
+            WHERE resolved_current_level_id = $1
+               OR resolved_target_level_id = $1
+               OR questionnaire_target_level_id = $1
+            RETURNING user_id
             """,
             written.level_id,
         )
@@ -393,21 +413,24 @@ async def test_the_reject_sequence_succeeds_against_the_real_schema(
 
     row = await db.fetchrow(
         """
-        SELECT resolved_current_level_id, resolved_target_level_id, role_resolution_meta
-        FROM profiles WHERE id = $1
+        SELECT resolved_current_level_id, resolved_target_level_id,
+               questionnaire_target_level_id, role_resolution_meta
+        FROM profiles WHERE user_id = $1
         """,
         profile_id,
     )
     assert row["resolved_current_level_id"] is None
     assert row["resolved_target_level_id"] is None
+    assert row["questionnaire_target_level_id"] is None
     meta = json.loads(row["role_resolution_meta"])
     assert "current" not in meta and "target" not in meta, meta
+    assert "questionnaireTarget" not in meta, meta
 
     assert await db.fetchval(
         "SELECT count(*) FROM role_levels WHERE level_id = $1", written.level_id
     ) == 0
 
-    await db.execute("DELETE FROM profiles WHERE id = $1", profile_id)
+    await db.execute("DELETE FROM profiles WHERE user_id = $1", profile_id)
 
 
 @pytest.mark.asyncio
@@ -455,8 +478,8 @@ async def test_deleting_a_referenced_level_without_clearing_profiles_is_refused(
     written = await _synthesize_legal(db, user_id)
     profile_id = await db.fetchval(
         """
-        INSERT INTO profiles (id, user_id, resolved_current_level_id)
-        VALUES (gen_random_uuid(), $1, $2) RETURNING id
+        INSERT INTO profiles (user_id, resolved_current_level_id)
+        VALUES ($1, $2) RETURNING user_id
         """,
         user_id,
         written.level_id,
@@ -465,4 +488,53 @@ async def test_deleting_a_referenced_level_without_clearing_profiles_is_refused(
         with pytest.raises(asyncpg.exceptions.ForeignKeyViolationError):
             await db.execute("DELETE FROM role_levels WHERE level_id = $1", written.level_id)
     finally:
-        await db.execute("DELETE FROM profiles WHERE id = $1", profile_id)
+        await db.execute("DELETE FROM profiles WHERE user_id = $1", profile_id)
+
+
+@pytest.mark.asyncio
+async def test_the_questionnaire_target_fk_clears_rather_than_blocks(
+    db: Any, user_id: Any
+) -> None:
+    """`questionnaire_target_level_id` must not be able to block a reject.
+
+    The other two level references have no cascade, so the editorial reject path
+    has to null them by hand before deleting. This third one is deliberately
+    `ON DELETE SET NULL` instead: a rejected level must not become undeletable
+    because somebody's *questionnaire* pointed at it, and the profile must
+    survive with the reference cleared.
+
+    So this test is about the FK action, not about the application code. Change
+    the migration to `NO ACTION` and the delete below raises instead.
+    """
+    import asyncpg
+
+    written = await _synthesize_legal(db, user_id)
+    await db.execute(
+        """
+        INSERT INTO profiles (user_id, questionnaire_target_level_id)
+        VALUES ($1, $2)
+        ON CONFLICT (user_id) DO UPDATE SET questionnaire_target_level_id = $2
+        """,
+        user_id,
+        written.level_id,
+    )
+    try:
+        assert (
+            await db.fetchval(
+                "SELECT questionnaire_target_level_id FROM profiles WHERE user_id = $1",
+                user_id,
+            )
+            == written.level_id
+        )
+
+        # No pre-nulling, on purpose: this is the database's job here.
+        await db.execute("DELETE FROM role_levels WHERE level_id = $1", written.level_id)
+
+        row = await db.fetchrow(
+            "SELECT questionnaire_target_level_id FROM profiles WHERE user_id = $1",
+            user_id,
+        )
+        assert row is not None, "the profile was deleted along with the level"
+        assert row["questionnaire_target_level_id"] is None
+    finally:
+        await db.execute("DELETE FROM profiles WHERE user_id = $1", user_id)

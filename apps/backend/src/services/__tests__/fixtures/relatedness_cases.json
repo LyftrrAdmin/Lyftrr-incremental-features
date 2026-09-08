@@ -1,0 +1,760 @@
+{
+  "_comment": [
+    "Labelled cases for classifyRelatedness. The expected label follows mechanically from the two",
+    "`function` values and the two track ids, so a disagreement between this fixture and the",
+    "implementation is unambiguously an implementation bug, never a labelling judgement.",
+    "Track industry/function values are the real ones from apps/AI/taxonomy/v1/taxonomy.json.",
+    "Note that `it_services_ic` has industry 'Information Technology' while the other five have",
+    "'Technology': the pairs crossing that boundary are what pin 'industry is never consulted'."
+  ],
+  "curatedTracks": {
+    "product_ic_eng": {
+      "industry": "Technology",
+      "function": "engineering"
+    },
+    "engineering_management": {
+      "industry": "Technology",
+      "function": "engineering"
+    },
+    "product_management": {
+      "industry": "Technology",
+      "function": "product"
+    },
+    "program_management": {
+      "industry": "Technology",
+      "function": "operations"
+    },
+    "analytics_ic": {
+      "industry": "Technology",
+      "function": "data"
+    },
+    "it_services_ic": {
+      "industry": "Information Technology",
+      "function": "engineering"
+    }
+  },
+  "cases": [
+    {
+      "name": "product_ic_eng -> product_ic_eng",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_ic_eng -> engineering_management",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_ic_eng -> product_management",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_ic_eng -> program_management",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_ic_eng -> analytics_ic",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_ic_eng -> it_services_ic",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> product_ic_eng",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> engineering_management",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> product_management",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> program_management",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> analytics_ic",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "engineering_management -> it_services_ic",
+      "current": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> product_ic_eng",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> engineering_management",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> product_management",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> program_management",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> analytics_ic",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "product_management -> it_services_ic",
+      "current": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> product_ic_eng",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> engineering_management",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> product_management",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> program_management",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> analytics_ic",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "program_management -> it_services_ic",
+      "current": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> product_ic_eng",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> engineering_management",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> product_management",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> program_management",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> analytics_ic",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "analytics_ic -> it_services_ic",
+      "current": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> product_ic_eng",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> engineering_management",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "engineering_management",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> product_management",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "product_management",
+        "function": "product"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> program_management",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "program_management",
+        "function": "operations"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> analytics_ic",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "analytics_ic",
+        "function": "data"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "it_services_ic -> it_services_ic",
+      "current": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "target": {
+        "trackId": "it_services_ic",
+        "function": "engineering"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "declared movementType is deliberately contradictory here: the derived rule must win"
+    },
+    {
+      "name": "empty function on current",
+      "current": {
+        "trackId": "synth_a",
+        "function": ""
+      },
+      "target": {
+        "trackId": "synth_b",
+        "function": "legal"
+      },
+      "movementType": "grow_in_track",
+      "expected": "different_field",
+      "note": "a track with no function recorded is not evidence"
+    },
+    {
+      "name": "empty function on target",
+      "current": {
+        "trackId": "synth_a",
+        "function": "legal"
+      },
+      "target": {
+        "trackId": "synth_b",
+        "function": ""
+      },
+      "movementType": "grow_in_track",
+      "expected": "different_field",
+      "note": "same rule, other side"
+    },
+    {
+      "name": "empty function on both",
+      "current": {
+        "trackId": "synth_a",
+        "function": ""
+      },
+      "target": {
+        "trackId": "synth_b",
+        "function": ""
+      },
+      "movementType": "grow_in_track",
+      "expected": "different_field",
+      "note": "two unknowns are not a match"
+    },
+    {
+      "name": "empty function but identical track",
+      "current": {
+        "trackId": "synth_a",
+        "function": ""
+      },
+      "target": {
+        "trackId": "synth_a",
+        "function": ""
+      },
+      "movementType": "switch_careers",
+      "expected": "same_track",
+      "note": "track identity outranks function, and outranks the declaration"
+    },
+    {
+      "name": "function differs only by case and padding",
+      "current": {
+        "trackId": "synth_a",
+        "function": "Legal"
+      },
+      "target": {
+        "trackId": "synth_b",
+        "function": " legal "
+      },
+      "movementType": "switch_careers",
+      "expected": "same_function",
+      "note": "normalised before comparison"
+    },
+    {
+      "name": "synthesized legal -> synthesized legal, different tracks",
+      "current": {
+        "trackId": "synth_legal_ops",
+        "function": "legal"
+      },
+      "target": {
+        "trackId": "synth_general_counsel",
+        "function": "legal"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_function",
+      "note": "the uncurated functions are where this phase's value lands"
+    },
+    {
+      "name": "synthesized marketing -> curated engineering",
+      "current": {
+        "trackId": "synth_marketing",
+        "function": "marketing"
+      },
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "grow_in_track",
+      "expected": "different_field",
+      "note": "a genuine career switch, declared as growth"
+    },
+    {
+      "name": "no target leg, movementType=grow_in_track",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": null,
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no current leg, movementType=grow_in_track",
+      "current": null,
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "neither leg, movementType=grow_in_track",
+      "current": null,
+      "target": null,
+      "movementType": "grow_in_track",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no target leg, movementType=switch_careers",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": null,
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no current leg, movementType=switch_careers",
+      "current": null,
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "neither leg, movementType=switch_careers",
+      "current": null,
+      "target": null,
+      "movementType": "switch_careers",
+      "expected": "different_field",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no target leg, movementType=exploring",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": null,
+      "movementType": "exploring",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no current leg, movementType=exploring",
+      "current": null,
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": "exploring",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "neither leg, movementType=exploring",
+      "current": null,
+      "target": null,
+      "movementType": "exploring",
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no target leg, movementType=None",
+      "current": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "target": null,
+      "movementType": null,
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "no current leg, movementType=None",
+      "current": null,
+      "target": {
+        "trackId": "product_ic_eng",
+        "function": "engineering"
+      },
+      "movementType": null,
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    },
+    {
+      "name": "neither leg, movementType=None",
+      "current": null,
+      "target": null,
+      "movementType": null,
+      "expected": "same_track",
+      "note": "fallback governs a current-role questionnaire, so it must not produce an empty pool"
+    }
+  ]
+}

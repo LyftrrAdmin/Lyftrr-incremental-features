@@ -46,6 +46,13 @@ class ResolveProfileRolesRequest(BaseModel):
     #: to False so a caller that has not been updated fails safe -- and it is
     #: only half the gate: settings.role_synthesis_enabled must also be true.
     allow_synthesis: bool = False
+    #: Opt in to the async synthesis stage for the *target* leg. A separate flag
+    #: rather than a widening of ``allow_synthesis``, which is documented above as
+    #: current-leg-only: repurposing it would silently switch target synthesis on
+    #: for every existing caller, including any not reviewed for the extra
+    #: latency. Also only half the gate -- settings.role_synthesis_target_enabled
+    #: must be true as well.
+    allow_target_synthesis: bool = False
     #: Used for the per-user cap and for attribution on the provenance row.
     #: Never logged, never echoed to the client, never put in a prompt.
     user_id: Optional[str] = None
@@ -53,7 +60,15 @@ class ResolveProfileRolesRequest(BaseModel):
 
 class ResolveProfileRolesResponse(BaseModel):
     current: Optional[ResolvedLevelDTO] = None
+    #: The *trajectory* target. Unchanged semantics, and deliberately ``None``
+    #: for an aspirational title: the Reality Check scores the user's goal
+    #: against this, so a synthesized level here would score the goal against a
+    #: level the user already holds.
     target: Optional[ResolvedLevelDTO] = None
+    #: The target level the *baseline questionnaire* asks about. Populated by the
+    #: phase-3 target synthesis stage, and read by nothing else. Never copied
+    #: into ``target`` -- that is invariant I1, and it is a test, not a comment.
+    questionnaire_target: Optional[ResolvedLevelDTO] = None
 
 
 class ProposeAliasRequest(BaseModel):

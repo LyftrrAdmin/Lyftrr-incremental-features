@@ -1,0 +1,1231 @@
+{
+  "_comment": [
+    "Pool-composition cases. targetRows/currentRows are the REAL curated expectation sets from",
+    "apps/AI/taxonomy/v1/role_level_skills.json (11 levels, 46 rows), plus two synthesized",
+    "examples shaped like phase 2's writer output.",
+    "min_proficiency is 1 on every curated row because the seed JSON carries no min_proficiency at",
+    "all and both the loader and infra/sql/008 default it to 1. That is measured, not assumed, and",
+    "it is why 'the target sets the bar' is currently inert for curated targets (spec risk R6).",
+    "The two synthesized levels carry real bars so the precedence rule is exercised somewhere."
+  ],
+  "levels": {
+    "product_ic_eng.sde_1": [
+      {
+        "skillKey": "python",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "javascript",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "problem_solving",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "collaboration",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "typescript",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "product_ic_eng.sde_2": [
+      {
+        "skillKey": "python",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "system_design",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "api_design",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "mentoring",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "product_ic_eng.sde_3": [
+      {
+        "skillKey": "system_design",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "api_design",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "mentoring",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "strategic_thinking",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "product_ic_eng.sde_4": [
+      {
+        "skillKey": "system_design",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "strategic_thinking",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "decision_making",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "engineering_management.em": [
+      {
+        "skillKey": "team_leadership",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "decision_making",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "product_management.pm": [
+      {
+        "skillKey": "product_management",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "analytics_thinking",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "program_management.pmo": [
+      {
+        "skillKey": "project_management",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "time_management",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "analytics_ic.analyst": [
+      {
+        "skillKey": "sql",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "data_analysis",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "analytics_thinking",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "analytics_ic.data_scientist": [
+      {
+        "skillKey": "python",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "machine_learning",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "sql",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "data_analysis",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "it_services_ic.systems_engineer": [
+      {
+        "skillKey": "java",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "problem_solving",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "collaboration",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "it_services_ic.product_engineer": [
+      {
+        "skillKey": "java",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "api_design",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "system_design",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      }
+    ],
+    "synth_legal.general_counsel": [
+      {
+        "skillKey": "contract_negotiation",
+        "importance": "core",
+        "minProficiency": 3
+      },
+      {
+        "skillKey": "regulatory_compliance",
+        "importance": "core",
+        "minProficiency": 3
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "core",
+        "minProficiency": 2
+      },
+      {
+        "skillKey": "team_leadership",
+        "importance": "core",
+        "minProficiency": 2
+      },
+      {
+        "skillKey": "communication",
+        "importance": "nice_to_have",
+        "minProficiency": 2
+      }
+    ],
+    "synth_legal.legal_ops_lead": [
+      {
+        "skillKey": "regulatory_compliance",
+        "importance": "core",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "project_management",
+        "importance": "core",
+        "minProficiency": 2
+      },
+      {
+        "skillKey": "stakeholder_mgmt",
+        "importance": "nice_to_have",
+        "minProficiency": 1
+      },
+      {
+        "skillKey": "communication",
+        "importance": "core",
+        "minProficiency": 2
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "sde_3 -> sde_4 (same track): the non-cumulative case",
+      "relatedness": "same_track",
+      "targetLevel": "product_ic_eng.sde_4",
+      "currentLevel": "product_ic_eng.sde_3",
+      "targetRows": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "decision_making",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "decision_making",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "api_design and mentoring are core at sde_3 and absent at sde_4; a target-only pool would skip both"
+    },
+    {
+      "name": "sde_2 -> sde_3 (same track): importance flips upward",
+      "relatedness": "same_track",
+      "targetLevel": "product_ic_eng.sde_3",
+      "currentLevel": "product_ic_eng.sde_2",
+      "targetRows": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "api_design and mentoring go nice_to_have -> core, so 'stronger wins' and 'target wins' agree"
+    },
+    {
+      "name": "sde_1 -> sde_2 (same track): four of five dropped",
+      "relatedness": "same_track",
+      "targetLevel": "product_ic_eng.sde_2",
+      "currentLevel": "product_ic_eng.sde_1",
+      "targetRows": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "javascript",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "problem_solving",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "collaboration",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "typescript",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "javascript",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "problem_solving",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "collaboration",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "current"
+        },
+        {
+          "skillKey": "typescript",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "current"
+        }
+      ],
+      "note": "only python survives the step; the union is nearly the whole of both sets"
+    },
+    {
+      "name": "sde_3 -> em (same function, engineering)",
+      "relatedness": "same_function",
+      "targetLevel": "engineering_management.em",
+      "currentLevel": "product_ic_eng.sde_3",
+      "targetRows": [
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "decision_making",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "decision_making",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "stakeholder_mgmt is in both, so it is 'shared'; nothing unique to sde_3 enters the pool"
+    },
+    {
+      "name": "it_services product_engineer -> sde_2 (same function, crosses industry)",
+      "relatedness": "same_function",
+      "targetLevel": "product_ic_eng.sde_2",
+      "currentLevel": "it_services_ic.product_engineer",
+      "targetRows": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "java",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "crosses the Technology / Information Technology industry boundary and is still case 2"
+    },
+    {
+      "name": "analyst -> pm (different field)",
+      "relatedness": "different_field",
+      "targetLevel": "product_management.pm",
+      "currentLevel": "analytics_ic.analyst",
+      "targetRows": [
+        {
+          "skillKey": "product_management",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "analytics_thinking",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "sql",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "data_analysis",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "analytics_thinking",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "product_management",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "analytics_thinking",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "BLOCKING: zero keys unique to the analyst level may appear"
+    },
+    {
+      "name": "sde_3 -> general_counsel synthesized (different field)",
+      "relatedness": "different_field",
+      "targetLevel": "synth_legal.general_counsel",
+      "currentLevel": "product_ic_eng.sde_3",
+      "targetRows": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 2
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "system_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "api_design",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "mentoring",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "strategic_thinking",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "target"
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "target"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "target"
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 2,
+          "origin": "target"
+        }
+      ],
+      "note": "BLOCKING: a real career switch; the synthesized bar is 3, not the flat curated 1"
+    },
+    {
+      "name": "data_scientist -> pmo (different field)",
+      "relatedness": "different_field",
+      "targetLevel": "program_management.pmo",
+      "currentLevel": "analytics_ic.data_scientist",
+      "targetRows": [
+        {
+          "skillKey": "project_management",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "time_management",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "python",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "machine_learning",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "sql",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "data_analysis",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "project_management",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 1,
+          "origin": "target"
+        },
+        {
+          "skillKey": "time_management",
+          "importance": "nice_to_have",
+          "minProficiency": 1,
+          "origin": "target"
+        }
+      ],
+      "note": "BLOCKING: communication is in both sets, so it stays -- as 'target', not 'shared'"
+    },
+    {
+      "name": "legal_ops_lead -> general_counsel (same function, both synthesized)",
+      "relatedness": "same_function",
+      "targetLevel": "synth_legal.general_counsel",
+      "currentLevel": "synth_legal.legal_ops_lead",
+      "targetRows": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 2
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "project_management",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 2
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "target"
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 2,
+          "origin": "shared"
+        }
+      ],
+      "note": "where 'the target sets the bar' actually has teeth: regulatory_compliance 1 -> 3"
+    },
+    {
+      "name": "legal_ops_lead -> general_counsel treated as same track",
+      "relatedness": "same_track",
+      "targetLevel": "synth_legal.general_counsel",
+      "currentLevel": "synth_legal.legal_ops_lead",
+      "targetRows": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "communication",
+          "importance": "nice_to_have",
+          "minProficiency": 2
+        }
+      ],
+      "currentRows": [
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "project_management",
+          "importance": "core",
+          "minProficiency": 2
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "nice_to_have",
+          "minProficiency": 1
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 2
+        }
+      ],
+      "expected": [
+        {
+          "skillKey": "contract_negotiation",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "target"
+        },
+        {
+          "skillKey": "regulatory_compliance",
+          "importance": "core",
+          "minProficiency": 3,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "stakeholder_mgmt",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "team_leadership",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "target"
+        },
+        {
+          "skillKey": "communication",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "shared"
+        },
+        {
+          "skillKey": "project_management",
+          "importance": "core",
+          "minProficiency": 2,
+          "origin": "current"
+        }
+      ],
+      "note": "collision precedence: stakeholder_mgmt is nice_to_have at current and core at target -> core; regulatory_compliance takes the target's bar 3, not the current's 1; project_management enters as 'current'"
+    }
+  ]
+}

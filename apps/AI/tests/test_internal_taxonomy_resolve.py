@@ -83,7 +83,9 @@ def test_propose_alias_unresolved(client: TestClient) -> None:
 
 import asyncio
 import json
+import logging
 import os
+import time
 from typing import Any, Dict, Iterator, List
 from unittest.mock import patch
 
@@ -538,3 +540,649 @@ def test_a_stage_failure_emits_a_countable_event(
         except Exception:
             continue
     assert "taxonomy.synthesis.failed" in events, events
+
+
+# --- phase 3: the target leg, for the questionnaire only ---------------------
+
+TARGET_TITLE = "Chief Legal Officer"
+
+
+@pytest.fixture
+def target_synthesis_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """Both kill switches on: phase 2's and phase 3's."""
+    monkeypatch.setenv("LYFTRR_INTERNAL_API_KEY", "test-internal-key")
+    monkeypatch.setenv("ROLE_SYNTHESIS_ENABLED", "true")
+    monkeypatch.setenv("ROLE_SYNTHESIS_TARGET_ENABLED", "true")
+    get_settings.cache_clear()
+    yield TestClient(app)
+    get_settings.cache_clear()
+
+
+def test_target_synthesis_without_the_request_flag_is_off(
+    target_synthesis_client: TestClient,
+) -> None:
+    """allow_target_synthesis defaults False, so an un-updated caller is unaffected.
+
+    Deliberately separate from allow_synthesis: widening that field would have
+    switched target synthesis on for every existing caller.
+    """
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": TARGET_TITLE,
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["questionnaire_target"] is None
+    assert body["target"] is None
+    assert provider.calls == 0
+
+
+def test_target_synthesis_with_the_setting_off_is_off(
+    synthesis_client: TestClient,
+) -> None:
+    """Both conditions required. `synthesis_client` leaves TARGET_ENABLED unset."""
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": TARGET_TITLE,
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+    assert res.json()["questionnaire_target"] is None
+    assert provider.calls == 0
+
+
+def test_an_empty_target_role_synthesizes_nothing(
+    target_synthesis_client: TestClient,
+) -> None:
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": "   ",
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+    assert res.json()["questionnaire_target"] is None
+    assert provider.calls == 0
+
+
+def test_the_target_leg_reaches_questionnaire_target_and_never_target(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """Invariant I1, at the boundary that decides it.
+
+    An aspirational title now yields a level -- but only for the questionnaire.
+    `target` stays null, because the Reality Check scores the user's goal against
+    `resolved_target_level_id` and a synthesized level there would score the goal
+    against a level the user already holds.
+    """
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": TARGET_TITLE,
+                "skill_keys": ["python"],
+                "years_experience": 5,
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+                "user_id": "11111111-1111-1111-1111-111111111111",
+            },
+        )
+
+    assert res.status_code == 200
+    body = res.json()
+
+    # I1: the trajectory leg is untouched.
+    assert body["target"] is None, "a synthesized level leaked into the trajectory target"
+
+    qt = body["questionnaire_target"]
+    assert qt is not None
+    assert qt["method"] == "llm_synthesized"
+    assert qt["confidence"] == "low"
+    assert qt["score"] == 0.0
+    assert qt["track_id"].startswith("synth_")
+
+    # The current leg resolved on tier 1, so exactly one synthesis happened.
+    assert body["current"] is not None
+    assert body["current"]["method"] != "llm_synthesized"
+    assert provider.calls == 1
+
+
+def test_the_provenance_row_records_the_target_origin(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """T11: the editorial queue can be triaged target-first."""
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": TARGET_TITLE,
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+
+    async def _read() -> List[Any]:
+        import asyncpg
+
+        conn = await asyncpg.connect(real_db_route, timeout=5)
+        try:
+            return await conn.fetch(
+                "SELECT normalized_title, synthesis_origin FROM role_level_synthesis"
+            )
+        finally:
+            await conn.close()
+
+    rows = asyncio.run(_read())
+    assert len(rows) == 1
+    assert rows[0]["synthesis_origin"] == "target"
+
+
+def test_a_target_stage_failure_degrades_and_stays_countable(
+    target_synthesis_client: TestClient,
+    real_db_route: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A broken provider must not 500, and must not fail silently either.
+
+    Note where the failure is actually caught: `synthesize_level` handles a
+    provider error itself and emits `taxonomy.synthesis.failed
+    reason=provider_error` at WARNING, then returns None. The router's own
+    `reason=stage_error` branch is for everything *outside* that call -- a failed
+    write, a dead pool. So the assertion here is on the countable event, not on
+    which of the two layers produced it. Either way the requirement is the same:
+    the degradation is visible in a counter, because a degradation nobody can
+    count is indistinguishable from the feature being switched off.
+    """
+    provider = BrokenProvider()
+    caplog.set_level(logging.WARNING)
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": TARGET_TITLE,
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+    assert res.json()["questionnaire_target"] is None
+    # The current leg is unaffected by the target leg's failure.
+    assert res.json()["current"] is not None
+    failures = [
+        r.getMessage()
+        for r in caplog.records
+        if "taxonomy.synthesis.failed" in r.getMessage()
+    ]
+    assert failures, "the target-leg failure was not counted anywhere"
+    # And it names the leg's own title, so the two legs are distinguishable in
+    # aggregate rather than being one undifferentiated failure rate.
+    assert any("chieflegalofficer" in m for m in failures)
+    assert provider.calls >= 1
+
+
+# --- phase 3 T9/T10: concurrency, one reload, dedupe ------------------------
+
+UNCOVERED_TARGET_TITLE = "Regional Compliance Director"
+
+
+class DistinctSlowProvider:
+    """A valid synthesis per call, each a *different* level, after a delay.
+
+    Distinct canonical titles matter: two legs that synthesized to the same
+    canonical title would write the same level_id and the test would be
+    measuring conflict handling instead of concurrency.
+    """
+
+    def __init__(self, delay: float = 0.6) -> None:
+        self.calls = 0
+        self.delay = delay
+
+    async def complete(self, _messages: List[dict], **_kwargs: object) -> str:
+        # Capture the sequence number BEFORE awaiting. Reading self.calls after
+        # the sleep gives both concurrent callers the same value -- which is
+        # itself evidence that they overlap, but it makes for a useless mock.
+        self.calls += 1
+        n = self.calls
+        await asyncio.sleep(self.delay)
+        payload = _synthesis_payload()
+        payload["canonical_title"] = f"Synthesized Role {n}"
+        return json.dumps(payload)
+
+
+def test_two_legs_run_concurrently_not_sequentially(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """T9: two-leg wall clock is about one synthesis, not two.
+
+    This is not a micro-optimisation. Sequential legs at phase 2's measured p95
+    (10.1 s each) exceed the backend's fetch abort, and the abort discards the
+    response *after* the AI service has already committed both levels -- the
+    worst failure shape available, because the work is done and thrown away.
+    """
+    delay = 0.6
+    provider = DistinctSlowProvider(delay=delay)
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        started = time.perf_counter()
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": UNCOVERED_TITLE,
+                "target_role": UNCOVERED_TARGET_TITLE,
+                "skill_keys": ["communication"],
+                "years_experience": 4,
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+        elapsed = time.perf_counter() - started
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["current"] is not None
+    assert body["current"]["method"] == "llm_synthesized"
+    assert body["questionnaire_target"] is not None
+    assert body["questionnaire_target"]["method"] == "llm_synthesized"
+    # Still two distinct levels, and still not in the trajectory leg.
+    assert body["current"]["level_id"] != body["questionnaire_target"]["level_id"]
+    assert body["target"] is None
+    assert provider.calls == 2
+
+    # Sequential would be >= 2 * delay. Allow generous headroom for the DB work
+    # either side of the sleeps; the point is to catch a return to sequential
+    # awaits, not to benchmark.
+    assert elapsed < delay * 1.8, f"two legs took {elapsed:.2f}s, delay={delay}s"
+
+
+def test_the_taxonomy_is_reloaded_once_per_request_not_once_per_leg(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """T9: concurrent reloads race, and the loser leaves a committed level invisible.
+
+    Each reload rebuilds the module-global indexes from its own snapshot, so a
+    reload that reads before the other leg commits and writes after it finishes
+    silently drops that level until the process restarts.
+    """
+    from app.services.taxonomy import loader as loader_mod
+
+    real = loader_mod.load_taxonomy_from_postgres
+    calls = {"n": 0}
+
+    async def counting(conn: Any) -> bool:
+        calls["n"] += 1
+        return await real(conn)
+
+    provider = DistinctSlowProvider(delay=0.05)
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        with patch.object(loader_mod, "load_taxonomy_from_postgres", counting):
+            res = target_synthesis_client.post(
+                RESOLVE_URL,
+                headers=KEY_HEADER,
+                json={
+                    "current_role": UNCOVERED_TITLE,
+                    "target_role": UNCOVERED_TARGET_TITLE,
+                    "skill_keys": ["communication"],
+                    "allow_synthesis": True,
+                    "allow_target_synthesis": True,
+                    "resolve_target": True,
+                },
+            )
+
+    assert res.status_code == 200
+    assert provider.calls == 2, "both legs should have synthesized"
+    assert calls["n"] == 1, f"taxonomy reloaded {calls['n']} times for one request"
+
+
+def test_identical_normalized_titles_synthesize_once(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """T10: one title, one synthesis -- even when both legs name it.
+
+    Without the dedupe the two stages contend on the same
+    pg_advisory_xact_lock(hashtext(normalized_title)) and serialize on each
+    other for a full synthesis, which is exactly the wall clock T9 removed.
+    """
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                # Same title, different casing and punctuation: normalize_role_token
+                # collapses both to "juniorlegalassociate".
+                "current_role": UNCOVERED_TITLE,
+                "target_role": "  junior legal-associate  ",
+                "skill_keys": ["communication"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert provider.calls == 1, f"{provider.calls} syntheses for one normalized title"
+
+    # Both legs still get an answer, and it is the same level.
+    assert body["current"] is not None
+    assert body["questionnaire_target"] is not None
+    assert body["current"]["level_id"] == body["questionnaire_target"]["level_id"]
+    assert body["target"] is None
+
+    async def _rows() -> List[Any]:
+        import asyncpg
+
+        conn = await asyncpg.connect(real_db_route, timeout=5)
+        try:
+            return await conn.fetch("SELECT normalized_title FROM role_level_synthesis")
+        finally:
+            await conn.close()
+
+    assert len(asyncio.run(_rows())) == 1
+
+
+def test_a_synthesized_target_does_not_leak_into_target_on_the_second_call(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """I1 on the SECOND call, which is where it is actually at risk.
+
+    The first call synthesizes and writes a `role_aliases` row for the target
+    title. Synthetic levels stay out of the fuzzy and skills-ranking pools, but
+    exact normalized alias lookup is deliberately left reachable -- that alias
+    row *is* the synthesis cache. So on the next call the resolver resolves the
+    aspirational title on tier 1, and if `target` is filled from the resolver
+    result unconditionally, the trajectory silently starts scoring the user's
+    goal against a level nobody holds.
+    """
+    payload = {
+        "current_role": "SDE-1",
+        "target_role": TARGET_TITLE,
+        "skill_keys": ["python"],
+        "years_experience": 5,
+        "allow_synthesis": True,
+        "allow_target_synthesis": True,
+        "resolve_target": True,
+    }
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        first = target_synthesis_client.post(RESOLVE_URL, headers=KEY_HEADER, json=payload)
+        assert first.status_code == 200
+        assert first.json()["questionnaire_target"] is not None
+        assert first.json()["target"] is None
+
+        second = target_synthesis_client.post(RESOLVE_URL, headers=KEY_HEADER, json=payload)
+
+    assert second.status_code == 200
+    body = second.json()
+    assert body["questionnaire_target"] is not None, "the cache should still serve the questionnaire"
+    assert body["target"] is None, (
+        "a synthesized aspirational level reached resolved_target_level_id on the "
+        "second call -- the trajectory would score the goal against it"
+    )
+    # And the alias is the cache: no second model call.
+    assert provider.calls == 1
+
+
+def test_phase2_regression_a_synthetic_current_level_can_leak_into_the_target_leg(
+    synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """Is the second-call leak phase-3's fault, or was it already there?
+
+    Phase 2 never synthesizes the target leg, so it reasoned that
+    `resolved_target_level_id` can never hold a synthetic level. But synthesis
+    writes a `role_aliases` row, and exact normalized alias lookup is reachable
+    by design -- for either leg. So a user whose *current* role was synthesized,
+    who then names that same title as a target, resolves the target onto the
+    synthetic level with no phase-3 code involved at all.
+
+    Uses `synthesis_client`, i.e. ROLE_SYNTHESIS_TARGET_ENABLED unset and
+    allow_target_synthesis absent: pure phase-2 behaviour.
+    """
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        # Phase 2: synthesize the CURRENT leg only.
+        first = synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": UNCOVERED_TITLE,
+                "target_role": "",
+                "skill_keys": ["communication"],
+                "allow_synthesis": True,
+                "resolve_target": False,
+            },
+        )
+        assert first.status_code == 200
+        assert first.json()["current"] is not None
+
+        # A different user now names that title as their GOAL.
+        second = synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": UNCOVERED_TITLE,
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+
+    assert second.status_code == 200
+    assert second.json()["target"] is None, (
+        "PHASE 2 DEFECT: a synthetic level reached the trajectory target leg "
+        "with no phase-3 code involved"
+    )
+
+
+def test_a_curated_target_serves_both_legs_with_no_synthesis(
+    target_synthesis_client: TestClient,
+) -> None:
+    """Ladder tier 1: a curated target is the trajectory target AND the questionnaire's.
+
+    No model call, because nothing needed synthesizing. This is the common case
+    and it must stay free.
+    """
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": "Engineering Manager",
+                "skill_keys": ["python"],
+                "years_experience": 5,
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": True,
+            },
+        )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["target"] is not None
+    assert body["questionnaire_target"] is not None
+    # Same level, and it is curated -- so the trajectory keeps it.
+    assert body["target"]["level_id"] == body["questionnaire_target"]["level_id"]
+    assert body["target"]["method"] != "llm_synthesized"
+    assert provider.calls == 0
+
+
+def test_a_lifter_resolving_no_target_gets_neither_leg(
+    target_synthesis_client: TestClient,
+) -> None:
+    """resolve_target=False must not acquire a questionnaire target by accident."""
+    provider = CountingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE-1",
+                "target_role": "Engineering Manager",
+                "skill_keys": ["python"],
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+                "resolve_target": False,
+            },
+        )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["target"] is None
+    assert body["questionnaire_target"] is None
+    assert provider.calls == 0
+
+
+# --- the prompt the target leg actually sends -------------------------------
+
+
+class PromptCapturingProvider:
+    """Records the messages it was asked to complete.
+
+    Every other provider double in this file ignores the prompt and returns a
+    fixed payload, which is why they could not catch the defect this class
+    exists for: the target leg was being handed the user's *current* industry,
+    function, experience band and skill list, and the model dutifully
+    synthesized the role the user already had instead of the one they were
+    aiming at.
+    """
+
+    def __init__(self) -> None:
+        self.calls: List[List[dict]] = []
+
+    async def complete(self, messages: List[dict], **_kwargs: object) -> str:
+        self.calls.append(messages)
+        return json.dumps(_synthesis_payload())
+
+    @property
+    def last_text(self) -> str:
+        return "\n".join(
+            str(m.get("content", "")) for m in self.calls[-1]
+        )
+
+
+def test_the_target_prompt_carries_the_goal_title_and_none_of_the_current_role(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """A career switcher's target must not be synthesized from their current job.
+
+    This is the central case for the whole phase: someone leaving engineering
+    for fashion. If the prompt says "Professional function: Software
+    Engineering" and lists python/react/system_design, the title is outvoted
+    four to one and the result is an engineering level -- which is the exact
+    opposite of a readiness check for the goal.
+    """
+    provider = PromptCapturingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": "SDE",
+                "target_role": "Fashion Designer",
+                "skill_keys": ["python", "react", "system_design"],
+                "years_experience": 4,
+                "industry": "Technology",
+                "professional_function": "Software Engineering",
+                "resolve_target": True,
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+            },
+        )
+
+    assert res.status_code == 200
+    assert len(provider.calls) == 1, "the target leg should have synthesized once"
+    text = provider.last_text
+
+    # The goal is named.
+    assert "Role title: Fashion Designer" in text
+
+    # And none of the current role leaks in.
+    assert "Software Engineering" not in text
+    assert "Industry: Technology" not in text
+    for skill in ("python", "react", "system_design"):
+        assert f"Skills the user listed: {skill}" not in text
+    assert "Skills the user listed: none" in text
+    assert "Experience band: unknown" in text
+
+    # The catalog grounding survives -- dropping the user's skills must not cost
+    # the model its list of real skill keys.
+    assert "Known skill catalog" in text
+
+
+def test_the_current_prompt_still_carries_the_full_context(
+    target_synthesis_client: TestClient, real_db_route: str
+) -> None:
+    """The other half of the same rule: phase 2's behaviour is unchanged.
+
+    For the leg describing the job the user actually holds, industry, function,
+    experience and skills corroborate the title and measurably improve the
+    synthesis. Only the target leg drops them.
+    """
+    provider = PromptCapturingProvider()
+    with patch.object(role_synthesis, "get_chat_provider", return_value=provider):
+        res = target_synthesis_client.post(
+            RESOLVE_URL,
+            headers=KEY_HEADER,
+            json={
+                "current_role": UNCOVERED_TITLE,
+                "target_role": "",
+                "skill_keys": ["communication", "critical_thinking"],
+                "years_experience": 2,
+                "industry": "Legal Services",
+                "professional_function": "Legal",
+                "resolve_target": False,
+                "allow_synthesis": True,
+                "allow_target_synthesis": True,
+            },
+        )
+
+    assert res.status_code == 200
+    assert len(provider.calls) == 1
+    text = provider.last_text
+    assert f"Role title: {UNCOVERED_TITLE}" in text
+    assert "Industry: Legal Services" in text
+    assert "Professional function: Legal" in text
+    assert "Experience band: 0-2" in text
+    assert "communication" in text

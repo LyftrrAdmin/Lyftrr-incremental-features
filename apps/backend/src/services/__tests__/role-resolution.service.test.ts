@@ -237,3 +237,153 @@ describe('resolveAndPersistProfileRoles — a synthesized leg', () => {
     expect(insertValues).not.toHaveBeenCalled();
   });
 });
+
+// --- phase 3: the questionnaire target leg ----------------------------------
+
+/** A synthesized level for an aspirational TARGET title. */
+const SYNTHESIZED_TARGET_LEG = {
+  level_id: 'synth_legal.chief_legal_officer',
+  track_id: 'synth_legal',
+  ordinal: 4,
+  canonical_title: 'Chief Legal Officer',
+  confidence: 'low' as const,
+  method: 'llm_synthesized',
+  score: 0.0,
+};
+
+const RISER_WITH_TARGET = {
+  ...PROFILE_ROW,
+  current_role: 'SDE-1',
+  target_role: 'Chief Legal Officer',
+  role_resolution_meta: null,
+  questionnaire_target_level_id: null,
+};
+
+describe('resolveAndPersistProfileRoles — the questionnaire target leg', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('opts into target synthesis on every request', async () => {
+    const fetchMock = stubFetch({
+      'resolve-profile-roles': { current: null, target: null },
+    });
+
+    await callAiResolveProfileRoles(INPUT, USER_ID);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    // The AI service's own flag is the real switch, so the backend's request
+    // stays constant and the rollout is one env change on one service.
+    expect(body.allow_target_synthesis).toBe(true);
+    expect(body.allow_synthesis).toBe(true);
+  });
+
+  it('INVARIANT I1: persists the questionnaire target WITHOUT touching resolved_target_level_id', async () => {
+    const { db, updateSet } = makeDb([[RISER_WITH_TARGET], []]);
+    vi.mocked(getDb).mockReturnValue(db as never);
+    stubFetch({
+      'resolve-profile-roles': {
+        current: null,
+        // The AI service leaves the trajectory leg null for an aspirational
+        // title, and hands the questionnaire its own level.
+        target: null,
+        questionnaire_target: SYNTHESIZED_TARGET_LEG,
+      },
+      'propose-alias': { action: 'none' },
+    });
+
+    await resolveAndPersistProfileRoles(USER_ID, 'riser');
+    await flushMicrotasks();
+
+    expect(updateSet).toHaveBeenCalledTimes(1);
+    const written = updateSet.mock.calls[0][0] as Record<string, unknown>;
+
+    // The whole point of the third column. If this ever flips, the Reality
+    // Check starts scoring the user's goal against a level nobody holds.
+    expect(written.resolved_target_level_id).toBeNull();
+    expect(written.questionnaire_target_level_id).toBe(
+      'synth_legal.chief_legal_officer',
+    );
+
+    const meta = written.role_resolution_meta as Record<string, unknown>;
+    expect(meta.target).toBeUndefined();
+    expect(meta.questionnaireTarget).toEqual(
+      expect.objectContaining({
+        levelId: 'synth_legal.chief_legal_officer',
+        method: 'llm_synthesized',
+        confidence: 'low',
+      }),
+    );
+  });
+
+  it('writes null for the new column when the AI service sends no questionnaire target', async () => {
+    const { db, updateSet } = makeDb([[RISER_WITH_TARGET], []]);
+    vi.mocked(getDb).mockReturnValue(db as never);
+    stubFetch({
+      'resolve-profile-roles': { current: SYNTHESIZED_LEG, target: null },
+      'propose-alias': { action: 'none' },
+    });
+
+    await resolveAndPersistProfileRoles(USER_ID, 'riser');
+    await flushMicrotasks();
+
+    const written = updateSet.mock.calls[0][0] as Record<string, unknown>;
+    expect(written.questionnaire_target_level_id).toBeNull();
+    expect(
+      (written.role_resolution_meta as Record<string, unknown>)
+        .questionnaireTarget,
+    ).toBeUndefined();
+  });
+
+  it('leaves a curated target in BOTH columns, because a curated level is a real goal', async () => {
+    const curated = {
+      level_id: 'engineering_management.em',
+      track_id: 'engineering_management',
+      ordinal: 5,
+      canonical_title: 'Engineering Manager',
+      confidence: 'high' as const,
+      method: 'alias_exact',
+      score: 100,
+    };
+    const { db, updateSet } = makeDb([
+      [{ ...RISER_WITH_TARGET, target_role: 'Engineering Manager' }],
+      [],
+    ]);
+    vi.mocked(getDb).mockReturnValue(db as never);
+    stubFetch({
+      'resolve-profile-roles': {
+        current: SYNTHESIZED_LEG,
+        target: curated,
+        questionnaire_target: curated,
+      },
+      'propose-alias': { action: 'none' },
+    });
+
+    await resolveAndPersistProfileRoles(USER_ID, 'riser');
+    await flushMicrotasks();
+
+    const written = updateSet.mock.calls[0][0] as Record<string, unknown>;
+    expect(written.resolved_target_level_id).toBe('engineering_management.em');
+    expect(written.questionnaire_target_level_id).toBe(
+      'engineering_management.em',
+    );
+  });
+
+  it('allows 20s, not 15s, for a request that may synthesize two legs', async () => {
+    // Regression guard on D8. Lowering this back restores the failure where the
+    // abort discards a response whose synthetic rows are already committed.
+    const spy = vi.spyOn(global, 'setTimeout');
+    stubFetch({ 'resolve-profile-roles': { current: null, target: null } });
+
+    await callAiResolveProfileRoles(INPUT, USER_ID);
+
+    expect(spy.mock.calls.some(([, ms]) => ms === 20_000)).toBe(true);
+    expect(spy.mock.calls.some(([, ms]) => ms === 15_000)).toBe(false);
+    spy.mockRestore();
+  });
+});

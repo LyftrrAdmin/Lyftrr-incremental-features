@@ -471,8 +471,35 @@ async function rejectSyntheticLevel(
       .where(eq(profiles.resolved_target_level_id, levelId))
       .returning({ userId: profiles.user_id });
 
+    // The questionnaire target leg. Unlike the two above, this column's FK is
+    // ON DELETE SET NULL, so the database would clear it on the delete below
+    // and it can never block a reject — verified by removing this block and
+    // watching the reject path still succeed.
+    //
+    // It is cleared explicitly anyway, for two reasons. The count reported to
+    // the reviewer should be the real number of affected Risers, and a profile
+    // whose only reference is this column is still a Riser whose questionnaire
+    // is about to change; an undercount tells the reviewer this rejection is
+    // cheaper than it is. And the behaviour should not silently depend on which
+    // FK action a future migration happens to pick. The meta blob has no
+    // cascade of any kind, so dropping `questionnaireTarget` from it is not
+    // optional at all — leaving it would keep a rejected level's title on the
+    // Riser's next question.
+    const clearedQuestionnaireTarget = await tx
+      .update(profiles)
+      .set({
+        questionnaire_target_level_id: null,
+        role_resolution_meta: sql`${profiles.role_resolution_meta} - 'questionnaireTarget'`,
+      })
+      .where(eq(profiles.questionnaire_target_level_id, levelId))
+      .returning({ userId: profiles.user_id });
+
     clearedProfiles = new Set(
-      [...clearedCurrent, ...clearedTarget].map((r) => r.userId),
+      [
+        ...clearedCurrent,
+        ...clearedTarget,
+        ...clearedQuestionnaireTarget,
+      ].map((r) => r.userId),
     ).size;
 
     // role_level_skills, role_aliases and role_level_synthesis all cascade.

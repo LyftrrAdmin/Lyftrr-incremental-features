@@ -88,7 +88,17 @@ export async function callAiResolveProfileRoles(
   }
 
   const ctrl = new AbortController();
-  const timeout = setTimeout(() => ctrl.abort(), 15_000);
+  // 20 s, not 15. The AI service may now run two synthesis stages for one
+  // request (current and target). They run concurrently there, so the wall
+  // clock is about one synthesis rather than two -- but one synthesis is
+  // bounded at 12 s by role_synthesis_timeout_seconds and phase 2 measured p95
+  // at 10.1 s, which leaves 15 s with no usable margin.
+  //
+  // The failure this avoids is the bad kind: on abort the response is discarded
+  // and nothing is persisted here, while the AI service has already committed
+  // the synthetic rows. The work is done and thrown away, and the user sees a
+  // failure that looks like an outage. Lowering this back to 15 s restores that.
+  const timeout = setTimeout(() => ctrl.abort(), 20_000);
   try {
     const res = await fetch(`${base}/internal/taxonomy/resolve-profile-roles`, {
       method: 'POST',
@@ -106,6 +116,10 @@ export async function callAiResolveProfileRoles(
         industry: input.industry,
         professional_function: input.professionalFunction,
         allow_synthesis: true,
+        // Sent unconditionally. The AI service's own
+        // role_synthesis_target_enabled is the real switch, so the rollout is
+        // one env change on one service rather than a coordinated deploy.
+        allow_target_synthesis: true,
         user_id: userId ?? null,
       }),
       signal: ctrl.signal,
@@ -259,11 +273,21 @@ export async function resolveAndPersistProfileRoles(
   input.skillProficiency = await fetchSkillProficiency(userId);
   const inputHash = computeRoleResolutionInputHash(input);
 
+  // Only demand a fresh questionnaire-target leg when something will read it
+  // and the profile could actually have one. See the note on
+  // shouldReusePersistedRoleResolution: passing this unconditionally would make
+  // every profile in the database stale at once.
+  const requireQuestionnaireTarget =
+    config.TARGET_ROLE_READINESS_ENABLED &&
+    input.resolveTarget &&
+    Boolean(profile.target_role?.trim());
+
   if (
     shouldReusePersistedRoleResolution(
       inputHash,
       profile.role_resolution_meta,
       input.resolveTarget,
+      requireQuestionnaireTarget,
     )
   ) {
     log.info({ event: 'role.resolution.cache_hit', userId });
@@ -271,6 +295,11 @@ export async function resolveAndPersistProfileRoles(
       current: dtoFromPersistedLeg(profile.role_resolution_meta?.current),
       target: input.resolveTarget
         ? dtoFromPersistedLeg(profile.role_resolution_meta?.target)
+        : null,
+      questionnaire_target: input.resolveTarget
+        ? dtoFromPersistedLeg(
+            profile.role_resolution_meta?.questionnaireTarget,
+          )
         : null,
     };
   }
@@ -281,14 +310,23 @@ export async function resolveAndPersistProfileRoles(
   const meta: RoleResolutionMeta = {};
   const currentLeg = legMetaFromDto(result.current, inputHash);
   const targetLeg = legMetaFromDto(result.target, inputHash);
+  const questionnaireTargetLeg = legMetaFromDto(
+    result.questionnaire_target ?? null,
+    inputHash,
+  );
   if (currentLeg) meta.current = currentLeg;
   if (targetLeg) meta.target = targetLeg;
+  if (questionnaireTargetLeg) meta.questionnaireTarget = questionnaireTargetLeg;
 
   await db
     .update(profiles)
     .set({
       resolved_current_level_id: result.current?.level_id ?? null,
+      // Unchanged: still `result.target`, never `result.questionnaire_target`.
+      // This is the line invariant I1 is about.
       resolved_target_level_id: result.target?.level_id ?? null,
+      questionnaire_target_level_id:
+        result.questionnaire_target?.level_id ?? null,
       role_resolution_meta: Object.keys(meta).length > 0 ? meta : null,
     })
     .where(eq(profiles.user_id, userId));

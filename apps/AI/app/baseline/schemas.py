@@ -11,6 +11,17 @@ ProficiencyLevel = Literal[0, 1, 2, 3]
 SkillImportance = Literal["core", "nice_to_have"]
 RoleProficiencyTarget = Literal["entry", "intermediate", "advanced"]
 
+#: Which role leg an expectation came from, for the questionnaire's own copy.
+#: The planner carries this through and never interprets it -- ordering, the cap
+#: and the fully-known exemption are all unchanged by it.
+#:
+#: Defaulting to "target" is wrong in principle for a caller that omits the
+#: field and harmless in practice: the value is only read to build the client's
+#: explanation string, and no caller old enough to omit it is asking a
+#: target-origin question. Preferred over a fourth "unknown" member that the UI
+#: would then have to render.
+SkillOrigin = Literal["target", "shared", "current"]
+
 
 def proficiency_target_to_level(target: RoleProficiencyTarget | None) -> ProficiencyLevel:
     """Map role expected proficiency label to numeric bar (1–3)."""
@@ -58,6 +69,7 @@ class ExpectedSkill(BaseModel):
         default=None,
         alias="targetProficiency",
     )
+    origin: SkillOrigin = "target"
 
 
 class KnownSkill(BaseModel):
@@ -79,6 +91,7 @@ class SessionPlanItem(BaseModel):
         default=None,
         alias="targetProficiency",
     )
+    origin: SkillOrigin = "target"
 
 
 class ClarifierPlanItem(BaseModel):

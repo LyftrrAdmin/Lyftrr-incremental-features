@@ -675,3 +675,704 @@ IP allowlisted, so the chosen route was executed.
 - The frontend must be restarted to pick up `NEXT_PUBLIC_API_URL=http://localhost:3001`; Next.js
   reads it at startup.
 - The local backend should be restarted too, so it is certain to be running the T13 request body.
+
+---
+
+# Phase 3 — Target-Role Readiness Questionnaire
+
+Plan: `.claude/plans/questionnair_error/phase3/01.plan.md`. Branch: `utk-trijectory-card-updates`
+(phases 1 and 2 landed in `b183679`, so the plan's section 1.1 branch gate is satisfied — the tree
+was clean before this work began).
+
+## 2026-09-08 — Preconditions (1.2–1.4)
+
+- Action: probed the project; confirmed `apps/AI/.venv` exists with `rapidfuzz`/`asyncpg`, and
+  `node_modules` present. Started a scratch Postgres 15 (`lyftrr_p3_pg`, host port 55433) because
+  the dev DB is IP-blocked from this workstation; applied `006`, `008`, `009`, `010`, `011` plus a
+  minimal `users`, `profiles`, `career_trajectories` and `user_skills`, then 009's FK block, so
+  `profiles` carries both `resolved_*_level_id` FKs exactly as production does.
+- Verify: **baselines captured before any edit.**
+  - Python: `8 failed, 460 passed, 31 skipped, 1 xfailed in 597s`. Failures are all in
+    `test_refine_trajectory_milestones.py` and `test_scoped_recalc.py` — pre-existing, outside
+    phase-3 scope.
+  - Backend: `31 failed | 83 passed (114 files)`. 30 of the 31 are `*.integration.test.ts` and
+    `src/db/__tests__/*`, all failing on `ECONNREFUSED 127.0.0.1:5432` (no local Postgres for the
+    app's own tests) — environmental. The 31st is a genuine pre-existing break, see below.
+  - Pre-existing typecheck errors (3), none in files this plan touches:
+    `src/__tests__/onboarding/lifter-complete.test.ts` (2),
+    `src/services/__tests__/taxonomy-editorial.service.test.ts` (1).
+- Plan change: none. Recorded that the prober's `tracing` list (mlflow/langsmith/langfuse/...) is a
+  false positive from dependency-name matching; this repo's experiment record is the committed JSON
+  under `apps/AI/tests/reports/`, as the plan states.
+
+## 2026-09-08 — Baseline repair (not a plan task)
+
+- Failure: `src/__tests__/baseline/baseline-questionnaire.test.ts` — 5 tests red, committed that way
+  in `b183679`.
+- Root cause: the file asserts `toEqual({ status: 'unavailable' })`, but phase 1/2 added `reason`
+  codes to `unavailable()`. The assertions were never updated. Not environmental, not caused by this
+  work.
+- Fix: pinned the actual reason in each of the five (`unresolved_role`, `no_expected_skills`,
+  `ai_unavailable`, `empty_plan`, `anchor_timeout`).
+- Verify: `npx vitest run src/__tests__/baseline/baseline-questionnaire.test.ts` gives 12 passed.
+- Why it was in scope: T15 verifies "flag-off output identical to today" against this file, which is
+  impossible while it is red. Logged as a plan revision.
+
+## 2026-09-08 — T1: pre-launch completion baseline
+
+- Action: created `docs/phase3-baseline-metrics.md`.
+- **Not measured, deliberately.** The metrics need production analytics and DB access, neither of
+  which exists on this workstation. The file is a runnable template: 4 read-only SQL queries
+  (M4–M6 plus a pre-launch relatedness case-mix estimate) and the named log events for M1–M3, with
+  an explicit NOT YET MEASURED block and a rule that nothing may be filled in with an estimate.
+- Verify: extracted the SQL block from the markdown and executed it against the scratch DB — all
+  four queries run clean against the real schema shape. The numbers there are meaningless (1 seeded
+  profile); the point was that the documented SQL is valid rather than invented.
+- Finding worth flagging: **M1 (completion rate) cannot be computed from today's logs at all.**
+  There is no success-side event — only `baseline.next.unavailable`, `baseline.ai.http_error` and
+  `baseline.ai.fetch_error` exist. So G4's guardrail has no denominator until T19 lands
+  `baseline.next.planned`. Both options are written into the doc; the recommendation is to ship T19
+  in the pre-launch window and capture the baseline behind it.
+- Plan change: recorded under Revisions. **G4 remains ungated.**
+
+## 2026-09-08 — T2: migration 012
+
+- Action: created `infra/sql/012_questionnaire_target_level.sql`; appended it to the ordered list in
+  `apps/AI/docker-entrypoint.sh` (now lines 36–48).
+- Contents: `profiles.questionnaire_target_level_id` plus an FK to `role_levels(level_id)`
+  `ON DELETE SET NULL` in a guarded `DO` block plus a partial index; and
+  `role_level_synthesis.synthesis_origin TEXT NOT NULL DEFAULT 'current'` with a
+  `CHECK (... IN ('current','target'))` and an index on `(synthesis_origin, status)`.
+- Verify: applied **twice** against the scratch DB, both exit 0, the second run a pure no-op with
+  NOTICEs. `\d profiles` shows the column, the partial index and
+  `FOREIGN KEY ... ON DELETE SET NULL`; `pg_constraint` confirms the CHECK; existing rows all NULL.
+  Then a **functional** FK test rather than a declarative one: inserted a profile referencing a
+  synthetic level, deleted the level, and confirmed the profile survives with the column nulled —
+  the property T18's reject path depends on. `bash -n` on the entrypoint passes.
+- Plan change: none.
+
+## 2026-09-08 — T3: drizzle column and meta leg
+
+- Action: `apps/backend/src/db/schema/profiles.ts` — added
+  `questionnaire_target_level_id: text(...)` beside `resolved_target_level_id`, and
+  `questionnaireTarget?: RoleResolutionLegMeta` on `RoleResolutionMeta`, both with comments saying
+  the value must never reach `resolved_target_level_id`.
+- Verify: `npx tsc --noEmit` introduces no new error (the 3 pre-existing ones are unchanged and in
+  untouched files); `npx vitest run src/services/__tests__ src/__tests__/baseline` gives 26 passed
+  and 1 pre-existing failure. Ruled out that the column broke `user-profile.service.test.ts` by
+  reading its actual error: `Cannot read properties of undefined (reading 'from')` — an exhausted
+  mocked `select()` queue, nothing to do with column keys, and already red in the baseline.
+- Plan change: none.
+
+## 2026-09-08 — T4: classifyRelatedness
+
+- Action: created `apps/backend/src/services/relatedness.ts`, its test, and
+  `__tests__/fixtures/relatedness_cases.json` (55 cases: all 6 curated tracks paired both ways = 36,
+  empty-`function` and normalisation edges, synthesized pairs, and the missing-leg fallback for
+  every `movement_type` including null).
+- **Plan was wrong; corrected.** The plan said "equal non-empty `function` implies `same_track`".
+  Spec 02 section 6.1 returns `SAME_FUNCTION` there, and `SAME_TRACK` only for an identical
+  `track_id`. The difference is load-bearing: case 1 unions the pools, case 2 is target-only, so the
+  plan's version would have unioned every SDE to EM move and asked current-role questions a
+  readiness check should exclude. Implemented per the spec.
+- Verify: `npx vitest run src/services/__tests__/relatedness.test.ts` gives **64 passed**, agreement
+  1.000. **Seen to fail:** reverting the rule to the plan's wrong version fails 11 tests with
+  `expected 'same_track' to be 'same_function'`; restored and green.
+- Confirmed from `apps/AI/taxonomy/v1/taxonomy.json` that three of the six curated tracks share
+  `function = engineering` (`product_ic_eng`, `engineering_management`, `it_services_ic`) and that
+  `it_services_ic` alone sits in industry `Information Technology` — so the pairs crossing that
+  boundary are what pin "industry is never consulted".
+- Plan change: T4 step 2 rewritten; entry added under Revisions.
+
+## 2026-09-08 — T5: composePool
+
+- Action: created `apps/backend/src/services/question-pool.ts`, its test, and
+  `__tests__/fixtures/pool_composition_invariants.json` (13 levels — the real curated 11 from
+  `role_level_skills.json` plus 2 synthesized examples — and 10 labelled cases).
+- Verify: `npx vitest run src/services/__tests__/question-pool.test.ts` gives **27 passed**,
+  covering I2 (case-3 leakage, asserted both on the labelled cases and exhaustively over all 13x13
+  level pairs), A5 (case-1 foundation coverage 1.000, and the naive target-only baseline measured
+  below 0.9 on `sde_3` to `sde_4`), A6 (all four precedence rules), plus ordering, purity and
+  no-duplicate-keys.
+- **Both blocking assertions seen to fail:** forcing every case to union fails 10 tests including
+  both I2 assertions; deleting the case-1 union fails 8 including all three A5 assertions. Restored
+  and green.
+- Measured, not assumed, from `apps/AI/taxonomy/v1/role_level_skills.json`: 11 levels / 46 rows;
+  `sde_3` to `sde_4` drops `api_design` and `mentoring`, both **core** at `sde_3`; `sde_2` to
+  `sde_3` drops `communication` and `python`; and the seed JSON contains **no `min_proficiency` key
+  at all**, so every curated bar defaults to 1. Spec risk R6 is confirmed as fact: "the target sets
+  the bar" is inert for curated targets, which is why the two synthesized fixture levels carry real
+  bars — otherwise the precedence rule would be untested anywhere.
+- Plan change: contract deviation recorded under Revisions (returns `PooledSkill[]`, not
+  `ExpectedSkill[]`).
+
+## 2026-09-08 — T6: origin on the AI skill contracts
+
+- Action: `apps/AI/app/baseline/schemas.py` — new
+  `SkillOrigin = Literal["target","shared","current"]` alias with the rationale for defaulting to
+  `"target"`, and an `origin` field on both `ExpectedSkill` and `SessionPlanItem`;
+  `apps/AI/app/baseline/session_planner.py` — passes `origin=exp.origin` onto each emitted item and
+  nothing else.
+- Verify: `pytest tests/test_baseline_and_grounding.py -q` gives 15 passed (13 pre-existing
+  unchanged plus 2 new). The new cases pin that a `current`-origin *core* skill outranks a
+  `target`-origin nice-to-have (core-first ordering is blind to origin), that origin survives
+  truncation at `max_skills`, and that an omitted field defaults to `target`. **Seen to fail:**
+  removing `origin=exp.origin` fails the passthrough assertion; restored.
+- Also confirmed round-tripping under `populate_by_name` — `model_dump(by_alias=True)` emits
+  `origin` alongside the camelCase aliases.
+- Plan change: none.
+
+## 2026-09-08 — Checkpoint after Phase 0
+
+- `npx vitest run src/services/__tests__ src/__tests__/baseline` gives **28 files passed, 1 failed**
+  (`user-profile.service.test.ts`, pre-existing).
+- Full Python suite after the changes: **8 failed, 462 passed, 31 skipped, 1 xfailed** versus the
+  baseline's 8 failed / 460 passed — the same 8 pre-existing failures, plus the 2 new tests. No
+  regression.
+- `select count(*) from profiles where questionnaire_target_level_id is not null` returns **0**.
+- Observable state matches the plan's checkpoint: the schema holds the new column, the classifier
+  and pool algebra are implemented and pinned by fixtures with demonstrated failure modes, `origin`
+  crosses the wire, and **no user-visible behaviour has changed** — nothing reads the new column yet.
+
+## 2026-09-08 — Scratch environment upgraded (enables 7 previously-skipped tests)
+
+- Action: the plan assumed the DB-backed tests would stay skipped. They need not: seeded the scratch
+  Postgres with the real curated taxonomy via the repo's own seeders
+  (`scripts/seed_role_taxonomy.py` gives 6 tracks / 11 levels / 76 aliases;
+  `scripts/seed_role_level_skills.py` gives 46 rows), and added `skills` and `user_skills` with their
+  real FKs. Then ran the whole suite with `ROLE_SYNTHESIS_TEST_DSN` set.
+- Result: **the 7 tests that skip without a DSN now execute**, so T8–T11 are verified end to end
+  against a real database with real writes rather than only against mocks.
+- Measured on the way: `select count(*), min(min_proficiency), max(min_proficiency) from role_level_skills`
+  gives `46 | 1 | 1`. Spec risk R6 confirmed against a live database, not just the seed JSON.
+
+### Finding — the `skills.category` CHECK that would break phase 2 on a fresh environment
+
+Building the scratch `skills` table from `infra/sql/008_taxonomy_and_trajectory_skill_links.sql`
+made every synthesis write fail: that file constrains
+`category IN ('technical','leadership','domain','soft')`, and
+`synthetic_level_writer.SYNTHETIC_SKILL_CATEGORY` is `'other'`.
+
+Traced it rather than working around it. The live `skills` table is drizzle-owned —
+`apps/backend/src/db/migrations/0008_skills_catalog.sql` creates it with a bare
+`"category" text NOT NULL` and no CHECK, and `0021_skills_verified_flag.sql` adds `verified`. The AI
+container's entrypoint applies only `008_role_level_skills.sql`, never the
+`008_taxonomy_and_trajectory_skill_links.sql` one. So that file is **unapplied dead code** for this
+table and production is fine.
+
+It is still worth a ticket: it is the same two-incompatible-DDLs hazard the spec recorded as R7,
+in a second place, and if anyone ever applies that file to a fresh environment, every phase-2
+synthesis write fails atomically on the first new skill key.
+
+## 2026-09-08 — T7: contracts and the target kill switch
+
+- Action: `apps/AI/app/internal_taxonomy_schemas.py` — `allow_target_synthesis: bool = False` on the
+  request (a separate field, not a widening of `allow_synthesis`, which is documented current-leg
+  only) and `questionnaire_target: Optional[ResolvedLevelDTO] = None` on the response;
+  `apps/AI/app/config.py` — `role_synthesis_target_enabled: bool = False`.
+- Verify: `pytest tests/test_internal_taxonomy_resolve.py -q` — pre-existing cases unchanged; a
+  request omitting the new flag gets `questionnaire_target: None`; the flag defaults confirmed by
+  direct construction.
+- Plan change: none.
+
+## 2026-09-08 — T8: the target synthesis stage
+
+- Action: `apps/AI/app/routers/internal_taxonomy.py` — parameterized `_synthesize_current_leg` into
+  `_synthesize_leg(body, *, title, leg)` (nothing outside the module referenced the old name) and
+  added the target call site with its own gate and its own degradation.
+- Verify: `pytest tests/test_internal_taxonomy_resolve.py -q` — including flag-off cases (both
+  flags, independently), an empty/whitespace `target_role`, and the I1 case: `target is None` while
+  `questionnaire_target` carries an `llm_synthesized`, `confidence=low` level. **Seen to fail:**
+  making `target` fall back to `questionnaire_target` fails the I1 test with "a synthesized level
+  leaked into the trajectory target"; restored.
+- One test of mine was wrong and the code was right: a provider failure is caught inside
+  `synthesize_level` and counted as `taxonomy.synthesis.failed reason=provider_error` at WARNING,
+  so the router's `reason=stage_error` branch never fires for it. Corrected the test to assert the
+  countable event rather than which layer emitted it, and wrote that distinction into its docstring.
+
+## 2026-09-08 — T9: concurrency and one reload
+
+- Action: split the stage three ways — `_synthesize_and_write` (own pooled connection, no cache
+  work), `_reload_taxonomy_once`, `_hydrate_written` — and dispatched the legs under
+  `asyncio.gather(..., return_exceptions=True)` with per-leg timeout/error handling, then a single
+  reload and hydration after both.
+- Verify: `pytest tests/test_internal_taxonomy_resolve.py -q`.
+  - A timing test with a 0.6 s mock provider: two legs complete in under 1.8x the single-leg delay.
+  - A counting patch on `load_taxonomy_from_postgres`: exactly 1 call for a two-leg request.
+  - **Both seen to fail:** reverting to sequential awaits gives 1.32 s against a 0.6 s delay;
+    reloading per leg gives 3 calls instead of 1. Restored and green.
+- `app/db.py:17` sets `max_size=20`, so the plan's open question about two concurrent acquires per
+  request is settled: no pool change needed.
+
+## 2026-09-08 — T10: dedupe identical normalized titles
+
+- Action: same file — legs are planned through `normalize_role_token`, and a second leg naming the
+  same normalized title reuses the first leg's written level instead of dispatching.
+- Verify: `current_role="Junior Legal Associate"` with `target_role="  junior legal-associate  "`
+  produces exactly 1 provider call, 1 `role_level_synthesis` row, and the same `level_id` on both
+  legs.
+- Plan change: none.
+
+## 2026-09-08 — T11: `synthesis_origin` on the provenance row
+
+- Action: `synthetic_level_writer.py` — `write_synthetic_level` and `_write_provenance` take
+  `origin` and write it; the router passes the leg name. Column added by migration 012 (T2).
+- Verify: a target-leg write produces `synthesis_origin='target'`; a later current-leg write of the
+  same title leaves it `'target'` and creates no second row — which is the documented semantics
+  ("the leg that synthesized this title first"), since `normalized_title` is the primary key and a
+  repeat takes the `ON CONFLICT DO NOTHING` path.
+
+## 2026-09-08 — DEFECT FOUND AND FIXED: synthetic levels could reach the trajectory target
+
+**This is the most important finding of the run, and it is a live phase-2 defect, not a phase-3 one.**
+
+- Symptom, reproduced as a test: a user whose *current* role was synthesized leaves a `role_aliases`
+  row. Any user who later names that same title as their **goal** resolves the target leg straight
+  onto that synthetic level, on tier 1, with no synthesis involved — so
+  `profiles.resolved_target_level_id` holds an LLM-invented level and the Reality Check scores their
+  goal against it. Pure phase-2 code path: `ROLE_SYNTHESIS_TARGET_ENABLED` unset,
+  `allow_target_synthesis` absent.
+- And with phase 3 on, the same mechanism bites the *same* user on their **second** request: their
+  aspirational title now resolves via the alias their first request created.
+- Root cause: phase 2 reasoned that `resolved_target_level_id` could never hold a synthetic level
+  because the target leg is never synthesized. True, and not sufficient. Synthesis writes an alias
+  row, exact normalized alias lookup is deliberately reachable for synthetic levels — that row *is*
+  the cache — and alias lookup does not know which leg is asking.
+- Fix: `_split_target_resolution()` in the router splits one target resolution into (trajectory
+  target, questionnaire target). A **curated** level serves both; a **synthetic** level serves only
+  the questionnaire. `_is_synthetic_level()` reads the `is_synthetic` flag phase 2 already put on
+  `LevelRecord`.
+- Verify: two new tests, `test_phase2_regression_a_synthetic_current_level_can_leak_into_the_target_leg`
+  and `test_a_synthesized_target_does_not_leak_into_target_on_the_second_call`. Both failed before
+  the fix with the synthetic level in `target`; both pass after.
+- Two bonuses fell out of the same change: the second call no longer pays for a repeat synthesis
+  (the resolver's alias hit satisfies the gate), and a **curated** target now populates
+  `questionnaire_target` too, which is ladder tier 1 and is pinned by
+  `test_a_curated_target_serves_both_legs_with_no_synthesis`.
+- A third test of mine caught a related waste: with `resolve_target=False` (every lifter save) the
+  target stage still synthesized, because the gate never checked it. `body.resolve_target` is now
+  the first condition.
+- Plan change: recorded under Revisions. The spec's I1 needs restating — it is not only "no phase-3
+  code path writes `resolved_target_level_id`", it is "no *synthetic level* reaches it, by any path".
+
+## 2026-09-08 — Three phase-2 E2E tests were dead code
+
+- Found while running with a DSN: `tests/test_role_synthesis_e2e.py` inserts
+  `INSERT INTO profiles (id, user_id, ...)`, but the real `profiles` table has **no `id` column** —
+  `user_id` is the primary key (`apps/backend/src/db/migrations/0000_volatile_frog_thor.sql:21`, and
+  `apps/backend/src/db/schema/profiles.ts`). So three tests could never have passed against the real
+  schema, and they skip silently without `ROLE_SYNTHESIS_TEST_DSN`, which is why nobody noticed.
+- Fix: corrected the three inserts to `(user_id, ...) RETURNING user_id` and the matching
+  `WHERE id = $1` predicates. All 7 tests in that file now pass.
+- Extended the reject-sequence test to reference and assert all three level columns.
+- **Honest note on A12.** The plan's A12 says the reject path must null
+  `questionnaire_target_level_id` before deleting. It does — but that line is *not* what makes it
+  work, and I verified this: deleting it leaves the test passing, because migration 012 gives that
+  column `ON DELETE SET NULL` and the database clears it regardless. So the meaningful property is
+  the FK action, not the application code, and it now has its own test —
+  `test_the_questionnaire_target_fk_clears_rather_than_blocks`, which **is** seen to fail
+  (`ForeignKeyViolationError`) when the constraint is switched to `NO ACTION`. The explicit null
+  stays for the reviewer's affected-profile count, with a comment saying it is not load-bearing.
+
+## 2026-09-08 — T12: backend opt-in, persist, widen the abort
+
+- Action: `role-resolution.utils.ts` — `ResolveProfileRolesResult.questionnaire_target?`;
+  `role-resolution.service.ts` — sends `allow_target_synthesis: true`, persists
+  `questionnaire_target_level_id` and `meta.questionnaireTarget`, and raises the `AbortController`
+  from `15_000` to `20_000` with the arithmetic in a comment.
+- Verify: `npx vitest run src/services/__tests__/role-resolution.service.test.ts` — 11 passed,
+  including the I1 assertion (`resolved_target_level_id` null while the new column is set,
+  `meta.target` undefined while `meta.questionnaireTarget` is populated), the null case, the curated
+  case writing both columns, and a `setTimeout` spy asserting 20 s is used and 15 s is not.
+  **Seen to fail:** making `resolved_target_level_id` fall back to the questionnaire target fails
+  the I1 test; restored.
+
+## 2026-09-08 — T13: freshness and the lazy backfill (new task)
+
+- Action: `config.ts` — `TARGET_ROLE_READINESS_ENABLED`, default false;
+  `role-resolution.utils.ts` — `shouldReusePersistedRoleResolution` takes an optional
+  `requireQuestionnaireTarget`; `role-resolution.service.ts` — passes
+  `TARGET_ROLE_READINESS_ENABLED && input.resolveTarget && Boolean(profile.target_role?.trim())`,
+  and the cache-hit branch now returns `questionnaire_target` from meta.
+- **The plan's reasoning for this task was half wrong, and tracing it properly changed the fix.**
+  The plan warned of a re-resolve stampede across all profiles. In fact the existing last clause
+  already returns false whenever `resolveTarget` is true and `meta.target` is absent — which is
+  every Riser with an aspirational target, so that population already re-resolves on every call and
+  self-backfills. The real gap is the opposite population: a Riser whose target resolves against the
+  curated taxonomy has a fresh `meta.target`, reuses forever, and would never acquire a
+  questionnaire target — the feature would look enabled and do nothing for the majority. That is
+  also the cheap case (no synthesis, the resolver just returns the curated level). The condition is
+  still needed to avoid making every profile stale at once, so the code is what the plan asked for;
+  the comment now explains the actual mechanism.
+- Verify: `npx vitest run src/__tests__/role-resolution/role-resolution.test.ts` — 10 passed,
+  including that all existing three-argument call sites behave exactly as before, the curated-target
+  backfill case, the lifter short-circuit, and staleness precedence.
+
+## 2026-09-08 — Checkpoint after Phase 1
+
+- `npx vitest run src/services/__tests__ src/__tests__/baseline src/__tests__/role-resolution` →
+  **30 files passed, 1 failed** (`user-profile.service.test.ts`, pre-existing), 340 tests passed.
+- `npx tsc --noEmit` → only the 3 pre-existing errors, in files this plan does not touch.
+- Observable state: with `role_synthesis_target_enabled=false` (the default) the AI service behaves
+  exactly as phase 2 shipped it. With it true, a resolve populates `questionnaire_target` in about
+  the wall clock of a single synthesis, `resolved_target_level_id` stays null for an aspirational
+  title, and a synthetic level can no longer reach the trajectory target by any path. The
+  questionnaire itself still asks about the current role — that is Phase 2 of the plan.
+
+## 2026-09-08 — T14: read both legs and their functions
+
+- Action: `apps/backend/src/services/baseline-questionnaire.service.ts` — both profile selects now
+  read `questionnaire_target_level_id`, `target_role` and `movement_type`; the `role_tracks` lookup
+  for both legs' `function` lives in a local `classifyLegs()`.
+- **Design change from the plan, and it matters.** The plan put the track query inline, which made
+  it run even with the feature off. That broke 17 pre-existing tests via the ordered `select()`
+  mocks — the plan's own risk E3 — and, more importantly, it meant the flag-off path was no longer
+  identical. Moving it inside `classifyLegs()`, called only once expectation rows prove a target pool
+  exists, means **the flag-off path issues exactly the queries it issued before phase 3**. That is
+  what makes A7 checkable instead of merely plausible, and it needed no edits to any pre-existing
+  fixture — which is itself the evidence.
+- Same reasoning drove a second change: the expectation rows are only split by `level_id` when two
+  levels were actually queried. With one level the WHERE clause already guarantees ownership, so the
+  flag-off path does not depend on the newly selected column at all.
+- Verify: `npx vitest run src/__tests__/baseline src/services/__tests__/baseline-questionnaire.service.test.ts`
+  gives 28 passed with **no fixture changes**.
+
+## 2026-09-08 — T15: pool composition and the degradation ladder
+
+- Action: same file — expectation rows for both levels in one `inArray` query, `composePool` builds
+  `expectedSkills`, `origin` crosses the wire, and the five-tier ladder is implemented with
+  `poolSource` reported. All of it behind `TARGET_ROLE_READINESS_ENABLED`.
+- **The four new wire fields are only serialized when the flag is on.** The plan left them
+  unconditional, which made the flag-off response differ from today's by four keys. A7 says
+  "identical", so they are now spread conditionally and typed optional. Caught by the pre-existing
+  tests, which is what they are for.
+- Verify: `npx vitest run src/services/__tests__/target-readiness.test.ts` — 23 passed, including
+  the sde_3 to sde_4 union (api_design and mentoring present with `origin: 'current'`), the blocking
+  I2 case (a different-field pool contains only target keys), and one test per ladder tier.
+
+## 2026-09-08 — T16: the cap. THE PLAN'S DESIGN DOES NOT WORK
+
+- **Found while wiring the client: `maxSkills` cannot cap a session, and the `capped` status the
+  plan specified is unreachable.**
+  - `plan_session` truncates its `items` list at `max_skills`, but this service reads only
+    `items[0]` and re-plans on the next call. With 12 unknown skills and a cap of 8, the Riser is
+    still asked all 12, one call at a time. Truncating a list nobody iterates changes nothing.
+  - The branch the plan described — `items` empty while `timeboxed` — cannot occur: `timeboxed`
+    requires more than 8 skills left to assess, which guarantees `items` holds exactly 8. Verified
+    directly against the planner across 0, 1, 8, 9 and 12 unknown skills.
+  - So the spec's D4 and the plan's T16/A9/I3 describe a mechanism that does not exist. It is not a
+    coding slip; capping a sitting needs a count of answers *within* the sitting, and this service
+    deliberately keeps no session state.
+- Fix: the cap moved to the only component that can enforce it — the client, which already tracks
+  `answeredCount`. The backend keeps sending `maxSkills` for the reporting it does buy (an honest
+  `remainingCount`, and `timeboxed` meaning "this pool exceeds one sitting"), exposes that as
+  `moreThanOneSitting`, and the unreachable `capped` status was removed rather than shipped as dead
+  code. `BASELINE_SITTING_QUESTION_CAP = 8` now lives in the frontend lib.
+- Verify: `npx vitest run src/services/__tests__/target-readiness.test.ts` — `maxSkills` is sent;
+  `moreThanOneSitting` tracks `timeboxed` both ways; `complete` still means an empty pool; an empty
+  non-complete plan is still `empty_plan`. The reasoning is written into the test file's docstring so
+  the next reader does not re-derive it.
+- Plan change: recorded under Revisions. **A9 and I3 as written are unsatisfiable; the invariant they
+  were protecting — a truncated sitting is never reported as `complete` — still holds.**
+
+## 2026-09-08 — T17: the anchor domain track is correct and unreachable
+
+- Action: the anchor call site overrides the session-level domain track per question from the chosen
+  item's `origin`.
+- **It is a no-op under today's pool rules, and the tests could not fail.** Found by breaking it:
+  replacing `anchorDomainTrack` with the session `domainTrack` left all 21 tests passing.
+  - `composePool` emits `origin: 'current'` only in the `same_track` branch, and
+    `classifyRelatedness` returns `same_track` only when both legs share a `trackId` — so both sides
+    of the override resolve to the same string.
+  - A cross-function move is `same_function` or `different_field`, whose pools are target-only, so
+    every question in them is already worded for the target.
+  - The spec's motivating example — a Legal Riser targeting General Counsel getting
+    engineering-flavoured anchors for `governance` — is therefore impossible under its own rules.
+- Decision: keep the override (one line; it stops being a no-op the moment the pool rules widen, e.g.
+  the spec's open question Q3), but say so plainly in the code and in the test file rather than
+  leaving a comment that implies coverage. Added a test that pins *why* it is unreachable, so if the
+  pool rules ever widen, that test fails and points at the override.
+- Verify: `npx vitest run src/services/__tests__/target-readiness.test.ts` — 23 passed, including
+  the target-leg wording, the `synth_` prefix strip, and the unreachability assertion.
+
+## 2026-09-08 — T18: editorial reject clears the third column
+
+- Action: `taxonomy-editorial.service.ts` — a third `profiles` update nulls
+  `questionnaire_target_level_id` and drops `questionnaireTarget` from the meta blob, inside the same
+  transaction and before the level delete; the affected-profile count now unions all three.
+- **Honest note on what this buys.** The column's FK is `ON DELETE SET NULL`, so the database clears
+  it regardless and it can never block a reject — verified by deleting the block and watching the
+  reject path still pass. What the code genuinely adds is (a) a correct affected-profile count for
+  the reviewer, since a profile referencing the level only through this column is still a Riser whose
+  questionnaire is about to change, and (b) dropping the key from `role_resolution_meta`, which has
+  no cascade of any kind and would otherwise keep a rejected level's title on the Riser's next
+  question. The FK action itself is pinned by a separate Python test that **is** seen to fail
+  (`ForeignKeyViolationError`) when the constraint is switched to `NO ACTION`.
+- Verify: `npx vitest run src/services/__tests__/taxonomy-editorial.service.test.ts` — 14 passed,
+  with the case extended so `user-2` references the level *only* through the new column and the
+  reported count rises from 1 to 2.
+
+## 2026-09-08 — T19: observability
+
+- Action: `baseline.next.planned` (`relatedness`, `poolSource`, `poolSize`, `origin`, `capped`) and
+  `baseline.next.pool_fallback` with **distinct** reasons for tier 3 (`no_expectation_rows`, a
+  synthesis-quality problem) and tier 4 (`no_target_level`, a gate/cap/timeout problem). Plus
+  `baseline.next.target_backfill` from T13.
+- Verify: `npx vitest run src/services/__tests__/target-readiness.test.ts` — one planned event per
+  call, one fallback per tier with the right reason, none when the target pool was used, and an
+  explicit assertion that no emitted payload contains a role title or a `function`.
+- pino writes through sonic-boom, not `process.stdout.write`, so a stream spy captures nothing. The
+  test mocks the pino factory and asserts on the objects the service passes — noted in the file so
+  the next person does not repeat the dead end.
+
+## 2026-09-08 — T20: the blocking invariants
+
+- Creates: `apps/backend/src/services/__tests__/target-readiness-invariants.test.ts` — 6 tests.
+- I1 at the data level (a synthesized questionnaire target leaves `resolved_target_level_id` null and
+  `meta.target` undefined) and at the code level (a sweep over the service tree pinning the four
+  files allowed to mention the column, plus a dedicated check that the questionnaire service never
+  assigns it).
+- I7 as the stronger form: no trajectory module reads the new column or the new meta leg, so a target
+  synthesis cannot change what the trajectory sees.
+- **Both seen to fail.** Adding a stray `resolved_target_level_id:` to the questionnaire service
+  fails 2 tests; adding the phase-3 column to the trajectory row type fails 2 others. Restored, 6
+  passed.
+
+## 2026-09-08 — T21: client
+
+- Action: `apps/frontend/src/lib/baseline-questionnaire.ts` — four optional fields plus
+  `moreThanOneSitting` on the question type, and three copy helpers (`baselineOriginCopy`,
+  `baselineCurrentFallbackCopy`, `baselineCappedCopy`) with `BASELINE_SITTING_QUESTION_CAP`;
+  `apps/frontend/src/app/baseline-assessment/page.tsx` — a `capped` load state, the sitting cap
+  enforced from the page's own answer count, the origin line under the question, and the
+  current-role-fallback notice.
+- The `capped` state needed its own branch: the page's existing `else` treated anything that was not
+  `question` or `complete` as unavailable, so a paused sitting would have rendered the generic error
+  card — a deliberate stopping point looking like a failure.
+- Verify: `npx vitest run src/lib/__tests__/baseline-questionnaire.test.ts src/app/baseline-assessment/__tests__/page.test.tsx`
+  — 24 passed, including that every helper returns `null` when the backend omits its field, which is
+  what makes the flag-off rendering identical to today's.
+
+## 2026-09-08 — T22: runbook
+
+- Action: `docs/role-synthesis-runbook.md` — a new section 12 (168 lines): the three switches and
+  which one to reach for per symptom, the inspection queries including the backfill backlog and an
+  **alarm query** that must always return zero rows, the two `pool_fallback` reasons and why they
+  must not be aggregated, the alert table, the rollout order, and a "two things that will look like
+  bugs and are not" section covering the cap and the flat `min_proficiency`.
+- Verify: extracted the section's SQL from the markdown and executed all four queries against the
+  scratch database — all run clean against the real schema shape, alarm query included. (A
+  pre-existing `$1`-placeholder query in section 3 is not executable this way and was left alone.)
+- T22's real verification — someone other than the author following it on dev — cannot be done here.
+
+## 2026-09-08 — T23: target-title synthesis eval
+
+- Creates: `apps/AI/tests/fixtures/role_synthesis_target_cases.json` — 20 goal-role titles, three
+  each across the five uncurated functions (legal, design, marketing, finance, HR) plus five
+  aspirational technology-exec titles including `CTO`, `VP of Engineering` and `Chief Product
+  Officer`: precisely the titles phase 2 refused to resolve on the target leg.
+- Modifies: `apps/AI/scripts/eval_role_synthesis.py` — added the `--fixture` flag. **The plan's T23
+  verify command did not exist**: the script hard-coded its fixture path, so
+  `--fixture tests/fixtures/role_synthesis_target_cases.json` would have failed on an unrecognised
+  argument. The report now also records which fixture it came from, or a goal-role run would be
+  indistinguishable from a current-leg one.
+- Verify: `python scripts/eval_role_synthesis.py --dry-run --fixture tests/fixtures/role_synthesis_target_cases.json`
+  — 20 cases, `fixture_set_hash=778ab729a296eaa6`, **every title allowed by the title gate**, exit 0.
+  The default fixture still dry-runs clean, so the flag is additive.
+- **The live eval was not run.** It calls the real chat provider, which needs
+  `GOOGLE_APPLICATION_CREDENTIALS` and costs money per case. So
+  `tests/reports/role_synthesis_target_eval.json` does not exist and **acceptance A14
+  (target-pool availability >= 0.95) is unmeasured.** The fixture and the command are ready for
+  whoever runs it.
+
+## 2026-09-08 — T24, T25: not executable here
+
+- **T24 (human relevance pass, 20 profiles, two reviewers)** needs real dev profiles and two people.
+  Not done. It gates G3, and phase 2 skipped its equivalent — carrying that debt forward a third
+  time is the one thing the spec explicitly called unacceptable.
+- **T25 (staged enable)** is environment configuration on dev and production plus two 3-day soaks.
+  Not done. All three flags remain at their defaults (off) in code.
+
+## 2026-09-08 — Final verification
+
+- **Backend, definitive comparison.** Failing *files* before any edit: 31. Now: 25. Diffed the two
+  lists by name: **zero newly-failing files**, and `src/__tests__/baseline/baseline-questionnaire.test.ts`
+  moved from failing to passing. 93 files pass, up from 83 (four new test files plus six that the
+  baseline repair fixed). Every remaining failure is a `*.integration.test.ts` or `src/db/__tests__/*`
+  file failing on `ECONNREFUSED 127.0.0.1:5432`, plus the pre-existing
+  `user-profile.service.test.ts`.
+- **Typecheck.** `npx tsc --noEmit` on backend and frontend: the only remaining error is
+  `src/__tests__/lib/reality-check-targets.test.ts` on the frontend, pre-existing and in a file this
+  work does not touch. The two pre-existing backend errors are gone (one was in a file I edited, so
+  I fixed the `result?.changed` null check rather than leave noise).
+- **Frontend.** 5 failing files — `no-clerk-in-onboarding`, `riser-e2e`, `ConsentStep`,
+  `RoleCompanyStep`, `TypeSelectionStep`. None contains the string "baseline", and nothing under
+  `src/components/onboarding`, `src/__tests__/onboarding` or `src/__tests__/ci` references
+  `baseline-questionnaire` or `baseline-assessment`, so they are unreachable from this work. Their
+  failures are a Clerk-import lint assertion and onboarding component behaviour.
+- **Frozen phase-1/phase-2 evidence.** `python scripts/eval_role_resolution.py` reports
+  **target-leg invariant violations: 0**, and `git status apps/AI/tests/reports/` shows the committed
+  reports byte-unchanged.
+- **Scratch environment.** `lyftrr_p3_pg` on host port 55433 holds the real curated taxonomy (6
+  tracks / 11 levels / 76 aliases / 46 expectation rows). Remove with
+  `docker rm -f lyftrr_p3_pg` when no longer wanted.
+
+## 2026-09-08 — Late fix: the reported relatedness on a fallback
+
+- Found while reviewing what feeds the case-mix alert: on tiers 3 and 4 the service reported
+  `relatedness: 'same_track'` unconditionally, because that was the initialised value and the
+  classifier was never called on that path. For a Riser who declared `switch_careers` and has no
+  goal level, the honest answer is `different_field`.
+- It is not cosmetic: `relatedness` on `baseline.next.planned` drives the 20 pp case-mix drift
+  alert, and reporting every fallback as growth would bias that alert exactly where the fallback
+  rate is highest.
+- Fix: call `classifyRelatedness(null, null, movementType)` on the fallback path. That is the same
+  answer the classifier's missing-leg branch gives, and it needs no `role_tracks` lookup because
+  that branch reads only `movement_type` — so the fallback path stays query-for-query identical.
+- Verify: two new cases in `target-readiness.test.ts` — a `switch_careers` profile with no goal level
+  reports `different_field` on both the response and the event; a `grow_in_track` one reports
+  `same_track`. 25 passed.
+
+## 2026-09-08 — Final suite state
+
+- `npx vitest run src/services/__tests__ src/__tests__/baseline src/__tests__/role-resolution`
+  (backend): **32 files passed, 1 failed** — `user-profile.service.test.ts`, pre-existing, 6 tests,
+  an exhausted mocked `select()` queue unrelated to this work. 371 tests pass.
+- Frontend baseline suites: 24 passed, 2 files.
+- Full backend suite: 25 failing files versus 31 before any edit, with **zero newly-failing files**
+  by name-for-name diff.
+
+## 2026-09-08 — Final Python suite
+
+`ROLE_SYNTHESIS_TEST_DSN=... pytest -q` → **8 failed, 506 passed, 1 skipped, 1 xfailed** in 9m53s.
+
+Against the pre-change baseline of **8 failed, 460 passed, 31 skipped**: the failure count is
+identical and 46 more tests pass — the previously-skipped DB-backed tests now run (the scratch
+Postgres), plus the tests added here.
+
+The 8 failures, none of which mention any phase-3 concept (`origin`, `questionnaire_target`,
+`synthesis_origin`, `_split_target_resolution`):
+
+| File | Tests | Nature |
+|---|---|---|
+| `test_refine_trajectory_milestones.py` | 3 | trajectory refinement, pre-existing |
+| `test_llm_tracing.py` | 2 | Langfuse/OTel provider wrapping, pre-existing |
+| `test_scoped_recalc.py` | 1 | trajectory recalculation, pre-existing |
+| `test_milestone_llm_fallback.py` | 1 | milestone catalog fallback, pre-existing |
+| `test_duckduckgo_provider.py` | 1 | web-search provider package resolution, pre-existing |
+
+Confirmed by running the suite with those five files excluded: **499 passed, 0 failed.**
+
+## 2026-09-08 — Local stack started for manual testing
+
+- Preflight (my_docs/docs/local-stack-runbook.md step 0): docker `lyftrr-redis Up`, redis `PONG`,
+  dev Postgres `34.180.7.59:5432` reachable, public IP `152.58.157.46` currently allowlisted.
+- **Applied `infra/sql/012` to the dev database first** (user-approved). Verified: both new columns
+  present, FK is `ON DELETE SET NULL`, and 0 of 98 profiles populated — nothing has been written.
+- Started, per the runbook, with the documented load-bearing overrides:
+  - AI on `127.0.0.1:8000`, `TAXONOMY_SOURCE=json ROLE_LEVEL_SKILLS_SOURCE=json`. Startup shows
+    `taxonomy loaded from json track_count=6 level_count=11`.
+  - Backend on `:3001`, `AI_SERVICE_URL=http://127.0.0.1:8000` (the IPv4 literal — `localhost`
+    resolves to `::1` here and uvicorn binds v4 only). All workers up, including
+    `baseline anchor worker started`, which is what proves Redis.
+  - Frontend on `:3000`, `NEXT_PUBLIC_API_URL=http://localhost:3001` via `npx next dev` (not
+    `nx dev`, which has caused a process storm on this machine).
+- Wiring verification matches the runbook exactly: ai `{"status":"ok"}`, backend `401`, frontend
+  `200`, redis `PONG`. Confirmed the frontend override actually took by grepping all 24 served
+  client chunks: `localhost:3001` present, `dev-api.lyftrr.ai` absent.
+- Live confirmation the running services are phase-3 code, against the real dev taxonomy:
+  - curated goal (`SDE-1` -> `Engineering Manager`): `target` and `questionnaire_target` both the
+    curated `engineering_management.em`. Ladder tier 1, no synthesis.
+  - aspirational goal (`SDE-3` -> `CTO`) with flags at defaults: `target: null`,
+    `questionnaire_target: null`. Byte-identical to pre-phase-3 behaviour — the feature is dark.
+
+### Finding: migration 012 must be applied before the api service deploys
+
+Hit while starting the stack, and it is a production hazard rather than a local inconvenience. The
+backend's phase-3 code reads and writes `profiles.questionnaire_target_level_id`
+**unconditionally** — both selects in `getNextQuestion` and the persist path in
+`role-resolution.service.ts`, neither behind `TARGET_ROLE_READINESS_ENABLED`. Nothing in the backend
+creates that column: `infra/sql` owns these tables and is applied by the **AI container's**
+entrypoint, and no drizzle migration touches them (verified: no migration file mentions
+`role_level_synthesis` or `is_synthetic` either). An api deploy landing before the AI container
+rebuilds therefore breaks role resolution and the questionnaire for every Riser.
+
+Phase 2 already carries the identical coupling, but there it only reaches the admin editorial
+screen; phase 3 puts it on the path every user takes. Recorded as plan risk **E9** and runbook
+**§12.0**, with the verification query to run before deploying.
+
+Deliberately did **not** add a mirroring drizzle migration: hand-writing one without a matching
+`meta/*_snapshot.json` would make the next `drizzle-kit generate` re-emit the column as an
+unguarded `ALTER TABLE ADD COLUMN`, which then fails on an existing column. The ordering
+requirement is the honest fix.
+
+## 2026-09-09 — DEFECT FOUND IN MANUAL TESTING: the target prompt carried the current role
+
+Found by the user testing the central case — `current_role: SDE`, `target_role: Fashion Designer`,
+`movement_type: switch_careers` — and reporting that the questionnaire still asked tech questions.
+
+- First diagnosis was correct and mundane: all three flags were off, so `getNextQuestion` read only
+  `resolved_current_level_id` (`product_ic_eng.sde_2`) and asked its curated skills — python,
+  system_design, communication, api_design, mentoring. Working as designed.
+- Enabling all three (user-approved) exposed the real defect. The target leg synthesized
+  **`synth_swe.software_engineer`, canonical title "Software Engineer"**, for a target role of
+  "Fashion Designer".
+- Root cause: `_synthesize_and_write` passed the request's `industry`,
+  `professional_function`, `years_experience` and `skill_keys` to `synthesize_level` for **both**
+  legs. Those four fields describe the role the user *holds*. The prompt for the target leg read:
+
+  ```
+  Role title: Fashion Designer
+  Industry: Technology
+  Professional function: Software Engineering
+  Experience band: 3-5
+  Skills the user listed: python, react, system_design
+  ```
+
+  Four of the five signals pointed at engineering. The model was not wrong given its input; the
+  input was wrong. And this is the *central* case for the phase — a career switcher — so the feature
+  was failing at its whole purpose while appearing to work.
+- **Why the test suite missed it.** Every provider double in the suite (`CountingProvider`,
+  `SlowProvider`, `BrokenProvider`, `DistinctSlowProvider`) ignores the prompt and returns a fixed
+  payload. Mocks like that can verify plumbing, caps, timeouts and concurrency — they are
+  structurally incapable of catching a wrong prompt. That was the gap, not an oversight in any
+  individual test.
+- Fix: context is passed for the current leg only. The target leg sends the title alone; the
+  known-skill catalog is added inside `_build_user_message` regardless, so the model keeps its
+  grounding in real skill keys. Experience band is dropped too, deliberately — a target level's
+  seniority should come from its own title, not from how long the user has done something else.
+- New test class `PromptCapturingProvider` records the messages, and two tests assert the target
+  prompt names the goal and contains none of the current role, while the current-leg prompt still
+  carries the full context (phase 2 unchanged). **Seen to fail**: forcing `is_current = True`
+  reproduces the original defect and fails the target-prompt test.
+- Cleaned the bad rows from dev following the reject path's order (audit → verify no references →
+  delete the level, letting skills/aliases/provenance cascade, then the track). The dangerous part
+  was the alias: `fashiondesigner -> synth_swe.software_engineer` would have served that wrong level
+  from cache forever.
+- Re-ran against the live service. Result: `synth_design.fashion_designer`, track `synth_design`,
+  industry `Fashion`, function `design`, ordinal 1, in 9.9 s. Skills: `creativity`(core,2),
+  `design`(core,2), `textile_design`(core,2), `prototyping`(core,1), `visual_design`(core,1),
+  `communication`(nice,1), `project_management`(nice,1). `textile_design` is genuinely
+  fashion-specific, and the varying `min_proficiency` is where "the target sets the bar" has real
+  teeth, unlike the flat curated rows.
+- Second identical call: **0.058 s**, method `alias_plus_skill`, one `taxonomy.synthesis.started` in
+  the whole log — the alias cache works, and `target` stayed `null` even though the title now
+  resolves through it, which is the phase-2 leak fix confirmed against live data.
+- Suites after the fix: 147 passed across the five synthesis/baseline files.
+
+### Also found: `movement_type` is not persisted by onboarding
+
+The user's payload carried `"movement_type": "switch_careers"`; the dev row has `NULL`.
+`target_timeline`, `salary_dip_comfort`, `industry`, `professional_function` and `years_experience`
+all persisted from the same payload — only `movement_type` was dropped. It does not change this
+test's outcome (once both legs resolve, the derived `function` comparison decides the case and
+`movement_type` is only the missing-leg fallback), but onboarding is losing the field. Unrelated to
+phase 3; needs its own ticket.
+
+### Note on local latency
+
+The first synthesis took 20.7 s with the bad prompt and 9.9 s with the fixed one, against phase 2's
+measured p95 of 10.1 s. The backend aborts a resolve at 20 s, so a *fresh* uncurated title can
+exceed it on a slow link — the AI service still commits, and the next call is a 0.058 s cache hit,
+which is the documented asymmetry rather than a new problem. For local testing the AI was started
+with `ROLE_SYNTHESIS_TIMEOUT_SECONDS=45`; production stays at the 12 s default.

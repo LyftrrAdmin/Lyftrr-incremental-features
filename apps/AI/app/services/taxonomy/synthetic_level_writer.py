@@ -232,14 +232,28 @@ async def _write_provenance(
     prompt_version: str,
     synthesized: SynthesizedLevel,
     user_id: str | None,
+    origin: str = "current",
 ) -> None:
+    """Write the provenance row.
+
+    ``origin`` is the leg that asked for this synthesis, and it is a triage
+    signal for the editorial queue: an aspirational *target* title is likelier
+    to be vague than a title someone actually holds, so target-origin rows
+    deserve review first.
+
+    Read it as "the leg that synthesized this title **first**".
+    ``normalized_title`` is this table's primary key and the ``ON CONFLICT DO
+    NOTHING`` below is what makes a repeat request idempotent, so the value is
+    never updated afterwards. A row marked ``current`` may well also be
+    somebody's target. Nothing branches on it.
+    """
     await conn.execute(
         """
         INSERT INTO role_level_synthesis (
             normalized_title, level_id, raw_title, model, prompt_version,
-            raw_response, status, synthesized_by
+            raw_response, status, synthesized_by, synthesis_origin
         )
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'active', $7::uuid)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'active', $7::uuid, $8)
         ON CONFLICT (normalized_title) DO NOTHING
         """,
         normalized_title,
@@ -249,6 +263,7 @@ async def _write_provenance(
         prompt_version,
         json.dumps(synthesized.model_dump()),
         user_id,
+        origin,
     )
 
 
@@ -282,6 +297,7 @@ async def write_synthetic_level(
     model: str = "unknown",
     prompt_version: str = PROMPT_VERSION,
     user_id: str | None = None,
+    origin: str = "current",
 ) -> WrittenLevel | None:
     """Write ``synthesized`` as taxonomy rows for ``title``, once, atomically.
 
@@ -339,6 +355,7 @@ async def write_synthetic_level(
             prompt_version=prompt_version,
             synthesized=synthesized,
             user_id=await _resolve_attribution(conn, user_id),
+            origin=origin,
         )
 
     # After the commit, and in this same call rather than at the next restart:

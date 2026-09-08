@@ -67,6 +67,21 @@ const BackendConfigSchema = z.object({
   // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
   // production sets these false on the API service (workers/migrations/cron run
   // as separate Cloud Run services/jobs — see docs/production-architecture-gcp.md).
+  /**
+   * Baseline questionnaire asks about the TARGET role rather than the current
+   * one. Off by default: with it false, `/api/baseline/next` produces exactly
+   * what it produced before phase 3, asserted by a flag-off test.
+   *
+   * Independent of the AI service's own `role_synthesis_target_enabled`, which
+   * gates whether target levels get synthesized at all. Turning synthesis on
+   * first warms the alias cache and fills the editorial queue while Risers
+   * still see today's questions; this flag is what finally changes what they
+   * are asked.
+   */
+  TARGET_ROLE_READINESS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /** Start BullMQ workers inside this process. */
   WORKERS_ENABLED: z
     .enum(['true', 'false'])

@@ -353,7 +353,12 @@ describe('reviewSyntheticLevel', () => {
     // delete fails while any profile still points at the level.
     const first = makeSyntheticDb({
       role_level_synthesis: [[synthesisRow()]],
-      profiles: [[{ userId: 'user-1' }], []],
+      // Three profile updates now: current leg, trajectory target leg, and the
+      // questionnaire target leg. user-2 references the level ONLY through the
+      // questionnaire column, which is what makes the count meaningful -- an
+      // implementation that skipped that column would report 1 affected Riser
+      // where there are 2.
+      profiles: [[{ userId: 'user-1' }], [], [{ userId: 'user-2' }]],
     });
     vi.mocked(getDb).mockReturnValue(first.client as never);
     const fetchMock = stubFetch({
@@ -373,25 +378,33 @@ describe('reviewSyntheticLevel', () => {
       decision: 'reject',
       status: 'rejected',
       changed: true,
-      clearedProfiles: 1,
+      clearedProfiles: 2,
     });
     expect(result?.alias).toMatchObject({ applied: true });
 
     const profileUpdates = find(first.ops, 'update', 'profiles');
-    expect(profileUpdates).toHaveLength(2);
-    const [current, target] = profileUpdates as [Op, Op];
+    expect(profileUpdates).toHaveLength(3);
+    const [current, target, questionnaireTarget] = profileUpdates as [Op, Op, Op];
     const currentPayload = current.payload as Record<string, unknown>;
     expect(currentPayload.resolved_current_level_id).toBeNull();
     expect(sqlText(currentPayload.role_resolution_meta)).toContain("- 'current'");
     const targetPayload = target.payload as Record<string, unknown>;
     expect(targetPayload.resolved_target_level_id).toBeNull();
     expect(sqlText(targetPayload.role_resolution_meta)).toContain("- 'target'");
+    // The questionnaire leg. Its column has ON DELETE SET NULL so the database
+    // would clear the column regardless -- but the meta blob has no cascade of
+    // any kind, so dropping the key from it is what actually matters here.
+    const qtPayload = questionnaireTarget.payload as Record<string, unknown>;
+    expect(qtPayload.questionnaire_target_level_id).toBeNull();
+    expect(sqlText(qtPayload.role_resolution_meta)).toContain(
+      "- 'questionnaireTarget'",
+    );
 
     // Order matters: the profiles must be clear before the delete runs.
     const deleteIndex = first.ops.findIndex(
       (o) => o.op === 'delete' && o.table === 'role_levels',
     );
-    const lastProfileIndex = first.ops.lastIndexOf(target);
+    const lastProfileIndex = first.ops.lastIndexOf(questionnaireTarget);
     expect(deleteIndex).toBeGreaterThan(lastProfileIndex);
     // Audited as rejected in the same transaction.
     expect(find(first.ops, 'update', 'role_level_synthesis')[0]?.payload).toMatchObject({
@@ -473,7 +486,7 @@ describe('reviewSyntheticLevel', () => {
       ],
     });
 
-    expect(result.changed).toBe(true);
+    expect(result?.changed).toBe(true);
 
     const skillInserts = find(stub.ops, 'insert', 'skills');
     expect(skillInserts).toHaveLength(1);
