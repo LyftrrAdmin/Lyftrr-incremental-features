@@ -193,7 +193,7 @@ export function RealityCheckModal({
             <p className="mb-3 font-outfit text-[13px] font-semibold text-dash-label-text">
               Choose how you&rsquo;d like to proceed
             </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <OptionCard
                 title="Nearer Goal, Faster"
                 subtitle={
@@ -211,12 +211,14 @@ export function RealityCheckModal({
                 selected={choice === 'recommended_path'}
                 onClick={() => setChoice('recommended_path')}
               />
+              {/* Temporarily disabled — uncomment to restore this option.
               <OptionCard
                 title="Keep my original goal"
                 subtitle="Proceed with aggressive timeline, clearly labeled with risk framing"
                 selected={choice === 'keep_original'}
                 onClick={() => setChoice('keep_original')}
               />
+              */}
             </div>
           </div>
         </div>
