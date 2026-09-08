@@ -184,7 +184,12 @@ async function loadTrajectoryCards(
     progressPct,
     valueUnlockedInr,
     valuePotentialInr,
-    nextMilestone,
+    // Gated the same way as skillProgress/thisWeekActions below — the real
+    // milestone name is trajectoryDetail-gated content on stage-details
+    // (UpgradePrompt("Your next milestone unlocks on the Rise plan.")), so
+    // the dashboard summary must never leak it in the response for a plan
+    // that can't see it there either (D136).
+    nextMilestone: isGated ? null : nextMilestone,
     // `details_cache` (AI snapshot) is never rewritten when the user marks
     // progress, so reconcile it against the live trajectory_skills table that
     // the PATCH endpoints actually update.

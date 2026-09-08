@@ -566,6 +566,10 @@ export default function DashboardSubscriptionUserPage() {
                           <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">Next Milestone</p>
                           <p className="mt-1 font-outfit text-lg text-dash-text-body">{tp.nextMilestone.name}</p>
                         </>
+                      ) : isDiscover ? (
+                        <div className="mt-3">
+                          <UpgradeNote message="Your next milestone unlocks on a paid plan." />
+                        </div>
                       ) : (
                         <p className="brand-gradient-text mt-3 font-outfit text-sm font-medium">
                           You have completed all your milestones! Congrats!
