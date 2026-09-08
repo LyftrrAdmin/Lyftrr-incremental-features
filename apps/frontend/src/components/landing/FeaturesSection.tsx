@@ -20,11 +20,11 @@ const FEATURES = [
 
 export function FeaturesSection() {
   return (
-    <section id="features" className="w-full bg-[var(--color-card)] py-20">
+    <section id="features" className="w-full bg-[var(--color-dash-section-bg)] py-20">
       <div className="mx-auto max-w-6xl px-6">
         {/* Section header */}
         <AnimateIn className="mb-12 text-center">
-          <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-accent-cyan)]">
+          <p className="brand-gradient-text mb-3 text-xs font-bold uppercase tracking-widest">
             Why LYFTRR
           </p>
           <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
@@ -36,12 +36,12 @@ export function FeaturesSection() {
         <div className="grid gap-6 sm:grid-cols-3">
           {FEATURES.map((f, i) => (
             <AnimateIn key={f.title} delay={i * 120}>
-              <div className="group h-full rounded-2xl border border-white/8 bg-[var(--color-elevated)] p-6 transition-all duration-300 hover:-translate-y-2 hover:border-[var(--color-accent-cyan)]/30 hover:shadow-[0_8px_32px_rgba(78,205,196,0.12)]">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--color-accent-cyan)]/10 text-2xl transition-transform duration-300 group-hover:scale-110">
+              <div className="group h-full rounded-2xl border border-[var(--color-dash-card-border)] bg-[var(--color-dash-card-bg)] p-6 transition-all duration-300 hover:-translate-y-2 hover:border-[var(--color-brand-cyan)]/30 hover:shadow-[0_8px_32px_rgba(11,155,193,0.12)]">
+                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--color-dash-tag-teal-bg)] text-2xl transition-transform duration-300 group-hover:scale-110">
                   {f.icon}
                 </div>
-                <h3 className="mb-2 text-base font-bold text-white">{f.title}</h3>
-                <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">{f.body}</p>
+                <h3 className="mb-2 text-[16px] font-bold text-white">{f.title}</h3>
+                <p className="text-sm leading-relaxed text-[var(--color-dash-text-body)]">{f.body}</p>
               </div>
             </AnimateIn>
           ))}

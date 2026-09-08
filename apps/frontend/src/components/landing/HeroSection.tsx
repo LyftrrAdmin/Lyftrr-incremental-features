@@ -13,7 +13,7 @@ export function HeroSection() {
         {/* Left column — staggered reveal */}
         <div className="flex-1">
           <div
-            className="animate-fade-up mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[var(--color-accent-cyan)]"
+            className="brand-gradient-text animate-fade-up mb-5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest"
             style={{ animationDelay: "0ms" }}
           >
             <span>⚡</span>
@@ -29,7 +29,7 @@ export function HeroSection() {
           </h1>
 
           <p
-            className="animate-fade-up mb-8 max-w-lg text-[1rem] leading-relaxed text-[var(--color-text-secondary)]"
+            className="animate-fade-up mb-8 max-w-lg text-[1rem] leading-relaxed text-[var(--color-dash-text-body)]"
             style={{ animationDelay: "200ms" }}
           >
             Stop Guessing. Stop Googling. Get a personalised, AI-generated career roadmap built on your skills, ambition, and India&apos;s real market data — then learn from the people who&apos;ve already made the leap.
@@ -46,8 +46,8 @@ export function HeroSection() {
               { value: "500+", label: "Verified Lifters" },
             ].map(({ value, label }) => (
               <div key={label}>
-                <p className="text-3xl font-extrabold text-[var(--color-accent-cyan)]">{value}</p>
-                <p className="mt-0.5 text-xs font-semibold uppercase tracking-widest text-[var(--color-text-muted)]">{label}</p>
+                <p className="brand-gradient-text text-3xl font-extrabold">{value}</p>
+                <p className="mt-0.5 text-xs font-semibold uppercase tracking-widest text-[var(--color-dash-text-dim)]">{label}</p>
               </div>
             ))}
           </div>
@@ -73,7 +73,7 @@ export function HeroSection() {
 
           {/* Trust badges */}
           <div
-            className="animate-fade-up mt-6 flex flex-wrap gap-4 text-xs text-[var(--color-text-muted)]"
+            className="animate-fade-up mt-6 flex flex-wrap gap-4 text-xs text-[var(--color-dash-text-dim)]"
             style={{ animationDelay: "500ms" }}
           >
             <span>✓ 30-day money-back guarantee</span>
@@ -87,24 +87,24 @@ export function HeroSection() {
           className="animate-fade-up w-full max-w-sm shrink-0 lg:max-w-md"
           style={{ animationDelay: "350ms" }}
         >
-          <div className="animate-float rounded-2xl border border-white/10 bg-[var(--color-card)] p-5 shadow-2xl">
+          <div className="animate-float rounded-2xl border border-[var(--color-dash-card-border)] bg-[var(--color-dash-card-bg)] p-5 shadow-2xl">
             {/* Card header */}
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <div className="mb-1 flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[var(--color-accent-cyan)]" />
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+                  <span className="brand-gradient-bg h-2.5 w-2.5 rounded-sm" />
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--color-dash-text-body)]">
                     Trajectory Preview
                   </span>
                 </div>
-                <h3 className="text-base font-bold text-white">Engineering Manager Track</h3>
-                <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
+                <h3 className="text-[16px] font-bold text-white">Engineering Manager Track</h3>
+                <p className="mt-0.5 text-xs text-[var(--color-dash-text-dim)]">
                   Senior Software Engineer → Tech Lead → EM
                 </p>
               </div>
               <div className="flex gap-0.5">
                 {[1, 2, 3, 4, 5].map((s) => (
-                  <span key={s} className="text-sm text-[var(--color-accent-gold)]">★</span>
+                  <span key={s} className="text-sm text-[var(--color-dash-star-gold)]">★</span>
                 ))}
               </div>
             </div>
@@ -114,12 +114,12 @@ export function HeroSection() {
               {STAGES.map((stage, idx) => (
                 <div key={stage.label}>
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-medium text-[var(--color-text-secondary)]">{stage.label}</span>
-                    <span className="text-xs text-[var(--color-text-muted)]">{stage.value}</span>
+                    <span className="text-xs font-medium text-[var(--color-dash-text-body)]">{stage.label}</span>
+                    <span className="text-xs text-[var(--color-dash-text-dim)]">{stage.value}</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[var(--color-elevated)]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[var(--color-dash-track-bg)]">
                     <div
-                      className="animate-bar-expand h-full rounded-sm bg-[var(--color-accent-cyan)]"
+                      className="brand-gradient-bg animate-bar-expand h-full rounded-sm"
                       style={{
                         width: `${(stage.filled / 5) * 100}%`,
                         animationDelay: `${850 + idx * 180}ms`,
@@ -132,12 +132,12 @@ export function HeroSection() {
 
             {/* ROI callout */}
             <div
-              className="animate-fade-up mt-4 rounded-lg bg-[var(--color-elevated)] px-4 py-3"
+              className="animate-fade-up mt-4 rounded-lg bg-[var(--color-dash-panel-bg)] px-4 py-3"
               style={{ animationDelay: "1300ms" }}
             >
-              <p className="text-xs text-[var(--color-text-muted)]">Projected ROI</p>
-              <p className="text-lg font-extrabold text-[var(--color-accent-cyan)]">₹24L → ₹52L</p>
-              <p className="text-xs text-[var(--color-text-muted)]">within 18 months · 3 milestones</p>
+              <p className="text-xs text-[var(--color-dash-text-dim)]">Projected ROI</p>
+              <p className="brand-gradient-text text-lg font-extrabold">₹24L → ₹52L</p>
+              <p className="text-xs text-[var(--color-dash-text-dim)]">within 18 months · 3 milestones</p>
             </div>
           </div>
         </div>
