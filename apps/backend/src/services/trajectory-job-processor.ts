@@ -477,6 +477,33 @@ async function fetchRefinedTrajectoryFromAi(
   }
 }
 
+const TERMINAL_MILESTONE_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
+
+/**
+ * Whether a stage's milestones were ALREADY fully resolved before this
+ * persist pass, judged purely from carried-over prior state (`_prevStatus`/
+ * `_prevCompletionPercent`) — never from anything this same pass promotes.
+ * Gates the "no tagged activities" auto-review_pending promotion below so a
+ * later stage's freshly-generated milestones can't be force-completed before
+ * the Riser has actually reached it (D117: a brand-new roadmap showed
+ * "Progress 33%" while Stage 1 correctly read 0%, because an untouched
+ * Stage 2/3 milestone was unconditionally stamped completion=100 at
+ * generation time, regardless of stage order).
+ */
+export function stageAlreadyResolved(stage: AiMilestonesPayload['stages'][number]): boolean {
+  if (stage.milestones.length === 0) return true;
+  return stage.milestones.every((m) => {
+    const row = m as AiMilestoneRow & {
+      _prevStatus?: string;
+      _prevCompletionPercent?: number;
+    };
+    const parsed = milestoneStatusSchema.safeParse(row._prevStatus);
+    const prevStatus = parsed.success ? parsed.data : 'not_started';
+    if (TERMINAL_MILESTONE_STATUSES.has(prevStatus)) return true;
+    return (row._prevCompletionPercent ?? 0) >= 100;
+  });
+}
+
 export async function persistMilestonesPayload(
   db: ReturnType<typeof getDb>,
   trajectoryRowId: string,
@@ -488,6 +515,10 @@ export async function persistMilestonesPayload(
 
   for (let stageIdx = 0; stageIdx < payload.stages.length; stageIdx++) {
     const st = payload.stages[stageIdx]!;
+    // Stage 0 is always reached (nothing precedes it); a later stage is only
+    // "reached" if the stage immediately before it was already fully
+    // resolved prior to this pass — see stageAlreadyResolved() above.
+    const stageReached = stageIdx === 0 || stageAlreadyResolved(payload.stages[stageIdx - 1]!);
     const milestoneCount = st.milestones.length;
     const [stageRow] = await db
       .insert(trajectoryStages)
@@ -543,9 +574,9 @@ export async function persistMilestonesPayload(
       // trajectory-activity-rollup.ts) can never fire for it, so it would
       // otherwise sit at 'not_started' forever with no way to become
       // reviewable. Preserved terminal statuses ('done' etc., from a prior
-      // generation) still take precedence.
-      const TERMINAL_MILESTONE_STATUSES = new Set(['done', 'already_known', 'not_relevant']);
-      if (tagged.length === 0 && !TERMINAL_MILESTONE_STATUSES.has(msStatus)) {
+      // generation) still take precedence. Gated by stageReached so this
+      // never force-completes a stage the Riser hasn't reached yet (D117).
+      if (stageReached && tagged.length === 0 && !TERMINAL_MILESTONE_STATUSES.has(msStatus)) {
         msStatus = 'review_pending';
         completion = 100;
       }
