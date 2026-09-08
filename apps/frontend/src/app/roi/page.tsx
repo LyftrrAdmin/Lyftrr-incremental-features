@@ -169,7 +169,7 @@ export default function RoiPage() {
             over time.
           </p>
           <Link
-            href="/settings-subscription"
+            href="/settings/subscription"
             className="mt-4 inline-block rounded-lg bg-accent-gold px-5 py-2 text-sm font-bold text-base transition-opacity hover:opacity-90"
           >
             Upgrade to unlock

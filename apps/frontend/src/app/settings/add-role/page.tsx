@@ -95,7 +95,7 @@ export default function AddRolePage() {
             </p>
           </div>
           <p className="font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-            <Link href="/settings-profile" className="transition-colors hover:text-white">
+            <Link href="/settings/profile" className="transition-colors hover:text-white">
               Settings
             </Link>
             <span className="mx-1">&gt;&gt;</span>

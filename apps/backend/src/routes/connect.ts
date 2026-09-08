@@ -37,7 +37,7 @@ connectRouter.get('/lifters', async (req, res) => {
   // Lifter browsing is gated by the same 'lifterBooking' feature flag as
   // actually booking one — see dashboard.ts's gateLifterRecs comment for why
   // these share one gate instead of a separate 'browsing' flag. Discover
-  // shows the compare-plans upsell instead (see settings-subscription's
+  // shows the compare-plans upsell instead (see settings/subscription's
   // FEATURES_BY_TIER "No Lifter Browsing").
   const planParse = planSlugSchema.safeParse(ctx.plan);
   const plan = planParse.success ? planParse.data : 'discover';

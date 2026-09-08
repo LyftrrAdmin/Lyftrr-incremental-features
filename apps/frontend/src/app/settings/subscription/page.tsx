@@ -238,7 +238,7 @@ export default function SettingsSubscriptionPage() {
 
   useEffect(() => {
     if (isLoaded && isSignedIn && isLifterOnly) {
-      router.replace('/settings-profile');
+      router.replace('/settings/profile');
     }
   }, [isLoaded, isSignedIn, isLifterOnly, router]);
 

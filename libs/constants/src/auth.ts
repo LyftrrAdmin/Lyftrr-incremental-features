@@ -23,7 +23,7 @@ export function planTierRank(tier: PlanTier): number {
 export const REDIRECT_PATHS = {
   ONBOARDING:   '/onboarding',
   RISER_HOME:   '/dashboard',
-  LIFTER_HOME:  '/dashboardlifter',
+  LIFTER_HOME:  '/dashboard-lifter',
   RISE:         '/rise',
   LINK_ACCOUNT: '/auth/link-account',
   AUTH_ERROR:   '/auth/error',

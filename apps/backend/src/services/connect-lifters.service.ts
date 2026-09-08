@@ -154,7 +154,7 @@ export async function getLifters(
       : undefined;
 
   // Case-insensitive, JSON-element match against the real onboarding-collected
-  // languages array (profiles.languages, populated by settings-profile/edit) —
+  // languages array (profiles.languages, populated by settings/profile/edit) —
   // quote-wrapped so a value only matches a real array element, not an
   // incidental substring, same `::text ILIKE` idiom this file already uses for
   // expertise_areas (searchFilter below) rather than a new jsonb-casting

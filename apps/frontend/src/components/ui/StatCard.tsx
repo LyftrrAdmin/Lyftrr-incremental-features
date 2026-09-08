@@ -1,5 +1,5 @@
 // Shared 4-up dashboard stat tile — promoted from the page-local pattern that
-// originated on dashboardlifter/page.tsx, with an icon slot added since the
+// originated on dashboard-lifter/page.tsx, with an icon slot added since the
 // Figma "Lifter Dashboard" spec pairs each card with a small icon chip.
 export function StatCard({
   icon,

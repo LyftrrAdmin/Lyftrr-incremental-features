@@ -230,7 +230,7 @@
   --color-feeds-editor-placeholder:  #8F8F8F;
   --color-feeds-editor-swatch:       #16E0E8;
 
-  /* Trajectory selection + skill check (your-trajectory-matches, trajectory-detail,
+  /* Trajectory selection + skill check (trajectory/matches, trajectory/detail,
      roadmap-loading, baseline-assessment, TrajectoryCompareOverlay) */
   --color-dash-text-heading:      #DDDDDD;
   --color-dash-select-placeholder: #93A9A2;
@@ -272,7 +272,7 @@
   --color-dash-text-light-gray:    #BABABA;
   --color-dash-btn-text-bright:    #FDFFFF;
 
-  /* Reality Check + Trajectory Generation modals (your-trajectory-matches) */
+  /* Reality Check + Trajectory Generation modals (trajectory/matches) */
   --color-dash-modal-row-bg:      #1C262B;
   --color-dash-stat-card-bg:      #1A2029;
   --color-dash-pill-bg:           #2A363C;
@@ -280,7 +280,7 @@
   /* Lifter dashboard */
   --color-dash-connections-text:  #8C8C8C;
 
-  /* Earnings (dashboardlifter/payments) */
+  /* Earnings (dashboard-lifter/payments) */
   --color-dash-earnings-icon-muted: #6A7282;
   --color-dash-earnings-table-header-bg: #1E252F;
   --color-dash-earnings-banner-bg:  #152D36;
@@ -309,7 +309,7 @@
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
 }
 
-/* Skills in Demand bar track (dashboardlifter) — a faint brand-tinted track,
+/* Skills in Demand bar track (dashboard-lifter) — a faint brand-tinted track,
    not a plain gray bar; rgba() can't live in @theme inline, so this is a
    literal utility class per the design-system convention. */
 .dash-skill-track-gradient-bg {
@@ -333,7 +333,7 @@
   background: linear-gradient(90deg, #011E28 0%, #00333D 100%);
 }
 
-/* Gradient-bordered card (e.g. the current-plan highlight on settings-subscription's
+/* Gradient-bordered card (e.g. the current-plan highlight on settings/subscription's
    compare cards) — double background layers a solid fill over a gradient border,
    since CSS has no shorthand for a gradient border with a solid interior. */
 .dash-current-plan-card {
@@ -343,7 +343,7 @@
   border: 1px solid transparent;
 }
 
-/* Same gradient-border trick, different solid fills — settings-payment-methods'
+/* Same gradient-border trick, different solid fills — settings/payment-methods'
    "Edit" button and the active payment-type tab. */
 .dash-edit-btn-gradient-border {
   background:

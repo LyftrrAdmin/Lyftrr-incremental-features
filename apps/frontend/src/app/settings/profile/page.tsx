@@ -231,7 +231,7 @@ export default function SettingsProfilePage() {
 
                   <div className="relative w-full flex-1 overflow-hidden rounded-[24px] bg-black/10 p-5 sm:p-6 lg:rounded-[40px] lg:p-8">
                     <Link
-                      href="/settings-profile/edit"
+                      href="/settings/profile/edit"
                       className="absolute right-5 top-5 z-10 flex items-center gap-2 rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-sm text-white sm:right-6 sm:top-6 lg:right-8 lg:top-8"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}

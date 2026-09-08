@@ -221,7 +221,7 @@ export default function SettingsMySessionsPage() {
 
   useEffect(() => {
     if (isLoaded && isSignedIn && isRiserOnly) {
-      router.replace('/settings-profile');
+      router.replace('/settings/profile');
     }
   }, [isLoaded, isSignedIn, isRiserOnly, router]);
 

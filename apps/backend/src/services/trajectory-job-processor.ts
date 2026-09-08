@@ -1254,7 +1254,7 @@ export async function refreshThisWeekActions(userId: string): Promise<boolean> {
     }
 
     // Same "first incomplete stage, else the last stage" convention used
-    // across the dashboard/roadmap/trajectory-detail reads.
+    // across the dashboard/roadmap/trajectory/detail reads.
     const currentStageNumber =
       stageRows[
         resolveCurrentStageIndex(

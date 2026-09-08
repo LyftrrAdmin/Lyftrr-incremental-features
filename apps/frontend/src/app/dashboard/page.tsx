@@ -141,7 +141,7 @@ function UpgradeNote({ message }: { message: string }) {
   return (
     <div className="space-y-2">
       <p className="font-urbanist text-sm text-dash-text-quiet">{message}</p>
-      <Link href="/settings-subscription" className="brand-gradient-text inline-block font-outfit text-sm font-medium hover:opacity-80">
+      <Link href="/settings/subscription" className="brand-gradient-text inline-block font-outfit text-sm font-medium hover:opacity-80">
         Upgrade plan →
       </Link>
     </div>
@@ -590,7 +590,7 @@ export default function DashboardSubscriptionUserPage() {
                   No trajectory yet
                 </p>
                 <Link
-                  href="/your-trajectory-matches"
+                  href="/trajectory/matches"
                   className="brand-gradient-bg self-start rounded-lg px-5 py-2 font-outfit text-sm text-white transition-opacity hover:opacity-90"
                 >
                   Generate your trajectory →

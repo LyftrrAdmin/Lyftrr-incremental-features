@@ -702,7 +702,7 @@ function ConnectLifterContent() {
                       <RecommendedRiserCard
                         key={riser.riser_id}
                         riser={riser}
-                        viewProfileHref="/dashboardlifter/risers"
+                        viewProfileHref="/dashboard-lifter/risers"
                         onConnect={() => void handleConnectRiser(riser.riser_id)}
                         connectionState={connectionStateFor(riser)}
                       />

@@ -263,7 +263,7 @@ export default function LifterPaymentsPage() {
             <p className="mt-1 font-outfit text-[18px] text-dash-text-faint">Track your earnings &amp; Payouts</p>
           </div>
           <p className="font-outfit text-[18px] text-dash-text-faint">
-            <Link href="/dashboardlifter" className="hover:text-auth-text">
+            <Link href="/dashboard-lifter" className="hover:text-auth-text">
               Home
             </Link>{' '}
             &gt;&gt; Earnings
@@ -286,7 +286,7 @@ export default function LifterPaymentsPage() {
             </p>
           </div>
           <Link
-            href="/settings-payment-methods"
+            href="/settings/payment-methods"
             className="brand-gradient-bg shrink-0 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90"
           >
             Manage Payout Account

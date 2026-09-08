@@ -11,7 +11,7 @@ export default function LifterSessionCompletedDetailPage() {
   return (
     <div className="min-h-screen w-full bg-dash-header-bg">
       <LifterTopBar />
-      <SessionCompletedHero sessionId={sessionId} role="lifter" homeHref="/dashboardlifter" />
+      <SessionCompletedHero sessionId={sessionId} role="lifter" homeHref="/dashboard-lifter" />
     </div>
   );
 }

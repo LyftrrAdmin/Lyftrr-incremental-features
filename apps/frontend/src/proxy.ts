@@ -35,21 +35,15 @@ const isPublicRoute = createRouteMatcher([
 // The page now legitimately serves Lifters too (a "Risers" discovery tab,
 // alongside the original Riser-facing "Lifters" tab); its own client-side guard
 // already correctly blocks a Lifter from the Lifters-tab content specifically.
+// The old, Riser-only /connect page (superseded by /connect-lifter) has been
+// deleted — its entries here went with it.
 const isRiserOnlyRoute = createRouteMatcher([
   // Exact match + a slash-prefixed wildcard, not '/dashboard(.*)': that
   // pattern's bare (.*) suffix has no separator requirement, so it would also
-  // match '/dashboardlifter', '/dashboardrise' and '/dashboardprofile' (same
-  // class of bug '/connect' below is already guarding against).
+  // match '/dashboard-lifter', '/dashboardrise' and '/dashboard-profile'.
   '/dashboard',
   '/dashboard/(.*)',
   '/rise(.*)',
-  // Split into an exact match + a slash-prefixed wildcard rather than
-  // '/connect(.*)': that pattern's bare (.*) suffix has no separator
-  // requirement, so it also matches '/connect-lifter' (a different,
-  // unrelated route) — the exact regression this route list exists to
-  // avoid. '/connect/(.*)' only matches real sub-paths of /connect.
-  '/connect',
-  '/connect/(.*)',
   '/roi(.*)',
   '/stage-details(.*)',
   '/edit-roadmap(.*)',
@@ -58,7 +52,7 @@ const isRiserOnlyRoute = createRouteMatcher([
 
 // Mirror of the above for the one Lifter-only page — a pure Riser (not "both")
 // landing here is the reciprocal routing bug.
-const isLifterOnlyRoute = createRouteMatcher(['/dashboardlifter(.*)']);
+const isLifterOnlyRoute = createRouteMatcher(['/dashboard-lifter(.*)']);
 
 export default clerkMiddleware(async (auth, request) => {
   // Public routes pass through without any auth check
@@ -152,7 +146,7 @@ export default clerkMiddleware(async (auth, request) => {
     // completed user re-enter it and resubmit over their existing profile.
     //
     // Exception: an already-onboarded single-role account that just started
-    // "Add a Role" (/settings-add-role) — POST /api/users/:id/role sets this
+    // "Add a Role" (/settings/add-role) — POST /api/users/:id/role sets this
     // phase flag the moment it merges the DB role, specifically so this guard
     // can let them into the *other* role's onboarding subtree instead of
     // bouncing them straight back to their existing dashboard. Cleared by

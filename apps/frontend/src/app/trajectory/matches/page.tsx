@@ -164,7 +164,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
         )}
 
         <Link
-          href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
+          href={`/trajectory/detail?id=${encodeURIComponent(path.id)}`}
           className="group flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-auth-btn px-5 py-3 transition-colors hover:bg-white"
         >
           <span className="flex h-[13px] w-[110px] items-center justify-center whitespace-nowrap text-center font-outfit text-[16px] font-medium leading-[13px] tracking-normal text-white transition-colors group-hover:text-dash-tab-active-text">
@@ -264,7 +264,7 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
               resolving={resolving}
               onResolve={handleResolveRealityCheck}
               onCancel={handleCancelRealityCheck}
-              onEditAspirations={() => router.push('/settings-profile/edit')}
+              onEditAspirations={() => router.push('/settings/profile/edit')}
             />
           )}
           {/* xl:grid-cols-3 always reserves 3 equal-width tracks — with fewer

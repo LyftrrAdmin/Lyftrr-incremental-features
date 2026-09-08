@@ -292,7 +292,7 @@ function TrajectoryDetailContent() {
         <p className="text-sm text-dash-text-faint">
           {loadState === 'not_found' ? "We couldn't find that trajectory." : 'Something went wrong loading this trajectory.'}
         </p>
-        <Link href="/your-trajectory-matches" className="text-sm font-medium text-brand-green underline">
+        <Link href="/trajectory/matches" className="text-sm font-medium text-brand-green underline">
           Back to your matches
         </Link>
       </div>

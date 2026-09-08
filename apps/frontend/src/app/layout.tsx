@@ -9,6 +9,7 @@ import { RefCapture } from "../components/RefCapture";
 import { TokenSync } from "../components/auth/TokenSync";
 import { AiDisclosureFooter } from "../components/AiDisclosureFooter";
 import { IdleTimeoutGuard } from "../components/IdleTimeoutGuard";
+import { GlobalLoadingOverlay } from "../components/ui/GlobalLoadingOverlay";
 import { PlanProvider } from "../contexts/PlanContext";
 
 // Fast-fail on invalid nav config — catches misconfigured roles at startup (Constitution V)
@@ -73,6 +74,7 @@ export default function RootLayout({
             </Suspense>
             <TokenSync />
             <IdleTimeoutGuard />
+            <GlobalLoadingOverlay />
             {children}
             <AiDisclosureFooter />
           </PlanProvider>

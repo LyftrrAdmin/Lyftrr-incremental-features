@@ -41,7 +41,7 @@ function SessionDetailContent() {
   const searchParams = useSearchParams();
   const sessionId = searchParams.get('session') ?? '';
   const role = searchParams.get('role') === 'lifter' ? 'lifter' : 'riser';
-  const homeHref = role === 'lifter' ? '/dashboardlifter' : RISER_HOME_URL;
+  const homeHref = role === 'lifter' ? '/dashboard-lifter' : RISER_HOME_URL;
 
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [lifterProfile, setLifterProfile] = useState<LifterProfile | null>(null);
@@ -116,7 +116,7 @@ function SessionDetailContent() {
       <nav aria-label="Breadcrumb" className="font-outfit text-sm text-dash-text-faint">
         <Link href={homeHref} className="hover:opacity-80">Home</Link>
         <span className="mx-2">&gt;&gt;</span>
-        <Link href={role === 'lifter' ? '/dashboardlifter/session-completed' : '/session-completed'} className="hover:opacity-80">
+        <Link href={role === 'lifter' ? '/dashboard-lifter/session-completed' : '/sessions/completed'} className="hover:opacity-80">
           My Sessions
         </Link>
         <span className="mx-2">&gt;&gt;</span>

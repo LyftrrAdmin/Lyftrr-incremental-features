@@ -5,22 +5,22 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 
 const ACCOUNT_SETTINGS_NAV = [
-  { label: 'Profile', href: '/settings-profile' },
-  { label: 'Subscription', href: '/settings-subscription' },
+  { label: 'Profile', href: '/settings/profile' },
+  { label: 'Subscription', href: '/settings/subscription' },
   // Lifter's own Session Offerings manager (title/price/duration/format,
   // availability) — not booking history, which lives under the top-nav
-  // "Sessions" link instead (`/dashboardlifter/sessions-upcoming`).
-  { label: 'My Sessions', href: '/settings-my-sessions' },
-  { label: 'Payouts', href: '/settings-payment-methods' },
-  { label: 'Notifications', href: '/settings-notifications-settings' },
-  { label: 'Support', href: '/settings-support' },
+  // "Sessions" link instead (`/dashboard-lifter/sessions-upcoming`).
+  { label: 'My Sessions', href: '/settings/my-sessions' },
+  { label: 'Payouts', href: '/settings/payment-methods' },
+  { label: 'Notifications', href: '/settings/notifications' },
+  { label: 'Support', href: '/settings/support' },
   { label: 'Refer & Earn', href: '/refer-and-earn' },
-  // 'Add a Role' (/settings-add-role) added in sprint-7 (commit d130ad2) alongside the
+  // 'Add a Role' (/settings/add-role) added in sprint-7 (commit d130ad2) alongside the
   // dual-role backend work (POST /api/users/:id/role merges roles additively) — real,
   // working feature, but it never went through a Figma design pass. Hidden from nav for
   // now pending a design decision; the route itself is untouched and still reachable
   // directly if needed.
-  // { label: 'Add a Role', href: '/settings-add-role' },
+  // { label: 'Add a Role', href: '/settings/add-role' },
 ] as const;
 
 function isActive(pathname: string, href: string) {

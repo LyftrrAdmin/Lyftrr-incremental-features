@@ -984,7 +984,7 @@ export default function SettingsProfileEditPage() {
           message={toast.message}
           onDismiss={() => {
             setToast(null);
-            router.push('/settings-profile');
+            router.push('/settings/profile');
           }}
         />
       )}

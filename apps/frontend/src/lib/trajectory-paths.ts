@@ -148,7 +148,7 @@ export interface TrajectoryPathGenerationResult {
  * Triggers real trajectory path generation and resolves with the result —
  * same mechanics as trajectory/generating/page.tsx (SSE + bounded poll
  * backstop), factored out so every screen that needs real path options
- * (your-trajectory-matches, the compare overlay, etc.) shares one
+ * (trajectory/matches, the compare overlay, etc.) shares one
  * implementation instead of duplicating SSE/abort handling.
  *
  * Truth about success/failure lives on the backend only (CLAUDE.md). Elapsed

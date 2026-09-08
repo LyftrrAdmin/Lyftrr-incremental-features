@@ -33,7 +33,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
   riser: {
     TopBar: DashboardTopBar,
     homeHref: RISER_HOME_URL,
-    tabRoutes: { Upcoming: '/sessions-upcoming', Completed: '/session-completed', Cancelled: '/session-cancelled' },
+    tabRoutes: { Upcoming: '/sessions/upcoming', Completed: '/sessions/completed', Cancelled: '/sessions/cancelled' },
     emptyCopy: {
       Upcoming: 'No upcoming sessions yet — book one with a lifter.',
       Completed: 'No completed sessions yet.',
@@ -43,8 +43,8 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
   },
   lifter: {
     TopBar: LifterTopBar,
-    homeHref: '/dashboardlifter',
-    tabRoutes: { Upcoming: '/dashboardlifter/sessions-upcoming', Completed: '/dashboardlifter/session-completed', Cancelled: '/dashboardlifter/session-cancelled' },
+    homeHref: '/dashboard-lifter',
+    tabRoutes: { Upcoming: '/dashboard-lifter/sessions-upcoming', Completed: '/dashboard-lifter/session-completed', Cancelled: '/dashboard-lifter/session-cancelled' },
     emptyCopy: {
       Upcoming: 'No upcoming sessions yet.',
       Completed: 'No completed sessions yet.',
@@ -352,7 +352,7 @@ function CompletedSessionCard({
         </button>
       )}
       <Link
-        href={`/session-detail?session=${session.id}&role=${role}`}
+        href={`/sessions/detail?session=${session.id}&role=${role}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
       >
         View Details
@@ -389,7 +389,7 @@ function CancelledSessionCard({
         </Link>
       )}
       <Link
-        href={`/session-detail?session=${session.id}&role=${role}`}
+        href={`/sessions/detail?session=${session.id}&role=${role}`}
         className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
       >
         View Details
@@ -430,7 +430,7 @@ export function MySessionsPage({
   const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
   const [agendaFlowSession, setAgendaFlowSession] = useState<SessionDetail | null>(null);
 
-  // `?overlay=reschedule` is the deep link settings-notifications-settings' "Booking
+  // `?overlay=reschedule` is the deep link settings/notifications' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
   // gap, see DRIFT-020), so this opens the reschedule modal for the first upcoming session
   // once the list has loaded, rather than doing nothing.

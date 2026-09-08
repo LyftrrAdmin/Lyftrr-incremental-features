@@ -197,7 +197,7 @@ function SessionCancelledModal({
               Pick New date &amp; time as per availability with the same lifter
             </p>
             <Link
-              href="/sessions-upcoming?overlay=reschedule"
+              href="/sessions/upcoming?overlay=reschedule"
               onClick={onClose}
               className="mt-auto flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
             >

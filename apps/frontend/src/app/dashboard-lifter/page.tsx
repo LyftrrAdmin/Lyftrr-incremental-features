@@ -134,7 +134,7 @@ function UpcomingSessionsPanel({ sessions }: { sessions: LifterDashboardSummary[
     <div className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0_0_15px_0_rgba(0,0,0,0.08)] sm:p-8">
       <div className="flex items-center justify-between">
         <h2 className="font-outfit text-2xl font-semibold text-auth-text">Upcoming Sessions</h2>
-        <Link href="/dashboardlifter/sessions-upcoming" className="font-outfit text-[20px] font-medium text-dash-link-teal">
+        <Link href="/dashboard-lifter/sessions-upcoming" className="font-outfit text-[20px] font-medium text-dash-link-teal">
           View All →
         </Link>
       </div>
@@ -145,7 +145,7 @@ function UpcomingSessionsPanel({ sessions }: { sessions: LifterDashboardSummary[
           {sessions.map((s) => (
             <li key={s.session_id}>
               <Link
-                href="/dashboardlifter/sessions-upcoming"
+                href="/dashboard-lifter/sessions-upcoming"
                 className="flex items-center gap-3 rounded-[14px] px-2 py-2 transition-colors hover:bg-white/5"
               >
                 <span className="flex h-[51px] w-[51px] shrink-0 items-center justify-center rounded-full bg-dash-icon-bg">
@@ -487,7 +487,7 @@ export default function DashboardLifterPage() {
                           Connect with risers whose goals match your expertise
                         </p>
                       </div>
-                      <Link href="/dashboardlifter/risers" className="font-outfit text-[20px] font-medium text-dash-link-teal">
+                      <Link href="/dashboard-lifter/risers" className="font-outfit text-[20px] font-medium text-dash-link-teal">
                         View All →
                       </Link>
                     </div>
@@ -497,7 +497,7 @@ export default function DashboardLifterPage() {
                           key={riser.riser_id}
                           riser={riser}
                           className="w-[280px] shrink-0 sm:w-[300px] lg:w-[321px]"
-                          viewProfileHref={`/dashboardlifter/risers`}
+                          viewProfileHref={`/dashboard-lifter/risers`}
                           onConnect={() => void handleConnect(riser.riser_id)}
                           connectionState={connectionStateFor(riser)}
                         />

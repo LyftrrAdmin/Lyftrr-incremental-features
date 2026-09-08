@@ -39,18 +39,18 @@ import {
 } from '@/lib/session-messages';
 import { VIDEO_JOIN_EARLY_MINUTES, DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 
-// Risers and Lifters have separate "My Sessions" routes (/sessions-upcoming vs
-// /dashboardlifter/sessions-upcoming) — other_party.role is the OTHER person's
+// Risers and Lifters have separate "My Sessions" routes (/sessions/upcoming vs
+// /dashboard-lifter/sessions-upcoming) — other_party.role is the OTHER person's
 // role, so my own role is the opposite of theirs.
 function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
-  return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
+  return otherPartyRole === 'lifter' ? '/sessions/upcoming' : '/dashboard-lifter/sessions-upcoming';
 }
 
 // Where a real call ending should land — the per-session "Session Completed!"
 // rate/review screen, not the plain list (which stays the fallback for a failed
 // join, see the error-state "Back to Sessions" link below).
 function sessionCompletedPathFor(otherPartyRole: 'riser' | 'lifter', sessionId: string): string {
-  const base = otherPartyRole === 'lifter' ? '/session-completed' : '/dashboardlifter/session-completed';
+  const base = otherPartyRole === 'lifter' ? '/sessions/completed' : '/dashboard-lifter/session-completed';
   return `${base}/${sessionId}`;
 }
 
@@ -670,7 +670,7 @@ function LiveSessionContent() {
     router.push(
       state.status === 'ready'
         ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
-        : '/sessions-upcoming',
+        : '/sessions/upcoming',
     );
   }, [hmsActions, router, state]);
 
@@ -777,7 +777,7 @@ function LiveSessionContent() {
               Try Again
             </button>
             <Link
-              href={state.session ? sessionsPathFor(state.session.other_party.role) : '/sessions-upcoming'}
+              href={state.session ? sessionsPathFor(state.session.other_party.role) : '/sessions/upcoming'}
               className="rounded-[10px] bg-dash-disabled-bg px-5 py-2.5 font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-90"
             >
               Back to Sessions

@@ -7,7 +7,7 @@ import { LifterTopBar } from './LifterTopBar';
 /**
  * Picks the correct topbar for whoever is actually signed in. For routes reachable by
  * both Risers and Lifters at the same URL (the settings-* family, refer-and-earn,
- * invite-friends) the page itself can't hardcode a role the way dashboardlifter/* or
+ * invite-friends) the page itself can't hardcode a role the way dashboard-lifter/* or
  * the riser dashboard can — so this reads the signed-in user directly, same
  * source DashboardSidebar already uses (`publicMetadata.userType`). A 'both' user
  * defaults to the Riser topbar, matching getPostAuthRedirect's default.
