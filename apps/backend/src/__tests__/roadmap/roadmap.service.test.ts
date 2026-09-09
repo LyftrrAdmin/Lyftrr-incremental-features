@@ -332,6 +332,47 @@ describe('buildRoadmapPayload', () => {
     });
   });
 
+  it('D117: a future stage wrongly showing complete never inflates progressPct past the current (0%) stage', () => {
+    // Stage 1 (current) is genuinely untouched; Stage 3 has a milestone that
+    // somehow already shows 'done' even though the Riser hasn't reached it —
+    // this must not drag the headline progress up to a fraction of 100%.
+    const freshMilestones: MilestoneRow[] = [
+      milestone({
+        id: 'm1',
+        stage_id: 's1',
+        name: 'SQL Basics',
+        status: 'not_started',
+        milestone_order: 1,
+      }),
+      milestone({
+        id: 'm2',
+        stage_id: 's1',
+        name: 'User Research',
+        status: 'not_started',
+        milestone_order: 2,
+      }),
+      milestone({
+        id: 'm3',
+        stage_id: 's3',
+        name: 'Roadmap Planning',
+        status: 'done',
+        milestone_order: 1,
+      }),
+    ];
+
+    const body = buildRoadmapPayload({
+      trajectory: trajectory(),
+      stages,
+      milestones: freshMilestones,
+      skills: [],
+      plan: 'rise',
+      isGated: false,
+    });
+
+    expect(body.summary.currentStageNumber).toBe(1);
+    expect(body.summary.progressPct).toBe(0);
+  });
+
   it('strips milestone and skill gap details on discover plan', () => {
     const body = buildRoadmapPayload({
       trajectory: trajectory(),

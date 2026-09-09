@@ -56,6 +56,14 @@ resource "google_compute_url_map" "lyftrr" {
     hosts        = [var.api_domain]
     path_matcher = "api"
   }
+  host_rule {
+    hosts        = [var.staging_app_domain]
+    path_matcher = "frontend-staging"
+  }
+  host_rule {
+    hosts        = [var.staging_api_domain]
+    path_matcher = "api-staging"
+  }
 
   path_matcher {
     name            = "frontend"
@@ -64,6 +72,14 @@ resource "google_compute_url_map" "lyftrr" {
   path_matcher {
     name            = "api"
     default_service = google_compute_backend_service.api.id
+  }
+  path_matcher {
+    name            = "frontend-staging"
+    default_service = google_compute_backend_service.frontend_staging.id
+  }
+  path_matcher {
+    name            = "api-staging"
+    default_service = google_compute_backend_service.api_staging.id
   }
 }
 
@@ -89,9 +105,14 @@ resource "google_compute_managed_ssl_certificate" "lyftrr" {
 }
 
 resource "google_compute_target_https_proxy" "lyftrr" {
-  name             = "lyftrr-https-proxy"
-  url_map          = google_compute_url_map.lyftrr.id
-  ssl_certificates = [google_compute_managed_ssl_certificate.lyftrr.id]
+  name    = "lyftrr-https-proxy"
+  url_map = google_compute_url_map.lyftrr.id
+  # Prod + staging certs side by side (SNI selects). Staging cert lives in
+  # staging.tf; while it provisions, prod TLS is unaffected.
+  ssl_certificates = [
+    google_compute_managed_ssl_certificate.lyftrr.id,
+    google_compute_managed_ssl_certificate.staging.id,
+  ]
 }
 
 resource "google_compute_global_forwarding_rule" "https" {

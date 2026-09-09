@@ -4,10 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, AccountMenuSkeleton } from './AccountMenu';
 import { DashboardRoleSwitch } from './DashboardRoleSwitch';
 import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
+import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from './TopBarMobileMenu';
 import { RISE_HOME_URL, RISER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
 const NAV_LINKS = [
@@ -18,7 +19,7 @@ const NAV_LINKS = [
   // a real link regardless of plan. Mirrors LifterTopBar's identical Feeds
   // treatment (null href -> "Coming Soon" popup).
   { label: 'Feeds', href: null },
-  { label: 'Sessions', href: '/sessions-upcoming' },
+  { label: 'Sessions', href: '/sessions/upcoming' },
 ] as const;
 
 /**
@@ -28,11 +29,11 @@ const NAV_LINKS = [
  * up "Dashboard".
  */
 const SETTINGS_FAMILY_PREFIXES = [
-  '/settings-notifications-settings',
-  '/settings-profile',
-  '/settings-subscription',
-  '/settings-payment-methods',
-  '/settings-support',
+  '/settings/notifications',
+  '/settings/profile',
+  '/settings/subscription',
+  '/settings/payment-methods',
+  '/settings/support',
   '/refer-and-earn',
   '/invite-friends',
 ] as const;
@@ -55,8 +56,8 @@ function navIsActive(pathname: string, href: string) {
     );
   }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/sessions-upcoming') {
-    return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
+  if (href === '/sessions/upcoming') {
+    return pathname.startsWith('/sessions/upcoming') || pathname.startsWith('/sessions/completed');
   }
   return pathname.startsWith(href);
 }
@@ -72,10 +73,16 @@ function NavUnderline() {
 
 export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {}) {
   const pathname = usePathname();
-  const { user } = useUser();
+  const { user, isLoaded } = useUser();
   const displayName = user?.fullName || user?.firstName || 'User Name';
   const isBoth = user?.publicMetadata?.userType === 'both';
   const [feedsComingSoonOpen, setFeedsComingSoonOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const openFeedsComingSoon = () => {
+    setMobileNavOpen(false);
+    setFeedsComingSoonOpen(true);
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
@@ -93,7 +100,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
                   <button
                     key={link.label}
                     type="button"
-                    onClick={() => setFeedsComingSoonOpen(true)}
+                    onClick={openFeedsComingSoon}
                     className="relative font-outfit text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
                   >
                     {link.label}
@@ -118,11 +125,36 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         )}
 
         <div className="flex shrink-0 items-center gap-3">
-          {isBoth && <DashboardRoleSwitch active="riser" />}
+          {!hideNav && isBoth && <DashboardRoleSwitch active="riser" />}
           <NotificationBell />
-          <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          {isLoaded ? (
+            <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+          ) : (
+            <AccountMenuSkeleton />
+          )}
+          {!hideNav && (
+            <MobileMenuButton open={mobileNavOpen} onToggle={() => setMobileNavOpen((open) => !open)} />
+          )}
         </div>
       </div>
+
+      {!hideNav && (
+        <MobileNavOverlay open={mobileNavOpen} onClose={() => setMobileNavOpen(false)}>
+          {NAV_LINKS.map((link) => {
+            const active = link.href !== null && navIsActive(pathname, link.href);
+            return (
+              <MobileNavLinkItem
+                key={link.label}
+                href={link.href}
+                active={active}
+                onClick={link.href === null ? openFeedsComingSoon : () => setMobileNavOpen(false)}
+              >
+                {link.label}
+              </MobileNavLinkItem>
+            );
+          })}
+        </MobileNavOverlay>
+      )}
 
       <TopBarNavPopup
         open={feedsComingSoonOpen}

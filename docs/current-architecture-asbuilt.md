@@ -64,7 +64,7 @@ All four inbound webhooks (Clerk/svix, Razorpay, RazorpayX, 100ms) are signature
 | Connect (`/connect`) | Browse/match lifters | `GET /api/connect/lifters` |
 | Booking/payments (`/book-session*`, `/checkout`) | Session payment + subscriptions | Razorpay `checkout.js`; 3-field signature verified server-side |
 | Live sessions (`/live-sessions`) | Video call: A/V, screen share, chat | `@100mslive/hms-video-store`; token from `POST /api/sessions/:id/room` |
-| Lifter (`/dashboardlifter*`) | Earnings, sessions, payout setup | `/api/lifter` fund accounts |
+| Lifter (`/dashboard-lifter*`) | Earnings, sessions, payout setup | `/api/lifter` fund accounts |
 | Admin (`/admin/*`) | Plans, skills, verification review | Clerk `privateMetadata.role=admin` |
 
 API client: `lib/authed-fetch.ts` attaches a fresh Clerk Bearer token per call and reloads the Clerk session when the backend signals `SESSION_REFRESH_HEADER`.

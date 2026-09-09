@@ -196,6 +196,7 @@ describe('baseline-questionnaire.service', () => {
         ladder: LADDER,
         totalExpected: 1,
         remainingCount: 1,
+        resolvedCount: 0,
       });
       expect(mockGenerateAnchors).toHaveBeenCalledWith({
         skillKey: 'python',

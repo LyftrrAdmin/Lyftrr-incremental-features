@@ -60,6 +60,13 @@ vi.mock('../skills-validation.service', async (importOriginal) => {
   };
 });
 
+// getUserProfile now also computes totalSessions (a db.select({n: count()})
+// call) and roiPublicInr (via getRoi) — neither existed when this file's
+// mocks were originally written. Stub getRoi directly (null = no ROI data,
+// matching every existing test's implicit expectation) rather than mocking
+// its own DB calls; the session-count query is covered by countChain below.
+vi.mock('../roi.service', () => ({ getRoi: vi.fn().mockResolvedValue(null) }));
+
 import {
   findForbiddenPatchKeys,
   getAllowedPatchKeys,
@@ -75,6 +82,16 @@ function selectChain(rows: unknown[]) {
       where: vi.fn().mockReturnValue({
         limit: vi.fn().mockResolvedValue(rows),
       }),
+    }),
+  };
+}
+
+// getUserProfile's session-count query (db.select({n: count()}).from(sessions)
+// .where(...)) has no .limit() step — resolves directly off .where().
+function countChain(rows: unknown[]) {
+  return {
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockResolvedValue(rows),
     }),
   };
 }
@@ -98,7 +115,8 @@ describe('getUserProfile', () => {
       select: vi
         .fn()
         .mockReturnValueOnce(selectChain([mockUser]))
-        .mockReturnValueOnce(selectChain([mockProfile])),
+        .mockReturnValueOnce(selectChain([mockProfile]))
+        .mockReturnValueOnce(countChain([{ n: 2 }])),
     });
 
     const result = await getUserProfile(USER_UUID);
@@ -126,9 +144,13 @@ describe('getUserProfile', () => {
       gender: null,
       linkedinUrl: null,
       certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
+      languages: [],
       resolvedCurrentLevelId: null,
       resolvedTargetLevelId: null,
+      totalSessions: 2,
+      roiPublicInr: null,
       roleResolution: undefined,
+      isDeleteEnabled: true,
     });
   });
 
@@ -137,7 +159,8 @@ describe('getUserProfile', () => {
       select: vi
         .fn()
         .mockReturnValueOnce(selectChain([mockUser]))
-        .mockReturnValueOnce(selectChain([])),
+        .mockReturnValueOnce(selectChain([]))
+        .mockReturnValueOnce(countChain([])),
     });
 
     const result = await getUserProfile(USER_UUID);
@@ -183,7 +206,8 @@ describe('patchUserProfile', () => {
         .fn()
         .mockReturnValueOnce(selectChain([mockUser]))
         .mockReturnValueOnce(selectChain([mockUser]))
-        .mockReturnValueOnce(selectChain([mockProfile])),
+        .mockReturnValueOnce(selectChain([mockProfile]))
+        .mockReturnValueOnce(countChain([])),
       transaction: vi.fn(async (fn: (tx: unknown) => Promise<void>) => {
         await fn({
           select: vi.fn().mockReturnValue(
@@ -231,7 +255,8 @@ describe('patchUserProfile', () => {
         .fn()
         .mockReturnValueOnce(selectChain([mockUser]))
         .mockReturnValueOnce(selectChain([mockUser]))
-        .mockReturnValueOnce(selectChain([mockProfile])),
+        .mockReturnValueOnce(selectChain([mockProfile]))
+        .mockReturnValueOnce(countChain([])),
       transaction: vi.fn(async (fn: (tx: unknown) => Promise<void>) => {
         await fn({
           select: vi.fn().mockReturnValue(
@@ -292,7 +317,8 @@ describe('patchUserProfile', () => {
         .fn()
         .mockReturnValueOnce(selectChain([lifterBothUser]))
         .mockReturnValueOnce(selectChain([lifterBothUser]))
-        .mockReturnValueOnce(selectChain([mockProfile])),
+        .mockReturnValueOnce(selectChain([mockProfile]))
+        .mockReturnValueOnce(countChain([])),
       transaction: vi.fn(async (fn: (tx: unknown) => Promise<void>) => {
         await fn({
           select: vi.fn().mockReturnValue(
@@ -318,6 +344,7 @@ describe('getAllowedPatchKeys', () => {
       new Set([
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
         'yearsExperience', 'industry', 'phone', 'dateOfBirth', 'gender', 'linkedinUrl',
+        'languages',
         'skills', 'function', 'targetRole', 'targetTimeline', 'careerAmbition',
       ]),
     );
@@ -325,6 +352,7 @@ describe('getAllowedPatchKeys', () => {
       new Set([
         'name', 'photoUrl', 'bio', 'currentRole', 'currentCompany',
         'yearsExperience', 'industry', 'phone', 'dateOfBirth', 'gender', 'linkedinUrl',
+        'languages',
         'keyAchievements', 'certifications', 'expertiseAreas',
         'whoDoYouHelp', 'mentoringYearsExperience',
       ]),

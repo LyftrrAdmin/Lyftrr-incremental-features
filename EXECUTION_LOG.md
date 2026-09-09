@@ -1266,7 +1266,9 @@ Confirmed by running the suite with those five files excluded: **499 passed, 0 f
 ## 2026-09-08 — Local stack started for manual testing
 
 - Preflight (my_docs/docs/local-stack-runbook.md step 0): docker `lyftrr-redis Up`, redis `PONG`,
-  dev Postgres `34.180.7.59:5432` reachable, public IP `152.58.157.46` currently allowlisted.
+  dev Postgres reachable on :5432, workstation public IP currently allowlisted. (Addresses omitted
+  deliberately: this file is tracked in git, and neither an infrastructure host nor a home IP
+  belongs in a shared artefact.)
 - **Applied `infra/sql/012` to the dev database first** (user-approved). Verified: both new columns
   present, FK is `ON DELETE SET NULL`, and 0 of 98 profiles populated — nothing has been written.
 - Started, per the runbook, with the documented load-bearing overrides:

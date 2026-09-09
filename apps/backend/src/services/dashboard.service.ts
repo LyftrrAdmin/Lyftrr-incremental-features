@@ -119,15 +119,18 @@ async function loadTrajectoryCards(
     ),
   }));
 
-  const progressPct = trajectoryProgressPct(
-    stagePcts.map((s) => ({ milestoneCompletion: s.pct })),
-  );
-
   // Current stage = first not-yet-complete stage, else the final stage.
-  const current =
-    stagePcts[
-      resolveCurrentStageIndex(stagePcts.map((s) => ({ completionPct: s.pct })))
-    ];
+  const currentStageIdx = resolveCurrentStageIndex(
+    stagePcts.map((s) => ({ completionPct: s.pct })),
+  );
+  const current = stagePcts[currentStageIdx];
+
+  // Only average stages up to the current one — a future stage the Riser
+  // hasn't reached yet must never inflate the headline number, even if its
+  // data is wrong upstream (defensive second layer; see D117).
+  const progressPct = trajectoryProgressPct(
+    stagePcts.slice(0, currentStageIdx + 1).map((s) => ({ milestoneCompletion: s.pct })),
+  );
 
   // Next milestone = first outstanding milestone walking stages in order.
   let nextMilestone: { name: string; etaLabel: string } | null = null;
@@ -181,7 +184,12 @@ async function loadTrajectoryCards(
     progressPct,
     valueUnlockedInr,
     valuePotentialInr,
-    nextMilestone,
+    // Gated the same way as skillProgress/thisWeekActions below — the real
+    // milestone name is trajectoryDetail-gated content on stage-details
+    // (UpgradePrompt("Your next milestone unlocks on the Rise plan.")), so
+    // the dashboard summary must never leak it in the response for a plan
+    // that can't see it there either (D136).
+    nextMilestone: isGated ? null : nextMilestone,
     // `details_cache` (AI snapshot) is never rewritten when the user marks
     // progress, so reconcile it against the live trajectory_skills table that
     // the PATCH endpoints actually update.

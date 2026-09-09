@@ -35,7 +35,7 @@
   /* Text */
   --color-text-primary:  #fff;
   --color-text-secondary:#a1a1aa;
-  --color-text-muted:    #71717a;
+  --color-text-muted:    #8A8A93; /* was #71717a — ~3.6:1 against --color-base, failed WCAG AA 4.5:1 (D74) */
 
   /* Typography */
   --font-display: 'Montserrat', sans-serif;
@@ -230,7 +230,7 @@
   --color-feeds-editor-placeholder:  #8F8F8F;
   --color-feeds-editor-swatch:       #16E0E8;
 
-  /* Trajectory selection + skill check (your-trajectory-matches, trajectory-detail,
+  /* Trajectory selection + skill check (trajectory/matches, trajectory/detail,
      roadmap-loading, baseline-assessment, TrajectoryCompareOverlay) */
   --color-dash-text-heading:      #DDDDDD;
   --color-dash-select-placeholder: #93A9A2;
@@ -272,7 +272,7 @@
   --color-dash-text-light-gray:    #BABABA;
   --color-dash-btn-text-bright:    #FDFFFF;
 
-  /* Reality Check + Trajectory Generation modals (your-trajectory-matches) */
+  /* Reality Check + Trajectory Generation modals (trajectory/matches) */
   --color-dash-modal-row-bg:      #1C262B;
   --color-dash-stat-card-bg:      #1A2029;
   --color-dash-pill-bg:           #2A363C;
@@ -280,7 +280,7 @@
   /* Lifter dashboard */
   --color-dash-connections-text:  #8C8C8C;
 
-  /* Earnings (dashboardlifter/payments) */
+  /* Earnings (dashboard-lifter/payments) */
   --color-dash-earnings-icon-muted: #6A7282;
   --color-dash-earnings-table-header-bg: #1E252F;
   --color-dash-earnings-banner-bg:  #152D36;
@@ -309,7 +309,7 @@
   background: linear-gradient(90deg, #6B38D4 0.71%, #BAA2FF 81.74%);
 }
 
-/* Skills in Demand bar track (dashboardlifter) — a faint brand-tinted track,
+/* Skills in Demand bar track (dashboard-lifter) — a faint brand-tinted track,
    not a plain gray bar; rgba() can't live in @theme inline, so this is a
    literal utility class per the design-system convention. */
 .dash-skill-track-gradient-bg {
@@ -333,7 +333,7 @@
   background: linear-gradient(90deg, #011E28 0%, #00333D 100%);
 }
 
-/* Gradient-bordered card (e.g. the current-plan highlight on settings-subscription's
+/* Gradient-bordered card (e.g. the current-plan highlight on settings/subscription's
    compare cards) — double background layers a solid fill over a gradient border,
    since CSS has no shorthand for a gradient border with a solid interior. */
 .dash-current-plan-card {
@@ -343,7 +343,7 @@
   border: 1px solid transparent;
 }
 
-/* Same gradient-border trick, different solid fills — settings-payment-methods'
+/* Same gradient-border trick, different solid fills — settings/payment-methods'
    "Edit" button and the active payment-type tab. */
 .dash-edit-btn-gradient-border {
   background:
@@ -385,10 +385,53 @@
 
 /* ─── Base styles ───────────────────────────────────────────────────────────── */
 
+/*
+ * Root-level fluid scaling. Every default Tailwind size/spacing utility in
+ * this codebase (text-sm, p-4, gap-3, ...) is rem-based, computed relative
+ * to this root font-size — confirmed no @theme override of Tailwind's
+ * default text/spacing scale exists in this file, so this one rule
+ * cascades through the whole app instead of needing a per-component clamp.
+ *
+ * Replaces the earlier per-component approach (see PlanCard below) that
+ * only fixed one page — that pattern (fixed sizes tied to discrete
+ * xl/2xl breakpoints, cramped below ~1536px, static above it) is app-wide,
+ * so the fix belongs here instead.
+ *
+ * Anchored so 1920px viewport width renders at *exactly* today's default
+ * 16px (1rem) root — i.e. this must not change anything for the reference
+ * resolution the site currently looks right at:
+ *   floor  1280px -> 14px
+ *   ceil   2560px -> 18px
+ *   slope = (18 - 14) / (2560 - 1280) = 0.003125
+ *   value(1920px) = 14 + (1920 - 1280) * 0.003125 = 14 + 2 = 16px  ✓
+ * calc() can't divide a length by a length, only by a plain number, so the
+ * slope is precomputed rather than expressed as a live division.
+ *
+ * NOTE: below 1280px viewport width this settles flat at 14px (87.5% of
+ * the default 16px), not the default 16px, since 1280 was chosen as the
+ * floor for the desktop-scaling problem this was built to fix, not audited
+ * against any existing mobile/tablet breakpoint styling. Flagging this as
+ * a real behavioral change worth a deliberate call, not silently assuming
+ * it's fine — did not verify whether any <1280px layout depends on the
+ * true 16px default.
+ */
+html {
+  font-size: clamp(14px, calc(14px + (100vw - 1280px) * 0.003125), 18px);
+}
+
 body {
   background: var(--color-base);
   color: var(--color-text-primary);
   font-family: var(--font-body);
+}
+
+/* Site-wide keyboard-focus indicator (D82) — most interactive elements had
+   none at all. Button.tsx manages its own ring via `focus:outline-none` +
+   box-shadow utilities, so this never double-outlines it; this only fills
+   the gap for plain links/buttons/inputs that don't set their own. */
+:focus-visible {
+  outline: 2px solid var(--color-accent-cyan);
+  outline-offset: 2px;
 }
 
 input::placeholder {
@@ -503,14 +546,15 @@ input::placeholder {
   transform-origin: left;
 }
 
-/* Primary CTA button shimmer */
+/* Primary CTA button shimmer — brand teal->green gradient, matching
+   .brand-gradient-bg/text instead of the old flat accent-cyan. */
 .btn-shimmer {
   background-size: 200% 100%;
   background-image: linear-gradient(
     105deg,
-    var(--color-accent-cyan) 40%,
-    color-mix(in srgb, var(--color-accent-cyan) 60%, white 40%) 50%,
-    var(--color-accent-cyan) 60%
+    var(--color-brand-cyan) 30%,
+    var(--color-brand-green) 50%,
+    var(--color-brand-cyan) 70%
   );
   animation: shimmer-sweep 2.8s ease-in-out infinite;
 }

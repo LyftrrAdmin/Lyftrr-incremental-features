@@ -7,13 +7,14 @@ import { useUser } from "@/lib/clerk-react";
 // eslint-disable-next-line no-restricted-imports
 import { useClerk } from "@clerk/nextjs";
 import { Avatar } from "./Avatar";
+import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from "./TopBarMobileMenu";
 import { RISE_HOME_URL } from "@/lib/auth-redirect";
 
 // Sessions returns in P3 when the /sessions route ships.
 const NAV_ITEMS = [
   { label: "Rise",     href: RISE_HOME_URL,     match: [RISE_HOME_URL, "/trajectory"] },
-  { label: "Connect",  href: "/connect",           match: ["/connect"] },
-  { label: "Profile",  href: "/dashboardprofile",  match: ["/dashboardprofile"] },
+  { label: "Connect",  href: "/connect-lifter",    match: ["/connect", "/lifter"] },
+  { label: "Profile",  href: "/dashboard-profile",  match: ["/dashboard-profile"] },
 ];
 
 export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
@@ -21,6 +22,7 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
   const { signOut } = useClerk();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const displayName =
@@ -77,6 +79,15 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
           ))}
         </nav>}
 
+        {!hideNav && (
+          <MobileMenuButton
+            open={mobileNavOpen}
+            onToggle={() => setMobileNavOpen((o) => !o)}
+            breakpoint="md"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-300 transition-colors hover:bg-white/5 md:hidden"
+          />
+        )}
+
         {user && (
           <div ref={menuRef} className="relative shrink-0">
             <button
@@ -112,7 +123,7 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
                     Dashboard
                   </Link>
                   <Link
-                    href="/settings-subscription"
+                    href="/settings/subscription"
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
                   >
@@ -139,6 +150,28 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
           </div>
         )}
       </div>
+
+      {!hideNav && (
+        <MobileNavOverlay
+          open={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+          breakpoint="md"
+          panelClassName="bg-zinc-950/95 backdrop-blur-md"
+        >
+          {NAV_ITEMS.map((item) => (
+            <MobileNavLinkItem
+              key={item.href}
+              href={item.href}
+              active={isActive(item.match)}
+              onClick={() => setMobileNavOpen(false)}
+              activeClassName="text-accent-cyan font-semibold"
+              inactiveClassName="text-zinc-400 hover:text-zinc-200"
+            >
+              {item.label}
+            </MobileNavLinkItem>
+          ))}
+        </MobileNavOverlay>
+      )}
     </header>
   );
 }

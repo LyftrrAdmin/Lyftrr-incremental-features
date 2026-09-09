@@ -1,5 +1,19 @@
 import { z } from 'zod';
-import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR, LIFTER_EXPERTISE_MIN_AREAS } from '@lyftrr/constants';
+import {
+  SESSION_VALUE_MIN_INR,
+  SESSION_VALUE_MAX_INR,
+  LIFTER_EXPERTISE_MIN_AREAS,
+  LIFTER_EXPERTISE_MAX_AREAS,
+  SERVICE_OFFERING_DURATION_OPTIONS_MINUTES,
+  SERVICE_OFFERING_HELPING_TAGS_MAX,
+  SERVICE_OFFERING_TITLE_MAX_LENGTH,
+  SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH,
+  LIFTER_AVAILABILITY_BLOCKS_MAX,
+  LIFTER_MAX_SESSIONS_PER_WEEK_MIN,
+  LIFTER_MAX_SESSIONS_PER_WEEK_MAX,
+  LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH,
+  RISER_CAREER_AMBITION_MAX_LENGTH,
+} from '@lyftrr/constants';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -139,17 +153,17 @@ export type OnboardingPath = z.infer<typeof onboardingPathEnum>;
 // ─── Onboarding: Service Offering ────────────────────────────────────────────
 
 export const ServiceOfferingInputSchema = z.object({
-  title:             z.string().min(1).max(120),
+  title:             z.string().min(1).max(SERVICE_OFFERING_TITLE_MAX_LENGTH),
   category:          z.enum(['resume_review', 'mock_interview', 'career_guidance', 'skill_coaching', 'networking', 'portfolio_review', 'salary_negotiation', 'other']),
-  duration_minutes:  z.number().int().refine((v) => [15, 30, 45, 60, 90].includes(v), { message: 'duration_minutes must be one of 15, 30, 45, 60, 90' }),
+  duration_minutes:  z.number().int().refine((v) => (SERVICE_OFFERING_DURATION_OPTIONS_MINUTES as readonly number[]).includes(v), { message: `duration_minutes must be one of ${SERVICE_OFFERING_DURATION_OPTIONS_MINUTES.join(', ')}` }),
   // BUG-ONB-LIFTER-01 AC-8: the min bound here was 0 (any price, including free
-  // sessions) instead of the platform's real Rs 500 floor — fixed to use the
-  // shared bounds so onboarding and post-onboarding editing enforce the same range.
+  // sessions) — fixed to use the shared bounds (SESSION_VALUE_MIN_INR/MAX_INR)
+  // so onboarding and post-onboarding editing enforce the same range.
   price_inr:         z.number().int().min(SESSION_VALUE_MIN_INR).max(SESSION_VALUE_MAX_INR),
-  description:       z.string().min(1).max(500),
+  description:       z.string().min(1).max(SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH),
   delivery_format:   z.enum(['video_call', 'async_feedback', 'chat']),
   // "What you will be helping with" — free-form tags, distinct from `category`.
-  helping_with_tags: z.array(z.string().max(50)).max(10).optional(),
+  helping_with_tags: z.array(z.string().max(50)).max(SERVICE_OFFERING_HELPING_TAGS_MAX).optional(),
 });
 export type ServiceOfferingInput = z.infer<typeof ServiceOfferingInputSchema>;
 
@@ -165,7 +179,7 @@ export const RiserStepDataSchema = z.object({
   resume_url:            z.string().url().optional(),
   target_role:           z.string().optional(),
   target_timeline:       z.string().optional(),
-  career_ambition:       z.string().max(500).optional(),
+  career_ambition:       z.string().max(RISER_CAREER_AMBITION_MAX_LENGTH).optional(),
   current_skills:        z.array(z.string()).optional(),
   industry:              z.string().max(100).optional(),
   professional_function: z.string().max(100).optional(),
@@ -225,18 +239,18 @@ export const LifterStepDataSchema = z.object({
   current_company:            z.string().optional(),
   industry:                    z.string().max(100).optional(),
   years_experience:            ExperienceBandSchema.optional(),
-  key_achievements:            z.string().max(1000).optional(),
+  key_achievements:            z.string().max(LIFTER_KEY_ACHIEVEMENTS_MAX_LENGTH).optional(),
   accomplishment_tags:         z.array(z.string()).optional(),
   certifications:              z.array(CertificationEntrySchema).optional(),
-  expertise_areas:             z.array(z.string()).min(LIFTER_EXPERTISE_MIN_AREAS).max(5).optional(),
+  expertise_areas:             z.array(z.string()).min(LIFTER_EXPERTISE_MIN_AREAS).max(LIFTER_EXPERTISE_MAX_AREAS).optional(),
   who_do_you_help:             z.array(WhoDoYouHelpSchema).optional(),
   mentoring_years_experience:  MentoringExperienceBandSchema.optional(),
   service_offerings:           z.array(ServiceOfferingInputSchema).optional(),
   // General "Weekly Availability": lifter-wide windows that apply to every
   // offering (availability_windows with offering_id = NULL) — see AvailabilityBlockSchema.
-  availability_blocks:         z.array(AvailabilityBlockSchema).max(20).optional(),
+  availability_blocks:         z.array(AvailabilityBlockSchema).max(LIFTER_AVAILABILITY_BLOCKS_MAX).optional(),
   timezone:                    z.string().optional(),
-  max_sessions_per_week:       z.number().int().min(1).max(20).optional(),
+  max_sessions_per_week:       z.number().int().min(LIFTER_MAX_SESSIONS_PER_WEEK_MIN).max(LIFTER_MAX_SESSIONS_PER_WEEK_MAX).optional(),
   bio:                         z.string().optional(),
   linkedin_url:                z.string().url().optional(),
 });

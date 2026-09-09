@@ -2,10 +2,22 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 
 export const userTypeEnum = pgEnum('user_type', ['riser', 'lifter', 'both']);
 
-// 'suspended' blocks all authenticated actions going forward (see
-// authenticateTrajectoryRequest) — it does not cascade to existing sessions,
-// payments, or disputes, which are left untouched by design.
-export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended']);
+// 'suspended' (admin-initiated) and 'deleted' (self-serve, see
+// account-deletion.service.ts) both block all authenticated actions going
+// forward (see authenticateTrajectoryRequest's `!== 'active'` check) — neither
+// cascades to existing sessions, payments, or disputes, which are left
+// untouched by design. 'deleted' is a soft delete only: sessions/session_payments
+// etc reference users.id with onDelete:'restrict', so a physical row delete
+// would throw a live FK violation for any user with session history.
+export const accountStatusEnum = pgEnum('account_status', ['active', 'suspended', 'deleted']);
+
+// The real source of truth for a plan row's billing cadence — previously
+// re-derived on every read from the plan's `slug` suffix (e.g. 'rise-yearly'),
+// which an admin's "Billing Period" form selection had zero enforced
+// relationship to (Razorpay was told the right period at creation time; our
+// own DB row and every downstream read silently trusted the slug string
+// instead). 'free' covers plans with no recurring charge (e.g. 'discover').
+export const planBillingPeriodEnum = pgEnum('plan_billing_period', ['monthly', 'yearly', 'free']);
 
 // Mirrors user_settings.notification_prefs' 4 categories (contracts/user-settings.ts
 // NOTIFICATION_CATEGORIES) — every dispatched notification is tagged with the same
@@ -181,6 +193,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   'DISPUTE_RAISED',
   'DISPUTE_RESOLVED',
   'FUND_ACCOUNT_REGISTERED',
+  'STUCK_PAYOUT_RETRIED',
   'SUPPORT_TICKET_RAISED',
   'SUPPORT_TICKET_STATUS_CHANGED',
   'SUPPORT_TICKET_RESOLVED',

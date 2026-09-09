@@ -27,12 +27,19 @@ vi.mock('@/lib/clerk-react', () => ({
   }),
 }));
 
+// authedFetch() resolves a Clerk bearer token via clerkBearer(), which polls
+// window.Clerk for ~2s when unmocked — well past waitFor's default 1s timeout.
+vi.mock('@/lib/clerk-token', () => ({
+  clerkBearer: () => Promise.resolve('test-token'),
+}));
+
 beforeEach(() => {
   localStorage.clear();
   mockPush.mockReset();
   globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
-    json: async () => ({ success: true, redirectTo: '/your-trajectory-matches' }),
+    headers: new Headers(),
+    json: async () => ({ success: true, redirectTo: '/trajectory/matches' }),
   });
 });
 
@@ -160,7 +167,7 @@ describe('Full Riser E2E flow (US3)', () => {
 
     await waitFor(() => {
       expect(clearSpy).toHaveBeenCalled();
-      expect(redirectTo).toBe('/your-trajectory-matches');
+      expect(redirectTo).toBe('/trajectory/matches');
     });
   });
 

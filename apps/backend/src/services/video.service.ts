@@ -17,10 +17,11 @@ import { handleSessionCompleted } from './session-payment';
 import { refreshReputationScore } from './reputation.service';
 import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
+import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
-const JOIN_EARLY_MS = 5 * 60 * 1000;
+const JOIN_EARLY_MS = VIDEO_JOIN_EARLY_MINUTES * 60 * 1000;
 const JOIN_LATE_MS = 10 * 60 * 1000;
 // Reliability scoring's own "arrived late" threshold — distinct from JOIN_LATE_MS
 // above, which governs whether joining is allowed *at all* (relative to the
@@ -393,6 +394,7 @@ export async function cancelSessionAndDisableRoom(
   ctx: TrajectoryAuthContext,
   sessionId: string,
   now = new Date(),
+  reason?: string,
 ): Promise<SessionView> {
   const db = getDb();
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
@@ -410,7 +412,7 @@ export async function cancelSessionAndDisableRoom(
 
   const [cancelled] = await db
     .update(sessions)
-    .set({ status: 'CANCELLED', cancelled_by: ctx.userId })
+    .set({ status: 'CANCELLED', cancelled_by: ctx.userId, cancellation_reason: reason ?? null })
     .where(eq(sessions.id, sessionId))
     .returning();
 
@@ -425,6 +427,7 @@ export async function cancelSessionAndDisableRoom(
       to: 'CANCELLED',
       video_room_id: row.video_room_id ?? null,
       video_room_disabled: Boolean(row.video_room_id),
+      reason: reason ?? null,
     },
   });
 

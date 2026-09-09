@@ -22,6 +22,7 @@ import {
 } from '../lib/razorpayx';
 import type { CreateFundAccountParams } from '../lib/razorpayx';
 import { lookupIfsc } from '../lib/ifsc';
+import { initialOfferingApprovalFields } from '../lib/offering-approval';
 import { reReleaseReversedPayouts, getLifterPayouts } from '../services/session-payment';
 import { config } from '../config';
 import { getAvailability, saveAvailability, AvailabilityConflictError } from '../services/availability.service';
@@ -724,7 +725,7 @@ const patchOfferingRequestSchema = ServiceOfferingInputSchema.partial().strict()
 // table's own schema comment: "A brand-new or edited offering starts 'pending'
 // and stays invisible to Risers until admin-reviewed." price_inr is bounded via
 // the same shared ServiceOfferingInputSchema onboarding uses (closes
-// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, not the real Rs 500 floor).
+// BUG-ONB-LIFTER-01 AC-8 — the min bound was 0, allowing free sessions).
 lifterRouter.patch(
   '/offerings/:id',
   asyncRoute(async (req, res) => {
@@ -761,9 +762,8 @@ lifterRouter.patch(
       .update(serviceOfferings)
       .set({
         ...parsed.data,
-        approval_status: 'pending',
+        ...initialOfferingApprovalFields(),
         reviewed_by: null,
-        reviewed_at: null,
         rejection_reason: null,
         updated_at: new Date(),
       })
@@ -795,7 +795,7 @@ lifterRouter.post(
     const db = getDb();
     const [created] = await db
       .insert(serviceOfferings)
-      .values({ ...parsed.data, lifter_id: lifter.id })
+      .values({ ...parsed.data, lifter_id: lifter.id, ...initialOfferingApprovalFields() })
       .returning();
 
     res.status(201).json({ offering: created });

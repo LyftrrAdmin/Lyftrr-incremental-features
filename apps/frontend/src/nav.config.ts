@@ -18,13 +18,12 @@ export interface NavItem {
 
 export interface NavConfig {
   sidebar: NavItem[];
-  bottomNav: NavItem[];
 }
 
 export const VALID_ROLES: NavRole[] = ['riser', 'lifter', 'both'];
 
 export function validateNavConfig(config: NavConfig): void {
-  const allItems = [...config.sidebar, ...config.bottomNav];
+  const allItems = [...config.sidebar];
   for (const item of allItems) {
     for (const role of item.roles) {
       if (!VALID_ROLES.includes(role)) {
@@ -43,17 +42,10 @@ export const navConfig: NavConfig = {
   sidebar: [
     { id: 'home',    icon: 'Home',    label: 'Home',    href: '/dashboard',        roles: VALID_ROLES },
     { id: 'rise',    icon: 'TrendingUp', label: 'Rise', href: RISE_HOME_URL,    roles: ['riser', 'both'] },
-    { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/dashboardlifter',  roles: ['lifter', 'both'] },
-    { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect',          roles: VALID_ROLES },
+    { id: 'legacy',  icon: 'Heart',   label: 'Legacy',  href: '/dashboard-lifter',  roles: ['lifter', 'both'] },
+    { id: 'connect', icon: 'Users',   label: 'Connect', href: '/connect-lifter',   roles: VALID_ROLES },
     { id: 'messages', icon: 'MessageCircle', label: 'Messages', href: '/messages', roles: ['riser', 'both'] },
-    { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },
-    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings-subscription', roles: VALID_ROLES },
-  ],
-  bottomNav: [
-    { id: 'home-m',    icon: 'Home',     label: 'Home',    href: '/dashboard',        roles: VALID_ROLES },
-    { id: 'rise-m',    icon: 'TrendingUp',label:'Rise',    href: RISE_HOME_URL,    roles: ['riser', 'both'] },
-    { id: 'legacy-m',  icon: 'Heart',    label: 'Legacy',  href: '/dashboardlifter',  roles: ['lifter', 'both'] },
-    { id: 'connect-m', icon: 'Users',    label: 'Connect', href: '/connect',          roles: VALID_ROLES },
-    { id: 'profile-m', icon: 'User',     label: 'Profile', href: '/dashboardprofile', roles: VALID_ROLES },
+    { id: 'profile', icon: 'User',    label: 'Profile', href: '/dashboard-profile', roles: VALID_ROLES },
+    { id: 'settings',icon: 'Settings',label: 'Settings',href: '/settings/subscription', roles: VALID_ROLES },
   ],
 };

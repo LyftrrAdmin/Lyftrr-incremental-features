@@ -60,8 +60,10 @@ const sampleProfile = {
   gender: null,
   linkedinUrl: null,
   certifications: [{ name: 'PMP', issuer: 'PMI', year: 2020 }],
+  languages: ['English', 'Hindi'],
   totalSessions: 4,
   roiPublicInr: 150000,
+  isDeleteEnabled: true,
 };
 
 function makeAuthDb(userId = USER_UUID) {
@@ -75,6 +77,7 @@ function makeAuthDb(userId = USER_UUID) {
               clerk_id: 'clerk_1',
               plan: 'rise',
               user_type: 'riser',
+              account_status: 'active',
             },
           ]),
         }),

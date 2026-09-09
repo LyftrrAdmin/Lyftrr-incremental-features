@@ -12,6 +12,7 @@ import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
 import { PulseCheckinModal } from '@/components/ui/PulseCheckinModal';
 import { fetchLifters } from '@/lib/connect';
 import { fetchLatestPulseCheckin, isPulseCheckinDue, type PulseCheckin } from '@/lib/pulse-checkin';
+import { formatMonthsDuration } from '@/lib/trajectory-card-display';
 import {
   fetchRoadmap,
   fetchTrajectory,
@@ -121,17 +122,6 @@ function missionIcon(index: number): { src: string; size: number } {
     : { src: '/images/mission-code-icon.png', size: 19.33 };
 }
 
-/** Durations over 24 months read as years (+ leftover months) instead of a
- * raw month count — e.g. 30 -> "2 years 6 months" rather than "30 months". */
-function formatMonthsDuration(months: number): string {
-  if (months <= 24) return `${months} month${months === 1 ? '' : 's'}`;
-  const years = Math.floor(months / 12);
-  const remainderMonths = months % 12;
-  const yearsLabel = `${years} year${years === 1 ? '' : 's'}`;
-  if (remainderMonths === 0) return yearsLabel;
-  return `${yearsLabel} ${remainderMonths} month${remainderMonths === 1 ? '' : 's'}`;
-}
-
 /** pathName is consistently formatted as "<current role> to <target role>"
  * (e.g. "Software Tester to Senior Software Developer") — used to phrase the
  * Pulse Checkin's energy question around the target role instead of the
@@ -153,6 +143,7 @@ export default function RisePage() {
   const [pulseCheckin, setPulseCheckin] = useState<PulseCheckin | null>(null);
   const [pulseCheckinLoaded, setPulseCheckinLoaded] = useState(false);
   const [pulseCheckinGated, setPulseCheckinGated] = useState(false);
+  const [pulseUnlockTier, setPulseUnlockTier] = useState<'discover' | 'rise' | 'accelerate' | null>(null);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
   const [regeneratingMissions, setRegeneratingMissions] = useState(false);
   const [regenerateMissionsError, setRegenerateMissionsError] = useState<string | null>(null);
@@ -306,10 +297,11 @@ export default function RisePage() {
     if (!isLoaded || !isSignedIn) return;
     const ac = new AbortController();
     fetchLatestPulseCheckin(ac.signal)
-      .then(({ checkin, isGated }) => {
+      .then(({ checkin, isGated, unlockTier }) => {
         if (ac.signal.aborted) return;
         setPulseCheckin(checkin);
         setPulseCheckinGated(isGated);
+        setPulseUnlockTier(unlockTier);
         setPulseCheckinLoaded(true);
       })
       .catch((err: unknown) => {
@@ -691,34 +683,32 @@ export default function RisePage() {
               </ol>
               )}
 
-              <div className="-mr-[37px] mt-[22px] h-0 w-[calc(100%+37px)] border-t-[0.67px] border-dash-card-divider" aria-hidden />
-
-              <Link
-                href={
-                  activeStage
-                    ? `/stage-details?stageId=${encodeURIComponent(activeStage.id)}`
-                    : '/stage-details'
-                }
-                className="mx-auto mt-[33px] flex h-[34px] w-[438px] max-w-full items-center justify-center text-center font-outfit text-[18px] font-normal leading-5 tracking-normal text-brand-green underline transition-opacity hover:opacity-80"
-              >
-                View All Stages &amp; Milestones
-              </Link>
             </section>
 
             <section className="min-h-[419px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-4 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)] sm:p-6 lg:p-8 2xl:p-10">
               <h2 className="mt-2 flex min-h-[34px] w-[439px] max-w-full items-center font-outfit text-[30px] font-semibold leading-tight tracking-normal text-auth-text">
-                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
-                  ? 'Pulse Checkin Complete'
-                  : 'Monthly Pulse Checkin Due'}
+                {pulseCheckinLoaded && pulseCheckinGated
+                  ? 'Monthly Pulse Checkin'
+                  : pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                    ? 'Pulse Checkin Complete'
+                    : 'Monthly Pulse Checkin Due'}
               </h2>
               <p className="flex min-h-[34px] w-[463px] max-w-full items-center font-outfit text-[16px] font-normal leading-5 tracking-normal text-dash-text-quiet">
-                {pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
-                  ? "You're all set for this month — see you next month!"
-                  : '3 quick questions! Keep your roadmap honest & personalised'}
+                {pulseCheckinLoaded && pulseCheckinGated
+                  ? 'Track your career progress every month with a quick pulse checkin.'
+                  : pulseCheckinLoaded && !isPulseCheckinDue(pulseCheckin)
+                    ? "You're all set for this month — see you next month!"
+                    : '3 quick questions! Keep your roadmap honest & personalised'}
               </p>
               {pulseCheckinLoaded && pulseCheckinGated ? (
                 <div className="mt-[30px] min-h-[127px] w-full rounded-[15px] border-[0.36px] border-dash-card-border bg-dash-commitment-tile-bg px-6 py-5 shadow-[0px_0px_10.74px_0px_rgba(0,0,0,0.08)]">
-                  <UpgradePrompt message="Monthly pulse checkins unlock on the Rise plan." />
+                  <UpgradePrompt
+                    message={
+                      pulseUnlockTier
+                        ? `Monthly pulse checkins unlock on the ${pulseUnlockTier.charAt(0).toUpperCase()}${pulseUnlockTier.slice(1)} plan.`
+                        : 'Monthly pulse checkins unlock on a higher plan.'
+                    }
+                  />
                 </div>
               ) : (
                 <>

@@ -42,6 +42,7 @@ function question(
     suggestedLevel: null,
     totalExpected: 5,
     remainingCount: 4,
+    resolvedCount: 1,
     ladder: {
       skillKey: 'contract_review',
       skillLabel: 'Contract Review',

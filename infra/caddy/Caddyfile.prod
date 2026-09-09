@@ -6,8 +6,25 @@
 # Node backend — Clerk, REST under /api, /api/health, /api/db-status
 dev-api.lyftrr.ai {
 	tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
-	encode gzip
-	reverse_proxy backend:4000
+
+	# SSE routes (notifications/trajectory event streams) must bypass gzip:
+	# `encode gzip` buffers output until it has enough bytes to emit a
+	# compressed block, which holds the entire response — headers included —
+	# until the first real chunk arrives. These streams can go 15s+ between
+	# writes (SSE_PING_MS keepalive), so gzip was delaying first byte by that
+	# same ~15s. Backend already sets X-Accel-Buffering: no, but that's an
+	# nginx-only directive — Caddy ignores it, so the actual fix has to be
+	# here, not in the app.
+	@sse {
+		path /api/notifications/events /api/trajectory/events
+	}
+	handle @sse {
+		reverse_proxy backend:4000
+	}
+	handle {
+		encode gzip
+		reverse_proxy backend:4000
+	}
 }
 
 # FastAPI AI — trajectories, RAG, OpenAPI /docs

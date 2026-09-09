@@ -30,7 +30,7 @@ export class CannotDemoteOwnerError extends Error {
 export interface AdminUserSearchParams {
   search?:        string;
   userType?:      'riser' | 'lifter' | 'both';
-  accountStatus?: 'active' | 'suspended';
+  accountStatus?: 'active' | 'suspended' | 'deleted';
   page:           number;
   limit:          number;
 }

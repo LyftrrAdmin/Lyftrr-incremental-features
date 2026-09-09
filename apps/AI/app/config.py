@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     openai_compatible_base_url: str = ""
     openai_compatible_model: str = ""
     openai_compatible_api_key: Optional[str] = None
+    # Optional: override the chat-completions path appended to the base URL.
+    # Most OpenAI-compatible hosts (vLLM, LM Studio, Groq, OpenRouter) use
+    # "{base}/v1/chat/completions" and need no override. A provider whose
+    # base URL already ends right before "/chat/completions" (e.g. Google
+    # AI Studio's "https://generativelanguage.googleapis.com/v1beta/openai")
+    # is auto-detected; set this only for anything else unusual.
+    openai_compatible_chat_path: Optional[str] = None
     # Service-account JSON for Vertex / ADC — optional if using gcloud application-default login
     google_application_credentials: Optional[str] = Field(
         default=None,

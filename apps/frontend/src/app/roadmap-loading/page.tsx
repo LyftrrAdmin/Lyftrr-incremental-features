@@ -18,13 +18,6 @@ import { fetchTrajectory, postTrajectoryPacing } from '@/lib/rise-api';
 const WEEKLY_HOURS = [2, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20] as const;
 const BUDGET_BANDS = ['2-5K', '5-10K', '10-20K', 'flexible'] as const;
 
-const DESCRIBE_OPTIONS = [
-  "I haven't designed systems beyond single components",
-  "I've designed features within an existing architecture",
-  "I've designed a multi-service system that senior engineers reviewed and approved",
-  "I've owned architecture across teams; others build on my designs",
-] as const;
-
 function buildStatusMessages(salaryLpa: string | null): string[] {
   return [
     'Skipping what you already know',
@@ -181,8 +174,8 @@ export default function RoadmapLoadingPage() {
   }, [userId, getToken, router, phase]);
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">
-      <div className="relative mx-auto min-h-screen w-full max-w-[1440px]">
+    <div className="relative min-h-[calc(100vh-74px)] overflow-hidden bg-dash-header-bg">
+      <div className="relative mx-auto min-h-[calc(100vh-74px)] w-full max-w-[1440px]">
         {/* Ambient shades — same as questionnaire pages, above the dim so they read the same */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -202,112 +195,6 @@ export default function RoadmapLoadingPage() {
           className="pointer-events-none absolute left-[-65px] top-[565px] z-[3] h-[511px] w-[511px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]"
           aria-hidden
         />
-
-        {/* Background questionnaire content — text + fields, no page header / no outer card border */}
-        <div
-          className="pointer-events-none absolute inset-0 z-[1] flex justify-center overflow-hidden px-6 pt-[72px]"
-          aria-hidden
-        >
-          <div className="flex w-full max-w-[681px] flex-col gap-9 font-outfit opacity-50">
-            {/* Q1 — Which best describes you today? */}
-            <div className="flex flex-col gap-5">
-              <p className="text-[20px] font-medium leading-none text-dash-text-heading">
-                Which best describes you today?
-              </p>
-              <div className="flex flex-col gap-6">
-                {DESCRIBE_OPTIONS.map((label, i) => {
-                  const selected = i === 1;
-                  return (
-                    <div
-                      key={label}
-                      className={`box-border h-[65px] w-full rounded-[20px] p-px ${
-                        selected
-                          ? 'brand-gradient-bg'
-                          : 'bg-transparent'
-                      }`}
-                    >
-                      <div className="flex h-full w-full items-center gap-4 rounded-[19px] bg-dash-insight-tag-bg px-4">
-                        <span
-                          className={`relative flex h-5 w-5 shrink-0 rounded-[10px] ${
-                            selected
-                              ? 'brand-gradient-bg'
-                              : 'bg-white/10'
-                          }`}
-                        >
-                          {selected ? (
-                            <span className="absolute left-[3px] top-[3px] h-3.5 w-3.5 rounded-[10px] bg-white" />
-                          ) : null}
-                        </span>
-                        <span className="text-[16px] font-medium leading-none text-dash-radio-label">
-                          {label}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Q1 — shipped */}
-            <div className="flex flex-col gap-5">
-              <p className="text-[20px] font-medium leading-none text-dash-text-heading">
-                Roughly how many such designs have shipped to production?
-              </p>
-              <div className="flex h-[50px] items-center justify-between rounded-[12px] bg-dash-select-bg px-5">
-                <span className="text-[16px] text-dash-select-placeholder">Select</span>
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden>
-                  <path
-                    d="M5 7.5L10 12.5L15 7.5"
-                    stroke="#93A9A2"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </div>
-            </div>
-
-            {/* Q2 — time */}
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-col gap-2">
-                <p className="text-[20px] font-medium leading-none text-dash-text-heading">
-                  Time you can invest per week
-                </p>
-                <p className="text-[13px] font-semibold leading-[13px] text-dash-label-text">
-                  At 5 hrs/wk this path typically takes ~42 months. At 8 hrs/wk: ~34 months.
-                </p>
-              </div>
-              <div className="relative h-[44px] w-full">
-                <div className="absolute left-0 top-[10px] h-[6px] w-full rounded-full bg-dash-slider-track" />
-                <div className="absolute left-[1.46px] top-[10px] h-[6px] w-[48px] rounded-full bg-brand-green" />
-                <div className="absolute left-[48px] top-[5px] flex h-[15px] w-[15px] -translate-x-1/2 items-center justify-center">
-                  <div className="absolute inset-0 rounded-full bg-white shadow-[0px_5.43px_5.43px_0px_rgba(0,0,0,0.25)]" />
-                  <div className="relative z-[1] h-[11px] w-[11px] rounded-full brand-gradient-bg" />
-                </div>
-                <span className="absolute left-[48px] top-[28px] -translate-x-1/2 text-[14px] font-medium text-dash-slider-label">
-                  ~5 hrs
-                </span>
-              </div>
-            </div>
-
-            {/* Q2 — learning budget */}
-            <div className="flex flex-col gap-5">
-              <p className="text-[20px] font-medium leading-none text-dash-text-heading">Learning budget</p>
-              <div className="flex h-[50px] items-center justify-between rounded-[12px] bg-dash-select-bg px-5">
-                <span className="text-[16px] text-dash-select-placeholder">Select</span>
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden>
-                  <path
-                    d="M5 7.5L10 12.5L15 7.5"
-                    stroke="#93A9A2"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
 
         {phase === 'pacing' && (
           <div className="absolute inset-0 z-20 flex items-center justify-center px-4">
@@ -347,19 +234,37 @@ export default function RoadmapLoadingPage() {
               </fieldset>
               <label className="mt-8 block font-outfit text-[16px] font-medium text-dash-text-heading">
                 Learning budget
-                <select
-                  className="mt-3 h-[50px] w-full rounded-[12px] bg-dash-select-bg px-5 font-outfit text-[16px] text-dash-text-heading"
-                  value={budgetBand}
-                  onChange={(e) =>
-                    setBudgetBand(e.target.value as (typeof BUDGET_BANDS)[number])
-                  }
-                >
-                  {BUDGET_BANDS.map((band) => (
-                    <option key={band} value={band}>
-                      {band === 'flexible' ? 'Flexible / not sure' : `Rs ${band}`}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative mt-3">
+                  <select
+                    className="h-[50px] w-full appearance-none rounded-[12px] bg-dash-select-bg px-5 pr-10 font-outfit text-[16px] text-dash-text-heading"
+                    value={budgetBand}
+                    onChange={(e) =>
+                      setBudgetBand(e.target.value as (typeof BUDGET_BANDS)[number])
+                    }
+                  >
+                    {BUDGET_BANDS.map((band) => (
+                      <option key={band} value={band}>
+                        {band === 'flexible' ? 'Flexible / not sure' : `Rs ${band}`}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    aria-hidden
+                    className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2"
+                  >
+                    <path
+                      d="M5 7.5L10 12.5L15 7.5"
+                      stroke="#93A9A2"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </div>
               </label>
               {pacingError && (
                 <p className="mt-4 font-outfit text-[13px] text-dash-badge-red">{pacingError}</p>

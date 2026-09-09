@@ -19,7 +19,7 @@ export const RISER_HOME_URL: string = REDIRECT_PATHS.RISER_HOME;
  * The account-menu "Settings" destination for both topbars (DashboardTopBar, LifterTopBar).
  * One shared constant so the two never drift to different pages again.
  */
-export const SETTINGS_HOME_URL = '/settings-profile';
+export const SETTINGS_HOME_URL = '/settings/profile';
 
 /**
  * The Riser roadmap ("Rise") page. Sourced from @lyftrr/constants so every nav

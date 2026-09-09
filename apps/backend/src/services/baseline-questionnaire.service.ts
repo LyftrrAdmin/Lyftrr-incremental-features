@@ -133,6 +133,11 @@ export type NextQuestionResult =
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
+      // Skills already resolved (answered, pre-known, or clarified-away) as of
+      // THIS call — server-derived from live user_skills, not a client-side
+      // counter. The frontend uses this + 1 as the current step number so
+      // progress survives a remount (refresh/back-nav) instead of resetting.
+      resolvedCount: number;
       // The four below are present only when TARGET_ROLE_READINESS_ENABLED is
       // on. Optional rather than nullable so that with the flag off the
       // serialized response has no trace of the feature at all, which is the
@@ -618,6 +623,7 @@ export async function getNextQuestion(
     ladder,
     totalExpected: plan.totalExpected,
     remainingCount: plan.remainingCount,
+    resolvedCount: plan.skippedCount,
     // Only when the feature is on. With it off the response is byte-identical
     // to pre-phase-3 — not merely compatible with it. That is what makes A7 a
     // real check: a client that has never heard of this feature sees no trace

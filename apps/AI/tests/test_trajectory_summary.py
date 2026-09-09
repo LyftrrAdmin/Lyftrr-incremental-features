@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.bff_trajectory_catalog import ProfileFields
 from app.services.trajectory_summary import (
     CatalogNotFoundError,
+    build_trajectory_summary,
     project_things_to_know,
     project_trajectory_summary_from_doc,
 )
@@ -130,7 +133,7 @@ def test_project_summary_populates_all_sections() -> None:
     assert "LPA" in (outlook["nodes"][1]["salaryLpaLabel"] or "")
 
     commitment = payload["commitment"]
-    assert commitment["averageTimelineLabel"] == "36-48 months"
+    assert commitment["averageTimelineLabel"] == "3-4 years"
     assert commitment["learningInvestmentLabel"] in ("2-5K", "5-10K", "10-20K")
     assert "hrs a week" in commitment["weeklyEffortLabel"]
     assert "cohort" in commitment["successRateCaption"].lower()
@@ -186,6 +189,38 @@ def test_ai_impact_fallback_mentions_path_domain() -> None:
     summary = ttk["aiImpact"]["summary"].lower()
     assert "architecture and leadership" not in summary
     assert "fashion" in summary or "design" in summary
+
+
+def test_ai_impact_low_fallback_uses_target_role() -> None:
+    ttk = project_things_to_know(
+        {
+            "title": "Senior Software Engineer to Engineering Manager",
+            "target_role": {"title": "Engineering Manager"},
+            "future_proofing": {"ai_impact_on_trajectory": {"impact_level": "low"}},
+        }
+    )
+    summary = ttk["aiImpact"]["summary"]
+    assert ttk["aiImpact"]["level"] == "low"
+    assert "Engineering Manager" in summary
+    assert "AI-resilient" in summary or "resilient" in summary.lower()
+
+
+def test_ai_impact_uses_adaptation_needed_when_description_missing() -> None:
+    ttk = project_things_to_know(
+        {
+            "future_proofing": {
+                "ai_impact_on_trajectory": {
+                    "impact_level": "medium",
+                    "adaptation_needed": (
+                        "Build comfort with AI analytics tools and focus on "
+                        "strategy skills that AI augments but does not replace."
+                    ),
+                }
+            }
+        }
+    )
+    assert "AI analytics" in ttk["aiImpact"]["summary"]
+    assert ttk["aiImpact"]["detail"]
 
 
 def test_outlook_role_title_does_not_leak_dict() -> None:
@@ -264,3 +299,78 @@ def test_summary_route_404_unknown_catalog() -> None:
         )
     assert res.status_code == 404
     assert res.json()["detail"] == "Catalog trajectory not found"
+
+
+@pytest.mark.asyncio
+async def test_build_trajectory_summary_defaults_to_deterministic_ai_impact() -> None:
+    """No LLM configured (default test settings) -> output is byte-for-byte
+    what project_things_to_know already produced, same as before this change."""
+    doc = _staff_doc()
+    with patch(
+        "app.services.trajectory_summary.load_catalog_document",
+        new=AsyncMock(return_value=doc),
+    ):
+        payload = await build_trajectory_summary("traj_eng_senior_swe_to_staff_engineer")
+    ai_impact = payload["thingsToKnow"]["aiImpact"]
+    assert ai_impact["level"] == "low"
+    assert ai_impact["summary"] == "AI coding assistants automate routine implementation."
+
+
+@pytest.mark.asyncio
+async def test_build_trajectory_summary_llm_reasoning_cites_in_demand_skill() -> None:
+    """LLM-first path: reasoning must be grounded in a skill that's actually
+    on this trajectory's skill list AND flagged in-demand by real search data."""
+    doc = _staff_doc()
+    fake_chat = AsyncMock()
+    fake_chat.complete = AsyncMock(
+        return_value=json.dumps(
+            {
+                "level": "medium",
+                "reasoning": (
+                    "Distributed Systems Design is in high demand right now, "
+                    "keeping this path's AI impact moderate rather than low."
+                ),
+            }
+        )
+    )
+    with patch(
+        "app.services.trajectory_summary.load_catalog_document",
+        new=AsyncMock(return_value=doc),
+    ), patch(
+        "app.services.trajectory_summary._resolve_skill_key",
+        side_effect=lambda row, name: (
+            "distributed_systems_design" if name == "Distributed Systems Design" else ""
+        ),
+    ), patch(
+        "app.services.trajectory_summary.fetch_skill_demand",
+        new=AsyncMock(return_value={"distributed_systems_design": 42}),
+    ), patch(
+        "app.services.trajectory_ai_impact_llm._llm_available", return_value=True
+    ), patch(
+        "app.services.trajectory_ai_impact_llm.get_chat_provider",
+        return_value=fake_chat,
+    ):
+        payload = await build_trajectory_summary("traj_x")
+    ai_impact = payload["thingsToKnow"]["aiImpact"]
+    assert ai_impact["level"] == "medium"
+    assert "Distributed Systems Design" in ai_impact["summary"]
+
+
+@pytest.mark.asyncio
+async def test_build_trajectory_summary_survives_demand_fetch_error() -> None:
+    """A broken demand query must degrade the AI Impact card, never the request."""
+    doc = _staff_doc()
+    with patch(
+        "app.services.trajectory_summary.load_catalog_document",
+        new=AsyncMock(return_value=doc),
+    ), patch(
+        "app.services.trajectory_summary._resolve_skill_key",
+        return_value="distributed_systems_design",
+    ), patch(
+        "app.services.trajectory_summary.fetch_skill_demand",
+        new=AsyncMock(side_effect=RuntimeError("db unavailable")),
+    ):
+        payload = await build_trajectory_summary("traj_eng_senior_swe_to_staff_engineer")
+    ai_impact = payload["thingsToKnow"]["aiImpact"]
+    assert ai_impact["level"] == "low"
+    assert ai_impact["summary"] == "AI coding assistants automate routine implementation."

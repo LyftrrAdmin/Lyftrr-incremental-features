@@ -6,6 +6,11 @@ export interface LivePlan {
   display_name: string;
   price_inr: number;
   price_paise: number;
+  /** Real DB column, set at creation from the admin form's "Billing Period"
+   * field — the source of truth for monthly-vs-yearly grouping below, not
+   * the slug string (which an admin's form selection has no enforced
+   * relationship to). */
+  billing_period: 'monthly' | 'yearly' | 'free';
   session_limit: number | null;
   features: string[];
   missing_features: string[];
@@ -71,7 +76,7 @@ export function usePlanCatalog(): {
         for (const plan of plans) {
           const tier = baseTier(plan.slug);
           const existing = byTier.get(tier) ?? { tier, features: [], missingFeatures: [] };
-          if (plan.slug.endsWith('-yearly')) existing.yearly = plan;
+          if (plan.billing_period === 'yearly') existing.yearly = plan;
           else existing.monthly = plan;
           // Prefer monthly's features (same convention the price/CTA logic
           // already uses) — recomputed from final state each time, so

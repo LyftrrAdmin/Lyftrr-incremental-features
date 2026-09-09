@@ -15,6 +15,7 @@ import { scheduleRoleResolution } from '../workers/role-resolution.queue';
 import type { RoleResolutionMeta } from '../db/schema/profiles';
 import { getRoi } from './roi.service';
 import { isAtLeastAge } from '../lib/age';
+import { config } from '../config';
 
 // Mirrors MIN_SIGNUP_AGE in user-provisioning.service.ts's signup age-gate.
 const MIN_PROFILE_AGE = 18;
@@ -147,6 +148,7 @@ function mapToResponse(
     resolvedTargetLevelId: profile?.resolved_target_level_id ?? null,
     totalSessions,
     roiPublicInr,
+    isDeleteEnabled: config.DELETE_ACCOUNT_ENABLED,
     roleResolution: mapRoleResolution(meta),
   };
 }

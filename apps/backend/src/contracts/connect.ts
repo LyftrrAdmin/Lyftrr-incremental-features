@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DAYS_OF_WEEK } from './availability';
 
 export const EXPERIENCE_BANDS = ['0-2', '3-5', '6-10', '10-15', '15+'] as const;
 
@@ -77,6 +78,27 @@ export const liftersQuerySchema = z.object({
     .enum(['relevance', 'rating', 'rating_desc', 'rating_asc'])
     .default('relevance')
     .transform((v) => (v === 'rating' ? 'rating_desc' : v)),
+  // Multi-select (connect-lifter/page.tsx's Language checkbox group) — any Lifter
+  // whose profile.languages (real onboarding-collected json string[], not free
+  // text) includes at least one selected language. Same repeated/comma/single-
+  // value acceptance as industry/experience above.
+  language: z.preprocess(
+    toTrimmedStringArray,
+    z.array(z.string().trim().min(1).max(50)).optional(),
+  ),
+  // Multi-select day-of-week (connect-lifter/page.tsx's Availability checkbox
+  // group) — any Lifter with at least one recurring availability window
+  // (availability_windows) on one of the selected days. Approximate: doesn't
+  // subtract blackout exceptions or already-booked sessions — that precise
+  // open-slot computation is availability.service.ts's computeOpenSlots, run
+  // per-Lifter on the booking page, too expensive to run per-candidate over a
+  // paginated Browse query. This is a coarse discovery filter ("do they
+  // generally take sessions on this day"), not a promise of an open slot on
+  // any specific date.
+  availability: z.preprocess(
+    toTrimmedStringArray,
+    z.array(z.enum(DAYS_OF_WEEK)).optional(),
+  ),
 });
 
 export const lifterPriceSchema = z.object({

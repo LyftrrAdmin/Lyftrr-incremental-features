@@ -11,6 +11,7 @@ import {
 } from '../db/schema';
 import { upsertLifterCapacity } from './availability.service';
 import { requireConsent, ConsentRequiredError } from './consent.service';
+import { initialOfferingApprovalFields } from '../lib/offering-approval';
 import { VerificationCooldownError } from '../lib/onboarding-errors';
 import {
   PROFILE_SKILLS_MIN,
@@ -420,6 +421,7 @@ export async function completeLifterOnboarding(
         description: offering.description,
         delivery_format: offering.delivery_format,
         helping_with_tags: offering.helping_with_tags ?? [],
+        ...initialOfferingApprovalFields(),
       })),
     );
 

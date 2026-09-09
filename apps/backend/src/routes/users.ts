@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import { desc, eq } from 'drizzle-orm';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { getDb, schema } from '../db';
 import { profiles, subscriptionRecords, users } from '../db/schema';
 import { isGcsConfigured, uploadPublicObject } from '../lib/gcs';
@@ -49,6 +51,11 @@ import {
   UserNotFoundForResetError,
 } from '../services/user-reset.service';
 import { signalSessionRefresh } from '../lib/session-refresh-signal';
+import {
+  deleteOwnAccount,
+  AccountDeletionDisabledError,
+  UserAlreadyDeletedError,
+} from '../services/account-deletion.service';
 
 const clerkAdapter = new ClerkAuthAdapter();
 
@@ -211,6 +218,44 @@ usersRouter.delete('/:userId/reset', asyncRoute(async (req, res) => {
   }
 }));
 
+const deleteAccountBodySchema = z.object({
+  reason: z.string().trim().min(1).max(2000).optional(),
+}).strict();
+
+// POST /api/users/me/delete-account — self-serve account deletion (soft
+// delete: account_status='deleted'). Distinct from DELETE /me/reset above
+// (that wipes data, keeps the identity row for QA re-use; this ends the
+// account itself). See account-deletion.service.ts for why this is never a
+// physical row delete.
+usersRouter.post('/me/delete-account', asyncRoute(async (req, res) => {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const parsed = deleteAccountBodySchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
+  try {
+    await deleteOwnAccount(ctx.userId, ctx.clerkId, parsed.data.reason);
+    res.status(200).json({ success: true });
+  } catch (err) {
+    if (err instanceof AccountDeletionDisabledError) {
+      res.status(403).json({ error: 'delete_account_disabled' });
+      return;
+    }
+    if (err instanceof UserAlreadyDeletedError) {
+      res.status(409).json({ error: 'already_deleted' });
+      return;
+    }
+    throw err;
+  }
+}));
+
 async function authOr401(req: Request, res: Response) {
   const ctx = await authenticateTrajectoryRequest(req);
   if (!ctx) {
@@ -229,7 +274,7 @@ const AVATAR_MIME_EXT: Record<string, string> = {
 
 const avatarUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 // POST /api/users/me/avatar — multipart field "avatar". Uploads to the public

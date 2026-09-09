@@ -141,7 +141,7 @@ function visibleFor(item: NavItem, role: NavRole): boolean {
 function isActive(pathname: string, href: string) {
   if (href === '/dashboard') return pathname === '/dashboard';
   if (href === RISE_HOME_URL) return pathname.startsWith(RISE_HOME_URL) || pathname.startsWith('/roi');
-  if (href === '/connect') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
+  if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
   return pathname.startsWith(href);
 }
 
@@ -199,7 +199,7 @@ export function DashboardSidebar({ role }: { role?: NavRole }) {
 
       <div className="mt-auto px-4 pt-2 pb-4">
         <Link
-          href="/settings-subscription"
+          href="/settings/subscription"
           className="mb-3 block rounded-lg border border-white/[0.08] bg-elevated px-4 pt-2 pb-1.5 transition-colors hover:border-accent-cyan/30"
         >
           <p className="text-[10px] font-medium tracking-wider text-text-muted">Current Plan</p>

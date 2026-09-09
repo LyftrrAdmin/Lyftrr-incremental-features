@@ -2,9 +2,10 @@ import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
+import { DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES } from '@lyftrr/constants';
 import { config } from '../config';
 import { getDb } from '../db';
-import { sessions, sessionPayments, profiles, serviceOfferings } from '../db/schema';
+import { sessions, sessionPayments, serviceOfferings } from '../db/schema';
 import { verifiedClerkUserId } from '../lib/clerk-auth';
 import { users } from '../db/schema';
 import {
@@ -27,6 +28,7 @@ import {
   bookSessionRequestSchema,
   rescheduleRequestSchema,
   respondToRescheduleRequestSchema,
+  cancelSessionRequestSchema,
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   sessionViewSchema,
@@ -67,6 +69,11 @@ import {
   VideoServiceNotConfiguredError,
 } from '../services/video.service';
 import {
+  loadSessionInvoiceData,
+  renderSessionInvoicePdf,
+  InvoiceNotAvailableError,
+} from '../services/session-invoice.service';
+import {
   submitFeedback,
   getSessionFeedback,
   SubmissionWindowClosedError,
@@ -97,12 +104,12 @@ export const sessionsRouter = Router();
 
 const disputeEvidenceUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 const chatAttachmentUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: DEFAULT_MAX_UPLOAD_FILE_SIZE_BYTES, files: 1 },
 });
 
 async function authOr401(req: Request, res: Response) {
@@ -116,7 +123,7 @@ async function authOr401(req: Request, res: Response) {
 
 /** Map a service error to an HTTP response. Returns true if handled. */
 function handleServiceError(res: Response, err: unknown): boolean {
-  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'accelerate_required' }); return true; }
+  if (err instanceof TierForbiddenError)    { res.status(403).json({ error: 'plan_upgrade_required' }); return true; }
   if (err instanceof SessionQuotaReachedError) { res.status(403).json({ error: 'session_quota_reached' }); return true; }
   if (err instanceof SessionNotFoundError)  { res.status(404).json({ error: 'session_not_found' }); return true; }
   if (err instanceof SessionForbiddenError) { res.status(403).json({ error: 'forbidden' }); return true; }
@@ -131,6 +138,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
   if (err instanceof SubmissionWindowClosedError) { res.status(410).json({ error: 'submission_window_closed' }); return true; }
   if (err instanceof AlreadyGaveFeedbackError) { res.status(409).json({ error: 'already_gave_feedback' }); return true; }
+  if (err instanceof InvoiceNotAvailableError) { res.status(409).json({ error: 'invoice_not_available' }); return true; }
   return false;
 }
 
@@ -172,6 +180,26 @@ sessionsRouter.get('/:id', async (req, res) => {
   try {
     const session = await getSessionForUser(ctx, id);
     res.status(200).json(sessionDetailSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// GET /api/sessions/:id/invoice — streams a real PDF invoice. 409
+// `invoice_not_available` if no captured payment exists for this session yet
+// (never returns a fabricated/blank PDF).
+sessionsRouter.get('/:id/invoice', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  try {
+    const data = await loadSessionInvoiceData(ctx, id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="lyftrr-invoice-${id}.pdf"`);
+    const doc = renderSessionInvoicePdf(data);
+    doc.pipe(res);
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }
@@ -226,21 +254,12 @@ sessionsRouter.post('/:id/accept', async (req, res) => {
   if (!ctx) return;
   const id = parseId(req, res);
   if (!id) return;
-  const db = getDb();
-  const [profile] = await db
-    .select({ razorpayx_contact_id: profiles.razorpayx_contact_id })
-    .from(profiles)
-    .where(eq(profiles.user_id, ctx.userId))
-    .limit(1);
 
-  if (!profile?.razorpayx_contact_id) {
-    res.status(400).json({
-      error: 'fund_account_required',
-      message: 'Add a bank account or UPI ID in your profile settings before accepting sessions.',
-    });
-    return;
-  }
-
+  // No fund-account guard here anymore — a Lifter can accept before adding a
+  // payout method. releaseEscrow (session-payment.ts) already handles that
+  // case at actual payout time: it notifies the Lifter and defers rather than
+  // failing silently, and an admin can manually retry once one's added (see
+  // routes/admin/stuck-payouts.ts).
   try {
     const session = await acceptSessionAndCreateRoom(ctx, id);
     businessLogger(req)?.info({ event: 'session.accept', userId: ctx.userId, sessionId: id, status: session.status });
@@ -325,8 +344,14 @@ sessionsRouter.post('/:id/cancel', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
+  const parsed = cancelSessionRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
   try {
-    const session = await cancelSessionAndDisableRoom(ctx, id);
+    const session = await cancelSessionAndDisableRoom(ctx, id, new Date(), parsed.data.reason);
     businessLogger(req)?.info({ event: 'session.cancel', userId: ctx.userId, sessionId: id });
     res.status(200).json(sessionViewSchema.parse(session));
   } catch (err) {

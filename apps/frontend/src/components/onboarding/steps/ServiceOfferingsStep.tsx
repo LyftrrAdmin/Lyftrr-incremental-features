@@ -3,6 +3,13 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { LifterStepData, ServiceOfferingInput } from '@lyftrr/types';
+import {
+  SESSION_VALUE_MIN_INR,
+  SESSION_VALUE_MAX_INR,
+  SERVICE_OFFERING_DURATION_OPTIONS_MINUTES,
+  SERVICE_OFFERING_TITLE_MAX_LENGTH,
+  SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH,
+} from '@lyftrr/constants';
 
 interface ServiceOfferingsStepProps {
   onComplete: (data: Partial<LifterStepData> & { service_offerings: ServiceOfferingInput[] }) => void;
@@ -22,8 +29,13 @@ interface OfferingForm {
 export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsStepProps) {
   const [offerings, setOfferings] = useState<ServiceOfferingInput[]>([]);
 
-  const { register, handleSubmit: handleAdd, reset } = useForm<OfferingForm>({
-    defaultValues: { category: 'resume_review', delivery_format: 'video_call', duration_minutes: 30, price_inr: 0 },
+  const {
+    register,
+    handleSubmit: handleAdd,
+    reset,
+    formState: { errors },
+  } = useForm<OfferingForm>({
+    defaultValues: { category: 'resume_review', delivery_format: 'video_call', duration_minutes: 30, price_inr: SESSION_VALUE_MIN_INR },
   });
 
   function addOffering(data: OfferingForm) {
@@ -38,7 +50,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
         delivery_format: data.delivery_format as ServiceOfferingInput['delivery_format'],
       },
     ]);
-    reset({ category: 'resume_review', delivery_format: 'video_call', duration_minutes: 30, price_inr: 0 });
+    reset({ category: 'resume_review', delivery_format: 'video_call', duration_minutes: 30, price_inr: SESSION_VALUE_MIN_INR });
   }
 
   function removeOffering(index: number) {
@@ -60,7 +72,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
           <input
             id="offering-title"
             type="text"
-            maxLength={120}
+            maxLength={SERVICE_OFFERING_TITLE_MAX_LENGTH}
             placeholder="e.g. Resume Review, Mock Interview"
             {...register('title', { required: true })}
             className="input"
@@ -74,7 +86,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
           <textarea
             id="offering-description"
             rows={2}
-            maxLength={500}
+            maxLength={SERVICE_OFFERING_DESCRIPTION_MAX_LENGTH}
             placeholder="Describe what you'll help with…"
             {...register('description', { required: true })}
             className="input resize-none"
@@ -87,7 +99,7 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
               Duration (min)
             </label>
             <select id="offering-duration" {...register('duration_minutes')} className="input">
-              {[15, 30, 45, 60, 90].map((d) => (
+              {SERVICE_OFFERING_DURATION_OPTIONS_MINUTES.map((d) => (
                 <option key={d} value={d}>{d} min</option>
               ))}
             </select>
@@ -99,11 +111,24 @@ export function ServiceOfferingsStep({ onComplete, onBack }: ServiceOfferingsSte
             <input
               id="offering-price"
               type="number"
-              min={0}
-              max={10000}
-              {...register('price_inr', { valueAsNumber: true })}
+              min={SESSION_VALUE_MIN_INR}
+              max={SESSION_VALUE_MAX_INR}
+              {...register('price_inr', {
+                valueAsNumber: true,
+                required: true,
+                min: SESSION_VALUE_MIN_INR,
+                max: SESSION_VALUE_MAX_INR,
+              })}
               className="input"
             />
+            <p className="text-xs text-text-secondary">
+              ₹{SESSION_VALUE_MIN_INR.toLocaleString('en-IN')}–₹{SESSION_VALUE_MAX_INR.toLocaleString('en-IN')} per session
+            </p>
+            {errors.price_inr && (
+              <p className="text-xs text-red-400">
+                Must be between ₹{SESSION_VALUE_MIN_INR.toLocaleString('en-IN')} and ₹{SESSION_VALUE_MAX_INR.toLocaleString('en-IN')}.
+              </p>
+            )}
           </div>
         </div>
 

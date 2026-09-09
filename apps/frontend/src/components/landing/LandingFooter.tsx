@@ -2,36 +2,36 @@ import Link from "next/link";
 
 const LINKS = {
   Product: [
-    { label: "Discover", href: "#" },
-    { label: "Rise", href: "#pricing" },
-    { label: "For a Riser", href: "#" },
-    { label: "For a Lifter", href: "#" },
-    { label: "Roadmap", href: "#" },
+    { label: "Discover", href: "/product/discover" },
+    { label: "Rise", href: "/product/rise" },
+    { label: "For a Riser", href: "/product/for-a-riser" },
+    { label: "For a Lifter", href: "/product/for-a-lifter" },
+    { label: "Roadmap", href: "/product/roadmap" },
   ],
   Company: [
-    { label: "About", href: "#" },
-    { label: "Blog", href: "#" },
-    { label: "Careers", href: "#" },
-    { label: "Contact", href: "#" },
+    { label: "About", href: "/about" },
+    { label: "Blog", href: "/blog" },
+    { label: "Careers", href: "/careers" },
+    { label: "Contact", href: "/contact" },
   ],
   Legal: [
     { label: "Privacy", href: "/privacy" },
     { label: "Terms", href: "/terms" },
     { label: "GDPR", href: "#" },
-    { label: "DPDPA", href: "#" },
+    { label: "DPDPA", href: "/dpdpa" },
   ],
 };
 
 export function LandingFooter() {
   return (
-    <footer className="w-full border-t border-white/8 bg-[var(--color-base)] px-6 py-12">
+    <footer className="w-full border-t border-white/8 bg-[var(--color-dash-header-bg)] px-6 py-12">
       <div className="mx-auto max-w-6xl">
         <div className="grid gap-10 sm:grid-cols-4">
           {/* Brand */}
           <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="mb-2 h-6 w-auto object-contain" />
-            <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
+            <p className="text-xs leading-relaxed text-[var(--color-dash-text-dim)]">
               AI-powered career growth.<br />Built for India&apos;s professionals.
             </p>
           </div>
@@ -39,7 +39,7 @@ export function LandingFooter() {
           {/* Link columns */}
           {Object.entries(LINKS).map(([category, links]) => (
             <div key={category}>
-              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-text-muted)]">
+              <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-dash-text-dim)]">
                 {category}
               </p>
               <ul className="space-y-2">
@@ -47,7 +47,7 @@ export function LandingFooter() {
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="text-sm text-[var(--color-text-secondary)] hover:text-white transition-colors"
+                      className="inline-flex items-center py-3 text-sm text-[var(--color-dash-text-body)] hover:text-white transition-colors"
                     >
                       {link.label}
                     </Link>
@@ -58,7 +58,7 @@ export function LandingFooter() {
           ))}
         </div>
 
-        <div className="mt-10 border-t border-white/8 pt-6 text-center text-xs text-[var(--color-text-muted)]">
+        <div className="mt-10 border-t border-white/8 pt-6 text-center text-xs text-[var(--color-dash-text-dim)]">
           © 2026 LYFTRR · lyftrr.com
         </div>
       </div>

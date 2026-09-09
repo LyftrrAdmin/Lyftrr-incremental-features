@@ -64,6 +64,15 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  /** Whether a brand-new or edited service offering needs admin review before
+   * Risers can see it. Default false (auto-approved) — a business decision
+   * with no fixed timeline. true re-enables real review; kept flag-controlled
+   * so manual review can come back without a code change if it's needed
+   * again. */
+  REQUIRE_OFFERING_APPROVAL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
   // production sets these false on the API service (workers/migrations/cron run
   // as separate Cloud Run services/jobs — see docs/production-architecture-gcp.md).
@@ -140,6 +149,10 @@ const BackendConfigSchema = z.object({
    * the owner changes it afterward via Clerk's existing self-service flow. */
   OWNER_EMAIL: z.string().email().optional(),
   OWNER_DEFAULT_PASSWORD: z.string().min(8).optional(),
+  /** Self-serve "Delete Account" kill switch — surfaced to clients as
+   * profile.isDeleteEnabled. Flip to false to hide the control platform-wide
+   * (e.g. mobile team's own review gate) without a deploy touching any UI code. */
+  DELETE_ACCOUNT_ENABLED: z.coerce.boolean().default(true),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

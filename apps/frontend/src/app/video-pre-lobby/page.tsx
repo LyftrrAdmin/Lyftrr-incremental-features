@@ -6,15 +6,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { fetchSession, type SessionDetail } from '@/lib/sessions';
+import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
 
-// Mirrors video.service.ts's JOIN_EARLY_MS — the backend's own join-window
-// floor. Device preview here is independent of that window (plain
+// Device preview here is independent of the backend's join window (plain
 // getUserMedia, no 100ms room/token needed), but the Join Session button
 // itself must respect the same rule the backend will enforce anyway.
-const JOIN_EARLY_MINUTES = 5;
+const JOIN_EARLY_MINUTES = VIDEO_JOIN_EARLY_MINUTES;
 
 function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
-  return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
+  return otherPartyRole === 'lifter' ? '/sessions/upcoming' : '/dashboard-lifter/sessions-upcoming';
 }
 
 const PAGE_CLASS = 'flex min-h-screen w-full flex-col bg-dash-header-bg';
@@ -285,7 +285,7 @@ function PreLobbyContent() {
       <div className={PAGE_CLASS}>
         <div className={CENTERED_MESSAGE_CLASS}>
           <p className="font-outfit text-lg font-medium text-auth-text">We couldn&apos;t load this session</p>
-          <Link href="/sessions-upcoming" className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90">
+          <Link href="/sessions/upcoming" className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90">
             Back to Sessions
           </Link>
         </div>

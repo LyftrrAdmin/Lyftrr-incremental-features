@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useHydrateOnboardingStore } from '@/hooks/useHydrateOnboardingStore';
 import { useSyncExternalStore } from 'react';
 import { saveDraft } from '@/lib/onboarding-draft-api';
+import { RISER_CAREER_AMBITION_MAX_LENGTH } from '@lyftrr/constants';
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const EMPTY_STATE = { riserData: {} as Record<string, unknown> };
@@ -44,10 +45,7 @@ const C = {
   placeholder: '#5B5B5B',
 } as const;
 
-// Matches the existing, already-enforced RiserStepDataSchema.career_ambition
-// max in libs/types/src/index.ts — that server-side limit was already 500 (not
-// 300 as originally assumed), so the client cap mirrors the real contract.
-const MAX_CAREER_ASPIRATION_LENGTH = 500;
+const MAX_CAREER_ASPIRATION_LENGTH = RISER_CAREER_AMBITION_MAX_LENGTH;
 
 function OptionCard({
   title,
@@ -119,7 +117,7 @@ export default function RiserStep2Page() {
       target_role: targetRole.trim() || undefined,
       movement_type: moveType || undefined,
       salary_dip_comfort: salaryDipComfort || undefined,
-      target_timeline: `${timeline} years`,
+      target_timeline: `${timeline} ${timeline === 1 ? 'year' : 'years'}`,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 2, {
       ...store.getState().riserData,

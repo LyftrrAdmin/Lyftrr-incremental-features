@@ -11,17 +11,13 @@ export const adminPlansRouter = Router();
 
 type DbPlan = typeof plans.$inferSelect;
 
-function billingPeriod(slug: string): string {
-  if (slug.endsWith('-yearly')) return 'yearly';
-  if (slug.endsWith('-monthly')) return 'monthly';
-  return 'free';
-}
-
 // `features` in every response below is overridden with the same computed
 // value GET /api/payments/plans serves — a read-only preview of the real
 // pricing-page copy, not the (vestigial) stored column. `marketing_extras`
 // passes through raw and is the only part of this an admin can actually
 // edit; everything else in `features` comes from `gates`/quotas instead.
+// `billing_period` is now the real stored column (set at creation from this
+// same form's "Billing Period" field) — no longer re-derived from `slug`.
 function toAdminPlanView(p: DbPlan) {
   return {
     ...p,
@@ -30,7 +26,6 @@ function toAdminPlanView(p: DbPlan) {
       refinement_limit: p.refinement_limit,
       pulse_insights_per_week: p.pulse_insights_per_week,
     }),
-    billing_period: billingPeriod(p.slug),
   };
 }
 
@@ -144,6 +139,7 @@ adminPlansRouter.post('/', async (req, res) => {
         slug,
         display_name: name,
         price_inr: amount_inr,
+        billing_period: period,
         session_limit: session_limit ?? null,
         marketing_extras: marketing_extras ?? [],
         gates: gates ?? undefined, // omit -> schema default (all-false) applies
@@ -158,6 +154,7 @@ adminPlansRouter.post('/', async (req, res) => {
         set: {
           display_name: name,
           price_inr: amount_inr,
+          billing_period: period,
           session_limit: session_limit ?? null,
           marketing_extras: marketing_extras ?? [],
           ...(gates ? { gates } : {}),

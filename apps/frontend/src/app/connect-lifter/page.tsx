@@ -11,9 +11,11 @@ import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
 import { fetchRecommendedRisers, type RecommendedRiser } from '@/lib/lifter-dashboard-extras';
-import { sendConnectRequest } from '@/lib/peer-connect';
-import { INDUSTRY_OPTIONS } from '@/lib/user-profile';
+import { useRiserConnect } from '@/hooks/useRiserConnect';
+import { INDUSTRY_OPTIONS, LANGUAGE_OPTIONS } from '@/lib/user-profile';
+import { DAYS_OF_WEEK, type DayOfWeek } from '@/lib/lifter-availability';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
 
 // recommended-risers is a capped, non-paginated top-N (max 10) list — no
 // search/filter support server-side, so the Risers tab always requests the max.
@@ -32,12 +34,26 @@ const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
   { label: '15+ years', value: '15+' },
 ];
 
-const PRICE_SLIDER_MIN = 100;
-const PRICE_SLIDER_MAX = 30100;
+// Filter range matches the platform-wide bounds a Lifter can actually set a
+// session price to (libs/constants/src/session-value.ts) — was previously a
+// disconnected hardcoded 100-30100 window that didn't reflect real data,
+// making most of the slider's upper range permanently unreachable.
+const PRICE_SLIDER_MIN = SESSION_VALUE_MIN_INR;
+const PRICE_SLIDER_MAX = SESSION_VALUE_MAX_INR;
+
+// Capitalized labels over the real day_of_week enum (availability_windows) —
+// same real multi-select shape as Experience/Industry above (backend accepts
+// one or more comma-separated/repeated values).
+const AVAILABILITY_OPTIONS: { label: string; value: DayOfWeek }[] = DAYS_OF_WEEK.map((day) => ({
+  label: day[0]!.toUpperCase() + day.slice(1),
+  value: day,
+}));
 
 type AppliedFilters = {
   experience?: ExperienceBand[];
   industry?: string[];
+  language?: string[];
+  availability?: DayOfWeek[];
   priceMin: number;
   priceMax: number;
 };
@@ -231,6 +247,8 @@ function ConnectLifterContent() {
   const [priceMax, setPriceMax] = useState(PRICE_SLIDER_MAX);
   const [experience, setExperience] = useState<ExperienceBand[]>([]);
   const [industry, setIndustry] = useState<string[]>([]);
+  const [language, setLanguage] = useState<string[]>([]);
+  const [availability, setAvailability] = useState<DayOfWeek[]>([]);
   const [applied, setApplied] = useState<AppliedFilters>(DEFAULT_FILTERS);
 
   const [lifters, setLifters] = useState<LifterData[]>([]);
@@ -262,6 +280,8 @@ function ConnectLifterContent() {
             q: debouncedQuery || undefined,
             experience: applied.experience,
             industry: applied.industry,
+            language: applied.language,
+            availability: applied.availability,
             category,
             price_min: applied.priceMin > PRICE_SLIDER_MIN ? applied.priceMin : undefined,
             price_max: applied.priceMax < PRICE_SLIDER_MAX ? applied.priceMax : undefined,
@@ -296,8 +316,7 @@ function ConnectLifterContent() {
   const [risers, setRisers] = useState<RecommendedRiser[]>([]);
   const [risersLoading, setRisersLoading] = useState(false);
   const [risersError, setRisersError] = useState<string | null>(null);
-  const [connectingRiserId, setConnectingRiserId] = useState<string | null>(null);
-  const [connectedRiserIds, setConnectedRiserIds] = useState<Set<string>>(new Set());
+  const { connectionStateFor, handleConnect: handleConnectRiser } = useRiserConnect();
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !isLifter) return;
@@ -319,26 +338,12 @@ function ConnectLifterContent() {
     return () => ac.abort();
   }, [isLoaded, isSignedIn, isLifter]);
 
-  async function handleConnectRiser(riserId: string) {
-    if (connectingRiserId) return;
-    setConnectingRiserId(riserId);
-    try {
-      await sendConnectRequest(riserId);
-      setConnectedRiserIds((prev) => new Set(prev).add(riserId));
-    } catch {
-      // Best-effort — the button just stays actionable so the Lifter can retry.
-      // (Peer-connect requests currently require a Riser/Both-type caller — a
-      // Lifter-only account will see this fail; same known limitation as the
-      // dashboardlifter "Recommended Risers" carousel, flagged separately.)
-    } finally {
-      setConnectingRiserId(null);
-    }
-  }
-
   const applyFilters = () => {
     setApplied({
       experience: experience.length > 0 ? experience : undefined,
       industry: industry.length > 0 ? industry : undefined,
+      language: language.length > 0 ? language : undefined,
+      availability: availability.length > 0 ? availability : undefined,
       priceMin,
       priceMax,
     });
@@ -432,6 +437,19 @@ function ConnectLifterContent() {
         <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
           <aside className="w-full shrink-0 rounded-[20px] bg-dash-input-bg p-6 lg:w-[300px]">
             <h2 className="font-urbanist text-xl font-bold text-white">Filters</h2>
+            {/* D89: filters that can never return anything (planGated — the
+                results area already shows an UpgradePrompt instead of any
+                list) must not stay interactive. A single fieldset disables
+                every control below natively (checkboxes, both range inputs,
+                the Apply button) without threading a prop through each of
+                FilterCheckbox/PriceRangeSlider individually; pointer-events
+                +opacity give the same guarantee for the custom-styled label
+                wrappers a plain `disabled` attribute wouldn't visually gray
+                out on its own. */}
+            <fieldset
+              disabled={planGated}
+              className={`m-0 min-w-0 border-0 p-0 ${planGated ? 'pointer-events-none opacity-40' : ''}`}
+            >
 
             <h3 className="mt-5 font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
             <div className="mt-4">
@@ -485,6 +503,46 @@ function ConnectLifterContent() {
               ))}
             </div>
 
+            <div className="my-5">
+              <FilterDivider />
+            </div>
+
+            <h3 className="font-urbanist text-[16px] font-semibold text-white">Language</h3>
+            <div className="mt-3 flex flex-col">
+              {LANGUAGE_OPTIONS.map((opt) => (
+                <FilterCheckbox
+                  key={opt}
+                  label={opt}
+                  checked={language.includes(opt)}
+                  onChange={(checked) =>
+                    setLanguage((prev) =>
+                      checked ? [...prev, opt] : prev.filter((v) => v !== opt),
+                    )
+                  }
+                />
+              ))}
+            </div>
+
+            <div className="my-5">
+              <FilterDivider />
+            </div>
+
+            <h3 className="font-urbanist text-[16px] font-semibold text-white">Availability</h3>
+            <div className="mt-3 flex flex-col">
+              {AVAILABILITY_OPTIONS.map((opt) => (
+                <FilterCheckbox
+                  key={opt.value}
+                  label={opt.label}
+                  checked={availability.includes(opt.value)}
+                  onChange={(checked) =>
+                    setAvailability((prev) =>
+                      checked ? [...prev, opt.value] : prev.filter((v) => v !== opt.value),
+                    )
+                  }
+                />
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={applyFilters}
@@ -492,6 +550,7 @@ function ConnectLifterContent() {
             >
               Apply Filters
             </button>
+            </fieldset>
           </aside>
 
           <div className="min-w-0 flex-1">
@@ -504,13 +563,16 @@ function ConnectLifterContent() {
                       Search and filter mentors by experience, industry and price
                     </p>
                   </div>
-                  <div className="rounded-[16px] bg-dash-input-bg px-5 py-4">
+                  <fieldset
+                    disabled={planGated}
+                    className={`m-0 min-w-0 rounded-[16px] border-0 bg-dash-input-bg px-5 py-4 ${planGated ? 'pointer-events-none opacity-40' : ''}`}
+                  >
                     <h3 className="font-outfit text-[13px] font-semibold text-white">Sort By Rating</h3>
                     <div className="mt-2 flex items-center gap-5">
                       <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
                       <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
                     </div>
-                  </div>
+                  </fieldset>
                 </div>
 
                 {!isLoaded || loading ? (
@@ -640,15 +702,9 @@ function ConnectLifterContent() {
                       <RecommendedRiserCard
                         key={riser.riser_id}
                         riser={riser}
-                        viewProfileHref="/dashboardlifter/risers"
+                        viewProfileHref="/dashboard-lifter/risers"
                         onConnect={() => void handleConnectRiser(riser.riser_id)}
-                        connectionState={
-                          connectedRiserIds.has(riser.riser_id)
-                            ? 'connected'
-                            : connectingRiserId === riser.riser_id
-                              ? 'connecting'
-                              : 'idle'
-                        }
+                        connectionState={connectionStateFor(riser)}
                       />
                     ))}
                   </div>

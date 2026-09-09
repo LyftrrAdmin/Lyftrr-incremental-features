@@ -9,6 +9,7 @@ export interface DashboardData {
     communityAccess: boolean;
     lifterBooking: boolean;
     pulseInsightsLimit: number | null;
+    pulseInsightsUnlockTier: DashboardPlan | null;
   };
   trajectoryProgress: {
     trajectoryId: string;
