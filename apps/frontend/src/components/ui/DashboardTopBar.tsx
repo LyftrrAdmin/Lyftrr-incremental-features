@@ -125,7 +125,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         )}
 
         <div className="flex shrink-0 items-center gap-3">
-          {isBoth && <DashboardRoleSwitch active="riser" />}
+          {!hideNav && isBoth && <DashboardRoleSwitch active="riser" />}
           <NotificationBell />
           {isLoaded ? (
             <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />

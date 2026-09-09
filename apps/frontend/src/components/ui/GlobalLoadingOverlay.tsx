@@ -14,14 +14,41 @@ const SHOW_DELAY_MS = 150;
 
 let fetchPatched = false;
 
+// Temporarily excluded from the global loader: both SSE endpoints currently
+// take ~15s to deliver their first byte in dev AND prod, traced to Cloudflare
+// (the one layer common to both — dev's Caddy+VPS and prod's GCP Cloud Run
+// stacks are otherwise unrelated) buffering the response until real data
+// flows, not just headers. Counting these would show the loader for that
+// entire ~15s on every page that opens one (dashboard load, trajectory
+// generation) even though the page itself is fully interactive underneath.
+// Remove this exclusion once the Cloudflare-side fix lands — tracked in
+// drift-log.md.
+const GLOBAL_LOADER_EXCLUDED_PATHS = ['/api/notifications/events', '/api/trajectory/events'];
+
+function isExcludedFromGlobalLoader(input: RequestInfo | URL): boolean {
+  const url = typeof input === 'string' || input instanceof URL ? input : input.url;
+  const pathname = (() => {
+    try {
+      return new URL(url, window.location.origin).pathname;
+    } catch {
+      return String(url);
+    }
+  })();
+  return GLOBAL_LOADER_EXCLUDED_PATHS.some((excluded) => pathname.endsWith(excluded));
+}
+
 /** Wraps window.fetch exactly once so every network call in the app — authedFetch,
  * raw fetch, an SSE connection's initial open — drives the shared counter in
- * lib/global-loading.ts, with zero per-call-site changes needed anywhere else. */
+ * lib/global-loading.ts, with zero per-call-site changes needed anywhere else.
+ * Excludes the SSE endpoints in GLOBAL_LOADER_EXCLUDED_PATHS — see comment there. */
 function patchFetchOnce() {
   if (fetchPatched || typeof window === 'undefined') return;
   fetchPatched = true;
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (...args: Parameters<typeof fetch>) => {
+    if (isExcludedFromGlobalLoader(args[0])) {
+      return originalFetch(...args);
+    }
     beginGlobalRequest();
     try {
       return await originalFetch(...args);

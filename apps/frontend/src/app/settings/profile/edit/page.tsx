@@ -36,7 +36,7 @@ import { PROFILE_SKILLS_MIN, LIFTER_EXPERTISE_MIN_AREAS, LIFTER_EXPERTISE_MAX_AR
 type SkillSuggestion = { key: string; label: string; category: string };
 
 const FIELD_INPUT_CLASS =
-  'h-[50px] w-full rounded-[12px] bg-auth-input px-4 py-[15px] font-outfit text-[16px] text-auth-placeholder outline-none focus:outline-none';
+  'h-[50px] w-full rounded-[12px] bg-auth-input px-4 py-[15px] font-outfit text-[16px] text-auth-placeholder outline-none focus:outline-none disabled:cursor-not-allowed disabled:opacity-40';
 
 const FIELD_LABEL_CLASS = 'mb-[6px] block font-outfit text-[13px] font-semibold text-dash-label-text';
 
@@ -551,12 +551,20 @@ export default function SettingsProfileEditPage() {
                     </div>
 
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                      <Field
-                        id="designation"
-                        label="Designation"
-                        value={designation}
-                        onChange={(e) => setDesignation(e.target.value)}
-                      />
+                      <div>
+                        <Field
+                          id="designation"
+                          label="Designation"
+                          value={designation}
+                          onChange={(e) => setDesignation(e.target.value)}
+                          disabled={isRiserOrBoth}
+                        />
+                        {isRiserOrBoth && (
+                          <p className="mt-1 font-outfit text-xs text-dash-text-faint">
+                            Set during onboarding — not editable here.
+                          </p>
+                        )}
+                      </div>
                       <Field id="company" label="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
                     </div>
 
@@ -878,12 +886,18 @@ export default function SettingsProfileEditPage() {
                     </select>
                   </div>
                   {isRiserOrBoth && (
-                    <Field
-                      id="target-role"
-                      label="Target Role"
-                      value={targetRole}
-                      onChange={(e) => setTargetRole(e.target.value)}
-                    />
+                    <div>
+                      <Field
+                        id="target-role"
+                        label="Target Role"
+                        value={targetRole}
+                        onChange={(e) => setTargetRole(e.target.value)}
+                        disabled
+                      />
+                      <p className="mt-1 font-outfit text-xs text-dash-text-faint">
+                        Set during onboarding — not editable here.
+                      </p>
+                    </div>
                   )}
                 </div>
 

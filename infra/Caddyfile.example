@@ -2,8 +2,20 @@
 # dev-app :3000, dev-api (Node) :4000, dev-ai (FastAPI) :8000
 
 dev-api.lyftrr.ai {
-	encode gzip
-	reverse_proxy localhost:4000
+	# SSE routes bypass gzip — it buffers output until enough data accumulates
+	# for a compressed block, delaying first byte by up to SSE_PING_MS (15s)
+	# on these streams. Backend's X-Accel-Buffering: no is nginx-only; Caddy
+	# ignores it, so this has to be handled here. Mirrors Caddyfile.prod.
+	@sse {
+		path /api/notifications/events /api/trajectory/events
+	}
+	handle @sse {
+		reverse_proxy localhost:4000
+	}
+	handle {
+		encode gzip
+		reverse_proxy localhost:4000
+	}
 }
 
 dev-ai.lyftrr.ai {
