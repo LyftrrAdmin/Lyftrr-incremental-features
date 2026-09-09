@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from rapidfuzz import fuzz
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..db import get_pool
 from ..derivation import enrich_milestones_payload
 from ..llm.factory import get_embedding_provider
@@ -482,6 +482,27 @@ def _domain_group_indexes(tokens: set[str]) -> set[int]:
 
 def _item_domain_tokens(item: TrajectorySearchItem) -> set[str]:
     doc = item.document or {}
+    # LLM-generated catalog rows (ensure_catalog_entry_for_query) get their
+    # industry/function/title stamped from the QUERYING profile at generation
+    # time, not the target role's real-world domain -- e.g. a "DevOps Engineer
+    # to Fashion Designer" row is persisted with industry="Information
+    # Technology", function="Engineering". Trusting those fields (or a title/
+    # start_title that always echoes the profile's own current role) makes
+    # this check vacuous for exactly the out-of-domain pivots it exists to
+    # catch.
+    #
+    # `tags` are NOT a safe substitute either: for a path that pivots from a
+    # technical role into a leadership/executive target (e.g. "SDE to Chief
+    # Executive Officer"), the LLM's own tags legitimately blend origin-domain
+    # vocabulary ("Software Development", "Tech Leadership") with destination
+    # vocabulary ("Executive Management", "CEO") -- so a CEO-targeted row can
+    # carry an "engineering" tag and get misclassified as same-domain against
+    # any engineering-track query. `target_title` alone doesn't have this
+    # contamination (it names only the destination role), so for generated
+    # rows anchor domain evidence on target_title only. Curated rows have
+    # trustworthy metadata, so keep the broader signal for those.
+    if bool(doc.get("is_generated")):
+        return _tokenize_role_text(item.target_title or "")
     return _tokenize_role_text(
         item.title or "",
         item.start_title or "",
@@ -771,14 +792,74 @@ def _is_near_duplicate(left: TrajectorySearchItem, right: TrajectorySearchItem) 
     right_start = (right.start_title or "").strip()
     left_target = (left.target_title or "").strip()
     right_target = (right.target_title or "").strip()
-    if left_target and right_target and _best_wratio(left_target, [right_target]) >= 86:
-        if not left_start or not right_start or _best_wratio(left_start, [right_start]) >= 80:
-            return True
+    if left_target and right_target:
+        # Structured target/start comparison is available and authoritative —
+        # trust it rather than falling through to the whole-title heuristic
+        # below, which can false-positive when two distinct targets happen to
+        # share vocabulary with an identical start-role prefix (e.g. "Senior
+        # Software Engineer to Staff Engineer" vs "... to Engineering
+        # Manager" both contain "Engineer").
+        target_match = _best_wratio(left_target, [right_target]) >= 86
+        start_match = (not left_start or not right_start) or _best_wratio(left_start, [right_start]) >= 80
+        return target_match and start_match
+    # Only fall back to whole-title fuzzy matching when target_title is
+    # missing on either side, i.e. structured comparison genuinely isn't
+    # possible.
     left_title = (left.title or "").strip()
     right_title = (right.title or "").strip()
     if left_title and right_title and _best_wratio(left_title, [right_title]) >= 90:
         return True
     return False
+
+
+def _stated_request_as_item(profile: ProfileFields) -> TrajectorySearchItem:
+    """Wrap the literal stated current/target roles so they can be compared
+    against catalog items with the same near-duplicate logic used elsewhere."""
+    return TrajectorySearchItem(
+        trajectory_id="__stated_request__",
+        title=f"{(profile.current_role or '').strip()} to {(profile.target_role or '').strip()}".strip(),
+        start_title=(profile.current_role or "").strip() or None,
+        target_title=(profile.target_role or "").strip() or None,
+        document={},
+    )
+
+
+def _find_existing_catalog_match_for_request(
+    profile: ProfileFields,
+    merged: List[Tuple[TrajectorySearchItem, float]],
+    settings: Settings,
+) -> Tuple[TrajectorySearchItem, float] | None:
+    """If a catalog row already retrieved for this profile is essentially the
+    literal current -> target path being asked for, reuse it as the featured
+    match instead of asking the LLM to generate a near-duplicate from
+    scratch. Avoids the generate-then-dedupe dance where a fresh LLM card
+    gets built for the stated pair and then a perfectly good existing catalog
+    row (curated or previously generated) is discarded as a "duplicate" of
+    the thing we just created ourselves.
+
+    Title match alone isn't enough to trust a candidate, though -- a weakly
+    retrieved item (low own retrieval rank / profile fit) that happens to
+    share vocabulary with the stated pair is exactly the "false confidence"
+    case the LLM fallback exists to catch. Only reuse a candidate that would
+    independently clear the same confidence bar `assess_bff_retrieval_sufficiency`
+    uses, so a coincidental text match with weak grounding still falls
+    through to the LLM instead of being trusted blindly.
+    """
+    if not (profile.current_role or "").strip() or not (profile.target_role or "").strip():
+        return None
+    stated = _stated_request_as_item(profile)
+    min_rank = float(settings.trajectory_bff_min_rank or 0.0)
+    min_fit = float(settings.trajectory_bff_min_profile_fit or 0.0)
+    for item, score in merged:
+        if not _is_near_duplicate(item, stated):
+            continue
+        item_rank = _coerce_rank_to_score(float(item.rank or 0.0))
+        if min_rank > 0 and item_rank < min_rank:
+            continue
+        if min_fit > 0 and float(score) < min_fit:
+            continue
+        return item, score
+    return None
 
 
 def _should_include_requested_ai_path(profile: ProfileFields) -> bool:
@@ -1276,7 +1357,29 @@ async def _build_path_cards_with_merged(
     want_requested = _should_include_requested_ai_path(profile) or not assessment.sufficient
     requested: List[Tuple[TrajectorySearchItem, float]] = []
     if want_requested:
-        if not assessment.sufficient:
+        existing_match = _find_existing_catalog_match_for_request(profile, merged, settings)
+        if existing_match is not None:
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.reused_existing_catalog_match",
+                trajectory_id=str(existing_match[0].trajectory_id),
+                source=_path_source(existing_match[0].document or {}),
+                score=round(existing_match[1], 2),
+            )
+            # BUG (fixed): this branch used to only set want_requested = False
+            # and then silently drop `existing_match` -- `requested` stayed [].
+            # A few lines below, `if requested:` is the only path that builds
+            # real cards; when it's empty we fall through to
+            # stub_paths_from_profile(), which NEVER sets catalogTrajectoryId.
+            # Any path chosen from that stub is then guaranteed to fail later
+            # in the generate_milestones job (it has no catalog row to build
+            # a roadmap from), with no way to retry into success. Finding an
+            # existing catalog match is the GOOD, common case -- it must
+            # actually be used, not discarded.
+            requested = [existing_match]
+            want_requested = False
+        elif not assessment.sufficient:
             emit_json(
                 log,
                 logging.INFO,
@@ -1293,6 +1396,7 @@ async def _build_path_cards_with_merged(
                 target_taxonomy_resolved=assessment.target_taxonomy_resolved,
                 merged_count=len(merged),
             )
+    if want_requested:
         requested = await _try_llm_catalog_fallback(
             profile,
             near_miss_titles=collect_near_miss_titles(merged),
