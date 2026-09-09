@@ -240,7 +240,18 @@ def project_outlook(
 
 def project_commitment(doc: Dict[str, Any]) -> Dict[str, Any]:
     lo, hi = _doc_duration_months(doc)
-    timeline = _months_label(lo, hi, prefer_months=True)
+    # Unlike _months_label(..., prefer_months=True) (used for typicalTimelineLabel/
+    # per-stage timelineLabel, unaffected by this), this label goes through
+    # format_months_as_timeline_label() directly so large estimates read as years
+    # ("12-20 years") instead of raw months ("150 months"), consistent with how
+    # path.timelineLabel is already shown on /trajectory-detail and /rise.
+    if lo is None and hi is None:
+        timeline = "—"
+    else:
+        timeline = format_months_as_timeline_label(
+            lo if lo is not None else hi,
+            hi if hi is not None else lo,
+        )
     total_h, paid_h, saw_paid = _collect_skill_hours(doc)
     invest_label, invest_src = _learning_investment_band(total_h, paid_h, saw_paid)
     mid: Optional[float] = None

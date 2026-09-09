@@ -22,7 +22,7 @@ import type { DashboardPlan } from '@/lib/dashboard';
  *
  * Mounted once near the root (see app/layout.tsx) so any component can read the
  * current plan via `usePlan()` without each one re-fetching it, and so a plan
- * change (e.g. after a successful upgrade on settings-subscription) can be
+ * change (e.g. after a successful upgrade on settings/subscription) can be
  * broadcast to every consumer at once via `refresh()`.
  */
 export interface PlanContextValue {

@@ -173,12 +173,12 @@ export async function notifyFeedbackRequested(sessionId: string): Promise<void> 
     await dispatchNotification({
       userId: data.riser.id,
       type: 'session_feedback_requested',
-      payload: { message: `How was your session (${label})? Share your feedback.`, url: `/session-completed/${sessionId}` },
+      payload: { message: `How was your session (${label})? Share your feedback.`, url: `/sessions/completed/${sessionId}` },
     });
     await dispatchNotification({
       userId: data.lifter.id,
       type: 'session_feedback_requested',
-      payload: { message: `How was your session (${label})? Share your feedback.`, url: `/dashboardlifter/session-completed/${sessionId}` },
+      payload: { message: `How was your session (${label})? Share your feedback.`, url: `/dashboard-lifter/session-completed/${sessionId}` },
     });
   } catch (err) {
     console.error('[session-lifecycle-notifications] notifyFeedbackRequested failed', {

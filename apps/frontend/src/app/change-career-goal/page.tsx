@@ -13,7 +13,7 @@ const STILL_EXPLORING_LABEL = "I'm still exploring";
  * href="/rise">` — this page is what it actually opens now. Submits the new
  * target role to POST /api/trajectory/change-goal (archives the current
  * trajectory, enqueues a fresh generate_paths job), then hands off to the
- * exact same /trajectory/generating -> /your-trajectory-matches ->
+ * exact same /trajectory/generating -> /trajectory/matches ->
  * baseline-assessment flow a first-time onboarding already goes through —
  * that page already handles "a job is already in flight" gracefully
  * (see its own generation_in_progress handling), so no changes were needed

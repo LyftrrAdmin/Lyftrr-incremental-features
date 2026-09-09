@@ -411,7 +411,7 @@ onboardingRouter.post('/complete', async (req, res) => {
         event: 'onboarding.complete',
         path: 'riser',
       });
-      res.json({ success: true, redirectTo: '/your-trajectory-matches' });
+      res.json({ success: true, redirectTo: '/trajectory/matches' });
     } else if (path === 'lifter') {
       const lifterValidation = validateLifterOnboardingPayload(lifterData);
       if (!lifterValidation.ok) {

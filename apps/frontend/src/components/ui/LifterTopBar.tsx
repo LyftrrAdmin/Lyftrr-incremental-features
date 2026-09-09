@@ -13,17 +13,17 @@ import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from './TopBarM
 
 const NAV_LINKS = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
-  { label: 'Session Requests', href: '/dashboardlifter/session-requests' },
-  { label: 'Sessions', href: '/dashboardlifter/sessions-upcoming' },
+  { label: 'Session Requests', href: '/dashboard-lifter/session-requests' },
+  { label: 'Sessions', href: '/dashboard-lifter/sessions-upcoming' },
   { label: 'Connect', href: '/connect-lifter' },
   { label: 'Feeds', href: null },
-  { label: 'My Risers', href: '/dashboardlifter/risers' },
-  { label: 'Payments', href: '/dashboardlifter/payments' },
+  { label: 'My Risers', href: '/dashboard-lifter/risers' },
+  { label: 'Payments', href: '/dashboard-lifter/payments' },
 ] as const;
 
 function navIsActive(pathname: string, href: string) {
-  if (href === '/dashboardlifter/sessions-upcoming') {
-    return pathname.startsWith('/dashboardlifter/sessions-upcoming') || pathname.startsWith('/dashboardlifter/session-completed');
+  if (href === '/dashboard-lifter/sessions-upcoming') {
+    return pathname.startsWith('/dashboard-lifter/sessions-upcoming') || pathname.startsWith('/dashboard-lifter/session-completed');
   }
   return pathname === href;
 }

@@ -5,7 +5,7 @@ import type { RecommendedRiser, RiserConnectionStatus } from '@/lib/lifter-dashb
 export type RiserConnectionState = 'idle' | 'connecting' | 'pending' | 'accepted' | 'declined';
 
 /** Shared "+ Connect" behaviour for the Recommended Risers carousel — used
- * identically by dashboardlifter/page.tsx and connect-lifter/page.tsx, which
+ * identically by dashboard-lifter/page.tsx and connect-lifter/page.tsx, which
  * both render the same RecommendedRiserCard against the same
  * fetchRecommendedRisers() list. Seeds each riser's state from the API's own
  * connection_status (rather than resetting to "idle" on every reload) and

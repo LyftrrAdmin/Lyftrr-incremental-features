@@ -130,7 +130,7 @@ def test_project_summary_populates_all_sections() -> None:
     assert "LPA" in (outlook["nodes"][1]["salaryLpaLabel"] or "")
 
     commitment = payload["commitment"]
-    assert commitment["averageTimelineLabel"] == "36-48 months"
+    assert commitment["averageTimelineLabel"] == "3-4 years"
     assert commitment["learningInvestmentLabel"] in ("2-5K", "5-10K", "10-20K")
     assert "hrs a week" in commitment["weeklyEffortLabel"]
     assert "cohort" in commitment["successRateCaption"].lower()

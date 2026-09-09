@@ -110,16 +110,6 @@ export function initialsFromName(name: string): string {
   return (first + last).toUpperCase();
 }
 
-export function parsePriceRange(
-  range: string,
-): Pick<LiftersQuery, 'price_min' | 'price_max'> {
-  if (range === 'Any') return {};
-  if (range === 'Rs 500–2,000') return { price_min: 500, price_max: 2000 };
-  if (range === 'Rs 2,000–5,000') return { price_min: 2000, price_max: 5000 };
-  if (range === 'Rs 5,000+') return { price_min: 5000 };
-  return {};
-}
-
 export async function fetchLifters(
   query: LiftersQuery,
   signal?: AbortSignal,

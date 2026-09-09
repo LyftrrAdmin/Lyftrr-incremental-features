@@ -34,7 +34,7 @@ type TrajectoryCompareOverlayProps = {
    * the grid sizes itself to however many the user actually has. */
   paths: TrajectoryPathOption[];
   /** The path currently being viewed on the page that opened this overlay
-   * (e.g. trajectory-detail's `path.id`). Reordered to column 0 so the
+   * (e.g. trajectory/detail's `path.id`). Reordered to column 0 so the
    * hardcoded Proceed button (which always acts on column 0) targets the
    * path the user actually came from, regardless of `paths`' own order. */
   currentPathId?: string;
@@ -50,8 +50,8 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
   const columnIds = columns.map((p) => p.id).join('|');
 
   // Weekly Effort / Success Rate / Learning Investment mirror the real
-  // per-path summary already fetched and shown on trajectory-detail and
-  // your-trajectory-matches (fetchTrajectorySummary) — this overlay just
+  // per-path summary already fetched and shown on trajectory/detail and
+  // trajectory/matches (fetchTrajectorySummary) — this overlay just
   // never wired it in.
   const [summaries, setSummaries] = useState<Record<string, TrajectorySummary | null>>({});
 
@@ -272,7 +272,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
                 ) : (
                   <Link
                     key={path.id}
-                    href={`/trajectory-detail?id=${encodeURIComponent(path.id)}`}
+                    href={`/trajectory/detail?id=${encodeURIComponent(path.id)}`}
                     onClick={onClose}
                     className={`group flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 transition-colors hover:bg-white ${colClass(i)}`}
                   >

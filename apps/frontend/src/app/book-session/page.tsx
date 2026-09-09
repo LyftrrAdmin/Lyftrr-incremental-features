@@ -584,7 +584,7 @@ function BookSessionContent() {
             <p ref={bookingErrorRef} className="mt-4 font-outfit text-sm text-dash-badge-red" role="alert">
               {bookingError}
               {bookingError === BOOKING_ERROR_MESSAGES['plan_upgrade_required'] && (
-                <Link href="/settings-subscription" className="brand-gradient-text ml-2 font-medium hover:opacity-80">
+                <Link href="/settings/subscription" className="brand-gradient-text ml-2 font-medium hover:opacity-80">
                   Upgrade plan →
                 </Link>
               )}

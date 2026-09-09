@@ -167,7 +167,7 @@ export function FeedsPage({
   // would bounce every user (including Accelerate ones) off this page.
   useEffect(() => {
     if (planLoading || isAccelerate) return;
-    router.replace('/settings-subscription');
+    router.replace('/settings/subscription');
   }, [planLoading, isAccelerate, router]);
 
   const handleTabClick = (tab: FeedTab) => {

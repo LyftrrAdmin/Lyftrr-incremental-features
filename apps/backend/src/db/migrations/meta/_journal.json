@@ -512,6 +512,13 @@
       "when": 1788757737622,
       "tag": "0072_confused_wrecking_crew",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1788895509631,
+      "tag": "0073_add_plan_billing_period",
+      "breakpoints": true
     }
   ]
 }

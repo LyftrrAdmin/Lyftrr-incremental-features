@@ -15,6 +15,7 @@ import { useRiserConnect } from '@/hooks/useRiserConnect';
 import { INDUSTRY_OPTIONS, LANGUAGE_OPTIONS } from '@/lib/user-profile';
 import { DAYS_OF_WEEK, type DayOfWeek } from '@/lib/lifter-availability';
 import { UpgradePrompt } from '@/components/ui/UpgradePrompt';
+import { SESSION_VALUE_MIN_INR, SESSION_VALUE_MAX_INR } from '@lyftrr/constants';
 
 // recommended-risers is a capped, non-paginated top-N (max 10) list — no
 // search/filter support server-side, so the Risers tab always requests the max.
@@ -33,8 +34,12 @@ const EXPERIENCE_OPTIONS: { label: string; value: ExperienceBand }[] = [
   { label: '15+ years', value: '15+' },
 ];
 
-const PRICE_SLIDER_MIN = 100;
-const PRICE_SLIDER_MAX = 30100;
+// Filter range matches the platform-wide bounds a Lifter can actually set a
+// session price to (libs/constants/src/session-value.ts) — was previously a
+// disconnected hardcoded 100-30100 window that didn't reflect real data,
+// making most of the slider's upper range permanently unreachable.
+const PRICE_SLIDER_MIN = SESSION_VALUE_MIN_INR;
+const PRICE_SLIDER_MAX = SESSION_VALUE_MAX_INR;
 
 // Capitalized labels over the real day_of_week enum (availability_windows) —
 // same real multi-select shape as Experience/Industry above (backend accepts
@@ -432,6 +437,19 @@ function ConnectLifterContent() {
         <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
           <aside className="w-full shrink-0 rounded-[20px] bg-dash-input-bg p-6 lg:w-[300px]">
             <h2 className="font-urbanist text-xl font-bold text-white">Filters</h2>
+            {/* D89: filters that can never return anything (planGated — the
+                results area already shows an UpgradePrompt instead of any
+                list) must not stay interactive. A single fieldset disables
+                every control below natively (checkboxes, both range inputs,
+                the Apply button) without threading a prop through each of
+                FilterCheckbox/PriceRangeSlider individually; pointer-events
+                +opacity give the same guarantee for the custom-styled label
+                wrappers a plain `disabled` attribute wouldn't visually gray
+                out on its own. */}
+            <fieldset
+              disabled={planGated}
+              className={`m-0 min-w-0 border-0 p-0 ${planGated ? 'pointer-events-none opacity-40' : ''}`}
+            >
 
             <h3 className="mt-5 font-urbanist text-[16px] font-semibold text-white">Session Price Range</h3>
             <div className="mt-4">
@@ -532,6 +550,7 @@ function ConnectLifterContent() {
             >
               Apply Filters
             </button>
+            </fieldset>
           </aside>
 
           <div className="min-w-0 flex-1">
@@ -544,13 +563,16 @@ function ConnectLifterContent() {
                       Search and filter mentors by experience, industry and price
                     </p>
                   </div>
-                  <div className="rounded-[16px] bg-dash-input-bg px-5 py-4">
+                  <fieldset
+                    disabled={planGated}
+                    className={`m-0 min-w-0 rounded-[16px] border-0 bg-dash-input-bg px-5 py-4 ${planGated ? 'pointer-events-none opacity-40' : ''}`}
+                  >
                     <h3 className="font-outfit text-[13px] font-semibold text-white">Sort By Rating</h3>
                     <div className="mt-2 flex items-center gap-5">
                       <FilterCheckbox label="Low to High" checked={sortLowToHigh} onChange={handleSortLowToHigh} />
                       <FilterCheckbox label="High to Low" checked={sortHighToLow} onChange={handleSortHighToLow} />
                     </div>
-                  </div>
+                  </fieldset>
                 </div>
 
                 {!isLoaded || loading ? (
@@ -680,7 +702,7 @@ function ConnectLifterContent() {
                       <RecommendedRiserCard
                         key={riser.riser_id}
                         riser={riser}
-                        viewProfileHref="/dashboardlifter/risers"
+                        viewProfileHref="/dashboard-lifter/risers"
                         onConnect={() => void handleConnectRiser(riser.riser_id)}
                         connectionState={connectionStateFor(riser)}
                       />

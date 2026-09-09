@@ -14,7 +14,7 @@ import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
 const JOIN_EARLY_MINUTES = VIDEO_JOIN_EARLY_MINUTES;
 
 function sessionsPathFor(otherPartyRole: 'riser' | 'lifter'): string {
-  return otherPartyRole === 'lifter' ? '/sessions-upcoming' : '/dashboardlifter/sessions-upcoming';
+  return otherPartyRole === 'lifter' ? '/sessions/upcoming' : '/dashboard-lifter/sessions-upcoming';
 }
 
 const PAGE_CLASS = 'flex min-h-screen w-full flex-col bg-dash-header-bg';
@@ -285,7 +285,7 @@ function PreLobbyContent() {
       <div className={PAGE_CLASS}>
         <div className={CENTERED_MESSAGE_CLASS}>
           <p className="font-outfit text-lg font-medium text-auth-text">We couldn&apos;t load this session</p>
-          <Link href="/sessions-upcoming" className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90">
+          <Link href="/sessions/upcoming" className="rounded-[10px] bg-auth-btn px-5 py-2.5 font-outfit text-sm text-white transition-opacity hover:opacity-90">
             Back to Sessions
           </Link>
         </div>
