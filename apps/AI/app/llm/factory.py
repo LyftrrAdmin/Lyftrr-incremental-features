@@ -62,6 +62,7 @@ def get_chat_provider() -> ChatProvider:
             base_url=base,
             model=model,
             api_key=s.openai_compatible_api_key,
+            chat_path=(s.openai_compatible_chat_path or "").strip() or None,
         )
     elif p in ("vertex", "vertex_gemini", "gemini"):
         project = (s.google_cloud_project or "").strip()
