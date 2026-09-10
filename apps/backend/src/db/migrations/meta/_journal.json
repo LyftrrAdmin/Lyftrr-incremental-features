@@ -519,6 +519,13 @@
       "when": 1788895509631,
       "tag": "0073_add_plan_billing_period",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1789048324055,
+      "tag": "0074_add_session_payment_failed",
+      "breakpoints": true
     }
   ]
 }

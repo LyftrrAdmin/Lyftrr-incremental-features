@@ -389,6 +389,13 @@ export interface LifterSessionRequest {
   requested_time: string | null;
   response_deadline: string | null;
   match: { score: number; explanation: string } | null;
+  /** null only for a legacy request with no payment row at all. 'created' means
+   * the Riser hasn't completed checkout yet — accept() will 402 until this
+   * becomes 'paid'. A 'failed' payment never reaches this list: the
+   * payment.failed webhook cancels the session immediately (see DRIFT-074's
+   * follow-up), so the Lifter never sees a request that can no longer be
+   * accepted. */
+  payment_status: (typeof sessionPayments.$inferSelect)['status'] | null;
 }
 
 /**
@@ -415,10 +422,12 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
       riser_avatar_url: users.avatar_url,
       riser_role: profiles.current_role,
       riser_company: profiles.current_company,
+      payment_status: sessionPayments.status,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.riser_id))
     .leftJoin(profiles, eq(profiles.user_id, sessions.riser_id))
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING')))
     .orderBy(asc(sessions.response_deadline));
 
@@ -441,6 +450,7 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
         requested_time: row.scheduled_at ? row.scheduled_at.toISOString() : null,
         response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
         match,
+        payment_status: row.payment_status ?? null,
       };
     }),
   );

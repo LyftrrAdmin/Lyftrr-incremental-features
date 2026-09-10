@@ -15,7 +15,7 @@ import {
   type LifterAvailability,
   type LifterProfile,
 } from '@/lib/connect';
-import { bookSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
+import { bookSession, cancelSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
 import { openOrderCheckout } from '@/lib/razorpay-checkout';
 
 // Offering category chips cycle through the four Figma tag palettes (same as the lifter profile).
@@ -355,10 +355,18 @@ function BookSessionContent() {
           router.push(`/booking-confirmed?session=${result.id}`);
         },
         onDismiss: () => {
+          // The session row (and the Lifter-visible request it produces) was
+          // already created by bookSession() above, before checkout even
+          // opened — closing the modal without paying must not leave that
+          // request sitting in the Lifter's queue for up to 24h looking live.
+          // Cancel it for real now; best-effort (a cleanup failure here must
+          // never block the Riser from retrying), the response-expiry sweep
+          // remains the backstop if this call itself fails.
+          cancelSession(result.id, 'payment_not_completed').catch((err) => {
+            console.error('[book-session] failed to cancel unpaid session request', err);
+          });
           setBooking(false);
-          setBookingError(
-            'Payment was not completed, so the lifter has not been notified. Pick your slot again to retry.',
-          );
+          setBookingError('Payment was not completed, so this request has been cancelled. Pick your slot again to retry.');
           requestAnimationFrame(() => bookingErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
           void loadAvailability();
         },

@@ -170,6 +170,61 @@ export async function handlePaymentCaptured(
   }
 }
 
+// ── 2b. Handle payment.failed webhook ───────────────────────────────────────
+// Called from the Razorpay webhook handler when a session order's payment
+// genuinely fails (card declined, etc.) — distinct from the Riser merely
+// closing the checkout modal (handled client-side, see book-session/page.tsx's
+// onDismiss, which calls the real cancel endpoint directly since it already
+// has an authenticated Riser context and doesn't need to wait on a webhook).
+
+export async function handlePaymentFailed(
+  razorpayOrderId: string,
+  razorpayPaymentId: string | null,
+): Promise<void> {
+  const db = getDb();
+
+  const [sp] = await db
+    .select()
+    .from(sessionPayments)
+    .where(eq(sessionPayments.razorpay_order_id, razorpayOrderId))
+    .limit(1);
+
+  if (!sp || sp.status !== 'created') return;
+
+  await db
+    .update(sessionPayments)
+    .set({ razorpay_payment_id: razorpayPaymentId, status: 'failed', updated_at: new Date() })
+    .where(eq(sessionPayments.id, sp.id));
+
+  await audit('SESSION_PAYMENT_FAILED', 'session_payment', sp.id, null, {
+    razorpay_order_id: razorpayOrderId,
+    razorpay_payment_id: razorpayPaymentId,
+    from_status: 'created',
+    to_status: 'failed',
+  });
+
+  // The booking can never be honored without payment — cancel it immediately
+  // rather than leaving a phantom PENDING request in the Lifter's queue for up
+  // to 24h until the response-expiry sweep eventually catches it. Only a
+  // still-PENDING session is ever reachable here: accept() already requires
+  // payment.status === 'paid' (PaymentRequiredError), so a failed payment can
+  // never correspond to an ACCEPTED/SCHEDULED session.
+  const [cancelled] = await db
+    .update(sessions)
+    .set({ status: 'CANCELLED', cancellation_reason: 'payment_failed', response_deadline: null })
+    .where(and(eq(sessions.id, sp.session_id), eq(sessions.status, 'PENDING')))
+    .returning({ id: sessions.id });
+
+  if (cancelled) {
+    await audit('SESSION_CANCELLED', 'session', cancelled.id, null, {
+      action: 'cancel',
+      from: 'PENDING',
+      to: 'CANCELLED',
+      reason: 'payment_failed',
+    });
+  }
+}
+
 // FR-027: an HTML receipt email MUST be sent to the Riser after a successful
 // session payment (session date, Lifter name, amount paid, order ID). Gathering
 // the data and rendering happens here, at the enqueue site, so the shared

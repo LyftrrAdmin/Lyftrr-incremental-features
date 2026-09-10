@@ -67,7 +67,8 @@ export type SessionPaymentStatus =
   | 'released'
   | 'disputed'
   | 'refunded'
-  | 'payout_reversed';
+  | 'payout_reversed'
+  | 'failed';
 
 export type LifterPayoutStatus = 'queued' | 'processing' | 'processed' | 'failed' | 'reversed';
 
@@ -363,6 +364,11 @@ export interface LifterSessionRequest {
   requested_time: string | null;
   response_deadline: string | null;
   match: LifterSessionRequestMatch | null;
+  /** null only for a legacy request with no payment row. 'created' means the
+   * Riser hasn't finished checkout yet — Accept will 402 until this becomes
+   * 'paid'. A 'failed' payment never reaches this list (the session is
+   * cancelled immediately instead), so it's never actually seen here. */
+  payment_status: SessionPaymentStatus | null;
 }
 
 /** The caller's (Lifter's) own pending session requests, with a Riser snapshot

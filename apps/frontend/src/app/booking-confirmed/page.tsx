@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { SESSION_CANCELLATION_REFUND_WINDOW_HOURS } from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import {
@@ -13,8 +14,8 @@ import {
 } from '@/lib/sessions';
 
 const CANCELLATION_POLICY = [
-  'Sessions may be cancelled up to 24 hours before the scheduled start time for a full refund or free rescheduling.',
-  'Cancellations made within 24 hours of the session are non-refundable.',
+  `Sessions may be cancelled up to ${SESSION_CANCELLATION_REFUND_WINDOW_HOURS} hours before the scheduled start time for a full refund or free rescheduling.`,
+  `Cancellations made within ${SESSION_CANCELLATION_REFUND_WINDOW_HOURS} hours of the session are non-refundable.`,
   'Missed sessions (no-shows) are considered completed and cannot be refunded or rescheduled.',
 ];
 
