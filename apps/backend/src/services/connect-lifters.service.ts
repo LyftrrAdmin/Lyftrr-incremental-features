@@ -785,6 +785,7 @@ export async function getLifterProfile(
       lifter_current_title: matchDetail.lifterCurrentTitle,
     },
     bookable,
+    is_own_profile: row.id === ctx.userId,
     offerings: offeringRows.map((o) => ({
       id: o.id,
       title: o.title,

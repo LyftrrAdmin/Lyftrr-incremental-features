@@ -569,6 +569,14 @@ export default function SettingsMySessionsPage() {
                             </span>
                           )}
                         </div>
+                        <div className="mt-1 flex items-center gap-3 font-urbanist text-xs text-dash-text-faint">
+                          <span className="font-outfit text-sm font-semibold text-auth-text">
+                            ₹{offering.price_inr.toLocaleString('en-IN')}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <ClockIcon className="h-3.5 w-3.5" /> {offering.duration_minutes} mins
+                          </span>
+                        </div>
                         <p className="mt-0.5 font-outfit text-xs text-dash-payment-subtitle">
                           Availability: {summarizeAvailability(availabilityBlocks)}
                         </p>

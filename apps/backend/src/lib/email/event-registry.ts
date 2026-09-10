@@ -20,6 +20,7 @@ export const EMAIL_EVENT_REGISTRY = {
   verification_rejected:         { enabled: true },
   verification_request_changes:  { enabled: true },
   session_payment_receipt:       { enabled: true },
+  session_booking_requested:     { enabled: true },
   session_booking_confirmed:     { enabled: true },
   session_cancelled:             { enabled: true },
   session_reschedule_confirmed:  { enabled: true },

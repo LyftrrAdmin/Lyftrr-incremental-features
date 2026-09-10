@@ -120,7 +120,7 @@ export const sessionOtherPartySchema = z.object({
 });
 
 export const SESSION_PAYMENT_STATUSES = [
-  'created', 'paid', 'in_escrow', 'released', 'disputed', 'refunded', 'payout_reversed',
+  'created', 'paid', 'in_escrow', 'released', 'disputed', 'refunded', 'payout_reversed', 'failed',
 ] as const;
 
 // Mirrors lifterPayoutStatusEnum (db/schema/enums.ts) — kept as a plain string

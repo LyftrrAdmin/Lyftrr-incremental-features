@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { humanizeTag } from '@/lib/connect';
 import type { RecommendedRiser } from '@/lib/lifter-dashboard-extras';
 
 // Structurally mirrors LifterCard.tsx (avatar/name/role/match-badge/bio/
@@ -65,8 +66,8 @@ export function RecommendedRiserCard({
       {riser.skills.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {riser.skills.map((skill) => (
-            <span key={skill} className="rounded-md bg-dash-insight-tag-bg px-2.5 py-1 text-xs font-medium capitalize">
-              <span className="brand-gradient-text">{skill}</span>
+            <span key={skill} className="rounded-md bg-dash-insight-tag-bg px-2.5 py-1 text-xs font-medium">
+              <span className="brand-gradient-text">{humanizeTag(skill)}</span>
             </span>
           ))}
         </div>

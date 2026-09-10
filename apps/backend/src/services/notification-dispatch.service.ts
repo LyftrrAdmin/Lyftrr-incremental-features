@@ -50,6 +50,10 @@ export const NOTIFICATION_TYPES = {
     category: 'systemAlerts' as NotificationCategory,
     title:    'Action needed on your Lyftrr Lifter application',
   },
+  session_booking_requested: {
+    category: 'sessionReminders' as NotificationCategory,
+    title:    'New session request',
+  },
   session_booking_confirmed: {
     category: 'sessionReminders' as NotificationCategory,
     title:    'Your session is confirmed',

@@ -11,6 +11,7 @@ import {
   fetchLifterAvailability,
   fetchLifterProfile,
   fetchLifterReviews,
+  humanizeTag,
   initialsFromName,
   type LifterAvailability,
   type LifterProfile,
@@ -90,7 +91,7 @@ function buildMatchReasons(profile: LifterProfile, firstNameCap: string): MatchR
   const cards: MatchReasonCard[] = [];
 
   if (match.covered_skills.length > 0) {
-    const skillNames = match.covered_skills.map(humanize).join(', ');
+    const skillNames = match.covered_skills.map(humanizeTag).join(', ');
     cards.push({
       key: 'skills',
       title: match.covered_skills.length > 1 ? 'Strong Skill Match' : 'Skill Match',
@@ -194,14 +195,6 @@ function InsightsComingSoon() {
   );
 }
 
-// Backend sends snake_case keys (e.g. "api_design", "skill_coaching"); render them human-readable.
-function humanize(key: string): string {
-  return key
-    .split('_')
-    .map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w))
-    .join(' ');
-}
-
 const DAY_LABEL: Record<string, string> = {
   mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun',
   monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu', friday: 'Fri',
@@ -223,7 +216,7 @@ function formatAvailability(availability: LifterAvailability): string[] {
   const byRange = new Map<string, string[]>();
   for (const w of availability.windows) {
     const range = `${formatTime(w.start_time)}-${formatTime(w.end_time)}`;
-    const day = DAY_LABEL[w.day_of_week.toLowerCase()] ?? humanize(w.day_of_week);
+    const day = DAY_LABEL[w.day_of_week.toLowerCase()] ?? humanizeTag(w.day_of_week);
     const days = byRange.get(range) ?? [];
     if (!days.includes(day)) days.push(day);
     byRange.set(range, days);
@@ -277,7 +270,7 @@ function ReviewEntry({ review, divider }: { review: LifterReview; divider: boole
         <div className="flex flex-wrap gap-2">
           {tags.map((tag) => (
             <span key={tag} className="rounded-md bg-dash-insight-tag-bg px-3 py-1 font-outfit text-xs text-dash-text-quiet">
-              {humanize(tag)}
+              {humanizeTag(tag)}
             </span>
           ))}
         </div>
@@ -291,16 +284,18 @@ function SessionOfferingCard({
   offering,
   index,
   lifterId,
+  isOwnProfile,
 }: {
   offering: LifterProfile['offerings'][number];
   index: number;
   lifterId: string;
+  isOwnProfile: boolean;
 }) {
   const tagStyle = TAG_STYLES[index % TAG_STYLES.length]!;
   return (
     <article className="dash-session-card group relative flex h-full flex-col rounded-[30px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-5 shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
       <span className={`inline-flex w-fit items-center justify-center rounded-md px-3 py-1 font-outfit text-xs transition-colors duration-200 group-hover:text-dash-tag-hover-text ${tagStyle.bg} ${tagStyle.text}`}>
-        {humanize(offering.category)}
+        {humanizeTag(offering.category)}
       </span>
       <h3 className="mt-4 font-outfit text-xl font-medium text-auth-text">{offering.title}</h3>
       {offering.description && (
@@ -317,18 +312,29 @@ function SessionOfferingCard({
           <span className="flex items-center gap-1.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/images/video-camera-icon.png" alt="" className="h-[18px] w-[18px] object-contain transition-[filter] duration-200 group-hover:brightness-0 group-hover:invert" aria-hidden />
-            {DELIVERY_LABEL[offering.delivery_format] ?? humanize(offering.delivery_format)}
+            {DELIVERY_LABEL[offering.delivery_format] ?? humanizeTag(offering.delivery_format)}
           </span>
         </div>
         <div className="mt-4 flex items-center justify-end">
           <p className="font-outfit text-lg text-white">{formatPrice(offering.price_inr)}</p>
         </div>
-        <Link
-          href={`/book-session?lifter=${lifterId}&offering=${offering.id}`}
-          className="mt-4 flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-colors duration-200 group-hover:bg-white group-hover:text-dash-tab-active-text"
-        >
-          Book Session
-        </Link>
+        {isOwnProfile ? (
+          <button
+            type="button"
+            disabled
+            title="You can't book a session with yourself."
+            className="mt-4 flex h-[44px] cursor-not-allowed items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white opacity-40"
+          >
+            Book Session
+          </button>
+        ) : (
+          <Link
+            href={`/book-session?lifter=${lifterId}&offering=${offering.id}`}
+            className="mt-4 flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-colors duration-200 group-hover:bg-white group-hover:text-dash-tab-active-text"
+          >
+            Book Session
+          </Link>
+        )}
       </div>
     </article>
   );
@@ -535,12 +541,23 @@ export default function LifterProfilePage() {
                   </div>
                 )}
 
-                <Link
-                  href={`/book-session?lifter=${profile.lifter_id}`}
-                  className="flex h-[44px] w-full shrink-0 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90 sm:ml-auto sm:w-[181px]"
-                >
-                  Book Session
-                </Link>
+                {profile.is_own_profile ? (
+                  <button
+                    type="button"
+                    disabled
+                    title="You can't book a session with yourself."
+                    className="flex h-[44px] w-full shrink-0 cursor-not-allowed items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white opacity-40 sm:ml-auto sm:w-[181px]"
+                  >
+                    Book Session
+                  </button>
+                ) : (
+                  <Link
+                    href={`/book-session?lifter=${profile.lifter_id}`}
+                    className="flex h-[44px] w-full shrink-0 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90 sm:ml-auto sm:w-[181px]"
+                  >
+                    Book Session
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -595,7 +612,7 @@ export default function LifterProfilePage() {
                 <div className="mt-4 flex flex-wrap gap-2.5">
                   {profile.expertise_tags.map((tag) => (
                     <span key={tag} className="rounded-lg bg-dash-insight-tag-bg px-4 py-2 font-outfit text-sm capitalize">
-                      <span className="brand-gradient-text">{humanize(tag)}</span>
+                      <span className="brand-gradient-text">{humanizeTag(tag)}</span>
                     </span>
                   ))}
                 </div>
@@ -658,7 +675,13 @@ export default function LifterProfilePage() {
 
             <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {profile.offerings.map((offering, index) => (
-                <SessionOfferingCard key={offering.id} offering={offering} index={index} lifterId={profile.lifter_id} />
+                <SessionOfferingCard
+                  key={offering.id}
+                  offering={offering}
+                  index={index}
+                  lifterId={profile.lifter_id}
+                  isOwnProfile={profile.is_own_profile}
+                />
               ))}
             </div>
           </section>
