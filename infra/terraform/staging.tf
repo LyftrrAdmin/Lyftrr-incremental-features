@@ -452,6 +452,12 @@ resource "google_cloud_run_v2_service" "ai_staging" {
         name  = "LLM_CHAT_PROVIDER"
         value = "vertex"
       }
+      env {
+        # Gemini 3.5 Flash is only served in asia-south1 (var.region), NOT
+        # us-central1 — a 404 if the region and model ever drift apart.
+        name  = "GEMINI_CHAT_MODEL"
+        value = "gemini-3.5-flash"
+      }
       dynamic "env" {
         for_each = local.staging_secret_env
         content {
@@ -523,8 +529,19 @@ resource "google_cloud_run_v2_service" "ai_celery_staging" {
         value = var.project_id
       }
       env {
+        # Was missing here (present on ai-staging) — without it Vertex calls
+        # from the Celery worker have no region, and Gemini 3.5 Flash (asia
+        # only) 404s. Keep it in lockstep with GEMINI_CHAT_MODEL below.
+        name  = "GOOGLE_CLOUD_LOCATION"
+        value = var.region
+      }
+      env {
         name  = "LLM_CHAT_PROVIDER"
         value = "vertex"
+      }
+      env {
+        name  = "GEMINI_CHAT_MODEL"
+        value = "gemini-3.5-flash"
       }
       dynamic "env" {
         for_each = local.staging_secret_env
