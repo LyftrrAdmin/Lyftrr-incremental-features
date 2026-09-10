@@ -144,7 +144,13 @@ function BookingConfirmedContent() {
             Booking Confirmed!
           </h1>
           <p className="mt-1 font-outfit text-sm text-dash-success-text lg:text-[18px]">
-            Thanks for choosing us! You will receive a confirmation on your email shortly.
+            {/* D189: never unconditionally promise an email — the receipt/confirmation
+                email is only ever sent once the state below actually matches (payment
+                captured for a receipt, Lifter acceptance for a confirmation), and email
+                delivery itself is best-effort, not guaranteed. */}
+            {isPending
+              ? `Thanks for choosing us! Your request has been sent to ${lifterName} — we'll notify you (and email you, if delivery succeeds) as soon as they respond.`
+              : 'Thanks for choosing us! A confirmation has been sent to your email, if delivery succeeds.'}
           </p>
         </div>
       </div>

@@ -167,6 +167,12 @@ export const lifterProfileSchema = z.object({
   rating: z.number().min(1).max(5).nullable(),
   review_count: z.number().int().nonnegative(),
   bookable: z.boolean(),
+  // D182: true when the viewing Riser and this Lifter are the same account
+  // (a "both" user viewing their own Lifter profile) — distinct from
+  // `bookable`, which is purely plan-eligibility and knows nothing about who
+  // is asking. The frontend uses this to hide/disable Book Session before the
+  // backend's own `cannot_book_self` check ever has to fire.
+  is_own_profile: z.boolean(),
   offerings: z.array(serviceOfferingSchema),
   // TI-REPUTATION: composite reliability + feedback score, distinct from
   // `rating` above (which is feedback-only). Null + 'insufficient_data' below

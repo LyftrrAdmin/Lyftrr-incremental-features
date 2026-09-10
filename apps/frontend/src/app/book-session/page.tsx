@@ -176,6 +176,12 @@ function BookSessionContent() {
   const preselectedOfferingId = searchParams.get('offering');
 
   const [profile, setProfile] = useState<LifterProfile | null>(null);
+  // D182: reaching this page directly by URL for your own Lifter profile
+  // (e.g. a stale link, or a "both" account) must not present a fillable
+  // form that only fails at the very last step — the entry points on the
+  // profile page already hide/disable Book Session for this case, so this
+  // is the same gate applied here as defense-in-depth.
+  const selfBookingLocked = profile?.is_own_profile === true;
   const [availability, setAvailability] = useState<LifterAvailability | null>(null);
   const [monthDate, setMonthDate] = useState(() => {
     const now = new Date();
@@ -423,7 +429,23 @@ function BookSessionContent() {
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+      {!bookingLocked && selfBookingLocked && (
+        <div className="mt-6 rounded-[20px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
+          <p className="font-outfit text-sm text-dash-badge-red">
+            You can&apos;t book a session with yourself.
+          </p>
+        </div>
+      )}
+
+      {/* D38/D182: reaching this page directly by URL on a locked plan, or for
+          your own Lifter profile, must not leave the offering picker,
+          calendar, time slots, or Proceed button interactive underneath the
+          banner above — a single fieldset disables every control natively,
+          same pattern as D89 on connect-lifter. */}
+      <fieldset
+        disabled={bookingLocked || selfBookingLocked}
+        className={`mt-6 grid grid-cols-1 gap-6 border-0 p-0 lg:grid-cols-2 ${bookingLocked || selfBookingLocked ? 'pointer-events-none opacity-40' : ''}`}
+      >
         <section className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
           <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Select Offering</h2>
           <p className="mt-1 font-outfit text-sm capitalize text-dash-text-quiet">
@@ -603,7 +625,7 @@ function BookSessionContent() {
             <button
               type="button"
               onClick={() => void proceed()}
-              disabled={!selectedOffering || !selectedStart || booking || bookingLocked}
+              disabled={!selectedOffering || !selectedStart || booking || bookingLocked || selfBookingLocked}
               className="group flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn px-6 font-outfit text-sm text-white transition-colors duration-200 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-auth-btn"
             >
               <span className="transition-colors duration-200 group-hover:text-dash-tab-active-text">
@@ -612,7 +634,7 @@ function BookSessionContent() {
             </button>
           </div>
         </section>
-      </div>
+      </fieldset>
     </main>
   );
 }

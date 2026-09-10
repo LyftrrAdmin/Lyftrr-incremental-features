@@ -70,6 +70,9 @@ export interface LifterProfile {
   reputation_score: number | null;
   reputation_status: 'insufficient_data' | 'scored';
   bookable: boolean;
+  /** D182: true when the viewing Riser is this same Lifter (a "both" account
+   * viewing its own profile) — used to hide/disable Book Session. */
+  is_own_profile: boolean;
   offerings: LifterOffering[];
   /** Skill/journey match for the viewing Riser; null when there's no real signal. */
   match: LifterMatchDetail | null;
@@ -108,6 +111,14 @@ export function initialsFromName(name: string): string {
   const first = parts[0]?.[0] ?? '';
   const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
   return (first + last).toUpperCase();
+}
+
+// Backend sends snake_case keys (e.g. "api_design", "skill_coaching"); render them human-readable.
+export function humanizeTag(key: string): string {
+  return key
+    .split('_')
+    .map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w))
+    .join(' ');
 }
 
 export async function fetchLifters(

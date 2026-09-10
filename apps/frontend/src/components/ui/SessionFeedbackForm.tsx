@@ -183,7 +183,9 @@ export function SessionFeedbackForm({ sessionId, role, otherPartyName, onSubmitt
 
       {role === 'lifter' && (
         <div>
-          <p className="mb-2 font-outfit text-sm font-medium text-dash-label-text">Was your mentee well-prepared?</p>
+          <p className="mb-2 font-outfit text-sm font-medium text-dash-label-text">
+            Was your mentee well-prepared? <span className="text-dash-badge-red">*</span>
+          </p>
           <div className="flex gap-3">
             {[
               { label: 'Yes', value: true },
@@ -203,6 +205,13 @@ export function SessionFeedbackForm({ sessionId, role, otherPartyName, onSubmitt
               </button>
             ))}
           </div>
+          {/* D192: without this, a Lifter who rates + comments but skips this
+              toggle sees Submit Review stay disabled with no visible reason. */}
+          {rating > 0 && menteePrepared === null && (
+            <p className="mt-2 font-outfit text-xs" style={{ color: '#f59e0b' }}>
+              Required to submit your review
+            </p>
+          )}
         </div>
       )}
 

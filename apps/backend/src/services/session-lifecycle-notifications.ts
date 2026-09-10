@@ -65,6 +65,30 @@ function sessionLabel(data: SessionLifecycleData): string {
   return data.offeringTitle ?? 'your Lyftrr session';
 }
 
+/** Booking requested (D181/D186) — Lifter only, the one who needs to act.
+ * The Riser already sees their own "Booking Confirmed" screen synchronously
+ * from bookSession()'s own response, so they need no notification here. */
+export async function notifyBookingRequested(sessionId: string): Promise<void> {
+  try {
+    const data = await fetchSessionParties(sessionId);
+    if (!data) return;
+
+    await dispatchNotification({
+      userId: data.lifter.id,
+      type: 'session_booking_requested',
+      payload: {
+        message: `${data.riser.name} requested a session (${sessionLabel(data)}) with you.`,
+        url: '/dashboard-lifter/session-requests',
+      },
+    });
+  } catch (err) {
+    console.error('[session-lifecycle-notifications] notifyBookingRequested failed', {
+      sessionId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 /**
  * Booking confirmed — both parties, in-app + push via dispatchNotification,
  * plus a richer email (HTML + one .ics calendar invite, sent once, not

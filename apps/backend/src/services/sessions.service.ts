@@ -41,7 +41,7 @@ import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
 import { dispatchNotification } from './notification-dispatch.service';
 import { aggregateTrajectoryStats } from './trajectory-stats';
-import { notifyRescheduleConfirmed } from './session-lifecycle-notifications';
+import { notifyBookingRequested, notifyRescheduleConfirmed } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
@@ -983,7 +983,15 @@ export async function bookSession(
         topic:        offering.title,
         topic_notes:  input.topic_notes ?? null,
         scheduled_at: proposedTime,
-        response_deadline: new Date(Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000),
+        // D185: the flat 24h response window must never extend past the session's
+        // own start time — a same-day booking would otherwise show a deadline
+        // later than the session itself.
+        response_deadline: new Date(
+          Math.min(
+            Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000,
+            proposedTime.getTime(),
+          ),
+        ),
       })
       .returning();
   } catch (err) {
@@ -1009,6 +1017,14 @@ export async function bookSession(
     await db.delete(sessions).where(eq(sessions.id, row.id));
     throw err;
   }
+
+  // Fire-and-forget, same convention as notifyBookingConfirmed in
+  // video.service.ts — a notification hiccup must never block booking itself.
+  // D181/D186: the Lifter otherwise had no signal at all that a request came
+  // in until they happened to check Session Requests.
+  notifyBookingRequested(row.id).catch((err) => {
+    console.error('[sessions.service] failed to notify booking requested', err);
+  });
 
   return { ...toSessionView(row), payment };
 }
