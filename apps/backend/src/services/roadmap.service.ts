@@ -128,15 +128,18 @@ export function buildRoadmapPayload(input: {
   }));
 
   const stageEntries = deriveStageStatuses(stagePcts);
-  const current =
-    stagePcts[
-      resolveCurrentStageIndex(stagePcts.map((s) => ({ completionPct: s.pct })))
-    ]!;
+  const currentStageIdx = resolveCurrentStageIndex(
+    stagePcts.map((s) => ({ completionPct: s.pct })),
+  );
+  const current = stagePcts[currentStageIdx]!;
 
   const milestonesComplete = milestones.filter((m) => m.status === 'done').length;
   const totalValueUnlockedInr = completedMilestoneValueInr(milestones);
+  // Only average stages up to the current one — a future stage the Riser
+  // hasn't reached yet must never inflate the headline number, even if its
+  // data is wrong upstream (defensive second layer; see D117).
   const progressPct = trajectoryProgressPct(
-    stagePcts.map((s) => ({ milestoneCompletion: s.pct })),
+    stagePcts.slice(0, currentStageIdx + 1).map((s) => ({ milestoneCompletion: s.pct })),
   );
 
   const roadmapStages: RoadmapResponse['stages'] = stageEntries.map(

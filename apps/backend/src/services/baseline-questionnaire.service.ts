@@ -58,6 +58,11 @@ export type NextQuestionResult =
       ladder: BarsLadder;
       totalExpected: number;
       remainingCount: number;
+      // Skills already resolved (answered, pre-known, or clarified-away) as of
+      // THIS call — server-derived from live user_skills, not a client-side
+      // counter. The frontend uses this + 1 as the current step number so
+      // progress survives a remount (refresh/back-nav) instead of resetting.
+      resolvedCount: number;
     }
   | { status: 'complete' }
   | { status: 'unavailable' };
@@ -221,6 +226,7 @@ export async function getNextQuestion(
     ladder,
     totalExpected: plan.totalExpected,
     remainingCount: plan.remainingCount,
+    resolvedCount: plan.skippedCount,
   };
 }
 

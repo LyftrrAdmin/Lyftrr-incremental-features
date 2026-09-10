@@ -134,7 +134,7 @@ trajectoryRouter.post('/generate', async (req, res) => {
 // POST /api/trajectory/change-goal — "Change Career Goal" on /edit-roadmap.
 // Updates the target role, archives the current trajectory, and enqueues a
 // fresh generate_paths job — the client then follows the exact same
-// /trajectory/generating -> /your-trajectory-matches -> baseline-assessment
+// /trajectory/generating -> /trajectory/matches -> baseline-assessment
 // flow a first-time onboarding does.
 trajectoryRouter.post('/change-goal', async (req, res) => {
   const ctx = await authOr401(req, res);

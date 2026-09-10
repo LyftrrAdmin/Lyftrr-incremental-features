@@ -1,25 +1,5 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
-import type { ExperienceBand } from '@/lib/connect';
-
-export interface PeerCard {
-  peer_id:          string;
-  name:             string;
-  avatar_url:       string | null;
-  current_role:     string | null;
-  current_company:  string | null;
-  industry:         string | null;
-  years_experience: ExperienceBand | null;
-  match_score:      number | null;
-}
-
-export interface PeersResponse {
-  peers:      PeerCard[];
-  total:      number;
-  page:       number;
-  limit:      number;
-  totalPages: number;
-}
 
 export interface ConnectRequestView {
   id:           string;
@@ -56,18 +36,15 @@ export interface PeerMessagesResponse {
 
 const BASE = `${config.NEXT_PUBLIC_API_URL}/api/peer-connect`;
 
-export async function fetchCompatiblePeers(
-  query: { page?: number; limit?: number } = {},
-  signal?: AbortSignal,
-): Promise<PeersResponse> {
-  const params = new URLSearchParams();
-  params.set('page', String(query.page ?? 1));
-  params.set('limit', String(query.limit ?? 20));
-  const res = await authedFetch(`${BASE}/peers?${params.toString()}`, { signal });
-  if (res.status === 401) throw new Error('unauthorized');
-  if (res.status === 403) throw new Error('riser_only');
-  if (!res.ok) throw new Error(`peers_${res.status}`);
-  return res.json() as Promise<PeersResponse>;
+/** Thrown for a non-2xx response. `connectionStatus` carries the existing
+ * pair's status when the backend rejected the request as a duplicate
+ * (already_connected's body includes it — see peer-connect.service.ts's
+ * AlreadyConnectedError) — lets callers show "Requested"/"Connected" instead
+ * of just failing silently. */
+export class ConnectRequestError extends Error {
+  constructor(message: string, public readonly connectionStatus?: 'pending' | 'accepted') {
+    super(message);
+  }
 }
 
 export async function sendConnectRequest(
@@ -82,8 +59,9 @@ export async function sendConnectRequest(
   });
   if (res.status === 401) throw new Error('unauthorized');
   if (!res.ok) {
-    const j = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(j.error ?? `connect_request_${res.status}`);
+    const j = (await res.json().catch(() => ({}))) as { error?: string; status?: string };
+    const connectionStatus = j.status === 'pending' || j.status === 'accepted' ? j.status : undefined;
+    throw new ConnectRequestError(j.error ?? `connect_request_${res.status}`, connectionStatus);
   }
   return res.json() as Promise<SendConnectRequestResult>;
 }

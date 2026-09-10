@@ -13,8 +13,8 @@ import { RISE_HOME_URL } from "@/lib/auth-redirect";
 // Sessions returns in P3 when the /sessions route ships.
 const NAV_ITEMS = [
   { label: "Rise",     href: RISE_HOME_URL,     match: [RISE_HOME_URL, "/trajectory"] },
-  { label: "Connect",  href: "/connect",           match: ["/connect"] },
-  { label: "Profile",  href: "/dashboardprofile",  match: ["/dashboardprofile"] },
+  { label: "Connect",  href: "/connect-lifter",    match: ["/connect", "/lifter"] },
+  { label: "Profile",  href: "/dashboard-profile",  match: ["/dashboard-profile"] },
 ];
 
 export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
@@ -123,7 +123,7 @@ export function AppTopBar({ hideNav = false }: { hideNav?: boolean }) {
                     Dashboard
                   </Link>
                   <Link
-                    href="/settings-subscription"
+                    href="/settings/subscription"
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
                   >

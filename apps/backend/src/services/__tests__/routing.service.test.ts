@@ -53,13 +53,13 @@ describe('mapDedupOutcomeToCallbackResult', () => {
     if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboard');
   });
 
-  it('maps returning_user (lifter) to /dashboardlifter', () => {
+  it('maps returning_user (lifter) to /dashboard-lifter', () => {
     const result = mapDedupOutcomeToCallbackResult(
       { outcome: 'returning_user', userId: 'u1', userType: 'lifter' },
       { nonce: 'n', planTier: undefined, linkPendingProviderId: undefined },
     );
     expect(result.outcome).toBe('returning_user');
-    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboardlifter');
+    if (result.outcome === 'returning_user') expect(result.redirectTo).toBe('/dashboard-lifter');
   });
 
   it('maps dedup_collision to link-account redirect', () => {

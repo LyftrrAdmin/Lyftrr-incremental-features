@@ -1203,6 +1203,9 @@ async def _try_llm_catalog_fallback(
     roles = resolve_roles_for_profile(profile)
     movement = _stated_movement(profile, roles)
     q = build_profile_search_query(profile)
+    level_distance: int | None = None
+    if roles.start is not None and roles.target is not None:
+        level_distance = abs(roles.target.ordinal - roles.start.ordinal)
     ctx = ProfileFallbackContext(
         current_role=profile.current_role,
         target_role=profile.target_role,
@@ -1215,6 +1218,8 @@ async def _try_llm_catalog_fallback(
         target_level_id=roles.target.level_id if roles.target else None,
         near_miss_titles=near_miss_titles or None,
         skill_keys=sorted(_profile_resolved_skill_keys(profile)),
+        years_experience=profile.years_experience or None,
+        level_distance=level_distance,
     )
     try:
         pool = await get_pool()

@@ -1,9 +1,22 @@
 # HTTP :80 — IP or hostname. Use with compose profile `proxy` (+ `ai` for dev-ai upstream).
 
 # Node backend — /api/*
+# SSE routes (notifications/trajectory event streams) bypass gzip — it buffers
+# output until enough data accumulates for a compressed block, which delays
+# first byte by up to SSE_PING_MS (15s) on these low-traffic streams. Backend's
+# X-Accel-Buffering: no is an nginx-only directive; Caddy ignores it, so this
+# has to be handled here.
 dev-api.lyftrr.ai {
-	encode gzip
-	reverse_proxy backend:4000
+	@sse {
+		path /api/notifications/events /api/trajectory/events
+	}
+	handle @sse {
+		reverse_proxy backend:4000
+	}
+	handle {
+		encode gzip
+		reverse_proxy backend:4000
+	}
 }
 
 # FastAPI AI
@@ -14,11 +27,18 @@ dev-ai.lyftrr.ai {
 
 # Default: path routing when hitting the raw IP or another Host
 :80 {
-	encode gzip
+	@sse {
+		path /api/notifications/events /api/trajectory/events
+	}
+	handle @sse {
+		reverse_proxy backend:4000
+	}
 	handle /api/* {
+		encode gzip
 		reverse_proxy backend:4000
 	}
 	handle {
+		encode gzip
 		reverse_proxy frontend:3000
 	}
 }

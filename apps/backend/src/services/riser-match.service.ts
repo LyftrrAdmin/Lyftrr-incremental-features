@@ -20,16 +20,37 @@ export type ScoredRiser = {
 // this needs to scale the way the Riser->Lifter direction already had to.
 const CANDIDATE_SCAN_CAP = 500;
 
-/** Risers this Lifter already has any non-cancelled session with — excluded
- * from recommendations so "Recommended" means new discovery, not re-listing
- * existing mentees (that's what "My Risers" is for). */
+/** Risers this Lifter already has any non-cancelled session with, OR is
+ * already connected to (an accepted peer_connect_requests row, either
+ * direction) — excluded from recommendations so "Recommended" means new
+ * discovery, not re-listing existing mentees/connections (that's what "My
+ * Risers" / the connections list is for). Pending/declined requests are
+ * NOT excluded here — those still surface in Recommended, just flagged via
+ * getConnectionStatusMap() so the UI can show "Requested"/disabled instead
+ * of silently re-offering "+ Connect" (that mismatch was the root cause of
+ * the mobile/web "already_connected" 409 on re-click). */
 async function getExcludedRiserIds(lifterId: string): Promise<string[]> {
   const db = getDb();
-  const rows = await db
-    .selectDistinct({ riserId: sessions.riser_id })
-    .from(sessions)
-    .where(and(eq(sessions.lifter_id, lifterId), ne(sessions.status, 'CANCELLED')));
-  return rows.map((r) => r.riserId);
+  const [sessionRows, connectedRows] = await Promise.all([
+    db
+      .selectDistinct({ riserId: sessions.riser_id })
+      .from(sessions)
+      .where(and(eq(sessions.lifter_id, lifterId), ne(sessions.status, 'CANCELLED'))),
+    db
+      .select({ requesterId: peerConnectRequests.requester_id, recipientId: peerConnectRequests.recipient_id })
+      .from(peerConnectRequests)
+      .where(
+        and(
+          eq(peerConnectRequests.status, 'accepted'),
+          or(eq(peerConnectRequests.requester_id, lifterId), eq(peerConnectRequests.recipient_id, lifterId)),
+        ),
+      ),
+  ]);
+  const ids = new Set(sessionRows.map((r) => r.riserId));
+  for (const row of connectedRows) {
+    ids.add(row.requesterId === lifterId ? row.recipientId : row.requesterId);
+  }
+  return [...ids];
 }
 
 /**
@@ -110,6 +131,8 @@ export async function recommendRisersForLifter(
   return scored.slice(0, limit);
 }
 
+export type RiserConnectionStatus = 'none' | 'pending' | 'accepted' | 'declined';
+
 export interface RecommendedRiserCard {
   riser_id: string;
   name: string;
@@ -120,6 +143,7 @@ export interface RecommendedRiserCard {
   bio: string;
   skills: string[];
   connections_count: number;
+  connection_status: RiserConnectionStatus;
 }
 
 /** Batched accepted-connection count per user — same query shape as
@@ -145,6 +169,40 @@ async function getAcceptedConnectionCounts(userIds: string[]): Promise<Map<strin
     if (counts.has(row.recipient_id)) counts.set(row.recipient_id, counts.get(row.recipient_id)! + 1);
   }
   return counts;
+}
+
+/** This Lifter's existing peer_connect_requests status (if any) against each
+ * candidate riser, in either direction — one batched query, not N+1. Accepted
+ * pairs should already have been filtered out upstream by getExcludedRiserIds,
+ * but are still mapped correctly here (rather than mislabelled 'pending') in
+ * case of a race between that check and this one. Absence of a row = 'none'. */
+async function getConnectionStatuses(
+  lifterId: string,
+  riserIds: string[],
+): Promise<Map<string, RiserConnectionStatus>> {
+  const statuses = new Map<string, RiserConnectionStatus>(riserIds.map((id) => [id, 'none']));
+  if (riserIds.length === 0) return statuses;
+
+  const db = getDb();
+  const rows = await db
+    .select({
+      requesterId: peerConnectRequests.requester_id,
+      recipientId: peerConnectRequests.recipient_id,
+      status: peerConnectRequests.status,
+    })
+    .from(peerConnectRequests)
+    .where(
+      or(
+        and(eq(peerConnectRequests.requester_id, lifterId), inArray(peerConnectRequests.recipient_id, riserIds)),
+        and(eq(peerConnectRequests.recipient_id, lifterId), inArray(peerConnectRequests.requester_id, riserIds)),
+      ),
+    );
+
+  for (const row of rows) {
+    const riserId = row.requesterId === lifterId ? row.recipientId : row.requesterId;
+    if (statuses.has(riserId)) statuses.set(riserId, row.status as RiserConnectionStatus);
+  }
+  return statuses;
 }
 
 /** Full "Recommended Risers" cards for the Lifter dashboard — scores
@@ -174,7 +232,10 @@ export async function getRecommendedRisersForLifter(
     .where(inArray(users.id, riserIds));
 
   const byId = new Map(rows.map((r) => [r.riserId, r]));
-  const connectionCounts = await getAcceptedConnectionCounts(riserIds);
+  const [connectionCounts, connectionStatuses] = await Promise.all([
+    getAcceptedConnectionCounts(riserIds),
+    getConnectionStatuses(lifterId, riserIds),
+  ]);
 
   return scored
     .map((s) => {
@@ -194,6 +255,7 @@ export async function getRecommendedRisersForLifter(
         bio,
         skills: ((row.skills as string[] | null) ?? []).slice(0, 5),
         connections_count: connectionCounts.get(s.riserId) ?? 0,
+        connection_status: connectionStatuses.get(s.riserId) ?? 'none',
       };
     })
     .filter((c): c is RecommendedRiserCard => c !== null);

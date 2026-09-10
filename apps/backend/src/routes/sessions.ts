@@ -28,6 +28,7 @@ import {
   bookSessionRequestSchema,
   rescheduleRequestSchema,
   respondToRescheduleRequestSchema,
+  cancelSessionRequestSchema,
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   sessionViewSchema,
@@ -67,6 +68,11 @@ import {
   VideoProviderError,
   VideoServiceNotConfiguredError,
 } from '../services/video.service';
+import {
+  loadSessionInvoiceData,
+  renderSessionInvoicePdf,
+  InvoiceNotAvailableError,
+} from '../services/session-invoice.service';
 import {
   submitFeedback,
   getSessionFeedback,
@@ -132,6 +138,7 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
   if (err instanceof SubmissionWindowClosedError) { res.status(410).json({ error: 'submission_window_closed' }); return true; }
   if (err instanceof AlreadyGaveFeedbackError) { res.status(409).json({ error: 'already_gave_feedback' }); return true; }
+  if (err instanceof InvoiceNotAvailableError) { res.status(409).json({ error: 'invoice_not_available' }); return true; }
   return false;
 }
 
@@ -173,6 +180,26 @@ sessionsRouter.get('/:id', async (req, res) => {
   try {
     const session = await getSessionForUser(ctx, id);
     res.status(200).json(sessionDetailSchema.parse(session));
+  } catch (err) {
+    if (!handleServiceError(res, err)) throw err;
+  }
+});
+
+// GET /api/sessions/:id/invoice — streams a real PDF invoice. 409
+// `invoice_not_available` if no captured payment exists for this session yet
+// (never returns a fabricated/blank PDF).
+sessionsRouter.get('/:id/invoice', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx) return;
+  const id = parseId(req, res);
+  if (!id) return;
+
+  try {
+    const data = await loadSessionInvoiceData(ctx, id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="lyftrr-invoice-${id}.pdf"`);
+    const doc = renderSessionInvoicePdf(data);
+    doc.pipe(res);
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }
@@ -317,8 +344,14 @@ sessionsRouter.post('/:id/cancel', async (req, res) => {
   const id = parseId(req, res);
   if (!id) return;
 
+  const parsed = cancelSessionRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendValidationError(res, 'invalid_body', parsed.error.flatten());
+    return;
+  }
+
   try {
-    const session = await cancelSessionAndDisableRoom(ctx, id);
+    const session = await cancelSessionAndDisableRoom(ctx, id, new Date(), parsed.data.reason);
     businessLogger(req)?.info({ event: 'session.cancel', userId: ctx.userId, sessionId: id });
     res.status(200).json(sessionViewSchema.parse(session));
   } catch (err) {

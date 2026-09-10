@@ -1,5 +1,5 @@
 // Shared age-from-date-of-birth helper for any frontend form that needs a
-// minimum-age gate (e.g. settings-profile/edit). Mirrors the inline computeAge
+// minimum-age gate (e.g. settings/profile/edit). Mirrors the inline computeAge
 // in RegisterPanel.tsx's signup age-gate — kept here as a reusable function so
 // later forms don't reimplement the same date math.
 

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { initialsFromName } from '@/lib/connect';
@@ -178,11 +177,7 @@ export default function MessagesPage() {
             <div className="p-4">
               <p className="text-sm font-medium text-text-primary">No connections yet</p>
               <p className="mt-1 text-xs text-text-muted">
-                Connect with a peer on the{' '}
-                <Link href="/connect" className="text-accent-cyan hover:underline">
-                  Connect page
-                </Link>{' '}
-                to start messaging.
+                Once you connect with a peer, you can message them here.
               </p>
             </div>
           ) : (

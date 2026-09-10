@@ -294,7 +294,7 @@ function BookingConfirmedContent() {
               </span>
             </Link>
             <Link
-              href="/sessions-upcoming"
+              href="/sessions/upcoming"
               className="flex h-12 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
             >
               View My Sessions

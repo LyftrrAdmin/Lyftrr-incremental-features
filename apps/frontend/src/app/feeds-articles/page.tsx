@@ -1,7 +1,8 @@
-'use client';
+import { notFound } from 'next/navigation';
+// import { FeedsPage } from '@/components/feeds/FeedsPage';
 
-import { FeedsPage } from '@/components/feeds/FeedsPage';
-
+// See feeds-all/page.tsx — same orphaned, not-built Feeds cluster (D97).
 export default function FeedsArticlesPage() {
-  return <FeedsPage initialTab="Articles" showArticleInFeed />;
+  notFound();
+  // return <FeedsPage initialTab="Articles" showArticleInFeed />;
 }

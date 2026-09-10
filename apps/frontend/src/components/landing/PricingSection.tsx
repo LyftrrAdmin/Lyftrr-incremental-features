@@ -55,6 +55,20 @@ function PricingSectionInner() {
   const [promoChecking, setPromoChecking] = useState(false);
   const { displayTiers: liveTiers, isPriceLoading, catalogError, retryCatalog } = useDisplayTiers();
 
+  // Real, computed savings — never a hardcoded claim. `null` when no tier
+  // actually has both a monthly and yearly plan (D116: PROD once had zero
+  // yearly rows provisioned, yet the page still hardcoded "Save 50%" and
+  // rendered a toggle whose Annual side did nothing). The toggle itself is
+  // hidden below unless this is non-null.
+  const yearlyDiscountPct = liveTiers.reduce<number | null>((max, tier) => {
+    if (!tier.monthly || !tier.yearly || tier.monthly.price_inr <= 0) return max;
+    const monthlyEquivOfYearly = tier.yearly.price_inr / 12;
+    const pct = Math.round((1 - monthlyEquivOfYearly / tier.monthly.price_inr) * 100);
+    if (pct <= 0) return max;
+    return max === null ? pct : Math.max(max, pct);
+  }, null);
+  const hasAnyYearlyPlan = yearlyDiscountPct !== null;
+
   function switchBilling(annual: boolean) {
     setIsAnnual(annual);
     // Switching billing period while a modal is open is ambiguous — reset so
@@ -234,27 +248,28 @@ function PricingSectionInner() {
   }
 
   return (
-    <section id="pricing" className="w-full bg-[var(--color-base)] py-20">
+    <section id="pricing" className="w-full bg-[var(--color-dash-header-bg)] py-20">
       <div className="mx-auto max-w-6xl px-6">
         {/* Section header */}
         <AnimateIn className="mb-10 text-center">
-          <p className="mb-3 text-xs font-bold uppercase tracking-widest text-[var(--color-accent-cyan)]">
+          <p className="brand-gradient-text mb-3 text-xs font-bold uppercase tracking-widest">
             Simple Pricing
           </p>
           <h2 className="mb-3 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
             Pick the plan that fits your ambition.
           </h2>
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            Start Free. Upgrade when the roadmap is too deep to explore. Annual billing saves up to 50%.
+          <p className="text-sm text-[var(--color-dash-text-body)]">
+            Start Free. Upgrade when the roadmap is too deep to explore.
+            {hasAnyYearlyPlan && ` Annual billing saves up to ${yearlyDiscountPct}%.`}
           </p>
         </AnimateIn>
 
         {/* Payment captured, activation not yet confirmed — honest pending state,
             never a silent "subscribed" redirect without backend confirmation. */}
         {activationPending && (
-          <div className="mx-auto mb-10 max-w-xl rounded-xl border border-[var(--color-accent-gold)]/40 bg-[var(--color-accent-gold)]/10 px-6 py-4 text-center">
+          <div className="mx-auto mb-10 max-w-xl rounded-xl border border-[var(--color-dash-tag-gold-text)]/40 bg-[var(--color-dash-tag-gold-bg)] px-6 py-4 text-center">
             <p className="text-sm font-semibold text-white">Payment received — confirming your subscription…</p>
-            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+            <p className="mt-1 text-xs text-[var(--color-dash-text-body)]">
               This can take a minute. You don&apos;t need to pay again — we&apos;ll update this automatically once it&apos;s confirmed.
             </p>
             <button
@@ -267,13 +282,16 @@ function PricingSectionInner() {
           </div>
         )}
 
-        {/* Billing toggle */}
+        {/* Billing toggle — hidden entirely when no tier actually has a
+            yearly plan provisioned, rather than showing a toggle whose
+            Annual side silently does nothing (D116). */}
+        {hasAnyYearlyPlan && (
         <div className="mb-10 flex items-center justify-center gap-4">
           <button
             onClick={() => switchBilling(false)}
             className={[
               "text-sm font-semibold transition-colors",
-              !isAnnual ? "text-white" : "text-[var(--color-text-muted)] hover:text-white",
+              !isAnnual ? "text-white" : "text-[var(--color-dash-text-dim)] hover:text-white",
             ].join(" ")}
           >
             Monthly
@@ -282,7 +300,7 @@ function PricingSectionInner() {
             onClick={() => switchBilling(!isAnnual)}
             className={[
               "relative h-6 w-11 overflow-hidden rounded-full transition-colors",
-              isAnnual ? "bg-[var(--color-accent-cyan)]" : "bg-[var(--color-elevated)]",
+              isAnnual ? "brand-gradient-bg" : "bg-[var(--color-dash-track-bg)]",
             ].join(" ")}
             role="switch"
             aria-checked={isAnnual}
@@ -299,20 +317,21 @@ function PricingSectionInner() {
             onClick={() => switchBilling(true)}
             className={[
               "flex items-center gap-2 text-sm font-semibold transition-colors",
-              isAnnual ? "text-white" : "text-[var(--color-text-muted)] hover:text-white",
+              isAnnual ? "text-white" : "text-[var(--color-dash-text-dim)] hover:text-white",
             ].join(" ")}
           >
             Annual
-            <span className="rounded-md bg-[var(--color-accent-cyan)]/20 px-2 py-0.5 text-xs font-bold text-[var(--color-accent-cyan)]">
-              Save 50%
+            <span className="rounded-md bg-[var(--color-dash-tag-teal-bg)] px-2 py-0.5 text-xs font-bold text-[var(--color-dash-tag-teal-text)]">
+              Save {yearlyDiscountPct}%
             </span>
           </button>
         </div>
+        )}
 
         {/* Pricing cards — only tiers GET /api/payments/plans actually returned render here */}
         {!isPriceLoading && catalogError && liveTiers.length === 0 ? (
-          <div className="mx-auto max-w-md rounded-2xl border border-white/10 bg-[var(--color-card)] p-8 text-center">
-            <p className="mb-4 text-sm text-[var(--color-text-secondary)]">
+          <div className="mx-auto max-w-md rounded-2xl border border-[var(--color-dash-card-border)] bg-[var(--color-dash-card-bg)] p-8 text-center">
+            <p className="mb-4 text-sm text-[var(--color-dash-text-body)]">
               Couldn&apos;t load plans right now.
             </p>
             <button
@@ -346,13 +365,13 @@ function PricingSectionInner() {
                 className={[
                   "relative flex flex-col rounded-2xl border p-7 transition-all duration-300 hover:-translate-y-1",
                   tier.isFeatured
-                    ? "border-[var(--color-accent-cyan)] bg-[var(--color-card)] shadow-[0_0_40px_rgba(78,205,196,0.15)] hover:shadow-[0_0_56px_rgba(78,205,196,0.25)]"
-                    : "border-white/8 bg-[var(--color-card)] hover:border-white/20",
+                    ? "border-[var(--color-brand-cyan)] bg-[var(--color-dash-card-bg)] shadow-[0_0_40px_rgba(11,155,193,0.15)] hover:shadow-[0_0_56px_rgba(11,155,193,0.25)]"
+                    : "border-[var(--color-dash-card-border)] bg-[var(--color-dash-card-bg)] hover:border-white/20",
                 ].join(" ")}
               >
                 {tier.isFeatured && (
                   <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                    <span className="rounded-md bg-[var(--color-accent-cyan)] px-3 py-1 text-xs font-bold text-zinc-900">
+                    <span className="brand-gradient-bg rounded-md px-3 py-1 text-xs font-bold text-zinc-900">
                       MOST POPULAR
                     </span>
                   </div>
@@ -360,10 +379,10 @@ function PricingSectionInner() {
 
                 {/* Plan name + tagline */}
                 <div className="mb-5">
-                  <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--color-text-secondary)]">
+                  <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--color-dash-text-body)]">
                     {displayName}
                   </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-muted)]">
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--color-dash-text-dim)]">
                     {tier.tagline}
                   </p>
                 </div>
@@ -373,12 +392,12 @@ function PricingSectionInner() {
                   {isFree ? (
                     <div>
                       <span className="text-4xl font-extrabold text-white">₹0</span>
-                      <span className="ml-2 text-sm text-[var(--color-text-muted)]">/ Forever</span>
+                      <span className="ml-2 text-sm text-[var(--color-dash-text-dim)]">/ Forever</span>
                     </div>
                   ) : priceReady ? (
                     <div>
                       {isAnnual && tier.yearly && (
-                        <p className="mb-1 text-xs text-[var(--color-text-muted)] line-through">
+                        <p className="mb-1 text-xs text-[var(--color-dash-text-dim)] line-through">
                           ₹{tier.monthly?.price_inr}/mo
                         </p>
                       )}
@@ -386,10 +405,10 @@ function PricingSectionInner() {
                         <span className="text-4xl font-extrabold text-white">
                           ₹{isAnnual ? monthlyEquiv : price}
                         </span>
-                        <span className="mb-1.5 text-sm text-[var(--color-text-muted)]">/month</span>
+                        <span className="mb-1.5 text-sm text-[var(--color-dash-text-dim)]">/month</span>
                       </div>
                       {isAnnual && tier.yearly && (
-                        <p className="mt-1 text-xs text-[var(--color-accent-cyan)]">
+                        <p className="brand-gradient-text mt-1 text-xs">
                           Billed ₹{tier.yearly.price_inr}/year
                         </p>
                       )}
@@ -406,8 +425,8 @@ function PricingSectionInner() {
                 <ul className="mb-8 flex-1 space-y-3">
                   {tier.features.map((h) => (
                     <li key={h} className="flex items-start gap-2.5 text-sm">
-                      <span className="mt-0.5 shrink-0 text-[var(--color-accent-cyan)]">✓</span>
-                      <span className="text-[var(--color-text-secondary)]">{h}</span>
+                      <span className="mt-0.5 shrink-0 text-[var(--color-brand-cyan)]">✓</span>
+                      <span className="text-[var(--color-dash-text-body)]">{h}</span>
                     </li>
                   ))}
                 </ul>
@@ -419,9 +438,9 @@ function PricingSectionInner() {
                   className={[
                     "w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-60 disabled:cursor-not-allowed",
                     tier.ctaVariant === "brand"
-                      ? "bg-[var(--color-accent-cyan)] text-zinc-900 hover:opacity-90"
+                      ? "brand-gradient-bg text-zinc-900 hover:opacity-90"
                       : tier.ctaVariant === "gold"
-                      ? "bg-[var(--color-accent-gold)] text-zinc-900 hover:opacity-90"
+                      ? "bg-[var(--color-dash-badge-gold)] text-zinc-900 hover:opacity-90"
                       : "border border-white/20 bg-transparent text-white hover:bg-white/5",
                   ].join(" ")}
                 >
@@ -438,7 +457,7 @@ function PricingSectionInner() {
         </div>
         )}
 
-        <p className="mt-8 text-center text-xs text-[var(--color-text-muted)]">
+        <p className="mt-8 text-center text-xs text-[var(--color-dash-text-dim)]">
           All prices in INR · Inclusive of GST · Cancel anytime
         </p>
       </div>
@@ -446,20 +465,20 @@ function PricingSectionInner() {
       {/* DPDPA Consent Modal — shown before the Razorpay checkout opens */}
       {consentPending && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[var(--color-card)] p-8 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--color-dash-card-border)] bg-[var(--color-dash-card-bg)] p-8 shadow-2xl">
             <h3 className="mb-3 text-lg font-bold text-white">Before you continue</h3>
-            <p className="mb-5 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+            <p className="mb-5 text-sm leading-relaxed text-[var(--color-dash-text-body)]">
               By proceeding, you agree to LYFTRR&apos;s{" "}
-              <a href="#" className="text-[var(--color-accent-cyan)] underline">Terms of Service</a>{" "}
+              <a href="#" className="text-[var(--color-brand-cyan)] underline">Terms of Service</a>{" "}
               and{" "}
-              <a href="#" className="text-[var(--color-accent-cyan)] underline">Privacy Policy</a>.
+              <a href="#" className="text-[var(--color-brand-cyan)] underline">Privacy Policy</a>.
               Your personal data will be processed in accordance with India&apos;s{" "}
               <strong className="text-white">Digital Personal Data Protection Act (DPDPA) 2023</strong>.
               You consent to the processing of your data for subscription and platform services.
             </p>
             {/* Promo code input */}
             <div className="mb-5">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-dash-text-dim)]">
                 Promo code (optional)
               </p>
               <div className="flex gap-2">
@@ -468,7 +487,7 @@ function PricingSectionInner() {
                   value={promoInput}
                   onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoState(null); }}
                   placeholder="e.g. LAUNCH20"
-                  className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[var(--color-accent-cyan)] focus:outline-none"
+                  className="flex-1 rounded-lg border border-[var(--color-dash-input-border)] bg-[var(--color-dash-input-bg)] px-3 py-2 text-sm text-white placeholder:text-[var(--color-dash-placeholder)] focus:border-[var(--color-brand-cyan)] focus:outline-none"
                 />
                 <button
                   onClick={handlePromoCheck}
@@ -479,7 +498,7 @@ function PricingSectionInner() {
                 </button>
               </div>
               {promoState && (
-                <p className={`mt-1.5 text-xs font-medium ${promoState.valid ? "text-[var(--color-accent-cyan)]" : "text-red-400"}`}>
+                <p className={`mt-1.5 text-xs font-medium ${promoState.valid ? "text-[var(--color-brand-cyan)]" : "text-[var(--color-dash-badge-red)]"}`}>
                   {promoState.label}
                 </p>
               )}
@@ -488,7 +507,7 @@ function PricingSectionInner() {
             <div className="flex flex-col gap-3 sm:flex-row-reverse">
               <button
                 onClick={handleConsentAccepted}
-                className="w-full rounded-xl bg-[var(--color-accent-cyan)] py-3 text-sm font-bold text-zinc-900 hover:opacity-90 sm:w-auto sm:px-6"
+                className="brand-gradient-bg w-full rounded-xl py-3 text-sm font-bold text-zinc-900 hover:opacity-90 sm:w-auto sm:px-6"
               >
                 I agree — Continue to payment
               </button>

@@ -19,7 +19,7 @@ const NAV_LINKS = [
   // a real link regardless of plan. Mirrors LifterTopBar's identical Feeds
   // treatment (null href -> "Coming Soon" popup).
   { label: 'Feeds', href: null },
-  { label: 'Sessions', href: '/sessions-upcoming' },
+  { label: 'Sessions', href: '/sessions/upcoming' },
 ] as const;
 
 /**
@@ -29,11 +29,11 @@ const NAV_LINKS = [
  * up "Dashboard".
  */
 const SETTINGS_FAMILY_PREFIXES = [
-  '/settings-notifications-settings',
-  '/settings-profile',
-  '/settings-subscription',
-  '/settings-payment-methods',
-  '/settings-support',
+  '/settings/notifications',
+  '/settings/profile',
+  '/settings/subscription',
+  '/settings/payment-methods',
+  '/settings/support',
   '/refer-and-earn',
   '/invite-friends',
 ] as const;
@@ -56,8 +56,8 @@ function navIsActive(pathname: string, href: string) {
     );
   }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
-  if (href === '/sessions-upcoming') {
-    return pathname.startsWith('/sessions-upcoming') || pathname.startsWith('/session-completed');
+  if (href === '/sessions/upcoming') {
+    return pathname.startsWith('/sessions/upcoming') || pathname.startsWith('/sessions/completed');
   }
   return pathname.startsWith(href);
 }
@@ -125,7 +125,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
         )}
 
         <div className="flex shrink-0 items-center gap-3">
-          {isBoth && <DashboardRoleSwitch active="riser" />}
+          {!hideNav && isBoth && <DashboardRoleSwitch active="riser" />}
           <NotificationBell />
           {isLoaded ? (
             <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />

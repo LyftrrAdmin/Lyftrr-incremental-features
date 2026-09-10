@@ -117,7 +117,7 @@ export default function RiserStep2Page() {
       target_role: targetRole.trim() || undefined,
       movement_type: moveType || undefined,
       salary_dip_comfort: salaryDipComfort || undefined,
-      target_timeline: `${timeline} years`,
+      target_timeline: `${timeline} ${timeline === 1 ? 'year' : 'years'}`,
     } as Parameters<typeof store.updateRiserData>[0]);
     saveDraft(userId, 'riser', 2, {
       ...store.getState().riserData,

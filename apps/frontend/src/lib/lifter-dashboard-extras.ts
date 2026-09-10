@@ -17,6 +17,8 @@ export async function fetchSkillsInDemand(limit = 4, signal?: AbortSignal): Prom
   return data.skills;
 }
 
+export type RiserConnectionStatus = 'none' | 'pending' | 'accepted' | 'declined';
+
 export interface RecommendedRiser {
   riser_id: string;
   name: string;
@@ -27,6 +29,7 @@ export interface RecommendedRiser {
   bio: string;
   skills: string[];
   connections_count: number;
+  connection_status: RiserConnectionStatus;
 }
 
 export async function fetchRecommendedRisers(limit = 4, signal?: AbortSignal): Promise<RecommendedRiser[]> {

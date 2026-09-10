@@ -19,7 +19,7 @@ export function UpgradePrompt({ message, icon }: { message: string; icon?: React
         {icon}
         {message}
       </p>
-      <Link href="/settings-subscription" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
+      <Link href="/settings/subscription" className="inline-block font-outfit text-[13px] font-medium text-brand-cyan hover:underline">
         Upgrade to Rise →
       </Link>
     </div>

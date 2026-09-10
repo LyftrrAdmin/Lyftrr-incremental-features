@@ -19,6 +19,10 @@ export const sessions = pgTable('sessions', {
   // "was it the lifter" is always derived by comparing to lifter_id/riser_id,
   // never a separately-stored fact that could drift from them.
   cancelled_by:  uuid('cancelled_by').references(() => users.id, { onDelete: 'set null' }),
+  // Free-text reason the cancelling party gave at cancel time (optional). Distinct
+  // from session_disputes.reason, which is raised post-session by the Riser over
+  // a completed session's outcome — this is the pre-session "why are you cancelling".
+  cancellation_reason: text('cancellation_reason'),
   topic:         text('topic').notNull(),
   topic_notes:   text('topic_notes'),
   // Manual, Lifter-authored recap of the session — shown to the Riser on the
