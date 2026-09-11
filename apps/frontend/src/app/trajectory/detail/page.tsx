@@ -5,13 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TrajectoryCompareOverlay } from '@/components/ui/TrajectoryCompareOverlay';
 import { config } from '@/config';
+import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import { authedFetch } from '@/lib/authed-fetch';
+import { useAuth } from '@/lib/clerk-react';
 import { formatLearningInvestment, formatSalaryLpa, pathSourceBadge } from '@/lib/trajectory-card-display';
 import {
   fetchTrajectorySummary,
   type TrajectoryPathOption,
   type TrajectorySummary,
 } from '@/lib/trajectory-paths';
+import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 const NEXT_STEPS = [
   { title: '2 min skill check', subtitle: 'Quick assessment of your strengths', icon: 'notes' as const },
@@ -219,6 +222,7 @@ function TrajectoryDetailContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathId = searchParams.get('id');
+  const { getToken } = useAuth();
 
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [path, setPath] = useState<TrajectoryPathOption | null>(null);
@@ -228,12 +232,43 @@ function TrajectoryDetailContent() {
   const [summary, setSummary] = useState<TrajectorySummary | null>(null);
 
   useEffect(() => {
-    if (!pathId) {
-      setLoadState('not_found');
-      return;
-    }
     const ac = new AbortController();
     void (async () => {
+      // D199: once a trajectory is committed, GET /api/trajectory/paths stops
+      // returning the original path list at all, so this page (with or
+      // without a ?id=) fell through to a dead-end "couldn't find that
+      // trajectory" instead of sending the user to their real roadmap —
+      // mirrors the same already_committed check /trajectory/matches already
+      // has. Runs before the pathId check below (not nested inside it), so it
+      // also covers the bare /trajectory/detail case with no id at all. A
+      // brand-new onboarding user reviewing an option they haven't selected
+      // yet gets a status other than 'complete' here, so they're unaffected
+      // and fall through to the normal not_found/fetch logic exactly as
+      // before. Fails open (falls through) on a token or network error, same
+      // as the existing guard.
+      let token: string | null = null;
+      try {
+        token = await getToken();
+      } catch {
+        /* handled by the normal not_found/fetch logic below */
+      }
+      if (token) {
+        try {
+          const outcome = await pollTrajectoryStatus(token, { maxAttempts: 1, firstDelayMs: 0, signal: ac.signal });
+          if (outcome === 'complete') {
+            router.replace(RISE_HOME_URL);
+            return;
+          }
+        } catch {
+          if (ac.signal.aborted) return;
+          /* network hiccup on the status check — fall through below */
+        }
+      }
+      if (ac.signal.aborted) return;
+      if (!pathId) {
+        setLoadState('not_found');
+        return;
+      }
       try {
         const [pathsRes, summaryResult] = await Promise.all([
           authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/paths`, { signal: ac.signal }),
@@ -258,7 +293,7 @@ function TrajectoryDetailContent() {
       }
     })();
     return () => ac.abort();
-  }, [pathId]);
+  }, [pathId, getToken, router]);
 
   async function handleProceed() {
     if (!path || proceeding) return;

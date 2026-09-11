@@ -13,11 +13,11 @@ import {
   assertSessionPaid,
   toSessionView,
 } from './sessions.service';
-import { handleSessionCompleted } from './session-payment';
+import { handleSessionCompleted, refundSessionPayment } from './session-payment';
 import { refreshReputationScore } from './reputation.service';
 import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
-import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
+import { VIDEO_JOIN_EARLY_MINUTES, SESSION_CANCELLATION_REFUND_WINDOW_HOURS } from '@lyftrr/constants';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
@@ -406,6 +406,23 @@ export async function cancelSessionAndDisableRoom(
     throw new InvalidTransitionError(`cannot cancel from ${row.status}`);
   }
 
+  // Move the money FIRST, same principle as declineSession/resolveDispute: if
+  // the refund fails, the session must NOT already be marked CANCELLED —
+  // otherwise the error bubbles up as a 500 while the Riser's payment is
+  // stranded 'paid' with no refund and no way to retry through this same path.
+  // Full refund only when cancelling far enough ahead of the session's own
+  // scheduled_at, matching the cancellation policy shown on Booking Confirmed
+  // — applies regardless of whether the session had even been accepted yet.
+  // refundSessionPayment itself already no-ops for a payment still stuck at
+  // 'created' (Riser never completed checkout), so an unpaid PENDING request
+  // costs nothing to "refund" either way.
+  const refundWindowMs = SESSION_CANCELLATION_REFUND_WINDOW_HOURS * 60 * 60 * 1000;
+  const eligibleForRefund =
+    row.scheduled_at !== null && row.scheduled_at.getTime() - now.getTime() >= refundWindowMs;
+  if (eligibleForRefund) {
+    await refundSessionPayment(sessionId, ctx.userId, 'session_cancelled');
+  }
+
   if (row.video_room_id) {
     await disableHmsRoom(row.video_room_id, now);
   }
@@ -428,6 +445,7 @@ export async function cancelSessionAndDisableRoom(
       video_room_id: row.video_room_id ?? null,
       video_room_disabled: Boolean(row.video_room_id),
       reason: reason ?? null,
+      refunded: eligibleForRefund,
     },
   });
 
