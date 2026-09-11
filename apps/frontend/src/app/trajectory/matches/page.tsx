@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
@@ -179,7 +179,7 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
 const MODEL_LAB_OPTIONS = [
   { value: '', label: 'Default' },
   { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
-  { value: 'oss-120b', label: 'oss-120b (Groq)' },
+  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
 ] as const;
 
 function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
@@ -367,11 +367,18 @@ export default function YourTrajectoryMatchesPage() {
 
         {/* Keying on generationKey forces a full remount of the hook-driven
             subtree — a fresh useTrajectoryPathGeneration() run — when
-            "Nearer Goal, Faster" triggers a real regeneration server-side. */}
-        <TrajectoryMatchesContent
-          key={generationKey}
-          onRegenerate={() => setGenerationKey((k) => k + 1)}
-        />
+            "Nearer Goal, Faster" triggers a real regeneration server-side.
+            Suspense is required here: TrajectoryMatchesContent reads
+            useSearchParams() (for ?modelLab=1), and Next.js's app-router
+            build fails prerendering ("missing-suspense-with-csr-bailout")
+            for any page that calls useSearchParams() outside a Suspense
+            boundary. */}
+        <Suspense fallback={null}>
+          <TrajectoryMatchesContent
+            key={generationKey}
+            onRegenerate={() => setGenerationKey((k) => k + 1)}
+          />
+        </Suspense>
       </div>
     </div>
   );

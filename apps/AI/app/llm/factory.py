@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from ..config import effective_embedding_dimension, get_settings
 from .base import ChatProvider, EmbeddingProvider
+from .providers.fallback import FallbackChatProvider
 from .providers.mock import MockChatProvider, MockEmbeddingProvider
 from .providers.ollama import OllamaChatProvider
 from .providers.openai_compatible import OpenAICompatibleChatProvider
@@ -66,7 +67,15 @@ def _build_chat_provider_for_choice(choice: ModelChoice) -> ChatProvider:
                 f"Model override {choice.key!r} requires GOOGLE_CLOUD_PROJECT and "
                 "GOOGLE_CLOUD_LOCATION to be configured."
             )
-        return VertexGeminiChatProvider(project=project, location=location, model=choice.model)
+        return VertexGeminiChatProvider(
+            project=project,
+            location=location,
+            model=choice.model,
+            max_retries=s.llm_retry_max_attempts,
+            retry_initial_delay_s=s.llm_retry_initial_delay_s,
+            retry_max_delay_s=s.llm_retry_max_delay_s,
+            retry_multiplier=s.llm_retry_multiplier,
+        )
     if choice.provider in ("openai_compatible", "vllm", "openai"):
         base = (choice.base_url or s.openai_compatible_base_url or "").strip().rstrip("/")
         if not base:
@@ -74,12 +83,9 @@ def _build_chat_provider_for_choice(choice: ModelChoice) -> ChatProvider:
                 f"Model override {choice.key!r} has no base_url and "
                 "OPENAI_COMPATIBLE_BASE_URL is not configured."
             )
-        # Groq-specific key by convention; falls back to the generic
-        # OPENAI_COMPATIBLE_API_KEY for any other openai_compatible override.
-        api_key = s.openai_compatible_api_key
-        if "api.groq.com" in base:
-            api_key = s.groq_api_key or s.openai_compatible_api_key
-        return OpenAICompatibleChatProvider(base_url=base, model=choice.model, api_key=api_key)
+        return OpenAICompatibleChatProvider(
+            base_url=base, model=choice.model, api_key=s.openai_compatible_api_key
+        )
     raise NotImplementedError(f"Model override provider not implemented: {choice.provider}")
 
 
@@ -118,12 +124,39 @@ def _get_default_chat_provider() -> ChatProvider:
             raise ValueError(
                 "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
             )
-        model = (s.gemini_chat_model or "gemini-2.5-flash").strip()
-        provider = VertexGeminiChatProvider(
+        primary_model = (s.gemini_chat_model or "gemini-3.5-flash").strip()
+        fallback_model = (s.gemini_fallback_chat_model or "").strip()
+        retry_kwargs = dict(
+            max_retries=s.llm_retry_max_attempts,
+            retry_initial_delay_s=s.llm_retry_initial_delay_s,
+            retry_max_delay_s=s.llm_retry_max_delay_s,
+            retry_multiplier=s.llm_retry_multiplier,
+        )
+        primary_provider = VertexGeminiChatProvider(
             project=project,
             location=location,
-            model=model,
+            model=primary_model,
+            **retry_kwargs,
         )
+        if fallback_model and fallback_model != primary_model:
+            # GCP retry guidance: exhaust backoff against the primary model
+            # first (handled inside VertexGeminiChatProvider); only once
+            # that's still rate-limited do we shed the request onto a
+            # secondary model instead of failing it.
+            fallback_provider = VertexGeminiChatProvider(
+                project=project,
+                location=location,
+                model=fallback_model,
+                **retry_kwargs,
+            )
+            provider = FallbackChatProvider(
+                primary_provider,
+                fallback_provider,
+                primary_model=primary_model,
+                fallback_model=fallback_model,
+            )
+        else:
+            provider = primary_provider
     else:
         raise NotImplementedError(f"Chat provider not implemented: {p}")
     return maybe_wrap_traced_chat(provider)
