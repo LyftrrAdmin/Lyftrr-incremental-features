@@ -1,0 +1,1592 @@
+{
+  "generated_at": "2026-09-08T11:04:17Z",
+  "fixture_set": "role_synthesis_cases.json",
+  "fixture_set_hash": "537508d37af73745",
+  "prompt_version": "v1",
+  "model": "vertex/gemini-2.5-flash",
+  "summary": {
+    "cases": 30,
+    "coverage": 1.0,
+    "first_attempt_schema_validity": 1.0,
+    "catalog_reuse_mean": 0.8589,
+    "function_agreement": 1.0,
+    "ordinal_sanity": 1.0,
+    "forbidden_concept_rate": 0.0,
+    "expected_concept_recall": 0.4041,
+    "latency_p50_seconds": 7.179,
+    "latency_p95_seconds": 10.138,
+    "by_function": {
+      "legal": {
+        "n": 6,
+        "resolved": 6,
+        "function_agrees": 6,
+        "ordinal_sane": 6
+      },
+      "design": {
+        "n": 6,
+        "resolved": 6,
+        "function_agrees": 6,
+        "ordinal_sane": 6
+      },
+      "marketing": {
+        "n": 6,
+        "resolved": 6,
+        "function_agrees": 6,
+        "ordinal_sane": 6
+      },
+      "finance": {
+        "n": 6,
+        "resolved": 6,
+        "function_agrees": 6,
+        "ordinal_sane": 6
+      },
+      "hr": {
+        "n": 6,
+        "resolved": 6,
+        "function_agrees": 6,
+        "ordinal_sane": 6
+      }
+    },
+    "any_served_from_cache": false
+  },
+  "thresholds": {
+    "coverage": {
+      "actual": 1.0,
+      "threshold": 1.0,
+      "direction": "gte",
+      "passed": true
+    },
+    "first_attempt_schema_validity": {
+      "actual": 1.0,
+      "threshold": 0.9,
+      "direction": "gte",
+      "passed": true
+    },
+    "catalog_reuse_mean": {
+      "actual": 0.8589,
+      "threshold": 0.6,
+      "direction": "gte",
+      "passed": true
+    },
+    "function_agreement": {
+      "actual": 1.0,
+      "threshold": 0.95,
+      "direction": "gte",
+      "passed": true
+    },
+    "ordinal_sanity": {
+      "actual": 1.0,
+      "threshold": 0.9,
+      "direction": "gte",
+      "passed": true
+    },
+    "latency_p95_seconds": {
+      "actual": 10.138,
+      "threshold": 8.0,
+      "direction": "lte",
+      "passed": false
+    }
+  },
+  "deterministic_baseline": {
+    "what": "The cheap fix: extend _infer_track_id's keyword map with legal, design, marketing, finance and HR, and resolve to the nearest curated track.",
+    "map": {
+      "legal": "program_management",
+      "design": "product_management",
+      "marketing": "product_management",
+      "finance": "analytics_ic",
+      "hr": "program_management"
+    },
+    "coverage": 1.0,
+    "verdict": "Resolves every case and is wrong for every case. All six curated tracks are technology tracks, so this baseline asks a legal associate about system_design and a compensation analyst about api_design. Its failure mode is worse than the error card because it is confidently wrong, which is the argument for synthesis rather than a fallback to it.",
+    "expected_skill_concepts_hit": 0.0
+  },
+  "plausibility_pass": {
+    "status": "not_run",
+    "note": "The 20-case human rating from 01.overview.md section 3 is a human step and has not been performed. It is a gate for T24's soak sign-off, not something this script can produce."
+  },
+  "cases": [
+    {
+      "id": "legal_1",
+      "title": "Junior Legal Associate",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 10.97,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Junior Legal Associate",
+      "function_slug": "legal",
+      "ordinal_hint": 1,
+      "skill_keys": [
+        "communication",
+        "critical_thinking",
+        "writing",
+        "legal_research",
+        "contract_drafting",
+        "problem_solving",
+        "time_management"
+      ],
+      "skill_labels": [
+        "Communication",
+        "Critical Thinking",
+        "Writing",
+        "Legal Research",
+        "Contract Drafting",
+        "Problem Solving",
+        "Time Management"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.714,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "contract",
+        "research",
+        "legal",
+        "draft"
+      ],
+      "expected_concepts_missed": [
+        "compliance"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "Entry-level role focused on foundational legal tasks like research, drafting, and analysis under supervision, requiring strong communication and critical thinking."
+    },
+    {
+      "id": "legal_2",
+      "title": "Corporate Counsel",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.761,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Corporate Counsel",
+      "function_slug": "legal",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "corporate_law",
+        "contract_negotiation",
+        "legal_research",
+        "compliance_management",
+        "communication",
+        "stakeholder_mgmt",
+        "writing"
+      ],
+      "skill_labels": [
+        "Corporate Law",
+        "Contract Negotiation",
+        "Legal Research",
+        "Compliance Management",
+        "Communication",
+        "Stakeholder Management",
+        "Writing"
+      ],
+      "catalog_reused": 3,
+      "catalog_reuse_rate": 0.429,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "contract",
+        "compliance",
+        "negotiat",
+        "legal"
+      ],
+      "expected_concepts_missed": [
+        "advis",
+        "risk"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This mid-level role requires strong expertise in corporate law, contract negotiation, and compliance, supported by effective legal research, communication, and stakeholder management skills."
+    },
+    {
+      "id": "legal_3",
+      "title": "Compliance Analyst",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 8.694,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Compliance Analyst",
+      "function_slug": "legal",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "analytics_thinking",
+        "critical_thinking",
+        "data_analysis",
+        "communication",
+        "problem_solving",
+        "writing",
+        "stakeholder_mgmt"
+      ],
+      "skill_labels": [
+        "Analytics Thinking",
+        "Critical Thinking",
+        "Data Analysis",
+        "Communication",
+        "Problem Solving",
+        "Writing",
+        "Stakeholder Management"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [],
+      "expected_concepts_missed": [
+        "compliance",
+        "regulat",
+        "risk",
+        "audit",
+        "polic"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an early career role (3-5 years experience) focused on monitoring and reporting compliance, requiring strong analytical and communication skills to interpret regulations and identify issues."
+    },
+    {
+      "id": "legal_4",
+      "title": "Contract Manager",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.046,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Contract Manager",
+      "function_slug": "legal",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "negotiation",
+        "contract_drafting",
+        "legal_compliance",
+        "risk_management",
+        "communication",
+        "stakeholder_mgmt",
+        "project_management"
+      ],
+      "skill_labels": [
+        "Negotiation",
+        "Contract Drafting",
+        "Legal Compliance",
+        "Risk Management",
+        "Communication",
+        "Stakeholder Management",
+        "Project Management"
+      ],
+      "catalog_reused": 4,
+      "catalog_reuse_rate": 0.571,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "contract",
+        "negotiat",
+        "risk",
+        "complian"
+      ],
+      "expected_concepts_missed": [
+        "vendor"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a mid-level role (6-9 years experience) focused on managing contracts, requiring strong independent skills in negotiation, drafting, and ensuring legal compliance and risk mitigation."
+    },
+    {
+      "id": "legal_5",
+      "title": "Paralegal",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 5.576,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Paralegal",
+      "function_slug": "legal",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "legal_research",
+        "document_drafting",
+        "case_management",
+        "communication",
+        "writing",
+        "collaboration",
+        "critical_thinking",
+        "time_management"
+      ],
+      "skill_labels": [
+        "Legal Research",
+        "Document Drafting",
+        "Case Management",
+        "Communication",
+        "Writing",
+        "Collaboration",
+        "Critical Thinking",
+        "Time Management"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.625,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "research",
+        "document",
+        "legal",
+        "draft",
+        "case"
+      ],
+      "expected_concepts_missed": [],
+      "forbidden_concepts_hit": [],
+      "rationale": "This role supports legal professionals with research, document preparation, and case management, requiring strong organizational and communication skills at an early career stage (3-5 years experience)."
+    },
+    {
+      "id": "legal_6",
+      "title": "General Counsel",
+      "expect_function": "legal",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 10.138,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "General Counsel",
+      "function_slug": "legal",
+      "ordinal_hint": 5,
+      "skill_keys": [
+        "strategic_thinking",
+        "negotiation",
+        "team_leadership",
+        "stakeholder_mgmt",
+        "communication",
+        "critical_thinking",
+        "decision_making",
+        "problem_solving"
+      ],
+      "skill_labels": [
+        "Strategic Thinking",
+        "Negotiation",
+        "Team Leadership",
+        "Stakeholder Management",
+        "Communication",
+        "Critical Thinking",
+        "Decision Making",
+        "Problem Solving"
+      ],
+      "catalog_reused": 8,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "strateg"
+      ],
+      "expected_concepts_missed": [
+        "legal",
+        "governance",
+        "risk",
+        "board",
+        "complian"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "General Counsel is a principal-level role responsible for all legal affairs, requiring expert strategic, leadership, and communication skills to navigate complex legal landscapes and advise executive leadership."
+    },
+    {
+      "id": "design_1",
+      "title": "Junior UX Designer",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 4.373,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Junior UX Designer",
+      "function_slug": "design",
+      "ordinal_hint": 1,
+      "skill_keys": [
+        "ux_design",
+        "collaboration",
+        "communication",
+        "creativity",
+        "problem_solving",
+        "critical_thinking"
+      ],
+      "skill_labels": [
+        "UX Design",
+        "Collaboration",
+        "Communication",
+        "Creativity",
+        "Problem Solving",
+        "Critical Thinking"
+      ],
+      "catalog_reused": 6,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "design"
+      ],
+      "expected_concepts_missed": [
+        "user",
+        "research",
+        "wireframe",
+        "prototyp",
+        "visual",
+        "usability"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an entry-level role focused on developing foundational UX design skills, collaborating with teams, and applying creative problem-solving under supervision."
+    },
+    {
+      "id": "design_2",
+      "title": "Senior Product Designer",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.088,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Senior Product Designer",
+      "function_slug": "design",
+      "ordinal_hint": 4,
+      "skill_keys": [
+        "ux_design",
+        "product_management",
+        "strategic_thinking",
+        "communication",
+        "stakeholder_mgmt",
+        "collaboration",
+        "creativity",
+        "mentoring"
+      ],
+      "skill_labels": [
+        "UX Design",
+        "Product Management",
+        "Strategic Thinking",
+        "Communication",
+        "Stakeholder Management",
+        "Collaboration",
+        "Creativity",
+        "Mentoring"
+      ],
+      "catalog_reused": 8,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "design"
+      ],
+      "expected_concepts_missed": [
+        "user",
+        "research",
+        "prototyp",
+        "system",
+        "interaction"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a senior role (6-9 years experience) requiring advanced UX design skills, strategic product input, and strong cross-functional collaboration and stakeholder management."
+    },
+    {
+      "id": "design_3",
+      "title": "UX Researcher",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.02,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "UX Researcher",
+      "function_slug": "design",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "ux_research",
+        "user_interviews",
+        "analytics_thinking",
+        "data_analysis",
+        "communication",
+        "critical_thinking",
+        "writing"
+      ],
+      "skill_labels": [
+        "UX Research",
+        "User Interviews",
+        "Analytics Thinking",
+        "Data Analysis",
+        "Communication",
+        "Critical Thinking",
+        "Writing"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.714,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "research",
+        "user",
+        "interview"
+      ],
+      "expected_concepts_missed": [
+        "usability",
+        "synthes",
+        "qualitativ"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an early-career UX Researcher role (3-5 years experience) focused on conducting research, analyzing data, and communicating findings to inform design decisions, requiring working proficiency in core research methodologies and analytical skills."
+    },
+    {
+      "id": "design_4",
+      "title": "Design Systems Lead",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 8.037,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Design Systems Lead",
+      "function_slug": "design",
+      "ordinal_hint": 4,
+      "skill_keys": [
+        "system_design",
+        "ux_design",
+        "team_leadership",
+        "collaboration",
+        "communication",
+        "mentoring",
+        "stakeholder_mgmt"
+      ],
+      "skill_labels": [
+        "System Design",
+        "UX Design",
+        "Team Leadership",
+        "Collaboration",
+        "Communication",
+        "Mentoring",
+        "Stakeholder Management"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "design",
+        "system"
+      ],
+      "expected_concepts_missed": [
+        "component",
+        "accessib",
+        "consistenc",
+        "document"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a senior role (10-14 years experience) focused on leading the development and adoption of design systems, requiring strong technical design skills, leadership, and cross-functional collaboration."
+    },
+    {
+      "id": "design_5",
+      "title": "Graphic Designer",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 3.252,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Graphic Designer",
+      "function_slug": "design",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "creativity",
+        "ux_design",
+        "communication",
+        "collaboration",
+        "visual_design_software",
+        "problem_solving",
+        "project_management"
+      ],
+      "skill_labels": [
+        "Creativity",
+        "UX Design",
+        "Communication",
+        "Collaboration",
+        "Visual Design Software",
+        "Problem Solving",
+        "Project Management"
+      ],
+      "catalog_reused": 6,
+      "catalog_reuse_rate": 0.857,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "visual",
+        "design"
+      ],
+      "expected_concepts_missed": [
+        "brand",
+        "typograph",
+        "layout",
+        "illustrat"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an early-career role (3-5 years experience) focused on applying creative and technical design skills to visual communication, requiring proficiency in design tools and collaboration."
+    },
+    {
+      "id": "design_6",
+      "title": "Head of Design",
+      "expect_function": "design",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.379,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Head of Design",
+      "function_slug": "design",
+      "ordinal_hint": 4,
+      "skill_keys": [
+        "team_leadership",
+        "strategic_thinking",
+        "ux_design",
+        "mentoring",
+        "stakeholder_mgmt",
+        "creativity",
+        "communication",
+        "decision_making"
+      ],
+      "skill_labels": [
+        "Team Leadership",
+        "Strategic Thinking",
+        "UX Design",
+        "Mentoring",
+        "Stakeholder Management",
+        "Creativity",
+        "Communication",
+        "Decision Making"
+      ],
+      "catalog_reused": 8,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "design",
+        "strateg",
+        "team",
+        "leader",
+        "stakeholder"
+      ],
+      "expected_concepts_missed": [
+        "vision"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a senior leadership role (10-14 years experience) responsible for setting design vision, leading teams, and managing strategic relationships, requiring advanced proficiency in design, leadership, and strategic skills."
+    },
+    {
+      "id": "marketing_1",
+      "title": "Marketing Executive",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 5.128,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Marketing Executive",
+      "function_slug": "marketing",
+      "ordinal_hint": 1,
+      "skill_keys": [
+        "marketing",
+        "communication",
+        "creativity",
+        "writing",
+        "data_analysis",
+        "project_management",
+        "ecommerce"
+      ],
+      "skill_labels": [
+        "Marketing",
+        "Communication",
+        "Creativity",
+        "Writing",
+        "Data Analysis",
+        "Project Management",
+        "Ecommerce"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "market",
+        "communicat"
+      ],
+      "expected_concepts_missed": [
+        "campaign",
+        "content",
+        "brand",
+        "social"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "Entry-level role focused on executing marketing strategies, requiring foundational marketing knowledge, creative input, and communication skills, often within a consumer goods context."
+    },
+    {
+      "id": "marketing_2",
+      "title": "Digital Marketing Manager",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.433,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Digital Marketing Manager",
+      "function_slug": "marketing",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "marketing",
+        "data_analysis",
+        "growth_hacking",
+        "ecommerce",
+        "analytics_thinking",
+        "stakeholder_mgmt",
+        "project_management"
+      ],
+      "skill_labels": [
+        "Marketing",
+        "Data Analysis",
+        "Growth Hacking",
+        "E-commerce",
+        "Analytics Thinking",
+        "Stakeholder Management",
+        "Project Management"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "analytic",
+        "market"
+      ],
+      "expected_concepts_missed": [
+        "campaign",
+        "digital",
+        "seo",
+        "paid",
+        "conversion"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a mid-level management role (6-9 years experience) focused on driving digital growth and strategy within an e-commerce context, requiring independent marketing execution and data-driven decision-making."
+    },
+    {
+      "id": "marketing_3",
+      "title": "Content Strategist",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.161,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Content Strategist",
+      "function_slug": "marketing",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "writing",
+        "strategic_thinking",
+        "communication",
+        "data_analysis",
+        "creativity",
+        "project_management"
+      ],
+      "skill_labels": [
+        "Writing",
+        "Strategic Thinking",
+        "Communication",
+        "Data Analysis",
+        "Creativity",
+        "Project Management"
+      ],
+      "catalog_reused": 6,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "strateg"
+      ],
+      "expected_concepts_missed": [
+        "content",
+        "editorial",
+        "audience",
+        "seo",
+        "brand"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This early-career role focuses on developing and executing content plans, requiring strong writing, strategic thinking, and performance analysis, often with 3-5 years of experience."
+    },
+    {
+      "id": "marketing_4",
+      "title": "Brand Manager",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.404,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Brand Manager",
+      "function_slug": "marketing",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "marketing",
+        "strategic_thinking",
+        "creativity",
+        "analytics_thinking",
+        "stakeholder_mgmt",
+        "project_management",
+        "communication"
+      ],
+      "skill_labels": [
+        "Marketing",
+        "Strategic Thinking",
+        "Creativity",
+        "Analytics Thinking",
+        "Stakeholder Management",
+        "Project Management",
+        "Communication"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "market",
+        "stakeholder"
+      ],
+      "expected_concepts_missed": [
+        "brand",
+        "position",
+        "campaign",
+        "research"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a mid-level role (6-9 years experience) responsible for developing and executing brand strategy, requiring a strong foundation in marketing, strategic thinking, creativity, and stakeholder management to drive brand growth and performance."
+    },
+    {
+      "id": "marketing_5",
+      "title": "Growth Marketer",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.464,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "Growth Marketer",
+      "function_slug": "marketing",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "growth_hacking",
+        "marketing",
+        "data_analysis",
+        "analytics_thinking",
+        "communication",
+        "creativity",
+        "problem_solving"
+      ],
+      "skill_labels": [
+        "Growth Hacking",
+        "Marketing",
+        "Data Analysis",
+        "Analytics Thinking",
+        "Communication",
+        "Creativity",
+        "Problem Solving"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "growth",
+        "analytic"
+      ],
+      "expected_concepts_missed": [
+        "experiment",
+        "acquisition",
+        "funnel",
+        "retention"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This role is for an early-career Growth Marketer (3-5 years experience) focused on executing and optimizing growth strategies using data, requiring core marketing and analytical skills."
+    },
+    {
+      "id": "marketing_6",
+      "title": "VP Marketing",
+      "expect_function": "marketing",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 8.048,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "product_management",
+      "canonical_title": "VP Marketing",
+      "function_slug": "marketing",
+      "ordinal_hint": 5,
+      "skill_keys": [
+        "strategic_thinking",
+        "team_leadership",
+        "marketing",
+        "analytics_thinking",
+        "stakeholder_mgmt",
+        "communication",
+        "decision_making"
+      ],
+      "skill_labels": [
+        "Strategic Thinking",
+        "Team Leadership",
+        "Marketing",
+        "Analytics Thinking",
+        "Stakeholder Management",
+        "Communication",
+        "Decision Making"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "market",
+        "strateg",
+        "team",
+        "leader"
+      ],
+      "expected_concepts_missed": [
+        "budget",
+        "brand"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a principal-level role (15+ years) requiring expert strategic leadership, team management, and deep marketing domain knowledge to drive business objectives and manage key stakeholders."
+    },
+    {
+      "id": "finance_1",
+      "title": "Junior Financial Analyst",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 4.806,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "Junior Financial Analyst",
+      "function_slug": "finance",
+      "ordinal_hint": 1,
+      "skill_keys": [
+        "analytics_thinking",
+        "critical_thinking",
+        "data_analysis",
+        "sql",
+        "communication",
+        "problem_solving",
+        "financial_modeling"
+      ],
+      "skill_labels": [
+        "Analytics Thinking",
+        "Critical Thinking",
+        "Data Analysis",
+        "SQL",
+        "Communication",
+        "Problem Solving",
+        "Financial Modeling"
+      ],
+      "catalog_reused": 6,
+      "catalog_reuse_rate": 0.857,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "financial",
+        "model",
+        "analys"
+      ],
+      "expected_concepts_missed": [
+        "report",
+        "excel",
+        "forecast",
+        "account"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an entry-level role (0-2 years) focused on foundational data analysis, critical thinking, and communication of financial insights under supervision."
+    },
+    {
+      "id": "finance_2",
+      "title": "Financial Controller",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 8.908,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "Financial Controller",
+      "function_slug": "finance",
+      "ordinal_hint": 4,
+      "skill_keys": [
+        "financial_reporting",
+        "budgeting_forecasting",
+        "internal_controls",
+        "team_leadership",
+        "strategic_thinking",
+        "analytics_thinking",
+        "stakeholder_mgmt",
+        "communication"
+      ],
+      "skill_labels": [
+        "Financial Reporting",
+        "Budgeting and Forecasting",
+        "Internal Controls",
+        "Team Leadership",
+        "Strategic Thinking",
+        "Analytics Thinking",
+        "Stakeholder Management",
+        "Communication"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.625,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "report",
+        "control",
+        "financial"
+      ],
+      "expected_concepts_missed": [
+        "account",
+        "audit",
+        "complian",
+        "close"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a senior finance role (10-14 years experience) responsible for overseeing financial operations, reporting, and controls, often leading a team and contributing to strategic financial planning."
+    },
+    {
+      "id": "finance_3",
+      "title": "FP&A Manager",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 9.437,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "FP&A Manager",
+      "function_slug": "finance",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "analytics_thinking",
+        "communication",
+        "stakeholder_mgmt",
+        "data_analysis",
+        "strategic_thinking",
+        "financial_modeling",
+        "budgeting_forecasting"
+      ],
+      "skill_labels": [
+        "Analytics Thinking",
+        "Communication",
+        "Stakeholder Management",
+        "Data Analysis",
+        "Strategic Thinking",
+        "Financial Modeling",
+        "Budgeting and Forecasting"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.714,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "forecast",
+        "budget",
+        "financial",
+        "model",
+        "analys"
+      ],
+      "expected_concepts_missed": [
+        "planning",
+        "variance"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "Mid-level manager responsible for financial planning, analysis, and strategic insights, requiring strong analytical, communication, and stakeholder management skills."
+    },
+    {
+      "id": "finance_4",
+      "title": "Treasury Analyst",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 5.917,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "Treasury Analyst",
+      "function_slug": "finance",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "analytics_thinking",
+        "data_analysis",
+        "cash_management",
+        "financial_reporting",
+        "communication",
+        "problem_solving",
+        "stakeholder_mgmt"
+      ],
+      "skill_labels": [
+        "Analytics Thinking",
+        "Data Analysis",
+        "Cash Management",
+        "Financial Reporting",
+        "Communication",
+        "Problem Solving",
+        "Stakeholder Management"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.714,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "cash",
+        "financial"
+      ],
+      "expected_concepts_missed": [
+        "liquid",
+        "risk",
+        "treasury",
+        "forecast",
+        "bank"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an early-career role focused on daily treasury operations, requiring strong analytical and data skills for cash flow management and financial reporting, often under supervision."
+    },
+    {
+      "id": "finance_5",
+      "title": "Accounts Payable Specialist",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.234,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "Accounts Payable Specialist",
+      "function_slug": "finance",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "accounts_payable_processing",
+        "reconciliation",
+        "data_accuracy",
+        "communication",
+        "problem_solving",
+        "collaboration",
+        "time_management"
+      ],
+      "skill_labels": [
+        "Accounts Payable Processing",
+        "Reconciliation",
+        "Data Accuracy",
+        "Communication",
+        "Problem Solving",
+        "Collaboration",
+        "Time Management"
+      ],
+      "catalog_reused": 4,
+      "catalog_reuse_rate": 0.571,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "payable",
+        "reconcil",
+        "account",
+        "process"
+      ],
+      "expected_concepts_missed": [
+        "invoice",
+        "vendor"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This role is for an early-career specialist managing vendor payments and financial records, requiring precision, communication, and problem-solving for discrepancies."
+    },
+    {
+      "id": "finance_6",
+      "title": "Chief Financial Officer",
+      "expect_function": "finance",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 8.161,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "analytics_ic",
+      "canonical_title": "Chief Financial Officer",
+      "function_slug": "finance",
+      "ordinal_hint": 5,
+      "skill_keys": [
+        "strategic_thinking",
+        "financial_planning_analysis",
+        "risk_management",
+        "team_leadership",
+        "stakeholder_mgmt",
+        "analytics_thinking",
+        "communication",
+        "negotiation"
+      ],
+      "skill_labels": [
+        "Strategic Thinking",
+        "Financial Planning & Analysis",
+        "Risk Management",
+        "Team Leadership",
+        "Stakeholder Management",
+        "Analytics Thinking",
+        "Communication",
+        "Negotiation"
+      ],
+      "catalog_reused": 6,
+      "catalog_reuse_rate": 0.75,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "financial",
+        "strateg",
+        "risk"
+      ],
+      "expected_concepts_missed": [
+        "board",
+        "capital",
+        "governance",
+        "report"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a principal/executive level role (15+ years experience) responsible for overall financial strategy, planning, and leadership, requiring expert proficiency in core financial and leadership skills."
+    },
+    {
+      "id": "hr_1",
+      "title": "HR Executive",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 5.169,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "HR Executive",
+      "function_slug": "hr",
+      "ordinal_hint": 1,
+      "skill_keys": [
+        "communication",
+        "collaboration",
+        "change_management",
+        "stakeholder_mgmt",
+        "problem_solving",
+        "data_analysis",
+        "adaptability"
+      ],
+      "skill_labels": [
+        "Communication",
+        "Collaboration",
+        "Change Management",
+        "Stakeholder Management",
+        "Problem Solving",
+        "Data Analysis",
+        "Adaptability"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [],
+      "expected_concepts_missed": [
+        "employee",
+        "recruit",
+        "onboard",
+        "polic",
+        "hr",
+        "record",
+        "people"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is an entry-level HR role (0-2 years experience) focused on supporting HR operations, requiring strong communication and collaboration, and foundational understanding of HR processes and problem-solving."
+    },
+    {
+      "id": "hr_2",
+      "title": "Talent Acquisition Specialist",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 5.842,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Talent Acquisition Specialist",
+      "function_slug": "hr",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "recruitment",
+        "candidate_sourcing",
+        "interviewing",
+        "communication",
+        "stakeholder_mgmt",
+        "negotiation",
+        "data_analysis",
+        "time_management"
+      ],
+      "skill_labels": [
+        "Recruitment",
+        "Candidate Sourcing",
+        "Interviewing",
+        "Communication",
+        "Stakeholder Management",
+        "Negotiation",
+        "Data Analysis",
+        "Time Management"
+      ],
+      "catalog_reused": 5,
+      "catalog_reuse_rate": 0.625,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "recruit",
+        "sourc",
+        "interview",
+        "candidat"
+      ],
+      "expected_concepts_missed": [
+        "hiring",
+        "pipeline"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "Early-career specialist responsible for sourcing, interviewing, and managing candidates and stakeholders, often under some supervision, with a focus on effective communication and negotiation."
+    },
+    {
+      "id": "hr_3",
+      "title": "HR Business Partner",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 6.909,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "HR Business Partner",
+      "function_slug": "hr",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "communication",
+        "stakeholder_mgmt",
+        "critical_thinking",
+        "change_management",
+        "negotiation",
+        "data_analysis",
+        "emotional_intelligence"
+      ],
+      "skill_labels": [
+        "Communication",
+        "Stakeholder Management",
+        "Critical Thinking",
+        "Change Management",
+        "Negotiation",
+        "Data Analysis",
+        "Emotional Intelligence"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "stakeholder"
+      ],
+      "expected_concepts_missed": [
+        "employee",
+        "performance",
+        "people",
+        "polic",
+        "advis",
+        "relation"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a mid-level role (6-9 years experience) focused on strategic HR partnership, requiring strong communication, stakeholder management, and critical thinking to drive organizational change and resolve complex issues."
+    },
+    {
+      "id": "hr_4",
+      "title": "Learning and Development Manager",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.179,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Learning and Development Manager",
+      "function_slug": "hr",
+      "ordinal_hint": 3,
+      "skill_keys": [
+        "communication",
+        "mentoring",
+        "stakeholder_mgmt",
+        "change_management",
+        "project_management",
+        "strategic_thinking",
+        "team_leadership"
+      ],
+      "skill_labels": [
+        "Communication",
+        "Mentoring",
+        "Stakeholder Management",
+        "Change Management",
+        "Project Management",
+        "Strategic Thinking",
+        "Team Leadership"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [],
+      "expected_concepts_missed": [
+        "training",
+        "learning",
+        "develop",
+        "program",
+        "facilitat",
+        "skill"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This is a mid-level management role (6-9 years experience) focused on designing and implementing learning programs, requiring strong communication, stakeholder management, and project execution skills."
+    },
+    {
+      "id": "hr_5",
+      "title": "Compensation and Benefits Analyst",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 9.878,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Compensation and Benefits Analyst",
+      "function_slug": "hr",
+      "ordinal_hint": 2,
+      "skill_keys": [
+        "analytics_thinking",
+        "data_analysis",
+        "communication",
+        "critical_thinking",
+        "stakeholder_mgmt",
+        "problem_solving",
+        "project_management"
+      ],
+      "skill_labels": [
+        "Analytics Thinking",
+        "Data Analysis",
+        "Communication",
+        "Critical Thinking",
+        "Stakeholder Management",
+        "Problem Solving",
+        "Project Management"
+      ],
+      "catalog_reused": 7,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "analys"
+      ],
+      "expected_concepts_missed": [
+        "compensat",
+        "benefit",
+        "benchmark",
+        "salar",
+        "polic"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "This early-career role focuses on analyzing compensation and benefits data, communicating policies, and managing related projects, requiring strong analytical and interpersonal skills."
+    },
+    {
+      "id": "hr_6",
+      "title": "Head of People",
+      "expect_function": "hr",
+      "gate_allowed": true,
+      "resolved": true,
+      "latency_seconds": 7.38,
+      "provider_calls": 1,
+      "first_attempt_valid": true,
+      "served_from_cache": false,
+      "deterministic_baseline_track": "program_management",
+      "canonical_title": "Head of People",
+      "function_slug": "hr",
+      "ordinal_hint": 5,
+      "skill_keys": [
+        "strategic_thinking",
+        "team_leadership",
+        "stakeholder_mgmt",
+        "communication",
+        "change_management",
+        "mentoring",
+        "emotional_intelligence",
+        "negotiation"
+      ],
+      "skill_labels": [
+        "Strategic Thinking",
+        "Team Leadership",
+        "Stakeholder Management",
+        "Communication",
+        "Change Management",
+        "Mentoring",
+        "Emotional Intelligence",
+        "Negotiation"
+      ],
+      "catalog_reused": 8,
+      "catalog_reuse_rate": 1.0,
+      "function_agrees": true,
+      "ordinal_sane": true,
+      "expected_concepts_hit": [
+        "strateg",
+        "leader"
+      ],
+      "expected_concepts_missed": [
+        "people",
+        "culture",
+        "talent",
+        "organiz"
+      ],
+      "forbidden_concepts_hit": [],
+      "rationale": "Principal-level role responsible for leading and defining the HR strategy, requiring expert leadership, strategic thinking, and advanced people management skills."
+    }
+  ]
+}

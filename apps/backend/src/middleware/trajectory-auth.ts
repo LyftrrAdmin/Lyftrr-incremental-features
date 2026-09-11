@@ -62,9 +62,46 @@ export async function authenticateTrajectoryRequest(
     .from(users)
     .where(eq(users.clerk_id, sub))
     .limit(1);
-  if (!row) return null;
+  if (!row) {
+    const provisioned = await provisionLocalUser(sub);
+    return provisioned ? toAuthContextIfActive(provisioned) : null;
+  }
 
   return toAuthContextIfActive(row);
+}
+
+/**
+ * LOCAL DEV ONLY, behind `LOCAL_AUTO_PROVISION_USERS`. Off in every other
+ * environment, where the webhook and `ensureUserFromClerk` do this properly.
+ *
+ * The token is already cryptographically verified by the time this runs, so
+ * the `sub` is trustworthy; what is missing is only the local row. The email
+ * is synthesised under the reserved `.invalid` TLD so it can never collide
+ * with, or be mistaken for, a real address.
+ */
+async function provisionLocalUser(
+  clerkUserId: string,
+): Promise<typeof users.$inferSelect | null> {
+  if (!config.LOCAL_AUTO_PROVISION_USERS) return null;
+  const { insertUserIfPossible } = await import(
+    '../services/user-provisioning.service'
+  );
+  const { insertDefaultUserSettings } = await import(
+    '../services/user-settings.service'
+  );
+  const created = await insertUserIfPossible(getDb(), {
+    clerk_id: clerkUserId,
+    email: `${clerkUserId.toLowerCase()}@local.invalid`,
+    name: 'Local Dev User',
+    user_type: 'riser',
+  });
+  if (!created) return null;
+  await insertDefaultUserSettings(created.id);
+  console.warn(
+    '[trajectory-auth] LOCAL_AUTO_PROVISION_USERS created a users row:',
+    JSON.stringify({ userId: created.id }),
+  );
+  return created;
 }
 
 // Any non-active account (suspended by an admin, or deleted via self-serve

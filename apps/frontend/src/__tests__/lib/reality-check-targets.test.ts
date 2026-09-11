@@ -5,6 +5,7 @@ import type { RealityCheck } from '@/lib/trajectory-paths';
 const QA_TO_CTO: RealityCheck = {
   aspirationRealismScore: 18,
   requiresRealityCheck: true,
+  headline: 'CTO in 3 years is a big leap',
   goalSummary: 'QA (4 yrs) → CTO in 3 years',
   selectedTimelineLabel: '3 years',
   typicalTimelineLabel: '10-15 years',

@@ -164,10 +164,6 @@ function StageDetailsContent() {
   const [celebrationType, setCelebrationType] = useState<CelebrationType>('milestone_confetti');
   const [activityBusyId, setActivityBusyId] = useState<string | null>(null);
   const [bestLifter, setBestLifter] = useState<LifterCard | null>(null);
-  // Visual-only check state for the recommendedActions fallback (no
-  // persisted trajectoryActivities rows yet, e.g. right after a refine).
-  const [localActionChecks, setLocalActionChecks] = useState<Record<string, boolean>>({});
-
   const load = useCallback(async (signal?: AbortSignal) => {
     const [rm, trajRes] = await Promise.all([
       fetchRoadmap(signal),
@@ -742,6 +738,31 @@ function StageDetailsContent() {
                                         </span>
                                       </button>
                                     </div>
+                                    {/*
+                                      Detail lines and the gain line are scope,
+                                      not tasks: no checkbox, no click handler,
+                                      no checkbox role, and they never affect
+                                      completion. Only the action row above is
+                                      checkable.
+                                    */}
+                                    {activity.details && activity.details.length > 0 ? (
+                                      <ul className="ml-8 flex list-disc flex-col gap-1 pl-4 marker:text-dash-card-divider">
+                                        {activity.details.map((detail) => (
+                                          <li
+                                            key={detail}
+                                            className="font-outfit text-[13px] font-light leading-5 tracking-normal text-dash-text-description"
+                                          >
+                                            {detail}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : null}
+                                    {activity.gain ? (
+                                      <p className="ml-8 font-outfit text-[12px] font-normal leading-4 tracking-normal text-dash-text-description">
+                                        <span className="font-medium">Outcome: </span>
+                                        {activity.gain}
+                                      </p>
+                                    ) : null}
                                     {actionIndex < activities.length - 1 && (
                                       <div
                                         className="h-0 border-t-[0.67px] border-solid border-dash-card-divider"
@@ -757,50 +778,35 @@ function StageDetailsContent() {
                               Recommended actions will appear when available.
                             </p>
                           ) : (
-                            <ul className="mx-5 mb-4 flex max-w-full flex-col gap-4">
-                              {actions.map((action, actionIndex) => {
-                                const actionKey = `${milestone.id}:${actionIndex}`;
-                                const actionDone = localActionChecks[actionKey] ?? false;
-                                return (
-                                  <li key={actionKey} className="flex flex-col gap-3">
-                                    <div className="flex min-h-[44px] items-center justify-between gap-3">
-                                      <button
-                                        type="button"
-                                        role="checkbox"
-                                        aria-checked={actionDone}
-                                        aria-disabled={milestoneDone}
-                                        disabled={milestoneDone}
-                                        onClick={
-                                          milestoneDone
-                                            ? undefined
-                                            : () =>
-                                                setLocalActionChecks((prev) => ({
-                                                  ...prev,
-                                                  [actionKey]: !prev[actionKey],
-                                                }))
-                                        }
-                                        className="flex items-center gap-3 text-left disabled:opacity-50"
-                                      >
-                                        <span
-                                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[12px] ${
-                                            actionDone
-                                              ? 'border-brand-green bg-brand-green text-dash-tab-active-text'
-                                              : 'border-dash-card-divider text-transparent'
-                                          }`}
-                                          aria-hidden
-                                        >
-                                          ✓
-                                        </span>
-                                        <span
-                                          className={`font-outfit text-[14px] font-medium leading-5 tracking-normal ${
-                                            actionDone
-                                              ? 'text-dash-text-description line-through'
-                                              : 'text-dash-text-heading'
-                                          }`}
-                                        >
-                                          {action}
-                                        </span>
-                                      </button>
+                            /*
+                              Read-only fallback. These rows come from the
+                              milestone's flat `recommendedActions` and have no
+                              activity row behind them, so a tick had nowhere
+                              to be saved: it lived in React state and was
+                              silently discarded on reload. Presenting a
+                              checkbox that never persists is worse than
+                              presenting none, so the list is now plainly a
+                              preview and says so.
+                            */
+                            <div className="mx-5 mb-4 flex max-w-full flex-col gap-3">
+                              <p className="font-outfit text-[12px] font-normal leading-4 tracking-normal text-dash-text-description">
+                                Preview only — this milestone has no trackable
+                                actions yet.
+                              </p>
+                              <ul className="flex max-w-full flex-col gap-4">
+                                {actions.map((action, actionIndex) => (
+                                  <li
+                                    key={`${milestone.id}:${actionIndex}`}
+                                    className="flex flex-col gap-3"
+                                  >
+                                    <div className="flex min-h-[44px] items-center gap-3">
+                                      <span
+                                        className="h-5 w-5 shrink-0 rounded-[4px] border border-dash-card-divider"
+                                        aria-hidden
+                                      />
+                                      <span className="font-outfit text-[14px] font-medium leading-5 tracking-normal text-dash-text-description">
+                                        {action}
+                                      </span>
                                     </div>
                                     {actionIndex < actions.length - 1 && (
                                       <div
@@ -809,9 +815,9 @@ function StageDetailsContent() {
                                       />
                                     )}
                                   </li>
-                                );
-                              })}
-                            </ul>
+                                ))}
+                              </ul>
+                            </div>
                           )}
 
                           {milestone.status !== 'done' ? (

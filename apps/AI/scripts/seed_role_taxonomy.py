@@ -70,15 +70,25 @@ async def main() -> None:
                     seen.add(norm)
                     await conn.execute(
                         """
-                        INSERT INTO role_aliases (level_id, alias, alias_normalized)
-                        VALUES ($1, $2, $3)
+                        INSERT INTO role_aliases (level_id, alias, alias_normalized, source)
+                        VALUES ($1, $2, $3, 'seed')
                         ON CONFLICT (level_id, alias_normalized) DO NOTHING
                         """,
                         lv["level_id"],
                         alias,
                         norm,
                     )
-        print("seed_role_taxonomy: ok")
+        # Stamp the revision this database was seeded from, so a resolved level
+        # can be attributed to a taxonomy version instead of to "postgres".
+        await conn.execute(
+            """
+            INSERT INTO role_taxonomy_meta (key, value, updated_at)
+            VALUES ('version', $1, now())
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+            """,
+            str(raw.get("version") or "unknown"),
+        )
+        print(f"seed_role_taxonomy: ok version={raw.get('version')}")
     finally:
         await conn.close()
 

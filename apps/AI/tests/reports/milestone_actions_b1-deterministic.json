@@ -1,0 +1,1716 @@
+{
+  "arm": "b1-deterministic",
+  "generated_at": "2026-09-10T14:03:47+00:00",
+  "fixture": "milestone_action_cases.json",
+  "notes": [
+    "R8 and R9 fire on every row for the b0/b1 arms because details and gain do not exist yet. That is the measured gap.",
+    "r1_first_token_histogram distinguishes a forgotten verb (many rows failing on one real verb) from a bare noun phrase."
+  ],
+  "metrics": {
+    "cases": 22,
+    "rows_total": 105,
+    "rows_per_milestone_median": 5.0,
+    "rows_per_milestone_min": 4,
+    "rows_per_milestone_max": 6,
+    "description_equals_row_1_rate": 0.0,
+    "verb_first_rate": 1.0,
+    "conjunction_rate": 0.0,
+    "gain_presence_rate": 0.0,
+    "details_per_row_median": 0,
+    "banned_token_count": 0,
+    "grounded_detail_rate": 0.0,
+    "content_rule_pass_rate": 0.0,
+    "fallback_rate": 0.0,
+    "partial_rate": 0.0,
+    "blocked_row_count": 0,
+    "detail_pair_uniformity": null,
+    "gain_uniformity": null
+  },
+  "per_rule": {
+    "R8": 105,
+    "R9": 105
+  },
+  "per_rule_severity": {
+    "R8": "repair",
+    "R9": "repair"
+  },
+  "provenance": {
+    "n/a": 22
+  },
+  "r1_first_token_histogram": {},
+  "cases": [
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish RFCs with review comments",
+        "Implementation links",
+        "Complete Designing Data-Intensive Applications",
+        "Apply patterns to your domain",
+        "Supplement with MIT 6.824 lecture recordings"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish RFCs with review comments"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Implementation links"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete Designing Data-Intensive Applications"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Apply patterns to your domain"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Supplement with MIT 6.824 lecture recordings"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m2",
+      "provenance": "n/a",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish before/after metrics dashboard",
+        "Post-mortem or incident reduction data",
+        "Write one RFC per quarter for your team",
+        "Study Google's",
+        "Uber's open-sourced design doc templates",
+        "Get feedback from senior engineers"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish before/after metrics dashboard"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Post-mortem or incident reduction data"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Write one RFC per quarter for your team"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Study Google's"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Uber's open-sourced design doc templates"
+        },
+        {
+          "row": 5,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 5,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Get feedback from senior engineers"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish project documentation",
+        "Stakeholder sign-offs",
+        "Post-implementation review",
+        "Volunteer to lead a cross-cutting technical initiative",
+        "Practice influence without authority"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish project documentation"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Stakeholder sign-offs"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Post-implementation review"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Volunteer to lead a cross-cutting technical initiative"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice influence without authority"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m2",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish standard document",
+        "Adoption metrics across teams",
+        "Complete AWS Solutions Architect Professional or GCP Professional Cloud Architect",
+        "Apply learnings to your company's infrastructure"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish standard document"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Adoption metrics across teams"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete AWS Solutions Architect Professional or GCP Professional Cloud Architect"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Apply learnings to your company's infrastructure"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish updated title in HR system",
+        "Publish revised compensation reflecting Staff band",
+        "Study how companies like Stripe",
+        "Google structure their technical roadmaps",
+        "Practice writing 6-12 month technical vision documents for your domain"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish updated title in HR system"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish revised compensation reflecting Staff band"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Study how companies like Stripe"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Google structure their technical roadmaps"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice writing 6-12 month technical vision documents for your domain"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m2",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish roadmap document endorsed by engineering leadership",
+        "Study how companies like Stripe",
+        "Google structure their technical roadmaps",
+        "Practice writing 6-12 month technical vision documents for your domain"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish roadmap document endorsed by engineering leadership"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Study how companies like Stripe"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Google structure their technical roadmaps"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice writing 6-12 month technical vision documents for your domain"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m1",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish mentee feedback",
+        "Manager acknowledgment in performance review",
+        "Read The Manager's Path by Camille Fournier",
+        "Practice structured 1:1s with junior team members even without formal authority"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish mentee feedback"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Manager acknowledgment in performance review"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Read The Manager's Path by Camille Fournier"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice structured 1:1s with junior team members even without formal authority"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m2",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish project completion record",
+        "Stakeholder feedback",
+        "Volunteer to own sprint planning or project scoping for your team",
+        "Learn estimation techniques through practice"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish project completion record"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Stakeholder feedback"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Volunteer to own sprint planning or project scoping for your team"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Learn estimation techniques through practice"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m1",
+      "provenance": "n/a",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish team composition",
+        "Review documentation",
+        "Retention metrics",
+        "Shadow senior hiring managers for 5-10 interviews",
+        "Build a structured interview rubric for your team",
+        "Read Who by Geoff Smart"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish team composition"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Review documentation"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Retention metrics"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Shadow senior hiring managers for 5-10 interviews"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Build a structured interview rubric for your team"
+        },
+        {
+          "row": 5,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 5,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Read Who by Geoff Smart"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m2",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish hiring pipeline metrics",
+        "New hire ramp-up success",
+        "Partner with HR to understand your company's review cycle",
+        "Practice giving both positive",
+        "Constructive feedback in structured settings"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish hiring pipeline metrics"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "New hire ramp-up success"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Partner with HR to understand your company's review cycle"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice giving both positive"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Constructive feedback in structured settings"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Write spec shared with PM or product lead",
+        "Feedback received",
+        "Sit in on 5-10 user research or customer support calls",
+        "Read Inspired by Marty Cagan",
+        "Start documenting user pain points you observe in your product area"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Write spec shared with PM or product lead"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Feedback received"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Sit in on 5-10 user research or customer support calls"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Read Inspired by Marty Cagan"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Start documenting user pain points you observe in your product area"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m2",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Research document or analysis shared with the product team",
+        "Complete if not already strong in SQL",
+        "Complete Mode Analytics SQL tutorial",
+        "Get access to your company's analytics dashboard",
+        "Start pulling product metrics independently"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Research document or analysis shared with the product team"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete if not already strong in SQL"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete Mode Analytics SQL tutorial"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Get access to your company's analytics dashboard"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Start pulling product metrics independently"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m1",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish feature launch documentation",
+        "Metrics showing user impact",
+        "Practice structured communication",
+        "Run weekly stakeholder updates even if not formally required"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish feature launch documentation"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Metrics showing user impact"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice structured communication"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Run weekly stakeholder updates even if not formally required"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m2",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish roadmap",
+        "Stakeholder sign-off",
+        "Apply RICE or ICE framework to your backlog",
+        "Take the Reforge Product Strategy course or Product School's free resources"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish roadmap"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Stakeholder sign-off"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Apply RICE or ICE framework to your backlog"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Take the Reforge Product Strategy course or Product School's free resources"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m1",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish LeetCode/HackerRank profile with solve history",
+        "Complete Striver's SDE Sheet or Scaler Academy DSA module",
+        "Solve 150-200 LeetCode problems focusing on patterns",
+        "Not quantity"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish LeetCode/HackerRank profile with solve history"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete Striver's SDE Sheet or Scaler Academy DSA module"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Solve 150-200 LeetCode problems focusing on patterns"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Not quantity"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m2",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish public GitHub repository with commit history showing genuine work",
+        "Complete Grokking System Design",
+        "Build one real project with a database",
+        "API layer, and caching",
+        "Study how popular Indian apps architect their systems"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish public GitHub repository with commit history showing genuine work"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete Grokking System Design"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Build one real project with a database"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "API layer, and caching"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Study how popular Indian apps architect their systems"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m1",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Offer letters with CTC details",
+        "Do 10-15 mock interviews via Pramp or InterviewBit",
+        "Practice system design whiteboarding",
+        "Prepare behavioral stories using STAR format"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Offer letters with CTC details"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Do 10-15 mock interviews via Pramp or InterviewBit"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice system design whiteboarding"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Prepare behavioral stories using STAR format"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m2",
+      "provenance": "n/a",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Pull requests merged",
+        "Publish feature deployed",
+        "Manager feedback",
+        "Do 10-15 mock interviews via Pramp or InterviewBit",
+        "Practice system design whiteboarding",
+        "Prepare behavioral stories using STAR format"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Pull requests merged"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish feature deployed"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Manager feedback"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Do 10-15 mock interviews via Pramp or InterviewBit"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Practice system design whiteboarding"
+        },
+        {
+          "row": 5,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 5,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Prepare behavioral stories using STAR format"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish GitHub repository with project",
+        "Kaggle profile with competition submissions",
+        "Complete Andrew Ng's Machine Learning Specialization on Coursera",
+        "Supplement with Kaggle Learn modules",
+        "Build 2-3 Kaggle competition submissions"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish GitHub repository with project"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Kaggle profile with competition submissions"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete Andrew Ng's Machine Learning Specialization on Coursera"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Supplement with Kaggle Learn modules"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Build 2-3 Kaggle competition submissions"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m2",
+      "provenance": "n/a",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish presentation deck",
+        "Stakeholder feedback",
+        "Measurable business impact",
+        "Complete khan Academy Statistics for foundations",
+        "StatQuest YouTube channel for intuitive explanations",
+        "Apply A/B testing concepts to a real project at your current job"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish presentation deck"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Stakeholder feedback"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Measurable business impact"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete khan Academy Statistics for foundations"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "StatQuest YouTube channel for intuitive explanations"
+        },
+        {
+          "row": 5,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 5,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Apply A/B testing concepts to a real project at your current job"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m1",
+      "provenance": "n/a",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Offer letter with DS title",
+        "Publish revised CTC",
+        "Learn Flask/FastAPI for model serving",
+        "Deploy one model on AWS SageMaker or GCP Vertex AI",
+        "Complete MLOps Zoomcamp by DataTalks.Club"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Offer letter with DS title"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish revised CTC"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Learn Flask/FastAPI for model serving"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Deploy one model on AWS SageMaker or GCP Vertex AI"
+        },
+        {
+          "row": 4,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 4,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete MLOps Zoomcamp by DataTalks.Club"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m2",
+      "provenance": "n/a",
+      "rows": 4,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": null,
+      "gain_uniformity": null,
+      "actions": [
+        "Publish model in production or stakeholder-validated impact metrics",
+        "Learn Flask/FastAPI for model serving",
+        "Deploy one model on AWS SageMaker or GCP Vertex AI",
+        "Complete MLOps Zoomcamp by DataTalks.Club"
+      ],
+      "description": "",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Publish model in production or stakeholder-validated impact metrics"
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Learn Flask/FastAPI for model serving"
+        },
+        {
+          "row": 2,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 2,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Deploy one model on AWS SageMaker or GCP Vertex AI"
+        },
+        {
+          "row": 3,
+          "rule": "R8",
+          "severity": "repair",
+          "offending": "<none>"
+        },
+        {
+          "row": 3,
+          "rule": "R9",
+          "severity": "repair",
+          "offending": "Complete MLOps Zoomcamp by DataTalks.Club"
+        }
+      ]
+    }
+  ]
+}

@@ -99,3 +99,72 @@ async def set_cached_derivation(
         await client.set(key, json.dumps(payload), ex=ttl)
     except Exception as exc:
         log.warning("derivation.cache.write_failed key=%s err=%s", key, exc)
+
+
+ACTION_KEY_PREFIX = "lyftrr:actions:"
+
+
+def action_authoring_cache_key(source_hash: str, *, prompt_version: str) -> str:
+    """Key authored rows by catalog CONTENT, never by trajectory or user.
+
+    Deliberately carries no ``trajectory_id`` and no user identifier, unlike
+    :func:`derivation_cache_key`. Two Risers on the same catalog path get the
+    same rows from one LLM call, which is what makes the marginal cost of a new
+    Riser approach zero.
+
+    That is only legitimate because no Riser data enters the authoring prompt
+    (see ``action_authoring.action_source_text``): the privacy requirement and
+    the cost optimisation are the same decision. If a profile field is ever
+    added to the prompt, this cache becomes a leak between users and the key
+    has to change with it.
+
+    ``prompt_version`` is in the key so editing the prompt invalidates cached
+    rows without a manual flush.
+    """
+    sh = (source_hash or "").strip()
+    pv = (prompt_version or "v0").strip()
+    return f"{ACTION_KEY_PREFIX}{pv}:{sh}"
+
+
+async def get_cached_action_rows(
+    source_hash: str,
+    *,
+    prompt_version: str,
+) -> Optional[dict]:
+    """Return the cached authoring payload, or None. Never raises."""
+    key = action_authoring_cache_key(source_hash, prompt_version=prompt_version)
+    try:
+        client = await _client()
+        raw = await client.get(key)
+    except Exception as exc:
+        log.warning("derivation.action_cache.read_failed key=%s err=%s", key, exc)
+        return None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except Exception as exc:
+        log.warning("derivation.action_cache.parse_failed key=%s err=%s", key, exc)
+        return None
+
+
+async def set_cached_action_rows(
+    source_hash: str,
+    payload: dict,
+    *,
+    prompt_version: str,
+    ttl_seconds: int | None = None,
+) -> None:
+    """Store an authoring payload. Never raises."""
+    settings = get_settings()
+    ttl = ttl_seconds if ttl_seconds is not None else max(
+        3600,
+        int(settings.derivation_cache_ttl_seconds),
+    )
+    key = action_authoring_cache_key(source_hash, prompt_version=prompt_version)
+    try:
+        client = await _client()
+        await client.set(key, json.dumps(payload), ex=ttl)
+    except Exception as exc:
+        log.warning("derivation.action_cache.write_failed key=%s err=%s", key, exc)

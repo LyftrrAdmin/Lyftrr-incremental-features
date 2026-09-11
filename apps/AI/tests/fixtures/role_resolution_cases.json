@@ -16,6 +16,22 @@
     "expected_method": "skill_overlap"
   },
   {
+    "id": "sde_bare_alias",
+    "title": "SDE",
+    "skills": ["python"],
+    "years_experience": 1,
+    "expected_level_id": "product_ic_eng.sde_1",
+    "expected_method": "alias_plus_skill"
+  },
+  {
+    "id": "sde_expanded_alias",
+    "title": "Software Development Engineer",
+    "skills": ["python"],
+    "years_experience": 2,
+    "expected_level_id": "product_ic_eng.sde_1",
+    "expected_method": "alias_plus_skill"
+  },
+  {
     "id": "sde1_alias_exact",
     "title": "SDE-1",
     "skills": ["python"],

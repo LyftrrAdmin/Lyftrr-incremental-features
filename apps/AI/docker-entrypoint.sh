@@ -42,7 +42,10 @@ for f in \
   006_role_taxonomy.sql \
   007_career_trajectories_sparse_embedding.sql \
   008_role_level_skills.sql \
-  009_profile_role_resolution.sql
+  009_profile_role_resolution.sql \
+  010_role_taxonomy_version.sql \
+  011_synthetic_role_levels.sql \
+  012_questionnaire_target_level.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then

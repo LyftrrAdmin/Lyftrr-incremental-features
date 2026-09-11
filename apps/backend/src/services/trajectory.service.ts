@@ -906,6 +906,14 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
         skillKey: string;
         status: string;
         activityOrder: number;
+        /**
+         * Indented, read-only lines naming what the action covers. Additive
+         * on the wire and defaulted, so a legacy row serialises as `[]` and
+         * an older frontend against a newer backend still works.
+         */
+        details: string[];
+        /** One line stating what the Riser walks away with. Read-only. */
+        gain: string | null;
       }[];
     }[];
     _stagePct: number;
@@ -928,6 +936,8 @@ export async function getFullTrajectory(ctx: TrajectoryAuthContext) {
       skillKey: a.skill_key,
       status: a.status,
       activityOrder: a.activity_order,
+      details: Array.isArray(a.details) ? a.details : [],
+      gain: a.gain ?? null,
     });
     activitiesByMilestoneId.set(a.milestone_id, list);
   }

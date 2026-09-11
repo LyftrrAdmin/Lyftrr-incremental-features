@@ -10,11 +10,18 @@ from typing import Any
 
 from ..config import get_settings
 from ..observability import emit_json
+from .action_authoring import action_source_text, author_action_rows
 from .activity_tagging import tag_activities_with_skills
-from .cache import get_cached_derivation, set_cached_derivation
+from .cache import (
+    get_cached_action_rows,
+    get_cached_derivation,
+    set_cached_action_rows,
+    set_cached_derivation,
+)
 from .milestone_skills import derive_milestone_skills
 from .personalize import personalize_tagged_activities
-from .schemas import MilestoneDerivation
+from .prompts import ACTION_AUTHORING_VERSION
+from .schemas import MilestoneDerivation, TaggedActivity
 from .taxonomy import format_stage_skills
 
 log = logging.getLogger("app.derivation.pipeline")
@@ -95,11 +102,80 @@ def _apply_derivation_to_milestone(
     ]
     milestone["derivationStatus"] = derivation.derivation_status
     milestone["milestoneId"] = derivation.milestone_id
+    # R13: an authored description replaces the projected one. Never the other
+    # way round, and never an empty overwrite - the catalog's own description
+    # (or no description at all) is the fallback.
+    if derivation.authored_description.strip():
+        milestone["description"] = derivation.authored_description.strip()
+    # model_dump carries `details` and `gain` through with the rest of the
+    # row, so the backend job processor sees them without a second shape.
     tagged = [item.model_dump(by_alias=True) for item in derivation.tagged_activities]
     milestone["taggedActivities"] = tagged
     milestone["recommendedActions"] = [
         str(item.get("action") or "") for item in tagged if str(item.get("action") or "").strip()
     ] or milestone.get("recommendedActions") or []
+
+
+async def _authored_rows(
+    *,
+    settings: Any,
+    catalog_stage: dict[str, Any],
+    catalog_milestone: dict[str, Any] | None,
+    skills: list[Any],
+    sort_order: int,
+) -> tuple[list[TaggedActivity], str]:
+    """Author action rows when the flag is on, using a content-keyed cache.
+
+    Returns an empty list when authoring is off, when there is no catalog
+    milestone to author from, or when it produced nothing - and the caller
+    then keeps today's behaviour of tagging the projected rows.
+    """
+    if not getattr(settings, "trajectory_action_authoring_enabled", False):
+        return [], ""
+    if not catalog_milestone or not skills:
+        return [], ""
+
+    # Keyed on catalog content only, so two Risers on the same path share one
+    # LLM call. Legitimate only because no Riser data enters the prompt.
+    source_hash = hashlib.sha256(
+        action_source_text(catalog_stage, catalog_milestone).encode("utf-8")
+    ).hexdigest()[:16]
+    cached = await get_cached_action_rows(
+        source_hash,
+        prompt_version=ACTION_AUTHORING_VERSION,
+    )
+    if isinstance(cached, dict):
+        try:
+            rows = [TaggedActivity.model_validate(r) for r in cached.get("rows") or []]
+            if rows:
+                emit_json(
+                    log,
+                    logging.INFO,
+                    "derivation.action_cache.hit",
+                    row_count=len(rows),
+                )
+                return rows, str(cached.get("description") or "")
+        except Exception as exc:  # a stale shape is a miss, never a failure
+            log.warning("derivation.action_cache.stale err=%s", exc)
+
+    result = await author_action_rows(
+        catalog_milestone,
+        catalog_stage,
+        skills,
+        index=max(0, sort_order - 1),
+    )
+    if not result.rows:
+        return [], ""
+    if result.all_confident:
+        await set_cached_action_rows(
+            source_hash,
+            {
+                "rows": [r.model_dump(by_alias=True) for r in result.rows],
+                "description": result.description,
+            },
+            prompt_version=ACTION_AUTHORING_VERSION,
+        )
+    return result.rows, result.description
 
 
 async def derive_milestone_derivation(
@@ -111,6 +187,7 @@ async def derive_milestone_derivation(
     milestone_description: str,
     actions: list[str],
     catalog_stage: dict[str, Any],
+    catalog_milestone: dict[str, Any] | None = None,
 ) -> MilestoneDerivation:
     """Derive or load cached skills + activity tags for one milestone."""
     settings = get_settings()
@@ -147,7 +224,22 @@ async def derive_milestone_derivation(
         milestone_description=milestone_description,
         stage=catalog_stage,
     )
-    tagged, tags_ok = await tag_activities_with_skills(actions, skills)
+
+    # Authoring runs BEFORE tagging, because tagging can only label rows that
+    # already exist. This is where the cap of two disappeared at its source:
+    # the catalog projection no longer decides how many activities a milestone
+    # has (decision D4).
+    authored, authored_description = await _authored_rows(
+        settings=settings,
+        catalog_stage=catalog_stage,
+        catalog_milestone=catalog_milestone,
+        skills=skills,
+        sort_order=sort_order,
+    )
+    if authored:
+        tagged, tags_ok = authored, all(not r.needs_review for r in authored)
+    else:
+        tagged, tags_ok = await tag_activities_with_skills(actions, skills)
     status = "derived" if skills_ok and tags_ok else "pending_derivation"
     if status == "pending_derivation":
         emit_json(
@@ -167,6 +259,7 @@ async def derive_milestone_derivation(
         skills_to_develop=skills,
         tagged_activities=tagged,
         derivation_status=status,
+        authored_description=authored_description,
     )
 
     if settings.trajectory_derivation_enabled and skills:
@@ -232,6 +325,14 @@ async def enrich_milestones_payload(
                 if isinstance(actions_raw, list)
                 else []
             )
+            catalog_milestones = catalog_stage.get("milestones") or []
+            catalog_milestone = (
+                catalog_milestones[sort_order - 1]
+                if isinstance(catalog_milestones, list)
+                and 1 <= sort_order <= len(catalog_milestones)
+                and isinstance(catalog_milestones[sort_order - 1], dict)
+                else None
+            )
             derivation = await derive_milestone_derivation(
                 trajectory_id=tid,
                 stage_number=stage_number,
@@ -240,6 +341,7 @@ async def enrich_milestones_payload(
                 milestone_description=description,
                 actions=actions,
                 catalog_stage=stage_context,
+                catalog_milestone=catalog_milestone,
             )
             _apply_derivation_to_milestone(milestone, derivation)
             personalize_tagged_activities(

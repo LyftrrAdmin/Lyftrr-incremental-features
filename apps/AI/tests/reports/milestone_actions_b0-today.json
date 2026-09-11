@@ -1,0 +1,1554 @@
+{
+  "arm": "b0-today",
+  "generated_at": "2026-09-09T11:21:27+00:00",
+  "fixture": "milestone_action_cases.json",
+  "notes": [
+    "R8 and R9 fire on every row for the b0/b1 arms because details and gain do not exist yet. That is the measured gap.",
+    "r1_first_token_histogram distinguishes a forgotten verb (many rows failing on one real verb) from a bare noun phrase."
+  ],
+  "metrics": {
+    "cases": 22,
+    "rows_total": 44,
+    "rows_per_milestone_median": 2.0,
+    "rows_per_milestone_min": 2,
+    "rows_per_milestone_max": 2,
+    "description_equals_row_1_rate": 1.0,
+    "verb_first_rate": 0.2273,
+    "conjunction_rate": 0.6591,
+    "gain_presence_rate": 0.0,
+    "details_per_row_median": 0.0,
+    "banned_token_count": 0,
+    "grounded_detail_rate": 0.0,
+    "content_rule_pass_rate": 0.0
+  },
+  "per_rule": {
+    "P1": 6,
+    "R1": 34,
+    "R13": 44,
+    "R2": 29,
+    "R3": 22,
+    "R4": 22,
+    "R8": 44,
+    "R9": 44
+  },
+  "r1_first_token_histogram": {
+    "published": 4,
+    "project": 2,
+    "volunteer": 2,
+    "offer": 2,
+    "do": 2,
+    "before": 1,
+    "aws": 1,
+    "updated": 1,
+    "mentee": 1,
+    "read": 1,
+    "team": 1,
+    "hiring": 1,
+    "partner": 1,
+    "written": 1,
+    "sit": 1,
+    "research": 1,
+    "if": 1,
+    "feature": 1,
+    "practice": 1,
+    "apply": 1,
+    "leetcode": 1,
+    "public": 1,
+    "pull": 1,
+    "github": 1,
+    "presentation": 1,
+    "khan": 1,
+    "model": 1
+  },
+  "cases": [
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m1",
+      "rows": 2,
+      "actions": [
+        "Published RFCs with review comments and implementation links",
+        "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+      ],
+      "description": "Published RFCs with review comments and implementation links",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "published"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Published RFCs with review comments and implementation links"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Published RFCs with review comments and implementation links"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Published RFCs with review comments and implementation links"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published RFCs with review comments and implementation links"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published RFCs with review comments and implementation links"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m2",
+      "rows": 2,
+      "actions": [
+        "Before/after metrics dashboard, post-mortem or incident reduction data",
+        "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+      ],
+      "description": "Before/after metrics dashboard, post-mortem or incident reduction data",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "before"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Before/after metrics dashboard, post-mortem or incident reduction data"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Before/after metrics dashboard, post-mortem or incident reduction data"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Before/after metrics dashboard, post-mortem or incident reduction data"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Before/after metrics dashboard, post-mortem or incident reduction data"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Before/after metrics dashboard, post-mortem or incident reduction data"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m1",
+      "rows": 2,
+      "actions": [
+        "Project documentation, stakeholder sign-offs, post-implementation review",
+        "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+      ],
+      "description": "Project documentation, stakeholder sign-offs, post-implementation review",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "project"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Project documentation, stakeholder sign-offs, post-implementation review"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Project documentation, stakeholder sign-offs, post-implementation review"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Project documentation, stakeholder sign-offs, post-implementation review"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "volunteer"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Project documentation, stakeholder sign-offs, post-implementation review"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Project documentation, stakeholder sign-offs, post-implementation review"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m2",
+      "rows": 2,
+      "actions": [
+        "Published standard document, adoption metrics across teams",
+        "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure."
+      ],
+      "description": "Published standard document, adoption metrics across teams",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "published"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Published standard document, adoption metrics across teams"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Published standard document, adoption metrics across teams"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Published standard document, adoption metrics across teams"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "aws"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published standard document, adoption metrics across teams"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published standard document, adoption metrics across teams"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m1",
+      "rows": 2,
+      "actions": [
+        "Updated title in HR system, revised compensation reflecting Staff band",
+        "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+      ],
+      "description": "Updated title in HR system, revised compensation reflecting Staff band",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "updated"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Updated title in HR system, revised compensation reflecting Staff band"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Updated title in HR system, revised compensation reflecting Staff band"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Updated title in HR system, revised compensation reflecting Staff band"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Updated title in HR system, revised compensation reflecting Staff band"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Updated title in HR system, revised compensation reflecting Staff band"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m2",
+      "rows": 2,
+      "actions": [
+        "Published roadmap document endorsed by engineering leadership",
+        "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+      ],
+      "description": "Published roadmap document endorsed by engineering leadership",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "published"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Published roadmap document endorsed by engineering leadership"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Published roadmap document endorsed by engineering leadership"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published roadmap document endorsed by engineering leadership"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published roadmap document endorsed by engineering leadership"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m1",
+      "rows": 2,
+      "actions": [
+        "Mentee feedback, manager acknowledgment in performance review",
+        "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority."
+      ],
+      "description": "Mentee feedback, manager acknowledgment in performance review",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "mentee"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Mentee feedback, manager acknowledgment in performance review"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Mentee feedback, manager acknowledgment in performance review"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Mentee feedback, manager acknowledgment in performance review"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "read"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 500-800"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Mentee feedback, manager acknowledgment in performance review"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Mentee feedback, manager acknowledgment in performance review"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m2",
+      "rows": 2,
+      "actions": [
+        "Project completion record, stakeholder feedback",
+        "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice."
+      ],
+      "description": "Project completion record, stakeholder feedback",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "project"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Project completion record, stakeholder feedback"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Project completion record, stakeholder feedback"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Project completion record, stakeholder feedback"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "volunteer"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Project completion record, stakeholder feedback"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Project completion record, stakeholder feedback"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m1",
+      "rows": 2,
+      "actions": [
+        "Team composition, review documentation, retention metrics",
+        "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart."
+      ],
+      "description": "Team composition, review documentation, retention metrics",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "team"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Team composition, review documentation, retention metrics"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Team composition, review documentation, retention metrics"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Team composition, review documentation, retention metrics"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Team composition, review documentation, retention metrics"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Team composition, review documentation, retention metrics"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m2",
+      "rows": 2,
+      "actions": [
+        "Hiring pipeline metrics, new hire ramp-up success",
+        "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings."
+      ],
+      "description": "Hiring pipeline metrics, new hire ramp-up success",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "hiring"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Hiring pipeline metrics, new hire ramp-up success"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Hiring pipeline metrics, new hire ramp-up success"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Hiring pipeline metrics, new hire ramp-up success"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "partner"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Hiring pipeline metrics, new hire ramp-up success"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Hiring pipeline metrics, new hire ramp-up success"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m1",
+      "rows": 2,
+      "actions": [
+        "Written spec shared with PM or product lead, feedback received",
+        "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area."
+      ],
+      "description": "Written spec shared with PM or product lead, feedback received",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "written"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Written spec shared with PM or product lead, feedback received"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Written spec shared with PM or product lead, feedback received"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Written spec shared with PM or product lead, feedback received"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "sit"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 600"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Written spec shared with PM or product lead, feedback received"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Written spec shared with PM or product lead, feedback received"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m2",
+      "rows": 2,
+      "actions": [
+        "Research document or analysis shared with the product team",
+        "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently."
+      ],
+      "description": "Research document or analysis shared with the product team",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "research"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Research document or analysis shared with the product team"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Research document or analysis shared with the product team"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "if"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Research document or analysis shared with the product team"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Research document or analysis shared with the product team"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m1",
+      "rows": 2,
+      "actions": [
+        "Feature launch documentation, metrics showing user impact",
+        "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required."
+      ],
+      "description": "Feature launch documentation, metrics showing user impact",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "feature"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Feature launch documentation, metrics showing user impact"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Feature launch documentation, metrics showing user impact"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Feature launch documentation, metrics showing user impact"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "practice"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Feature launch documentation, metrics showing user impact"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Feature launch documentation, metrics showing user impact"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m2",
+      "rows": 2,
+      "actions": [
+        "Published roadmap, stakeholder sign-off",
+        "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources."
+      ],
+      "description": "Published roadmap, stakeholder sign-off",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "published"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Published roadmap, stakeholder sign-off"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Published roadmap, stakeholder sign-off"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Published roadmap, stakeholder sign-off"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "apply"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 15,000-25,000"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published roadmap, stakeholder sign-off"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Published roadmap, stakeholder sign-off"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m1",
+      "rows": 2,
+      "actions": [
+        "LeetCode/HackerRank profile with solve history",
+        "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity."
+      ],
+      "description": "LeetCode/HackerRank profile with solve history",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "leetcode"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "LeetCode/HackerRank profile with solve history"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "LeetCode/HackerRank profile with solve history"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 3-4L"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "LeetCode/HackerRank profile with solve history"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "LeetCode/HackerRank profile with solve history"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m2",
+      "rows": 2,
+      "actions": [
+        "Public GitHub repository with commit history showing genuine work",
+        "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems."
+      ],
+      "description": "Public GitHub repository with commit history showing genuine work",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "public"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Public GitHub repository with commit history showing genuine work"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Public GitHub repository with commit history showing genuine work"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 3,000-5,000"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Public GitHub repository with commit history showing genuine work"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Public GitHub repository with commit history showing genuine work"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m1",
+      "rows": 2,
+      "actions": [
+        "Offer letters with CTC details",
+        "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+      ],
+      "description": "Offer letters with CTC details",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "offer"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Offer letters with CTC details"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Offer letters with CTC details"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "do"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Offer letters with CTC details"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Offer letters with CTC details"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m2",
+      "rows": 2,
+      "actions": [
+        "Pull requests merged, feature deployed, manager feedback",
+        "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+      ],
+      "description": "Pull requests merged, feature deployed, manager feedback",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "pull"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Pull requests merged, feature deployed, manager feedback"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Pull requests merged, feature deployed, manager feedback"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Pull requests merged, feature deployed, manager feedback"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "do"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Pull requests merged, feature deployed, manager feedback"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Pull requests merged, feature deployed, manager feedback"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m1",
+      "rows": 2,
+      "actions": [
+        "GitHub repository with project, Kaggle profile with competition submissions",
+        "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+      ],
+      "description": "GitHub repository with project, Kaggle profile with competition submissions",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "github"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "GitHub repository with project, Kaggle profile with competition submissions"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "GitHub repository with project, Kaggle profile with competition submissions"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "GitHub repository with project, Kaggle profile with competition submissions"
+        },
+        {
+          "row": 1,
+          "rule": "R2",
+          "offending": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+        },
+        {
+          "row": 1,
+          "rule": "P1",
+          "offending": "currency: Rs 3,000-4,000"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "GitHub repository with project, Kaggle profile with competition submissions"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "GitHub repository with project, Kaggle profile with competition submissions"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m2",
+      "rows": 2,
+      "actions": [
+        "Presentation deck, stakeholder feedback, measurable business impact",
+        "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job."
+      ],
+      "description": "Presentation deck, stakeholder feedback, measurable business impact",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "presentation"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Presentation deck, stakeholder feedback, measurable business impact"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Presentation deck, stakeholder feedback, measurable business impact"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Presentation deck, stakeholder feedback, measurable business impact"
+        },
+        {
+          "row": 1,
+          "rule": "R1",
+          "offending": "khan"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Presentation deck, stakeholder feedback, measurable business impact"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Presentation deck, stakeholder feedback, measurable business impact"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m1",
+      "rows": 2,
+      "actions": [
+        "Offer letter with DS title and revised CTC",
+        "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+      ],
+      "description": "Offer letter with DS title and revised CTC",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "offer"
+        },
+        {
+          "row": 0,
+          "rule": "R2",
+          "offending": "Offer letter with DS title and revised CTC"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Offer letter with DS title and revised CTC"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Offer letter with DS title and revised CTC"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Offer letter with DS title and revised CTC"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Offer letter with DS title and revised CTC"
+        }
+      ]
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m2",
+      "rows": 2,
+      "actions": [
+        "Model in production or stakeholder-validated impact metrics",
+        "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+      ],
+      "description": "Model in production or stakeholder-validated impact metrics",
+      "description_equals_row_1": true,
+      "violations": [
+        {
+          "row": 0,
+          "rule": "R1",
+          "offending": "model"
+        },
+        {
+          "row": 0,
+          "rule": "R4",
+          "offending": "Model in production or stakeholder-validated impact metrics"
+        },
+        {
+          "row": 0,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 0,
+          "rule": "R9",
+          "offending": "Model in production or stakeholder-validated impact metrics"
+        },
+        {
+          "row": 1,
+          "rule": "R3",
+          "offending": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        },
+        {
+          "row": 1,
+          "rule": "R8",
+          "offending": "<none>"
+        },
+        {
+          "row": 1,
+          "rule": "R9",
+          "offending": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Model in production or stakeholder-validated impact metrics"
+        },
+        {
+          "row": -1,
+          "rule": "R13",
+          "offending": "Model in production or stakeholder-validated impact metrics"
+        }
+      ]
+    }
+  ]
+}

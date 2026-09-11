@@ -111,6 +111,44 @@ def test_plan_session_timeboxing_metadata() -> None:
     assert plan.questionnaire_complete is False
 
 
+def test_plan_session_carries_origin_through_sort_and_cap() -> None:
+    """`origin` is provenance for the questionnaire's copy, not a planner input.
+
+    The planner sorts core-first and truncates at ``max_skills``; neither must
+    look at ``origin``, and whatever survives must keep the value it came in
+    with. A ``current``-origin core skill therefore outranks a ``target``-origin
+    nice-to-have, which is the case a same-track move actually produces.
+    """
+    expected = [
+        ExpectedSkill(skill_key="strategic_thinking", importance="nice_to_have", origin="target"),
+        ExpectedSkill(skill_key="api_design", importance="core", origin="current"),
+        ExpectedSkill(skill_key="system_design", importance="core", origin="shared"),
+        ExpectedSkill(skill_key="mentoring", importance="core", origin="current"),
+    ]
+    plan = plan_session(expected, [], domain_track="product_ic_eng", max_skills=3)
+
+    assert len(plan.items) == 3
+    assert plan.timeboxed is True
+    assert plan.remaining_count == 1
+    # Core-first ordering is unchanged, and unaffected by origin.
+    assert all(item.importance == "core" for item in plan.items)
+    assert {item.skill_key: item.origin for item in plan.items} == {
+        "api_design": "current",
+        "mentoring": "current",
+        "system_design": "shared",
+    }
+
+
+def test_plan_session_origin_defaults_to_target() -> None:
+    """An un-updated caller omits the field and still gets a usable plan."""
+    plan = plan_session(
+        [ExpectedSkill(skill_key="sql", importance="core")],
+        [],
+        domain_track="general",
+    )
+    assert [item.origin for item in plan.items] == ["target"]
+
+
 def test_plan_session_borderline_clarifier() -> None:
     plan = plan_session(
         [

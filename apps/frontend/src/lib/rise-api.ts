@@ -39,6 +39,15 @@ export interface TrajectoryActivity {
   skillKey: string;
   status: TrajectoryActivityStatus;
   activityOrder: number;
+  /**
+   * Indented, read-only lines naming what this action covers. Optional so a
+   * legacy milestone (rows written before migration 0074) still parses; the
+   * backend defaults it to `[]`. Never checkable and never counted toward
+   * completion.
+   */
+  details?: string[];
+  /** One line stating what the Riser walks away with. Read-only. */
+  gain?: string | null;
 }
 
 export interface TrajectoryMilestoneDetail {

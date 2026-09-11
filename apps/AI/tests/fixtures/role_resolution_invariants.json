@@ -1,0 +1,210 @@
+[
+  {
+    "id": "inv_0",
+    "title": "CTO",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_1",
+    "title": "CEO",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_2",
+    "title": "CFO",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Finance",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_3",
+    "title": "COO",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Operations",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_4",
+    "title": "Chief Product Officer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Product Management",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_5",
+    "title": "Chief Technology Officer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_6",
+    "title": "Chief Financial Officer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Finance",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_7",
+    "title": "Founder",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_8",
+    "title": "Co-Founder",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_9",
+    "title": "Entrepreneur",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_10",
+    "title": "Chief Banana Officer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_11",
+    "title": "Head of People",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "HR",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_12",
+    "title": "General Counsel",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Legal",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_13",
+    "title": "Creative Director",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Design",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_14",
+    "title": "Chief Marketing Officer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Marketing",
+    "industry": "Technology"
+  },
+  {
+    "id": "inv_15",
+    "title": "Investor",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Finance",
+    "industry": "Technology"
+  }
+]
