@@ -14,6 +14,7 @@ import {
   selectIsLocalVideoEnabled,
   selectPeers,
   selectRecordingState,
+  selectScreenShareByPeerID,
   selectVideoTrackByID,
   type HMSException,
 } from '@100mslive/hms-video-store';
@@ -195,10 +196,10 @@ const CONTROLS_BAR_CLASS =
   'flex w-full flex-wrap items-center justify-center gap-2 rounded-[30px] border-[0.5px] border-solid border-[#5B5B5B] bg-[#323A4533] px-3 py-3 sm:gap-3 sm:px-4';
 
 const CONTROL_BUTTON_BASE_CLASS =
-  'box-border flex h-[37px] shrink-0 items-center gap-2 rounded-[8px] bg-[#0000004D] px-3 text-text-secondary transition-opacity hover:opacity-80';
+  'box-border flex h-[37px] shrink-0 items-center gap-2 rounded-[8px] border px-3 text-text-secondary transition-colors hover:opacity-80';
 
 const CONTROL_BUTTON_LABEL_CLASS =
-  'font-outfit text-[14px] font-normal leading-[100%] tracking-[0] text-[#DDDDDD]';
+  'font-outfit text-[14px] font-normal leading-[100%] tracking-[0]';
 
 const CONTROL_BUTTON_ICON_CLASS = 'h-[16px] w-[16px] shrink-0 object-contain';
 
@@ -350,24 +351,74 @@ function ControlButton({
   active,
   onClick,
   icon,
+  highlightWhenActive = true,
+  variant = 'accent',
 }: {
   label: string;
   active?: boolean;
   onClick: () => void;
-  icon: string;
+  /** A real icon element for the current state (e.g. a different <img> or
+   * inline SVG per on/off) — not just one static glyph re-tinted. */
+  icon: React.ReactNode;
+  /** Whether the highlighted (colored) treatment applies when `active` is true
+   * — e.g. Share/Raise Hand, where "currently engaged" is the notable state —
+   * or when it's false — e.g. Mic/Camera, where "muted/off" is the state that
+   * needs to stand out. Without this, on and off looked visually identical. */
+  highlightWhenActive?: boolean;
+  /** 'accent' for a normal "this is on" state; 'danger' for "you're muted/off"
+   * — matches the mute/camera-off convention every other call product uses. */
+  variant?: 'accent' | 'danger';
 }) {
+  const highlighted = highlightWhenActive ? !!active : !active;
+  const highlightClasses =
+    variant === 'danger'
+      ? 'border-dash-badge-red bg-dash-badge-red/15 text-dash-badge-red'
+      : 'border-accent-cyan bg-accent-cyan/15 text-accent-cyan';
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`${CONTROL_BUTTON_BASE_CLASS} ${active ? 'text-accent-cyan' : ''}`}
+      className={`${CONTROL_BUTTON_BASE_CLASS} ${
+        highlighted ? highlightClasses : 'border-transparent bg-black/30'
+      }`}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={icon} alt="" className={CONTROL_BUTTON_ICON_CLASS} aria-hidden />
-      <span className={CONTROL_BUTTON_LABEL_CLASS}>{label}</span>
+      <span className={`${CONTROL_BUTTON_ICON_CLASS} ${highlighted ? 'opacity-100' : 'opacity-60'}`}>{icon}</span>
+      <span className={`${CONTROL_BUTTON_LABEL_CLASS} ${highlighted ? '' : 'text-auth-text'}`}>{label}</span>
     </button>
+  );
+}
+
+// control-mic-icon.png (meant for "mic on") turned out to be byte-identical to
+// microphone-mute-icon.png (same asset used twice by mistake) — there was no
+// real "unmuted" glyph at all, so both states rendered the same slashed mic.
+// Drawn fresh here rather than reusing another PNG, same reasoning as CameraOffIcon.
+function MicOnIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-full w-full" aria-hidden>
+      <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z" />
+      <path d="M17 11a1 1 0 0 0-2 0 3 3 0 0 1-6 0 1 1 0 0 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2h-2v-3.1A5 5 0 0 0 17 11z" />
+    </svg>
+  );
+}
+
+function CameraOffIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-full w-full"
+      aria-hidden
+    >
+      <path d="M15 8l6-4v16l-6-4" />
+      <rect x="3" y="6" width="12" height="12" rx="2" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </svg>
   );
 }
 
@@ -534,6 +585,16 @@ function LiveSessionContent() {
 
   const localPeer = peers.find((p) => p.isLocal);
   const remotePeer = peers.find((p) => !p.isLocal);
+
+  // A screen share is a separate auxiliary track from the sharer's camera —
+  // peer.videoTrack (used for the main tile below) is only ever the camera.
+  // Without reading this track too, the main tile kept showing the sharer's
+  // face regardless of `sharing`/`Share` being toggled on — the share itself
+  // was real (captured, sent), just never rendered for either side to see.
+  const remoteScreenShare = useHMSStore(selectScreenShareByPeerID(remotePeer?.id));
+  const localScreenShare = useHMSStore(selectScreenShareByPeerID(localPeer?.id));
+  const activeScreenShare = remoteScreenShare ?? localScreenShare;
+  const screenSharerName = remoteScreenShare ? remotePeer?.name : localScreenShare ? 'You' : null;
 
   // Latest reaction_update per message — a plain chronological scan (like
   // Raise Hand's "latest wins" below), so a reaction toggled after this
@@ -837,6 +898,13 @@ function LiveSessionContent() {
     );
   }
 
+  // Prefer the real server-recorded start time (set the instant the call
+  // actually went IN_PROGRESS) over this tab's own join instant — otherwise a
+  // refresh mid-call made the elapsed timer and agenda cumulative-time both
+  // look like they'd restarted from zero, even though the real call (and its
+  // 45-min allotment) never did.
+  const callStartedAt = session.started_at ? new Date(session.started_at) : joinedAtRef.current;
+
   return (
     <div className={PAGE_CLASS}>
       {/* Header */}
@@ -852,8 +920,8 @@ function LiveSessionContent() {
         <div className="ml-auto flex items-center gap-3 sm:gap-4">
           <div className={HEADER_TIMER_CLASS}>
             <TimerIcon />
-            {joinedAtRef.current ? (
-              <ElapsedTimer since={joinedAtRef.current} durationMinutes={session.duration_minutes} />
+            {callStartedAt ? (
+              <ElapsedTimer since={callStartedAt} durationMinutes={session.duration_minutes} />
             ) : null}
           </div>
           <button type="button" onClick={() => void handleLeave()} className={HEADER_LEAVE_SESSION_CLASS}>
@@ -867,7 +935,7 @@ function LiveSessionContent() {
           {/* Video */}
           <div className={VIDEO_MAIN_CLASS} ref={videoContainerRef}>
             <VideoTile
-              trackId={remotePeer?.videoTrack}
+              trackId={activeScreenShare ? activeScreenShare.id : remotePeer?.videoTrack}
               muted={false}
               name={otherName}
               waitingLabel={`Waiting for ${otherName} to join…`}
@@ -897,7 +965,11 @@ function LiveSessionContent() {
               <FullscreenIcon />
             </button>
 
-            {remotePeer ? (
+            {activeScreenShare ? (
+              <div className={VIDEO_PARTICIPANT_BADGE_CLASS}>
+                <span className={VIDEO_PARTICIPANT_NAME_CLASS}>{screenSharerName} is sharing their screen</span>
+              </div>
+            ) : remotePeer ? (
               <div className={VIDEO_PARTICIPANT_BADGE_CLASS}>
                 <span className={VIDEO_PARTICIPANT_NAME_CLASS}>{remotePeer.name}</span>
                 <SignalBars downlinkQuality={connectionQualities[remotePeer.id]?.downlinkQuality} />
@@ -908,38 +980,65 @@ function LiveSessionContent() {
           {/* Controls */}
           <div className={CONTROLS_BAR_CLASS}>
             <ControlButton
-              label="Mic"
+              label={micOn ? 'Mic' : 'Muted'}
               active={micOn}
+              highlightWhenActive={false}
+              variant="danger"
               onClick={() => void hmsActions.setLocalAudioEnabled(!micOn)}
-              icon="/images/control-mic-icon.png"
+              icon={
+                micOn ? (
+                  <MicOnIcon />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src="/images/microphone-mute-icon.png" alt="" className="h-full w-full object-contain" aria-hidden />
+                )
+              }
             />
             <ControlButton
-              label="Camera"
+              label={cameraOn ? 'Camera' : 'Camera Off'}
               active={cameraOn}
+              highlightWhenActive={false}
+              variant="danger"
               onClick={() => void hmsActions.setLocalVideoEnabled(!cameraOn)}
-              icon="/images/control-camera-icon.png"
+              icon={
+                cameraOn ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src="/images/control-camera-icon.png" alt="" className="h-full w-full object-contain" aria-hidden />
+                ) : (
+                  <CameraOffIcon />
+                )
+              }
             />
             <ControlButton
-              label="Share"
+              label={sharing ? 'Sharing' : 'Share'}
               active={sharing}
               onClick={() => void hmsActions.setScreenShareEnabled(!sharing)}
-              icon="/images/control-share-icon.png"
+              icon={
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/images/control-share-icon.png" alt="" className="h-full w-full object-contain" aria-hidden />
+              }
             />
             <ControlButton
               label="Raise Hand"
               active={handRaised}
               onClick={toggleHandRaised}
-              icon="/images/control-hand-icon.png"
+              icon={
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/images/control-hand-icon.png" alt="" className="h-full w-full object-contain" aria-hidden />
+              }
             />
             <ControlButton
-              label="Hide Chat"
+              label={chatHidden ? 'Show Chat' : 'Hide Chat'}
               active={!chatHidden}
               onClick={() => setChatHidden((v) => !v)}
-              icon="/images/control-hide-chat-icon.png"
+              icon={
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/images/control-hide-chat-icon.png" alt="" className="h-full w-full object-contain" aria-hidden />
+              }
             />
           </div>
 
-          <SessionAgendaSection agenda={session.agenda} since={joinedAtRef.current} />
+          <SessionAgendaSection agenda={session.agenda} since={callStartedAt} />
         </div>
 
         {/* Chat sidebar — real-time only via 100ms broadcast messages; not
