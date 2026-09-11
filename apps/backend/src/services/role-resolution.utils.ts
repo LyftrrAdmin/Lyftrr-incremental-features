@@ -14,7 +14,17 @@ export type ResolvedLevelDTO = {
 
 export type ResolveProfileRolesResult = {
   current: ResolvedLevelDTO | null;
+  /** The trajectory target. Null for an aspirational title, by design. */
   target: ResolvedLevelDTO | null;
+  /**
+   * The target level the baseline questionnaire asks about. Optional so a
+   * response from an AI service that predates phase 3 still parses.
+   *
+   * Never assign this to `resolved_target_level_id`. The Reality Check scores
+   * the user's goal against that column, and this level may be one the AI
+   * invented for a title nobody holds.
+   */
+  questionnaire_target?: ResolvedLevelDTO | null;
 };
 
 export type RoleResolutionInput = {
@@ -90,22 +100,56 @@ export function buildRoleResolutionInput(
   };
 }
 
+/**
+ * May the persisted resolution be reused instead of calling the AI service?
+ *
+ * `requireQuestionnaireTarget` exists because of a gap that is invisible unless
+ * you trace the two populations separately:
+ *
+ *  - A Riser with an **aspirational** target never had `meta.target` set (the
+ *    target leg deliberately does not resolve), so the last clause below
+ *    already returns false for them and they re-resolve on every call. They
+ *    pick up a questionnaire target on their own, with no model call after the
+ *    first, because the alias row written by that first synthesis is the cache.
+ *  - A Riser with a **curated** target does have a fresh `meta.target`, so this
+ *    function returns true and no AI call is made at all. Without the extra
+ *    condition their `questionnaire_target_level_id` would stay null forever,
+ *    the pool would fall back to their current role, and the feature would be a
+ *    silent no-op for the majority of users. They are also the cheap case: no
+ *    synthesis is needed, the resolver just returns the curated level twice.
+ *
+ * So the caller passes true only when the feature is on **and** the profile
+ * actually has a target role. Passing it unconditionally would make every
+ * profile in the database stale at once, and each refresh is a request the AI
+ * service has to serve.
+ */
 export function shouldReusePersistedRoleResolution(
   inputHash: string,
   meta:
     | {
         current?: { inputHash?: string };
         target?: { inputHash?: string };
+        questionnaireTarget?: { inputHash?: string };
       }
     | null
     | undefined,
   resolveTarget: boolean,
+  requireQuestionnaireTarget = false,
 ): boolean {
   if (!meta?.current || meta.current.inputHash !== inputHash) {
     return false;
   }
   if (!resolveTarget) {
     return true;
+  }
+  if (
+    requireQuestionnaireTarget &&
+    !(
+      meta.questionnaireTarget &&
+      meta.questionnaireTarget.inputHash === inputHash
+    )
+  ) {
+    return false;
   }
   return Boolean(meta.target && meta.target.inputHash === inputHash);
 }

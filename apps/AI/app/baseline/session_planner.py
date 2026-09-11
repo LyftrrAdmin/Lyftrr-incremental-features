@@ -123,6 +123,11 @@ def plan_session(
                 importance=exp.importance,
                 domain_track=domain_track,
                 target_proficiency=target,
+                # Carried through, never interpreted. The questionnaire uses it
+                # to explain the question and to pick the anchor domain track;
+                # sorting, the cap and the fully-known exemption above are all
+                # blind to it on purpose.
+                origin=exp.origin,
             )
         )
         if max_skills is not None and len(items) >= max_skills:

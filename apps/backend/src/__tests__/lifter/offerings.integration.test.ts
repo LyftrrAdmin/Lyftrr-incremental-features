@@ -5,6 +5,12 @@ import request from 'supertest';
 const HAS_DB = Boolean(process.env['DATABASE_URL']);
 const d = HAS_DB ? describe : describe.skip;
 
+// This suite exercises the admin-review path (new offering -> 'pending'), so
+// pin the flag on regardless of the deployment default (currently false =
+// auto-approve) or a leaked local .env. Safe because config loads on the
+// dynamic import of routes/lifter in beforeAll, after this line runs.
+process.env['REQUIRE_OFFERING_APPROVAL'] = 'true';
+
 const authState = vi.hoisted(() => ({ clerkId: 'offerings-test-lifter' }));
 
 vi.mock('../../lib/clerk-auth', () => ({
@@ -75,10 +81,11 @@ d('lifter offerings routes (integration)', () => {
     offeringId = res.body.offering.id;
   });
 
-  it('rejects a price below the Rs 500 floor', async () => {
+  it('rejects a price below the platform floor', async () => {
+    // 0 is below any floor SESSION_VALUE_MIN_INR can hold (it is >= 1).
     const res = await request(app)
       .post('/api/lifter/offerings')
-      .send({ ...VALID_OFFERING, price_inr: 100 });
+      .send({ ...VALID_OFFERING, price_inr: 0 });
     expect(res.status).toBe(400);
   });
 

@@ -75,6 +75,21 @@ const BackendConfigSchema = z.object({
   // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
   // production sets these false on the API service (workers/migrations/cron run
   // as separate Cloud Run services/jobs — see docs/production-architecture-gcp.md).
+  /**
+   * Baseline questionnaire asks about the TARGET role rather than the current
+   * one. Off by default: with it false, `/api/baseline/next` produces exactly
+   * what it produced before phase 3, asserted by a flag-off test.
+   *
+   * Independent of the AI service's own `role_synthesis_target_enabled`, which
+   * gates whether target levels get synthesized at all. Turning synthesis on
+   * first warms the alias cache and fills the editorial queue while Risers
+   * still see today's questions; this flag is what finally changes what they
+   * are asked.
+   */
+  TARGET_ROLE_READINESS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /** Start BullMQ workers inside this process. */
   WORKERS_ENABLED: z
     .enum(['true', 'false'])
@@ -137,6 +152,24 @@ const BackendConfigSchema = z.object({
    * profile.isDeleteEnabled. Flip to false to hide the control platform-wide
    * (e.g. mobile team's own review gate) without a deploy touching any UI code. */
   DELETE_ACCOUNT_ENABLED: z.coerce.boolean().default(true),
+  /**
+   * LOCAL DEV ONLY. Creates the `users` row for a verified Clerk token when
+   * one is missing, without calling Clerk's Backend API.
+   *
+   * On a local stack neither of the two normal provisioning paths can run:
+   * Clerk's `user.created` webhook cannot reach `localhost`, and the lazy
+   * fallback (`ensureUserFromClerk`) needs a Backend API key that a local
+   * `.env` often does not have a valid one of. The result is that every
+   * authenticated request 401s for a user who is plainly signed in.
+   *
+   * Deliberately NOT `z.coerce.boolean()`: that coerces the string "false"
+   * to `true`, which is the wrong way round for a switch that must stay off
+   * unless someone explicitly asks for it.
+   */
+  LOCAL_AUTO_PROVISION_USERS: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

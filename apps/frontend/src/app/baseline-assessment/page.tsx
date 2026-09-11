@@ -4,12 +4,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import {
+  BASELINE_SITTING_QUESTION_CAP,
+  baselineCappedCopy,
+  baselineCurrentFallbackCopy,
+  baselineOriginCopy,
+  baselineRoleMapDraftCopy,
+  baselineUnavailableCopy,
   fetchNextBaselineQuestion,
   submitBaselineAnswer,
   type NextBaselineQuestion,
 } from '@/lib/baseline-questionnaire';
 
-type LoadState = 'loading' | 'question' | 'complete' | 'unavailable' | 'error';
+// 'capped' is a pause, not a finish: there is more to ask but this sitting has
+// had its share. It needs its own state because the generic `else` branch would
+// otherwise render it as the unavailable card, turning a deliberate stopping
+// point into what looks like a failure.
+type LoadState =
+  | 'loading'
+  | 'question'
+  | 'complete'
+  | 'capped'
+  | 'unavailable'
+  | 'error';
 
 // The AI-generated BARS ladder always has exactly 3 real anchors (levels 1-3) —
 // "haven't used it" is never one of them, so it's a UI-only 4th choice that
@@ -27,7 +43,15 @@ export default function BaselineAssessmentPage() {
   );
   const [selectedLevel, setSelectedLevel] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Counts answers given in THIS sitting only — used solely for the sitting
+  // cap, never for progress display (that comes from the server-derived
+  // resolvedCount). The backend keeps no session state, so this count exists
+  // only here.
+  const [answeredCount, setAnsweredCount] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [remainingAtCap, setRemainingAtCap] = useState(0);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
+  const unavailableCopy = baselineUnavailableCopy(unavailableReason);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const loadNext = useCallback(async (signal?: AbortSignal) => {
@@ -47,6 +71,7 @@ export default function BaselineAssessmentPage() {
         setLoadState('complete');
       } else {
         setQuestion(null);
+        setUnavailableReason(next.reason ?? null);
         setLoadState('unavailable');
       }
     } catch {
@@ -78,12 +103,31 @@ export default function BaselineAssessmentPage() {
         setSubmitError('Could not save that answer. Try Next again.');
         return;
       }
+      setAnsweredCount((n) => n + 1);
     } catch {
       setSubmitError('Could not save that answer. Try Next again.');
       return;
     } finally {
       setSubmitting(false);
     }
+
+    // Pause the sitting once it has covered its share, but only when the
+    // backend says there is genuinely more in the pool. A career switch can put
+    // every goal-role skill in the pool at once, and a 16-question run gets
+    // abandoned rather than finished.
+    //
+    // The cap is enforced here because it can only be enforced here: the
+    // backend re-derives the next question from (expected, known) on every call
+    // and keeps no session state, so the count of answers given *just now*
+    // exists only on this page.
+    const answeredNow = answeredCount + 1;
+    if (question.moreThanOneSitting && answeredNow >= BASELINE_SITTING_QUESTION_CAP) {
+      setRemainingAtCap(question.remainingCount);
+      setQuestion(null);
+      setLoadState('capped');
+      return;
+    }
+
     await loadNext();
   };
 
@@ -113,6 +157,26 @@ export default function BaselineAssessmentPage() {
   const options = question
     ? [HAVENT_USED_OPTION, ...[...question.ladder.anchors].sort((a, b) => a.level - b.level)]
     : [];
+
+  // Null unless the backend flagged the skill map as drafted — a caveat on a
+  // working questionnaire, so it stays out of the unavailable card's styling.
+  const roleMapDraftNotice = question
+    ? baselineRoleMapDraftCopy(question.roleMapDraft, question.roleTitle)
+    : null;
+
+  // Why this skill is being asked about. A readiness check asks about things the
+  // Riser may never have done, which reads as irrelevance unless the question
+  // explains itself. Null when the backend sends no origin — i.e. with the
+  // feature off — so nothing renders.
+  const originNotice = question
+    ? baselineOriginCopy(question.origin, question.targetRoleTitle)
+    : null;
+
+  // Said out loud when the check is about the current role after all, so a Riser
+  // expecting goal-role questions is not left guessing.
+  const currentFallbackNotice = question
+    ? baselineCurrentFallbackCopy(question.poolSource, question.targetRoleTitle)
+    : null;
 
   const handleOptionsKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) return;
@@ -186,9 +250,20 @@ export default function BaselineAssessmentPage() {
             {loadState === 'unavailable' && (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
                 <p className="text-sm text-dash-select-placeholder">
-                  We couldn&apos;t generate a skill check for this role. You can retry or continue to pace your roadmap.
+                  {unavailableCopy.message}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
+                  {unavailableCopy.fixHref && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(unavailableCopy.fixHref as string)
+                      }
+                      className="rounded-[10px] border border-dash-card-border px-5 py-3 text-sm font-medium text-dash-text-heading transition-opacity hover:opacity-90"
+                    >
+                      {unavailableCopy.fixLabel}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void loadNext()}
@@ -202,6 +277,40 @@ export default function BaselineAssessmentPage() {
                     className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
                   >
                     Continue to roadmap
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {loadState === 'capped' && (
+              <div className="flex flex-col items-center gap-4 py-16 text-center">
+                <p className="font-outfit text-[16px] font-medium text-dash-text-heading">
+                  Your readiness score is ready.
+                </p>
+                <p className="text-sm text-dash-select-placeholder">
+                  {baselineCappedCopy(remainingAtCap)}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => router.push('/roadmap-loading')}
+                    className="rounded-[10px] border border-dash-card-border px-5 py-3 text-sm font-medium text-dash-text-heading transition-opacity hover:opacity-90"
+                  >
+                    Finish for now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Reset the sitting's counter, not the answers: the
+                      // backend reads what is already saved in user_skills, so
+                      // continuing simply starts a fresh sitting over whatever
+                      // is still unknown.
+                      setAnsweredCount(0);
+                      void loadNext();
+                    }}
+                    className="rounded-[10px] bg-dash-primary-btn-bg px-5 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    Keep going
                   </button>
                 </div>
               </div>
@@ -231,12 +340,36 @@ export default function BaselineAssessmentPage() {
                   <h1 className="flex w-[681px] max-w-full items-center font-outfit text-[20px] font-medium leading-tight tracking-normal text-dash-text-heading">
                     How would you rate yourself in {question.ladder.skillLabel}?
                   </h1>
+                  {originNotice && (
+                    <p className="font-outfit text-[13px] text-dash-text-quiet">
+                      {originNotice}
+                    </p>
+                  )}
                   {question.suggestedLevel !== null && (
                     <p className="font-outfit text-[13px] text-dash-text-quiet">
                       Pre-filled from your resume — tap Next to accept, or choose a different option.
                     </p>
                   )}
                 </div>
+
+                {currentFallbackNotice && (
+                  <p className="font-outfit text-[13px] leading-snug text-dash-text-quiet">
+                    {currentFallbackNotice}
+                  </p>
+                )}
+
+                {roleMapDraftNotice && (
+                  <p className="font-outfit text-[13px] leading-snug text-dash-text-quiet">
+                    {roleMapDraftNotice}{' '}
+                    <button
+                      type="button"
+                      onClick={() => router.push('/dashboardprofile')}
+                      className="underline underline-offset-2 transition-opacity hover:opacity-90"
+                    >
+                      Update my role
+                    </button>
+                  </p>
+                )}
 
                 <div
                   className="flex w-[681px] max-w-full flex-col gap-6"

@@ -1,0 +1,947 @@
+{
+  "source": "apps/AI/sample_trajectories.json",
+  "built_at": "2026-09-09T11:18:24+00:00",
+  "case_count": 22,
+  "trajectory_count": 5,
+  "functions": [
+    "Data & Analytics",
+    "Engineering",
+    "Product Management"
+  ],
+  "note": "Real committed catalog content only. The spec asked for 40 milestones across 6 trajectories; the repo contains 22 across 5. See the plan's Revisions section.",
+  "dev_overlap": "milestone_action_dev_cases.json is a labelled SUBSET of this file, not a disjoint split, because a disjoint split of 22 cases would leave an eval set too small and too narrow to cover the engineering IC track.",
+  "cases": [
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Own a Domain and Build Technical Depth",
+      "stage_objective": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+      "timeline_label": "12-18 months",
+      "milestone": {
+        "milestone": "Author and drive adoption of at least 2 technical design documents (RFCs) that are approved and implemented by the team",
+        "evidence": "Published RFCs with review comments and implementation links",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Distributed Systems Design",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free).",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 120,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Technical Writing (RFCs and Design Docs)",
+          "skill_category": "soft",
+          "how_to_acquire": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Author and drive adoption of at least 2 technical design documents (RFCs) that are approved and implemented by the team Published RFCs with review comments and implementation links Own a Domain and Build Technical Depth Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area. Distributed Systems Design Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free). technical Technical Writing (RFCs and Design Docs) Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers. soft",
+      "today": {
+        "description": "Published RFCs with review comments and implementation links",
+        "rationale": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+        "recommended_actions": [
+          "Published RFCs with review comments and implementation links",
+          "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Own a Domain and Build Technical Depth",
+      "stage_objective": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+      "timeline_label": "12-18 months",
+      "milestone": {
+        "milestone": "Reduce p99 latency or improve system reliability by a measurable amount (e.g., 30% latency reduction, 99.9% to 99.95% uptime) in your owned domain",
+        "evidence": "Before/after metrics dashboard, post-mortem or incident reduction data",
+        "typical_timeline_months": 12
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Distributed Systems Design",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free).",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 120,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Technical Writing (RFCs and Design Docs)",
+          "skill_category": "soft",
+          "how_to_acquire": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Reduce p99 latency or improve system reliability by a measurable amount (e.g., 30% latency reduction, 99.9% to 99.95% uptime) in your owned domain Before/after metrics dashboard, post-mortem or incident reduction data Own a Domain and Build Technical Depth Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area. Distributed Systems Design Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free). technical Technical Writing (RFCs and Design Docs) Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers. soft",
+      "today": {
+        "description": "Before/after metrics dashboard, post-mortem or incident reduction data",
+        "rationale": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+        "recommended_actions": [
+          "Before/after metrics dashboard, post-mortem or incident reduction data",
+          "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Expand Influence Across Teams",
+      "stage_objective": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Lead a cross-team technical initiative involving 2+ teams with a documented outcome (migration completed, shared service launched, platform upgraded)",
+        "evidence": "Project documentation, stakeholder sign-offs, post-implementation review",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Cross-team Technical Coordination",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 80,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Cloud Architecture (production-grade)",
+          "skill_category": "technical",
+          "how_to_acquire": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 100,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Lead a cross-team technical initiative involving 2+ teams with a documented outcome (migration completed, shared service launched, platform upgraded) Project documentation, stakeholder sign-offs, post-implementation review Expand Influence Across Teams Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams. Cross-team Technical Coordination Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority. soft Cloud Architecture (production-grade) AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure. technical",
+      "today": {
+        "description": "Project documentation, stakeholder sign-offs, post-implementation review",
+        "rationale": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+        "recommended_actions": [
+          "Project documentation, stakeholder sign-offs, post-implementation review",
+          "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Expand Influence Across Teams",
+      "stage_objective": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Establish a technical standard or practice adopted by at least 2 teams (testing framework, API design guidelines, monitoring standards)",
+        "evidence": "Published standard document, adoption metrics across teams",
+        "typical_timeline_months": 15
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Cross-team Technical Coordination",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 80,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Cloud Architecture (production-grade)",
+          "skill_category": "technical",
+          "how_to_acquire": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 100,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Establish a technical standard or practice adopted by at least 2 teams (testing framework, API design guidelines, monitoring standards) Published standard document, adoption metrics across teams Expand Influence Across Teams Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams. Cross-team Technical Coordination Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority. soft Cloud Architecture (production-grade) AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure. technical",
+      "today": {
+        "description": "Published standard document, adoption metrics across teams",
+        "rationale": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+        "recommended_actions": [
+          "Published standard document, adoption metrics across teams",
+          "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 2,
+      "milestone_index": 0,
+      "stage_title": "Secure the Staff Engineer Role",
+      "stage_objective": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Receive Staff Engineer title (either through internal promotion or external move)",
+        "evidence": "Updated title in HR system, revised compensation reflecting Staff band",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Vision and Roadmap Setting",
+          "skill_category": "domain",
+          "how_to_acquire": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Receive Staff Engineer title (either through internal promotion or external move) Updated title in HR system, revised compensation reflecting Staff band Secure the Staff Engineer Role Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope. Technical Vision and Roadmap Setting Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain. domain",
+      "today": {
+        "description": "Updated title in HR system, revised compensation reflecting Staff band",
+        "rationale": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+        "recommended_actions": [
+          "Updated title in HR system, revised compensation reflecting Staff band",
+          "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 2,
+      "milestone_index": 1,
+      "stage_title": "Secure the Staff Engineer Role",
+      "stage_objective": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Own the technical roadmap for a product area or platform component",
+        "evidence": "Published roadmap document endorsed by engineering leadership",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Vision and Roadmap Setting",
+          "skill_category": "domain",
+          "how_to_acquire": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Own the technical roadmap for a product area or platform component Published roadmap document endorsed by engineering leadership Secure the Staff Engineer Role Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope. Technical Vision and Roadmap Setting Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain. domain",
+      "today": {
+        "description": "Published roadmap document endorsed by engineering leadership",
+        "rationale": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+        "recommended_actions": [
+          "Published roadmap document endorsed by engineering leadership",
+          "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Build Leadership Foundations While Still Coding",
+      "stage_objective": "Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Mentor 2-3 junior engineers with documented growth outcomes (e.g., one mentee promoted or handling independent projects)",
+        "evidence": "Mentee feedback, manager acknowledgment in performance review",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Effective 1:1 Conversations",
+          "skill_category": "soft",
+          "how_to_acquire": "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 20,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Project Estimation and Planning",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 30,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Mentor 2-3 junior engineers with documented growth outcomes (e.g., one mentee promoted or handling independent projects) Mentee feedback, manager acknowledgment in performance review Build Leadership Foundations While Still Coding Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams. Effective 1:1 Conversations Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority. soft Project Estimation and Planning Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice. soft",
+      "today": {
+        "description": "Mentee feedback, manager acknowledgment in performance review",
+        "rationale": "Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams.",
+        "recommended_actions": [
+          "Mentee feedback, manager acknowledgment in performance review",
+          "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Build Leadership Foundations While Still Coding",
+      "stage_objective": "Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Successfully lead a 3-5 person project team to deliver a feature on time",
+        "evidence": "Project completion record, stakeholder feedback",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Effective 1:1 Conversations",
+          "skill_category": "soft",
+          "how_to_acquire": "Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 20,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Project Estimation and Planning",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 30,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Successfully lead a 3-5 person project team to deliver a feature on time Project completion record, stakeholder feedback Build Leadership Foundations While Still Coding Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams. Effective 1:1 Conversations Read The Manager's Path by Camille Fournier (Rs 500-800). Practice structured 1:1s with junior team members even without formal authority. soft Project Estimation and Planning Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice. soft",
+      "today": {
+        "description": "Project completion record, stakeholder feedback",
+        "rationale": "Take on informal leadership responsibilities while still contributing code. Start mentoring 2-3 junior engineers and leading small project teams.",
+        "recommended_actions": [
+          "Project completion record, stakeholder feedback",
+          "Volunteer to own sprint planning or project scoping for your team. Learn estimation techniques (t-shirt sizing, story points) through practice."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Secure and Settle Into the EM Role",
+      "stage_objective": "Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Build or inherit a team of 5-8 engineers and complete one full performance review cycle with documented feedback and growth plans",
+        "evidence": "Team composition, review documentation, retention metrics",
+        "typical_timeline_months": 12
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Hiring and Interviewing",
+          "skill_category": "soft",
+          "how_to_acquire": "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Performance Management",
+          "skill_category": "soft",
+          "how_to_acquire": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 20,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Build or inherit a team of 5-8 engineers and complete one full performance review cycle with documented feedback and growth plans Team composition, review documentation, retention metrics Secure and Settle Into the EM Role Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility. Hiring and Interviewing Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart. soft Performance Management Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings. soft",
+      "today": {
+        "description": "Team composition, review documentation, retention metrics",
+        "rationale": "Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility.",
+        "recommended_actions": [
+          "Team composition, review documentation, retention metrics",
+          "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_engineering_manager",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Secure and Settle Into the EM Role",
+      "stage_objective": "Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Successfully hire 2-3 engineers through a structured process you designed or improved",
+        "evidence": "Hiring pipeline metrics, new hire ramp-up success",
+        "typical_timeline_months": 18
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Hiring and Interviewing",
+          "skill_category": "soft",
+          "how_to_acquire": "Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Performance Management",
+          "skill_category": "soft",
+          "how_to_acquire": "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 20,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Successfully hire 2-3 engineers through a structured process you designed or improved Hiring pipeline metrics, new hire ramp-up success Secure and Settle Into the EM Role Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility. Hiring and Interviewing Shadow senior hiring managers for 5-10 interviews. Build a structured interview rubric for your team. Read Who by Geoff Smart. soft Performance Management Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings. soft",
+      "today": {
+        "description": "Hiring pipeline metrics, new hire ramp-up success",
+        "rationale": "Move into a formal Engineering Manager position managing 5-8 engineers. Shift from coding daily to enabling your team's output. Establish management credibility.",
+        "recommended_actions": [
+          "Hiring pipeline metrics, new hire ramp-up success",
+          "Partner with HR to understand your company's review cycle. Practice giving both positive and constructive feedback in structured settings."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m1",
+      "trajectory_id": "traj_eng_swe_to_product_manager",
+      "function": "Product Management",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Build Product Thinking While Still an Engineer",
+      "stage_objective": "Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Write a product spec or feature proposal for a real improvement you identified, even if it is not your formal job",
+        "evidence": "Written spec shared with PM or product lead, feedback received",
+        "typical_timeline_months": 4
+      },
+      "stage_skills": [
+        {
+          "skill_name": "User Research and Customer Empathy",
+          "skill_category": "domain",
+          "how_to_acquire": "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Product Analytics and SQL",
+          "skill_category": "technical",
+          "how_to_acquire": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 30,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Write a product spec or feature proposal for a real improvement you identified, even if it is not your formal job Written spec shared with PM or product lead, feedback received Build Product Thinking While Still an Engineer Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts. User Research and Customer Empathy Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area. domain Product Analytics and SQL If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently. technical",
+      "today": {
+        "description": "Written spec shared with PM or product lead, feedback received",
+        "rationale": "Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts.",
+        "recommended_actions": [
+          "Written spec shared with PM or product lead, feedback received",
+          "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m2",
+      "trajectory_id": "traj_eng_swe_to_product_manager",
+      "function": "Product Management",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Build Product Thinking While Still an Engineer",
+      "stage_objective": "Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Participate in or lead a product discovery exercise (user interviews, competitive analysis, or data-driven opportunity identification)",
+        "evidence": "Research document or analysis shared with the product team",
+        "typical_timeline_months": 8
+      },
+      "stage_skills": [
+        {
+          "skill_name": "User Research and Customer Empathy",
+          "skill_category": "domain",
+          "how_to_acquire": "Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Product Analytics and SQL",
+          "skill_category": "technical",
+          "how_to_acquire": "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 30,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Participate in or lead a product discovery exercise (user interviews, competitive analysis, or data-driven opportunity identification) Research document or analysis shared with the product team Build Product Thinking While Still an Engineer Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts. User Research and Customer Empathy Sit in on 5-10 user research or customer support calls. Read Inspired by Marty Cagan (Rs 600). Start documenting user pain points you observe in your product area. domain Product Analytics and SQL If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently. technical",
+      "today": {
+        "description": "Research document or analysis shared with the product team",
+        "rationale": "Develop product sensibility by actively engaging with the 'why' behind features, not just the 'how.' Start building a portfolio of product thinking artifacts.",
+        "recommended_actions": [
+          "Research document or analysis shared with the product team",
+          "If not already strong in SQL, complete Mode Analytics SQL tutorial (free). Get access to your company's analytics dashboard and start pulling product metrics independently."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m1",
+      "trajectory_id": "traj_eng_swe_to_product_manager",
+      "function": "Product Management",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Make the Switch to a PM Role",
+      "stage_objective": "Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Own and ship a feature end-to-end as PM: from discovery through spec through launch with measurable outcomes",
+        "evidence": "Feature launch documentation, metrics showing user impact",
+        "typical_timeline_months": 8
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Stakeholder Management and Communication",
+          "skill_category": "soft",
+          "how_to_acquire": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 50,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Prioritization and Roadmap Planning",
+          "skill_category": "domain",
+          "how_to_acquire": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Own and ship a feature end-to-end as PM: from discovery through spec through launch with measurable outcomes Feature launch documentation, metrics showing user impact Make the Switch to a PM Role Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year. Stakeholder Management and Communication Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required. soft Prioritization and Roadmap Planning Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources. domain",
+      "today": {
+        "description": "Feature launch documentation, metrics showing user impact",
+        "rationale": "Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year.",
+        "recommended_actions": [
+          "Feature launch documentation, metrics showing user impact",
+          "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m2",
+      "trajectory_id": "traj_eng_swe_to_product_manager",
+      "function": "Product Management",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Make the Switch to a PM Role",
+      "stage_objective": "Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Build a quarterly product roadmap accepted by engineering and business stakeholders",
+        "evidence": "Published roadmap, stakeholder sign-off",
+        "typical_timeline_months": 15
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Stakeholder Management and Communication",
+          "skill_category": "soft",
+          "how_to_acquire": "Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 50,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Prioritization and Roadmap Planning",
+          "skill_category": "domain",
+          "how_to_acquire": "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Build a quarterly product roadmap accepted by engineering and business stakeholders Published roadmap, stakeholder sign-off Make the Switch to a PM Role Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year. Stakeholder Management and Communication Practice structured communication (STAR format for updates, pyramid principle for docs). Run weekly stakeholder updates even if not formally required. soft Prioritization and Roadmap Planning Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources. domain",
+      "today": {
+        "description": "Published roadmap, stakeholder sign-off",
+        "rationale": "Secure a formal PM position (either through internal transfer or external hire) and establish yourself as a competent product manager within the first year.",
+        "recommended_actions": [
+          "Published roadmap, stakeholder sign-off",
+          "Apply RICE or ICE framework to your backlog. Take the Reforge Product Strategy course (paid, Rs 15,000-25,000) or Product School's free resources."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m1",
+      "trajectory_id": "traj_eng_it_services_to_product_startup",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Bridge the Skills Gap",
+      "stage_objective": "Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code.",
+      "timeline_label": "3-9 months",
+      "milestone": {
+        "milestone": "Solve 150+ DSA problems with focus on medium-difficulty patterns and be able to solve 2 medium LeetCode problems in 45 minutes consistently",
+        "evidence": "LeetCode/HackerRank profile with solve history",
+        "typical_timeline_months": 4
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Data Structures and Algorithms",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 200,
+          "free_or_paid": "free",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "System Design Fundamentals",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 80,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Personal Portfolio Project",
+          "skill_category": "technical",
+          "how_to_acquire": "Build one production-quality project on GitHub: clean code, tests, CI/CD pipeline, deployed on a cloud platform. This is the single most important differentiator from other services candidates.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Solve 150+ DSA problems with focus on medium-difficulty patterns and be able to solve 2 medium LeetCode problems in 45 minutes consistently LeetCode/HackerRank profile with solve history Bridge the Skills Gap Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code. Data Structures and Algorithms Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity. technical System Design Fundamentals Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems. technical Personal Portfolio Project Build one production-quality project on GitHub: clean code, tests, CI/CD pipeline, deployed on a cloud platform. This is the single most important differentiator from other services candidates. technical",
+      "today": {
+        "description": "LeetCode/HackerRank profile with solve history",
+        "rationale": "Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code.",
+        "recommended_actions": [
+          "LeetCode/HackerRank profile with solve history",
+          "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m2",
+      "trajectory_id": "traj_eng_it_services_to_product_startup",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Bridge the Skills Gap",
+      "stage_objective": "Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code.",
+      "timeline_label": "3-9 months",
+      "milestone": {
+        "milestone": "Deploy one personal project on GitHub with clean README, tests, and CI pipeline",
+        "evidence": "Public GitHub repository with commit history showing genuine work",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Data Structures and Algorithms",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 200,
+          "free_or_paid": "free",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "System Design Fundamentals",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 80,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Personal Portfolio Project",
+          "skill_category": "technical",
+          "how_to_acquire": "Build one production-quality project on GitHub: clean code, tests, CI/CD pipeline, deployed on a cloud platform. This is the single most important differentiator from other services candidates.",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Deploy one personal project on GitHub with clean README, tests, and CI pipeline Public GitHub repository with commit history showing genuine work Bridge the Skills Gap Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code. Data Structures and Algorithms Complete Striver's SDE Sheet (free, takeuforward.org) or Scaler Academy DSA module (Rs 3-4L, 6 months). Solve 150-200 LeetCode problems focusing on patterns, not quantity. technical System Design Fundamentals Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems. technical Personal Portfolio Project Build one production-quality project on GitHub: clean code, tests, CI/CD pipeline, deployed on a cloud platform. This is the single most important differentiator from other services candidates. technical",
+      "today": {
+        "description": "Public GitHub repository with commit history showing genuine work",
+        "rationale": "Close the gap between services-oriented skills and product-engineering expectations. Focus on DSA, system design, and building personal projects that demonstrate product-quality code.",
+        "recommended_actions": [
+          "Public GitHub repository with commit history showing genuine work",
+          "Complete Grokking System Design (Educative, Rs 3,000-5,000). Build one real project with a database, API layer, and caching. Study how popular Indian apps (Swiggy, Zerodha) architect their systems."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m1",
+      "trajectory_id": "traj_eng_it_services_to_product_startup",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Interview and Land the Product Role",
+      "stage_objective": "Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture.",
+      "timeline_label": "3-6 months",
+      "milestone": {
+        "milestone": "Receive at least 2 offers from product companies or funded startups with 50%+ salary increase",
+        "evidence": "Offer letters with CTC details",
+        "typical_timeline_months": 3
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Interview Performance",
+          "skill_category": "technical",
+          "how_to_acquire": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Receive at least 2 offers from product companies or funded startups with 50%+ salary increase Offer letters with CTC details Interview and Land the Product Role Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture. Technical Interview Performance Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format. technical",
+      "today": {
+        "description": "Offer letters with CTC details",
+        "rationale": "Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture.",
+        "recommended_actions": [
+          "Offer letters with CTC details",
+          "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m2",
+      "trajectory_id": "traj_eng_it_services_to_product_startup",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Interview and Land the Product Role",
+      "stage_objective": "Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture.",
+      "timeline_label": "3-6 months",
+      "milestone": {
+        "milestone": "Complete first 90 days at new company with a shipped feature or meaningful code contribution",
+        "evidence": "Pull requests merged, feature deployed, manager feedback",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Interview Performance",
+          "skill_category": "technical",
+          "how_to_acquire": "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Complete first 90 days at new company with a shipped feature or meaningful code contribution Pull requests merged, feature deployed, manager feedback Interview and Land the Product Role Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture. Technical Interview Performance Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format. technical",
+      "today": {
+        "description": "Pull requests merged, feature deployed, manager feedback",
+        "rationale": "Execute a focused job search targeting product startups, clear technical interviews, negotiate a 50-100% salary jump, and successfully onboard into a product engineering culture.",
+        "recommended_actions": [
+          "Pull requests merged, feature deployed, manager feedback",
+          "Do 10-15 mock interviews via Pramp (free) or InterviewBit (free). Practice system design whiteboarding. Prepare behavioral stories using STAR format."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m1",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Build the Statistical and ML Foundation",
+      "stage_objective": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+      "timeline_label": "4-10 months",
+      "milestone": {
+        "milestone": "Complete an end-to-end ML project: data collection, feature engineering, model training, evaluation, and documentation. Publish on GitHub with a clear README.",
+        "evidence": "GitHub repository with project, Kaggle profile with competition submissions",
+        "typical_timeline_months": 5
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn)",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 150,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Applied Statistics (Hypothesis Testing, Regression, A/B Testing)",
+          "skill_category": "technical",
+          "how_to_acquire": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Complete an end-to-end ML project: data collection, feature engineering, model training, evaluation, and documentation. Publish on GitHub with a clear README. GitHub repository with project, Kaggle profile with competition submissions Build the Statistical and ML Foundation Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms. Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn) Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions. technical Applied Statistics (Hypothesis Testing, Regression, A/B Testing) Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job. technical",
+      "today": {
+        "description": "GitHub repository with project, Kaggle profile with competition submissions",
+        "rationale": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+        "recommended_actions": [
+          "GitHub repository with project, Kaggle profile with competition submissions",
+          "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m2",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Build the Statistical and ML Foundation",
+      "stage_objective": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+      "timeline_label": "4-10 months",
+      "milestone": {
+        "milestone": "Apply ML or statistical modeling to a real problem at your current job (e.g., churn prediction, demand forecasting, customer segmentation) and present results to stakeholders",
+        "evidence": "Presentation deck, stakeholder feedback, measurable business impact",
+        "typical_timeline_months": 8
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn)",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 150,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Applied Statistics (Hypothesis Testing, Regression, A/B Testing)",
+          "skill_category": "technical",
+          "how_to_acquire": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Apply ML or statistical modeling to a real problem at your current job (e.g., churn prediction, demand forecasting, customer segmentation) and present results to stakeholders Presentation deck, stakeholder feedback, measurable business impact Build the Statistical and ML Foundation Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms. Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn) Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions. technical Applied Statistics (Hypothesis Testing, Regression, A/B Testing) Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job. technical",
+      "today": {
+        "description": "Presentation deck, stakeholder feedback, measurable business impact",
+        "rationale": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+        "recommended_actions": [
+          "Presentation deck, stakeholder feedback, measurable business impact",
+          "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m1",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Transition to a Data Scientist Role",
+      "stage_objective": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Receive Data Scientist title at a product company, analytics firm, or startup with a 40-70% salary increase",
+        "evidence": "Offer letter with DS title and revised CTC",
+        "typical_timeline_months": 3
+      },
+      "stage_skills": [
+        {
+          "skill_name": "ML Model Deployment Basics",
+          "skill_category": "technical",
+          "how_to_acquire": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free).",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Receive Data Scientist title at a product company, analytics firm, or startup with a 40-70% salary increase Offer letter with DS title and revised CTC Transition to a Data Scientist Role Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months. ML Model Deployment Basics Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free). technical",
+      "today": {
+        "description": "Offer letter with DS title and revised CTC",
+        "rationale": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+        "recommended_actions": [
+          "Offer letter with DS title and revised CTC",
+          "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m2",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Transition to a Data Scientist Role",
+      "stage_objective": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Deploy a production ML model or deliver a data science project with measurable business impact (revenue, cost savings, efficiency improvement)",
+        "evidence": "Model in production or stakeholder-validated impact metrics",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "ML Model Deployment Basics",
+          "skill_category": "technical",
+          "how_to_acquire": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free).",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Deploy a production ML model or deliver a data science project with measurable business impact (revenue, cost savings, efficiency improvement) Model in production or stakeholder-validated impact metrics Transition to a Data Scientist Role Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months. ML Model Deployment Basics Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free). technical",
+      "today": {
+        "description": "Model in production or stakeholder-validated impact metrics",
+        "rationale": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+        "recommended_actions": [
+          "Model in production or stakeholder-validated impact metrics",
+          "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        ]
+      }
+    }
+  ]
+}

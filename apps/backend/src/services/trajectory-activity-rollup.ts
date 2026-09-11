@@ -183,12 +183,49 @@ export async function patchActivityStatus(
       .where(eq(trajectoryMilestones.id, row.activity.milestone_id));
   }
 
+  // One event per transition, enough to compute every online metric the spec
+  // asks for (tick rate per stage, milestones stuck at 0%, median step size,
+  // review_pending reached via activities) without a schema change.
+  //
+  // `totalRows` and `stepPct` are the point: the whole reason this work
+  // exists is that two rows per milestone made every step 50%. If stepPct
+  // stops shrinking after rollout, the row count has collapsed somewhere.
+  //
+  // Carries ids and counts only — no row text, no action text, no PII.
+  const totalRows = pct === null ? 0 : await countActivitiesForMilestone(
+    row.activity.milestone_id,
+  );
+  console.info(
+    '[trajectory-activities] transition:',
+    JSON.stringify({
+      event: 'trajectory.activity.transition',
+      milestoneId: row.activity.milestone_id,
+      activityOrder: row.activity.activity_order,
+      status,
+      totalRows,
+      completionPct: pct,
+      stepPct: totalRows > 0 ? Math.round((1 / totalRows) * 100) : null,
+    }),
+  );
+
   return {
     id: activityId,
     milestoneId: row.activity.milestone_id,
     status,
     milestoneCompletionPct: pct,
   };
+}
+
+/** How many activity rows a milestone has. Drives the step-size metric. */
+export async function countActivitiesForMilestone(
+  milestoneId: string,
+): Promise<number> {
+  const db = getDb();
+  const rows = await db
+    .select({ id: trajectoryActivities.id })
+    .from(trajectoryActivities)
+    .where(eq(trajectoryActivities.milestone_id, milestoneId));
+  return rows.length;
 }
 
 /** Filter skill keys that exist in the skills catalog (FK-safe insert). */
@@ -206,6 +243,43 @@ export async function filterKnownSkillKeys(
   return new Set(rows.map((r) => r.key));
 }
 
+export const MAX_ACTION_DETAILS = 4;
+export const ACTION_DETAIL_MAX_LEN = 120;
+export const ACTION_GAIN_MAX_LEN = 200;
+
+/**
+ * Normalise the AI service's detail lines to a plain `string[]`.
+ *
+ * The AI service serialises its Pydantic `ActionDetail` as `[{ text }]`, but a
+ * bare `string[]` is accepted so a hand-written payload or an older arm of the
+ * pipeline still works. Capped at {@link MAX_ACTION_DETAILS} entries of
+ * {@link ACTION_DETAIL_MAX_LEN} characters, matching migration 0074 and the
+ * content rules the AI service validates against.
+ */
+export function coerceActionDetails(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const text =
+      typeof item === 'string'
+        ? item
+        : typeof (item as { text?: unknown })?.text === 'string'
+          ? (item as { text: string }).text
+          : '';
+    const trimmed = text.trim().slice(0, ACTION_DETAIL_MAX_LEN);
+    if (trimmed) out.push(trimmed);
+    if (out.length === MAX_ACTION_DETAILS) break;
+  }
+  return out;
+}
+
+/** Normalise the one-line payoff. Empty or non-string becomes null. */
+export function coerceActionGain(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, ACTION_GAIN_MAX_LEN);
+  return trimmed || null;
+}
+
 /** Copy-on-select: persist tagged activities for a newly inserted milestone. */
 export async function insertActivitiesForMilestone(
   trajectoryId: string,
@@ -214,6 +288,8 @@ export async function insertActivitiesForMilestone(
     action: string;
     skillKey: string;
     proficiencyTarget?: unknown;
+    details?: unknown;
+    gain?: unknown;
   }>,
   skillTargets: Map<string, number>,
 ): Promise<number> {
@@ -234,12 +310,27 @@ export async function insertActivitiesForMilestone(
       trajectory_id: trajectoryId,
       skill_key: key,
       action,
+      // Detail lines are NOT activities: they are never inserted as rows and
+      // never enter milestoneCompletionFromActivities.
+      details: coerceActionDetails(item.details),
+      gain: coerceActionGain(item.gain),
       activity_order: order,
       proficiency_target: target,
       status: 'not_started',
       source: 'catalog',
     });
     inserted += 1;
+  }
+  // A row whose skill_key is absent from the `skills` table is dropped above,
+  // silently. That is the last of the three places a milestone's row count can
+  // collapse, and a collapsed count is exactly the defect this work exists to
+  // fix — so say so rather than leaving it to be inferred from a progress bar
+  // that jumps 50% at a time. No row text, no PII.
+  if (inserted < tagged.length) {
+    console.warn(
+      '[trajectory-activities] rows dropped for unknown skill_key:',
+      JSON.stringify({ milestoneId, tagged: tagged.length, inserted }),
+    );
   }
   return inserted;
 }

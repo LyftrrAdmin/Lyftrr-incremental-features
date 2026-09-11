@@ -34,6 +34,15 @@ export type RoleResolutionLegMeta = {
 export type RoleResolutionMeta = {
   current?: RoleResolutionLegMeta;
   target?: RoleResolutionLegMeta;
+  /**
+   * The target level the *baseline questionnaire* asks about — never the
+   * trajectory target. `target` stays undefined for an aspirational title so
+   * Reality Check cannot score the goal against a level the user already
+   * holds; this leg carries the synthesized level that the readiness check
+   * needs for that same title. Optional, so every persisted row written before
+   * this feature stays valid.
+   */
+  questionnaireTarget?: RoleResolutionLegMeta;
 };
 
 export type CertificationEntry = {
@@ -82,6 +91,10 @@ export const profiles = pgTable('profiles', {
   draft_last_updated: timestamp('draft_last_updated'),
   resolved_current_level_id: text('resolved_current_level_id'),
   resolved_target_level_id: text('resolved_target_level_id'),
+  // Read only by baseline-questionnaire.service.ts. Never copy this into
+  // resolved_target_level_id — see infra/sql/012_questionnaire_target_level.sql
+  // for why the two columns exist separately.
+  questionnaire_target_level_id: text('questionnaire_target_level_id'),
   role_resolution_meta: jsonb(
     'role_resolution_meta',
   ).$type<RoleResolutionMeta | null>(),

@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   integer,
+  jsonb,
   smallint,
   timestamp,
 } from 'drizzle-orm/pg-core';
@@ -24,6 +25,14 @@ export const trajectoryActivities = pgTable('trajectory_activities', {
     .notNull()
     .references(() => skills.key),
   action: text('action').notNull(),
+  /**
+   * Indented, read-only lines naming what this action covers. Never
+   * checkable and never counted toward milestone completion — see
+   * migration 0074.
+   */
+  details: jsonb('details').notNull().$type<string[]>().default([]),
+  /** One line stating what the Riser walks away with. Read-only. */
+  gain: text('gain'),
   activity_order: integer('activity_order').notNull().default(1),
   proficiency_target: smallint('proficiency_target').notNull().default(2),
   status: activityStatusEnum('status').notNull().default('not_started'),

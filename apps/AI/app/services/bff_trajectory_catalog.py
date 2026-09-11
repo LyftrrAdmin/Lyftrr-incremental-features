@@ -20,6 +20,12 @@ from rapidfuzz import fuzz
 from ..config import Settings, get_settings
 from ..db import get_pool
 from ..derivation import enrich_milestones_payload
+from ..derivation.validation import (
+    clip_row,
+    is_banned_only,
+    split_undertakings,
+    to_imperative,
+)
 from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
@@ -1555,48 +1561,87 @@ def _stage_timeline(
     return "—"
 
 
+#: Most rows one milestone may contribute. Was 2, which capped
+#: trajectory_activities and left milestone progress able to read only 0%, 50%
+#: or 100%. See .claude/specs/milestone_improvements/Phase1/01.overview.md.
+_MAX_MILESTONE_ACTIONS = 8
+_MIN_MILESTONE_ACTIONS = 2
+
+
 def _milestone_recommended_actions(
     stage: Dict[str, Any],
     milestone: Any,
     index: int,
 ) -> List[str]:
+    """Project catalog prose into one verb-first row per undertaking.
+
+    The catalog authors ``evidence`` as proof already produced ("Published
+    RFCs with review comments and implementation links") and stage skills as
+    multi-sentence how-to prose. Emitting either verbatim is what made the
+    checklist read as a report rather than as work, and capping the result at
+    two is what starved the progress rollup. Each source sentence is split
+    into single undertakings, each fragment is rewritten verb-first, and the
+    cap is raised - the sources themselves are unchanged.
+
+    This is also the deterministic fallback and the baseline the LLM authoring
+    path has to beat, so it must never raise and never return fewer rows than
+    the previous behaviour did.
+    """
     actions: List[str] = []
     seen: set[str] = set()
 
     def add(text: str) -> None:
-        cleaned = " ".join(str(text or "").split()).strip()
-        if not cleaned:
+        cleaned = clip_row(text)
+        if not cleaned or len(cleaned.split()) < 2:
+            return
+        if is_banned_only(cleaned):
             return
         key = cleaned.lower()
         if key in seen:
             return
         seen.add(key)
-        actions.append(cleaned[:240])
+        actions.append(cleaned)
+
+    def add_prose(text: str, *, verb: str) -> None:
+        for fragment in split_undertakings(text):
+            if len(actions) >= _MAX_MILESTONE_ACTIONS:
+                return
+            add(to_imperative(fragment, default_verb=verb))
 
     name = ""
     if isinstance(milestone, Mapping):
         name = str(
             milestone.get("milestone") or milestone.get("name") or ""
         ).strip()
-        add(str(milestone.get("evidence") or ""))
-        add(str(milestone.get("how_to_achieve") or milestone.get("recommended_action") or ""))
-        add(str(milestone.get("description") or ""))
+        # Evidence describes the artefact, so its rows become the act of
+        # producing it (decision D2): "Performance test reports" turns into
+        # "Publish the performance test report".
+        add_prose(str(milestone.get("evidence") or ""), verb="publish")
+        add_prose(
+            str(
+                milestone.get("how_to_achieve")
+                or milestone.get("recommended_action")
+                or ""
+            ),
+            verb="complete",
+        )
+        add_prose(str(milestone.get("description") or ""), verb="complete")
     else:
         name = str(milestone or "").strip()
 
     skills = [s for s in (stage.get("skills_to_acquire") or []) if isinstance(s, Mapping)]
     if skills:
         skill = skills[index % len(skills)]
-        add(str(skill.get("how_to_acquire") or ""))
+        add_prose(str(skill.get("how_to_acquire") or ""), verb="complete")
         skill_name = str(skill.get("skill_name") or skill.get("skill") or "").strip()
-        if skill_name and len(actions) < 2:
-            add(f"Produce a work sample that demonstrates {skill_name} for this milestone.")
+        if skill_name and len(actions) < _MIN_MILESTONE_ACTIONS:
+            add(f"Build a work sample that demonstrates {skill_name}")
 
-    if name and len(actions) < 2:
-        add(f"Complete a concrete deliverable that proves: {name}.")
-    if len(actions) < 2:
-        add(f"Review progress on {name or 'this milestone'} with a senior peer and write the next action.")
-    return actions[:2]
+    if name and len(actions) < _MIN_MILESTONE_ACTIONS:
+        add(f"Deliver one artefact that proves: {name}")
+    if len(actions) < _MIN_MILESTONE_ACTIONS:
+        add(f"Review progress on {name or 'this milestone'} with a senior peer")
+    return actions[:_MAX_MILESTONE_ACTIONS]
 
 
 def map_catalog_document_to_milestones_payload(
@@ -1630,9 +1675,19 @@ def map_catalog_document_to_milestones_payload(
         for j, m in enumerate(milestones_raw[:8]):
             if isinstance(m, dict):
                 name = str(m.get("milestone") or f"Milestone {j + 1}")[:200]
-                ev = str(m.get("evidence") or "")[:500]
-                months = m.get("typical_timeline_months")
-                desc = ev or (f"Typical horizon: ~{months} months" if months else "")
+                # R13: the description must not repeat a checklist row. The
+                # catalog's `evidence` is where the first action row comes
+                # from, so it cannot also be the description - that is the
+                # reported duplication defect, and it fired on every single
+                # milestone. Only a real per-milestone description is used
+                # now. When the catalog has none the field stays empty and the
+                # panel omits the line, which the frontend already handles
+                # (`milestone.completionCriteria ? ... : null`). Falling back
+                # to the milestone name would just move the duplication under
+                # the heading, and the stage objective is already the
+                # `rationale` beside it. LLM authoring supplies a written
+                # description in a later phase.
+                desc = str(m.get("description") or "").strip()[:500]
             else:
                 name = str(m)[:200]
                 desc = ""
@@ -1641,7 +1696,7 @@ def map_catalog_document_to_milestones_payload(
                 {
                     "sortOrder": j + 1,
                     "name": name,
-                    "description": desc or name[:300],
+                    "description": desc,
                     "rationale": rationale,
                     "recommendedActions": _milestone_recommended_actions(st, m, j),
                     "careerValueInr": _inr_median_to_career_value(

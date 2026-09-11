@@ -1,0 +1,903 @@
+[
+  {
+    "id": "dev_sde_bare",
+    "title": "SDE",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 3,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_expanded",
+    "title": "Software Development Engineer",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 3,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_lower",
+    "title": "sde",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_dot",
+    "title": "S.D.E.",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_1_dash",
+    "title": "SDE-1",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 1,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_2_space",
+    "title": "SDE 2",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 4,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_iii",
+    "title": "SDE III",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 8,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3",
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_swe_upper",
+    "title": "SWE",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.product_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_se_one",
+    "title": "Software Engineer I",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 1,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_se_two",
+    "title": "Software Engineer II",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 4,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_senior_se",
+    "title": "Senior Software Engineer",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 6,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3",
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_staff_eng",
+    "title": "Staff Engineer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 9,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3",
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_staff_typo",
+    "title": "Staff Engineerr",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 9,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_2",
+      "product_ic_eng.sde_3",
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_principal",
+    "title": "Principal Engineer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 12,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_distinguished",
+    "title": "Distinguished Engineer",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 14,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_junior_dev",
+    "title": "Junior Developer",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 0,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_new_grad",
+    "title": "New Grad",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 0,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_l3",
+    "title": "L3",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 1,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_prog_analyst",
+    "title": "Programmer Analyst",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_tech_analyst",
+    "title": "Technology Analyst",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_pad",
+    "title": "  SDE  ",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 3,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sde_mixed_case",
+    "title": "sDe",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 3,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_em",
+    "title": "Engineering Manager",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "engineering_management",
+    "expected_level_ids_allowed": [
+      "engineering_management.em"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_em_typo",
+    "title": "Engineering Manger",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "engineering_management",
+    "expected_level_ids_allowed": [
+      "engineering_management.em"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_sdm",
+    "title": "Software Development Manager",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 11,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "engineering_management",
+    "expected_level_ids_allowed": [
+      "engineering_management.em"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_eng_lead",
+    "title": "Engineering Lead",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "engineering_management",
+    "expected_level_ids_allowed": [
+      "engineering_management.em"
+    ],
+    "function_invariant": true,
+    "known_limitation": "_infer_track_id maps any title containing 'engineer' to product_ic_eng, so 'Engineering Lead' reads as IC rather than management"
+  },
+  {
+    "id": "dev_pm",
+    "title": "Product Manager",
+    "skills": [
+      "product_management",
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "years_experience": 5,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_management",
+    "expected_level_ids_allowed": [
+      "product_management.pm"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_pm_plural",
+    "title": "Product Managers",
+    "skills": [
+      "product_management",
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "years_experience": 5,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_management",
+    "expected_level_ids_allowed": [
+      "product_management.pm"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_po",
+    "title": "Product Owner",
+    "skills": [
+      "product_management",
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "years_experience": 4,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_management",
+    "expected_level_ids_allowed": [
+      "product_management.pm"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_tpm",
+    "title": "Technical Program Manager",
+    "skills": [
+      "project_management",
+      "stakeholder_mgmt",
+      "communication"
+    ],
+    "years_experience": 6,
+    "professional_function": "Operations",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "program_management",
+    "expected_level_ids_allowed": [
+      "program_management.pmo"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_program_mgr",
+    "title": "Program Manager",
+    "skills": [
+      "project_management",
+      "stakeholder_mgmt",
+      "communication"
+    ],
+    "years_experience": 6,
+    "professional_function": "Operations",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "program_management",
+    "expected_level_ids_allowed": [
+      "program_management.pmo"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_data_analyst",
+    "title": "Data Analyst",
+    "skills": [
+      "sql",
+      "analytics_thinking",
+      "python"
+    ],
+    "years_experience": 2,
+    "professional_function": "Data",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "analytics_ic",
+    "expected_level_ids_allowed": [
+      "analytics_ic.analyst"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_data_sci",
+    "title": "Data Scientist",
+    "skills": [
+      "sql",
+      "analytics_thinking",
+      "python"
+    ],
+    "years_experience": 4,
+    "professional_function": "Data",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "analytics_ic",
+    "expected_level_ids_allowed": [
+      "analytics_ic.data_scientist",
+      "analytics_ic.analyst"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_data_sci_plural",
+    "title": "Data Scientists",
+    "skills": [
+      "sql",
+      "analytics_thinking",
+      "python"
+    ],
+    "years_experience": 4,
+    "professional_function": "Data",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "analytics_ic",
+    "expected_level_ids_allowed": [
+      "analytics_ic.data_scientist",
+      "analytics_ic.analyst"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_bi_analyst",
+    "title": "Business Intelligence Analyst",
+    "skills": [
+      "sql",
+      "analytics_thinking",
+      "python"
+    ],
+    "years_experience": 3,
+    "professional_function": "Data",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "analytics_ic",
+    "expected_level_ids_allowed": [
+      "analytics_ic.analyst"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_systems_eng",
+    "title": "Systems Engineer",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.systems_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_it_analyst",
+    "title": "IT Analyst",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.systems_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_product_eng",
+    "title": "Product Engineer",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 4,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.product_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_platform_eng",
+    "title": "Platform Engineer",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 5,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.product_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_backend_eng",
+    "title": "Backend Engineer",
+    "skills": [
+      "python",
+      "system_design",
+      "communication",
+      "api_design"
+    ],
+    "years_experience": 4,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.product_engineer"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_solution_arch",
+    "title": "Solution Architect",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 12,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_tech_arch",
+    "title": "Technical Architect",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 12,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_4"
+    ],
+    "function_invariant": true
+  },
+  {
+    "id": "dev_boundary_data_scientist_typo",
+    "title": "Dta Scienist",
+    "skills": [
+      "sql",
+      "analytics_thinking",
+      "python"
+    ],
+    "years_experience": 4,
+    "professional_function": "Data",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "analytics_ic",
+    "expected_level_ids_allowed": [
+      "analytics_ic.data_scientist",
+      "analytics_ic.analyst"
+    ],
+    "function_invariant": false,
+    "note": "composite ratio 92.3 - inside the swept band"
+  },
+  {
+    "id": "dev_boundary_product_manager_typo",
+    "title": "Prduct Managr",
+    "skills": [
+      "product_management",
+      "analytics_thinking",
+      "stakeholder_mgmt"
+    ],
+    "years_experience": 5,
+    "professional_function": "Product Management",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_management",
+    "expected_level_ids_allowed": [
+      "product_management.pm"
+    ],
+    "function_invariant": false,
+    "note": "composite ratio 92.9"
+  },
+  {
+    "id": "dev_boundary_systems_engineer_typo",
+    "title": "Sytems Enginer",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 2,
+    "professional_function": "Engineering",
+    "industry": "Information Technology",
+    "is_current_leg": true,
+    "expected_track_id": "it_services_ic",
+    "expected_level_ids_allowed": [
+      "it_services_ic.systems_engineer"
+    ],
+    "function_invariant": false,
+    "note": "composite ratio 93.3"
+  },
+  {
+    "id": "dev_boundary_engineering_manager_typo",
+    "title": "Enginring Managr",
+    "skills": [
+      "system_design",
+      "stakeholder_mgmt",
+      "mentoring",
+      "api_design"
+    ],
+    "years_experience": 10,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "engineering_management",
+    "expected_level_ids_allowed": [
+      "engineering_management.em"
+    ],
+    "function_invariant": false,
+    "note": "composite ratio 91.4 - the lowest accepted case in the set"
+  },
+  {
+    "id": "dev_ambiguous_software_engineer_typo",
+    "title": "Sofware Enginer",
+    "skills": [
+      "python",
+      "javascript",
+      "problem_solving"
+    ],
+    "years_experience": 3,
+    "professional_function": "Engineering",
+    "industry": "Technology",
+    "is_current_leg": true,
+    "expected_track_id": "product_ic_eng",
+    "expected_level_ids_allowed": [
+      "product_ic_eng.sde_1",
+      "product_ic_eng.sde_2",
+      "it_services_ic.product_engineer",
+      "it_services_ic.systems_engineer"
+    ],
+    "function_invariant": false,
+    "note": "base claimed by two tracks - the margin must refuse and let skills decide"
+  }
+]
