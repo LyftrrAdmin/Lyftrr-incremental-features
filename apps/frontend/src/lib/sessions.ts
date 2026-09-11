@@ -48,6 +48,20 @@ export interface SessionView {
   agenda: SessionAgendaItem[] | null;
 }
 
+/** Renders a deadline as a countdown, e.g. "2h 15m" / "45m" / "Expired". Caller
+ * composes the surrounding copy (e.g. "left to respond") since that varies by
+ * who's waiting on whom. */
+export function formatTimeRemaining(iso: string | null, now: number): { label: string; urgent: boolean; expired: boolean } {
+  if (!iso) return { label: '—', urgent: false, expired: false };
+  const ms = new Date(iso).getTime() - now;
+  if (ms <= 0) return { label: 'Expired', urgent: true, expired: true };
+  const totalMinutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const label = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  return { label, urgent: hours < 2, expired: false };
+}
+
 export interface SessionAgendaItem {
   label: string;
   duration_minutes: number;
@@ -81,12 +95,21 @@ export interface SessionDetail extends SessionView {
   /** From the booked offering — lets a declined session link to Connect
    * pre-filtered to the same category, instead of a bare browse. */
   offering_category: string | null;
+  /** From the booked offering, in whole rupees — null for legacy sessions with no offering_id. */
+  price_inr: number | null;
   /** Real payment/escrow state — no fabricated multi-step refund timeline,
    * that level of history isn't tracked. Null with no payment row. */
   escrow_release_at: string | null;
   payment_updated_at: string | null;
   /** Null unless a payout has actually been queued for this session's payment. */
   lifter_payout_status: LifterPayoutStatus | null;
+  /** Real per-session payout breakdown — set at order creation, not only once
+   * paid out, so these exist even for a still-PENDING session. Only show as a
+   * "Payout Details" section once status is COMPLETED (money hasn't moved
+   * before then). Null only when no session_payments row exists. */
+  amount_paise: number | null;
+  platform_fee_paise: number | null;
+  lifter_payout_paise: number | null;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */

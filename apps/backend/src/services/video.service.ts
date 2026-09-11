@@ -17,12 +17,12 @@ import { handleSessionCompleted, refundSessionPayment } from './session-payment'
 import { refreshReputationScore } from './reputation.service';
 import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
-import { VIDEO_JOIN_EARLY_MINUTES, SESSION_CANCELLATION_REFUND_WINDOW_HOURS } from '@lyftrr/constants';
+import { VIDEO_JOIN_EARLY_MINUTES, VIDEO_JOIN_LATE_MINUTES, SESSION_CANCELLATION_REFUND_WINDOW_HOURS } from '@lyftrr/constants';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
 const JOIN_EARLY_MS = VIDEO_JOIN_EARLY_MINUTES * 60 * 1000;
-const JOIN_LATE_MS = 10 * 60 * 1000;
+const JOIN_LATE_MS = VIDEO_JOIN_LATE_MINUTES * 60 * 1000;
 // Reliability scoring's own "arrived late" threshold — distinct from JOIN_LATE_MS
 // above, which governs whether joining is allowed *at all* (relative to the
 // session's end). This is relative to the scheduled start, for scoring only.
@@ -281,7 +281,7 @@ function assertInsideJoinWindow(now: Date, canJoinFrom: Date, canJoinUntil: Date
   }
 }
 
-async function ensureVideoRoom(row: SessionRow, now: Date): Promise<string> {
+export async function ensureVideoRoom(row: SessionRow, now: Date): Promise<string> {
   if (row.video_room_id) return row.video_room_id;
 
   const db = getDb();
