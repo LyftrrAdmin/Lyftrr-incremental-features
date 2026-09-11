@@ -20,7 +20,7 @@ describe('migration 0075 (details + gain on trajectory_activities)', () => {
     ) as { entries: { idx: number; tag: string }[] };
     const entry = journal.entries.find((e) => e.tag === TAG);
     expect(entry, `${TAG} missing from meta/_journal.json`).toBeDefined();
-    expect(entry!.idx).toBe(74);
+    expect(entry!.idx).toBe(75);
   });
 
   it('adds both columns and nothing else', () => {
