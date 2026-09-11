@@ -29,6 +29,12 @@ def _skill_targets(milestone: Mapping[str, Any]) -> dict[str, int]:
     return out
 
 
+#: Never personalise a milestone below this many rows. Three is the same floor
+#: the authoring ladder uses before it retries: below it, milestone completion
+#: goes back to reading 0%, 50% or 100%.
+MIN_PERSONALIZED_ROWS = 3
+
+
 def skill_cleared(
     skill_key: str,
     *,
@@ -75,6 +81,30 @@ def personalize_tagged_activities(
 
     if not active:
         active = [item for item in tagged if isinstance(item, dict)]
+
+    # Floor the drop at MIN_PERSONALIZED_ROWS.
+    #
+    # Without this, a Riser who has already cleared most of a milestone's
+    # skills can be personalised down to one or two rows - which is exactly
+    # the coarse-progress defect this work exists to fix, reintroduced
+    # per-user and invisible to the offline eval, because the eval measures
+    # the authored set and not the personalised one. Rows for cleared skills
+    # are less useful to that Riser, but a checklist that can only read 0%,
+    # 50% or 100% is worse.
+    #
+    # The floor only applies to milestones that had more than MIN rows to
+    # begin with: it defends granularity that exists, it does not manufacture
+    # it. A milestone authored with three or fewer rows keeps the original
+    # gating behaviour untouched, which is what the pre-existing
+    # cleared-skill test asserts.
+    if len(tagged) > MIN_PERSONALIZED_ROWS and len(active) < MIN_PERSONALIZED_ROWS:
+        kept = {id(item) for item in active}
+        for item in tagged:
+            if len(active) >= MIN_PERSONALIZED_ROWS:
+                break
+            if isinstance(item, dict) and id(item) not in kept:
+                active.append(item)
+                kept.add(id(item))
 
     active.sort(
         key=lambda item: (

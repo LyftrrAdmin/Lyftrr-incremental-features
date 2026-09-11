@@ -110,6 +110,14 @@ export type AiTaggedActivity = {
   action: string;
   skillKey: string;
   needsReview?: boolean;
+  /**
+   * Indented, read-only lines naming what the action covers. The AI service
+   * serialises these as `[{ text }]` (its Pydantic `ActionDetail`), but a
+   * plain `string[]` is accepted too — see `coerceActionDetails`.
+   */
+  details?: Array<string | { text?: string }>;
+  /** One line stating what the Riser walks away with. Read-only. */
+  gain?: string | null;
 };
 
 export type AiSkillToDevelop = {

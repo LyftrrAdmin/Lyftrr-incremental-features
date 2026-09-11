@@ -153,6 +153,24 @@ const BackendConfigSchema = z.object({
    * profile.isDeleteEnabled. Flip to false to hide the control platform-wide
    * (e.g. mobile team's own review gate) without a deploy touching any UI code. */
   DELETE_ACCOUNT_ENABLED: z.coerce.boolean().default(true),
+  /**
+   * LOCAL DEV ONLY. Creates the `users` row for a verified Clerk token when
+   * one is missing, without calling Clerk's Backend API.
+   *
+   * On a local stack neither of the two normal provisioning paths can run:
+   * Clerk's `user.created` webhook cannot reach `localhost`, and the lazy
+   * fallback (`ensureUserFromClerk`) needs a Backend API key that a local
+   * `.env` often does not have a valid one of. The result is that every
+   * authenticated request 401s for a user who is plainly signed in.
+   *
+   * Deliberately NOT `z.coerce.boolean()`: that coerces the string "false"
+   * to `true`, which is the wrong way round for a switch that must stay off
+   * unless someone explicitly asks for it.
+   */
+  LOCAL_AUTO_PROVISION_USERS: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
 });
 
 export type BackendConfig = z.infer<typeof BackendConfigSchema>;

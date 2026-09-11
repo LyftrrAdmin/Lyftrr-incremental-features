@@ -134,6 +134,10 @@ class Settings(BaseSettings):
     bars_rephrase_enabled: bool = False
     # Milestone skill derivation + activity tagging (TI-BE-04/05)
     trajectory_derivation_enabled: bool = True
+    # LLM authoring of milestone action rows. Off by default and a kill switch
+    # by design: off behaves exactly as the deterministic split does, not as
+    # the pre-split behaviour did, so turning it off is safe at any time.
+    trajectory_action_authoring_enabled: bool = False
     derivation_taxonomy_version: str = "v1"
     derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
