@@ -72,7 +72,12 @@ d('riser-match (integration)', () => {
       await pool.query(`DELETE FROM lifter_skills WHERE lifter_id = $1`, [lifterId]);
       await pool.query(`DELETE FROM profiles WHERE user_id = ANY($1)`, [ids]);
       await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [ids]);
-      await pool.query(`DELETE FROM skills WHERE key IN ('sql','python','excel','figma')`);
+      // Not deleting the skills catalog rows: 'sql'/'python'/'excel'/'figma'
+      // are shared reference data (the insert above already tolerates them
+      // pre-existing via ON CONFLICT DO NOTHING), and other tests' leftover
+      // user_skills rows referencing these keys can block this delete with
+      // an FK violation. Deleting global catalog rows from a per-test
+      // cleanup was never this test's data to own.
       await pool.end();
     }
   });

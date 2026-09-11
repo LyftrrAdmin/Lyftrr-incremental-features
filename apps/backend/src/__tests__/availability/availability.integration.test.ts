@@ -33,12 +33,17 @@ d('availability service (integration)', () => {
     const { drizzle } = await import('drizzle-orm/node-postgres');
     await migrate(drizzle(pool), { migrationsFolder: './src/db/migrations' });
 
+    // ON CONFLICT DO UPDATE: idempotent against a leftover row from an
+    // earlier interrupted run (matches the pattern in offerings/riser-match
+    // integration tests) — a plain INSERT here would 23505 on rerun.
     const lifter = await pool.query(
-      `INSERT INTO users (clerk_id, email, name, user_type) VALUES ('it-lifter','it-lifter@x.com','IT Lifter','lifter') RETURNING id`,
+      `INSERT INTO users (clerk_id, email, name, user_type) VALUES ('it-lifter','it-lifter@x.com','IT Lifter','lifter')
+       ON CONFLICT (clerk_id) DO UPDATE SET user_type = EXCLUDED.user_type RETURNING id`,
     );
     lifterId = lifter.rows[0].id;
     const riser = await pool.query(
-      `INSERT INTO users (clerk_id, email, name, user_type) VALUES ('it-riser','it-riser@x.com','IT Riser','riser') RETURNING id`,
+      `INSERT INTO users (clerk_id, email, name, user_type) VALUES ('it-riser','it-riser@x.com','IT Riser','riser')
+       ON CONFLICT (clerk_id) DO UPDATE SET user_type = EXCLUDED.user_type RETURNING id`,
     );
     riserId = riser.rows[0].id;
     const offering = await pool.query(
@@ -53,6 +58,15 @@ d('availability service (integration)', () => {
     if (pool) {
       // sessions FK is ON DELETE RESTRICT — clear them before the users.
       await pool.query(`DELETE FROM sessions WHERE lifter_id = $1`, [lifterId]);
+      // Delete service_offerings (and the trigger-maintained lifter_match_index
+      // row it recomputes — see db/schema/lifter-match-index.ts) explicitly,
+      // while the lifter user row still exists. Relying on ON DELETE CASCADE
+      // from the users delete below fires the same recompute trigger
+      // mid-cascade, which then tries to upsert lifter_match_index for a
+      // lifter_id whose users row is already gone in that same statement —
+      // a real FK violation, not a cleanup-ordering nicety.
+      await pool.query(`DELETE FROM service_offerings WHERE lifter_id = $1`, [lifterId]);
+      await pool.query(`DELETE FROM lifter_match_index WHERE lifter_id = $1`, [lifterId]);
       await pool.query(`DELETE FROM users WHERE clerk_id IN ('it-lifter','it-riser')`);
       await pool.end();
     }
