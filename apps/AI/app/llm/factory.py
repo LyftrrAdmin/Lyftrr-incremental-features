@@ -10,6 +10,7 @@ from .providers.vertex_gemini import (
     VertexGeminiEmbeddingProvider,
 )
 from .tracing import maybe_wrap_traced_chat
+from .model_registry import ModelChoice, get_active_model_override
 
 
 @lru_cache
@@ -41,8 +42,49 @@ def get_embedding_provider() -> EmbeddingProvider:
     raise NotImplementedError(f"Embedding provider not implemented: {p}")
 
 
-@lru_cache
 def get_chat_provider() -> ChatProvider:
+    """Return the active chat provider for this call.
+
+    If an internal caller activated a per-request model override (see
+    ``llm/model_registry.py``), that model is built fresh and used instead
+    of the globally-configured default below. Everyone else — the large
+    majority of call sites — is unaffected.
+    """
+    override = get_active_model_override()
+    if override is not None:
+        return maybe_wrap_traced_chat(_build_chat_provider_for_choice(override))
+    return _get_default_chat_provider()
+
+
+def _build_chat_provider_for_choice(choice: ModelChoice) -> ChatProvider:
+    s = get_settings()
+    if choice.provider in ("vertex", "vertex_gemini", "gemini"):
+        project = (s.google_cloud_project or "").strip()
+        location = (s.google_cloud_location or "").strip()
+        if not project or not location:
+            raise ValueError(
+                f"Model override {choice.key!r} requires GOOGLE_CLOUD_PROJECT and "
+                "GOOGLE_CLOUD_LOCATION to be configured."
+            )
+        return VertexGeminiChatProvider(project=project, location=location, model=choice.model)
+    if choice.provider in ("openai_compatible", "vllm", "openai"):
+        base = (choice.base_url or s.openai_compatible_base_url or "").strip().rstrip("/")
+        if not base:
+            raise ValueError(
+                f"Model override {choice.key!r} has no base_url and "
+                "OPENAI_COMPATIBLE_BASE_URL is not configured."
+            )
+        # Groq-specific key by convention; falls back to the generic
+        # OPENAI_COMPATIBLE_API_KEY for any other openai_compatible override.
+        api_key = s.openai_compatible_api_key
+        if "api.groq.com" in base:
+            api_key = s.groq_api_key or s.openai_compatible_api_key
+        return OpenAICompatibleChatProvider(base_url=base, model=choice.model, api_key=api_key)
+    raise NotImplementedError(f"Model override provider not implemented: {choice.provider}")
+
+
+@lru_cache
+def _get_default_chat_provider() -> ChatProvider:
     s = get_settings()
     p = (s.llm_chat_provider or "mock").lower()
     if p == "mock":
@@ -85,3 +127,11 @@ def get_chat_provider() -> ChatProvider:
     else:
         raise NotImplementedError(f"Chat provider not implemented: {p}")
     return maybe_wrap_traced_chat(provider)
+
+
+# Back-compat: existing call sites (rag_job_runner's per-event-loop cache reset,
+# test_llm_tracing's fixture) call `get_chat_provider.cache_clear()` expecting the
+# same lru_cache semantics get_chat_provider used to have directly. Delegate so
+# they keep working unchanged.
+get_chat_provider.cache_clear = _get_default_chat_provider.cache_clear  # type: ignore[attr-defined]
+get_chat_provider.cache_info = _get_default_chat_provider.cache_info  # type: ignore[attr-defined]

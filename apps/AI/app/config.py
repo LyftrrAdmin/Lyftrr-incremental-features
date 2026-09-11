@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     # AI Studio's "https://generativelanguage.googleapis.com/v1beta/openai")
     # is auto-detected; set this only for anything else unusual.
     openai_compatible_chat_path: Optional[str] = None
+    # Groq API key for the internal model-picker's "oss-120b" choice
+    # (openai/gpt-oss-120b via Groq's OpenAI-compatible endpoint). Only
+    # read when that model is explicitly selected — see llm/model_registry.py.
+    groq_api_key: Optional[str] = None
     # Service-account JSON for Vertex / ADC — optional if using gcloud application-default login
     google_application_credentials: Optional[str] = Field(
         default=None,

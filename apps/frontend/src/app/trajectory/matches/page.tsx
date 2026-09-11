@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { RealityCheckModal } from '@/components/trajectory/RealityCheckModal';
 import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import { config } from '@/config';
@@ -176,10 +176,23 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
   );
 }
 
+const MODEL_LAB_OPTIONS = [
+  { value: '', label: 'Default' },
+  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { value: 'oss-120b', label: 'oss-120b (Groq)' },
+] as const;
+
 function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Internal testing only: ?modelLab=1 shows a model picker before
+  // generation starts. Without it, every user gets today's exact unchanged
+  // behavior (generation starts immediately on page load).
+  const modelLabEnabled = searchParams.get('modelLab') === '1';
+  const [modelChoice, setModelChoice] = useState('');
+  const [modelConfirmed, setModelConfirmed] = useState(!modelLabEnabled);
   const { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow, isStale } =
-    useTrajectoryPathGeneration();
+    useTrajectoryPathGeneration({ model: modelChoice || undefined, ready: modelConfirmed });
   const [dismissedGenerationId, setDismissedGenerationId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
 
@@ -237,7 +250,36 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
 
   return (
     <main className="pb-16 pt-10">
-      {(status === 'loading' || status === 'already_committed') && (
+      {modelLabEnabled && !modelConfirmed && (
+        <div className="mx-auto flex max-w-md flex-col gap-4 rounded-[10px] border border-white/10 bg-black/20 p-6">
+          <div>
+            <p className="font-outfit text-base font-medium text-white">Model Lab (internal)</p>
+            <p className="mt-1 text-sm text-dash-text-faint">
+              Pick a model to generate this trajectory with, then continue.
+            </p>
+          </div>
+          <select
+            className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-white"
+            value={modelChoice}
+            onChange={e => setModelChoice(e.target.value)}
+          >
+            {MODEL_LAB_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setModelConfirmed(true)}
+            className="rounded-[10px] bg-auth-btn px-6 py-2.5 font-outfit text-sm font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
+          >
+            Generate
+          </button>
+        </div>
+      )}
+
+      {(status === 'loading' || status === 'already_committed') && modelConfirmed && (
         <TrajectoryGenerationModal slow={isSlow} stale={isStale} />
       )}
 

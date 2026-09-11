@@ -1872,11 +1872,27 @@ def apply_deterministic_refinement(
 
     months = refinement.get("timelineMonths")
     if isinstance(months, int) and months > 0 and stages_in:
+        # BUG (fixed): `per` used to be computed once outside the loop and
+        # then the SAME formatted string -- including the trajectory-level
+        # `months` total baked into the text via "(~{months} mo total)" --
+        # was written into every single stage's timelineLabel. Since every
+        # stage displayed that identical total-months figure, users saw the
+        # same time on every stage, and it read as the trajectory's overall
+        # total rather than that stage's own share of it.
+        #
+        # Distribute `months` across stages so each stage's label reflects
+        # ONLY its own share (remainder spread across the first few stages
+        # so the per-stage values still sum exactly to `months`), formatted
+        # the same way the rest of this module labels stage timelines
+        # (see _stage_timeline): a plain "N months" string, no embedded
+        # trajectory-level total.
         n = len(stages_in)
-        per = max(1, months // max(1, n))
-        for st in stages_in:
+        base = months // n
+        remainder = months % n
+        for idx, st in enumerate(stages_in):
             if isinstance(st, dict):
-                st["timelineLabel"] = f"~{per} mo blocks (~{months} mo total)"
+                stage_months = max(1, base + (1 if idx < remainder else 0))
+                st["timelineLabel"] = f"{stage_months} months"
 
     pri = refinement.get("skillPriorities")
     if isinstance(pri, list) and pri:

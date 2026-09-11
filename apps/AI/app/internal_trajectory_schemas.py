@@ -45,6 +45,10 @@ class ProfileSnapshot(BaseModel):
 
 class GeneratePathsRequest(BaseModel):
     profile: ProfileSnapshot
+    # Optional internal model-picker override (e.g. "oss-120b",
+    # "gemini-3.5-flash" — see llm/model_registry.py). Omitted/None uses
+    # the default configured model; unrelated to normal end-user requests.
+    model: Optional[str] = None
 
 
 EdgeScenario = Literal[
@@ -250,6 +254,10 @@ class GenerateMilestonesRequest(BaseModel):
         description="career_trajectories.trajectory_id from the selected path card",
     )
     profile: ProfileSnapshot
+    # Optional internal model-picker override (e.g. "oss-120b",
+    # "gemini-3.5-flash" — see llm/model_registry.py). Omitted/None uses
+    # the default configured model; unrelated to normal end-user requests.
+    model: Optional[str] = None
 
 
 class RefineTrajectoryRequest(BaseModel):
@@ -258,6 +266,10 @@ class RefineTrajectoryRequest(BaseModel):
     profile: ProfileSnapshot
     refinement_request: Dict[str, Any] = Field(alias="refinementRequest")
     current_trajectory: Dict[str, Any] = Field(alias="currentTrajectory")
+    # Optional internal model-picker override (e.g. "oss-120b",
+    # "gemini-3.5-flash" — see llm/model_registry.py). Omitted/None uses
+    # the default configured model; unrelated to normal end-user requests.
+    model: Optional[str] = None
 
 
 class ThisWeekAction(BaseModel):
