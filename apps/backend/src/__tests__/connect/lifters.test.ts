@@ -105,6 +105,7 @@ const sampleProfile = {
   reputation_score:  null,
   reputation_status: 'insufficient_data',
   bookable:         false,
+  is_own_profile:   false,
   offerings: [
     {
       id:               '660e8400-e29b-41d4-a716-446655440001',

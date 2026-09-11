@@ -22,8 +22,10 @@ vi.mock('../../db', () => ({
 }));
 
 const handleSessionCompleted = vi.fn();
+const refundSessionPayment = vi.fn().mockResolvedValue(undefined);
 vi.mock('../session-payment', () => ({
   handleSessionCompleted: (...args: unknown[]) => handleSessionCompleted(...args),
+  refundSessionPayment: (...args: unknown[]) => refundSessionPayment(...args),
 }));
 
 const refreshReputationScore = vi.fn().mockResolvedValue(undefined);
@@ -291,6 +293,34 @@ describe('video.service', () => {
       // The audit log insert still fires — only the reliability event is skipped.
       expect(insertValues).not.toHaveBeenCalledWith(expect.objectContaining({ event_type: 'cancellation' }));
       expect(refreshReputationScore).not.toHaveBeenCalled();
+    });
+
+    it('refunds when cancelling at least 24h before the scheduled start time', async () => {
+      // scheduled_at is 2026-07-06T09:00:00Z; cancelling 25h before that.
+      selectRows = [cancellableSessionRow()];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_RISER_ID), CANCEL_SESSION_ID, new Date('2026-07-05T08:00:00Z'));
+
+      expect(refundSessionPayment).toHaveBeenCalledWith(CANCEL_SESSION_ID, CANCEL_RISER_ID, 'session_cancelled');
+    });
+
+    it('does not refund when cancelling within 24h of the scheduled start time', async () => {
+      selectRows = [cancellableSessionRow()];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_RISER_ID), CANCEL_SESSION_ID, new Date('2026-07-06T09:05:00Z'));
+
+      expect(refundSessionPayment).not.toHaveBeenCalled();
+    });
+
+    it('applies the same 24h refund window even for a not-yet-accepted PENDING request', async () => {
+      selectRows = [cancellableSessionRow({ status: 'PENDING' })];
+      returning.mockResolvedValue([cancellableSessionRow({ status: 'CANCELLED' })]);
+
+      await cancelSessionAndDisableRoom(ctx(CANCEL_RISER_ID), CANCEL_SESSION_ID, new Date('2026-07-06T09:05:00Z'));
+
+      expect(refundSessionPayment).not.toHaveBeenCalled();
     });
   });
 });

@@ -17,7 +17,7 @@ const LINKS = {
   Legal: [
     { label: "Privacy", href: "/privacy" },
     { label: "Terms", href: "/terms" },
-    { label: "GDPR", href: "#" },
+    { label: "GDPR", href: "/gdpr" },
     { label: "DPDPA", href: "/dpdpa" },
   ],
 };

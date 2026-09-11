@@ -15,6 +15,7 @@ const isPublicRoute = createRouteMatcher([
   '/terms(.*)',       // legal pages — linked from the pre-auth Register screen
   '/privacy(.*)',
   '/dpdpa(.*)',
+  '/gdpr(.*)',
   '/product(.*)',     // landing-page footer marketing pages (Discover, Rise, For a Riser/Lifter, Roadmap)
   '/about(.*)',       // landing-page footer Company pages (Coming Soon placeholders)
   '/blog(.*)',

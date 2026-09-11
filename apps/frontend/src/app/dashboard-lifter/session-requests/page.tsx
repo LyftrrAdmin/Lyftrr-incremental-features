@@ -172,6 +172,7 @@ export default function SessionRequestsPage() {
             {requests.map((r) => {
               const deadline = formatDeadline(r.response_deadline, now);
               const isActioning = actioningId === r.session_id;
+              const paymentPending = r.payment_status === 'created';
               return (
                 <div
                   key={r.session_id}
@@ -205,17 +206,28 @@ export default function SessionRequestsPage() {
                         )}
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded px-2.5 py-1 font-outfit text-xs font-semibold ${
-                        deadline.expired
-                          ? 'bg-dash-badge-red/15 text-dash-badge-red'
-                          : deadline.urgent
-                            ? 'bg-dash-badge-gold/15 text-dash-badge-gold'
-                            : 'bg-dash-success-green/15 text-dash-success-green'
-                      }`}
-                    >
-                      {deadline.label}
-                    </span>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span
+                        className={`rounded px-2.5 py-1 font-outfit text-xs font-semibold ${
+                          deadline.expired
+                            ? 'bg-dash-badge-red/15 text-dash-badge-red'
+                            : deadline.urgent
+                              ? 'bg-dash-badge-gold/15 text-dash-badge-gold'
+                              : 'bg-dash-success-green/15 text-dash-success-green'
+                        }`}
+                      >
+                        {deadline.label}
+                      </span>
+                      {/* D-followup: the Riser's payment hasn't cleared yet — Accept
+                          will 402 until this becomes 'paid'. Decline/Suggest
+                          Alternative don't need payment to have succeeded, so
+                          only Accept is disabled below, not the whole card. */}
+                      {paymentPending && (
+                        <span className="rounded bg-dash-badge-gold/15 px-2.5 py-1 font-outfit text-xs font-semibold text-dash-badge-gold">
+                          Payment pending
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {r.match && (
@@ -231,7 +243,8 @@ export default function SessionRequestsPage() {
                     <button
                       type="button"
                       onClick={() => setConfirmTarget({ request: r, action: 'accept' })}
-                      disabled={isActioning}
+                      disabled={isActioning || paymentPending}
+                      title={paymentPending ? "Waiting on the Riser's payment to clear" : undefined}
                       className="brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       Accept

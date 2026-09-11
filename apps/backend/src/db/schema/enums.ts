@@ -184,6 +184,7 @@ export const auditActionEnum = pgEnum('audit_action', [
   // RazorPayX lifter payouts
   'SESSION_ORDER_CREATED',
   'SESSION_PAYMENT_CAPTURED',
+  'SESSION_PAYMENT_FAILED',
   'ESCROW_STARTED',
   'ESCROW_RELEASED',
   'PAYOUT_QUEUED',
@@ -223,6 +224,10 @@ export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
   // A payout was made but later bounced (RazorPayX payout.reversed). The money is
   // owed again and awaits a re-release once the lifter fixes their fund account.
   'payout_reversed',
+  // The Razorpay order was created but the payment itself never succeeded
+  // (card declined, etc.) — see payment.failed webhook handling. Terminal:
+  // the associated session is cancelled immediately, never retried in place.
+  'failed',
 ]);
 
 export const lifterPayoutStatusEnum = pgEnum('lifter_payout_status', [

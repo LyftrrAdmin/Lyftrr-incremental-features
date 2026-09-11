@@ -41,7 +41,7 @@ import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
 import { dispatchNotification } from './notification-dispatch.service';
 import { aggregateTrajectoryStats } from './trajectory-stats';
-import { notifyRescheduleConfirmed } from './session-lifecycle-notifications';
+import { notifyBookingRequested, notifyRescheduleConfirmed } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
@@ -389,6 +389,13 @@ export interface LifterSessionRequest {
   requested_time: string | null;
   response_deadline: string | null;
   match: { score: number; explanation: string } | null;
+  /** null only for a legacy request with no payment row at all. 'created' means
+   * the Riser hasn't completed checkout yet — accept() will 402 until this
+   * becomes 'paid'. A 'failed' payment never reaches this list: the
+   * payment.failed webhook cancels the session immediately (see DRIFT-074's
+   * follow-up), so the Lifter never sees a request that can no longer be
+   * accepted. */
+  payment_status: (typeof sessionPayments.$inferSelect)['status'] | null;
 }
 
 /**
@@ -415,10 +422,12 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
       riser_avatar_url: users.avatar_url,
       riser_role: profiles.current_role,
       riser_company: profiles.current_company,
+      payment_status: sessionPayments.status,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.riser_id))
     .leftJoin(profiles, eq(profiles.user_id, sessions.riser_id))
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING')))
     .orderBy(asc(sessions.response_deadline));
 
@@ -441,6 +450,7 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
         requested_time: row.scheduled_at ? row.scheduled_at.toISOString() : null,
         response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
         match,
+        payment_status: row.payment_status ?? null,
       };
     }),
   );
@@ -983,7 +993,15 @@ export async function bookSession(
         topic:        offering.title,
         topic_notes:  input.topic_notes ?? null,
         scheduled_at: proposedTime,
-        response_deadline: new Date(Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000),
+        // D185: the flat 24h response window must never extend past the session's
+        // own start time — a same-day booking would otherwise show a deadline
+        // later than the session itself.
+        response_deadline: new Date(
+          Math.min(
+            Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000,
+            proposedTime.getTime(),
+          ),
+        ),
       })
       .returning();
   } catch (err) {
@@ -1009,6 +1027,14 @@ export async function bookSession(
     await db.delete(sessions).where(eq(sessions.id, row.id));
     throw err;
   }
+
+  // Fire-and-forget, same convention as notifyBookingConfirmed in
+  // video.service.ts — a notification hiccup must never block booking itself.
+  // D181/D186: the Lifter otherwise had no signal at all that a request came
+  // in until they happened to check Session Requests.
+  notifyBookingRequested(row.id).catch((err) => {
+    console.error('[sessions.service] failed to notify booking requested', err);
+  });
 
   return { ...toSessionView(row), payment };
 }

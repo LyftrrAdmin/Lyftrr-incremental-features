@@ -51,6 +51,7 @@ export default function LifterStep2Page() {
   const [mentoringExp, setMentoringExp] = useState<MentoringExperienceBand | ''>(
     (state.lifterData?.mentoring_years_experience as MentoringExperienceBand | undefined) ?? '',
   );
+  const [mentoringExpTouched, setMentoringExpTouched] = useState(false);
 
   // The wizard's local draft is cleared on a successful submit, so a Lifter
   // returning to fix "changes requested" feedback would otherwise see zero
@@ -260,6 +261,7 @@ export default function LifterStep2Page() {
             <select
               value={mentoringExp}
               onChange={(e) => setMentoringExp(e.target.value as MentoringExperienceBand)}
+              onBlur={() => setMentoringExpTouched(true)}
               className={`${INPUT_CLASS} appearance-none cursor-pointer`}
               style={{ color: mentoringExp ? '#fff' : undefined }}
             >
@@ -268,7 +270,7 @@ export default function LifterStep2Page() {
                 <option key={band} value={band} style={{ background: '#1c1c1e', color: '#fff' }}>{band} years</option>
               ))}
             </select>
-            {!mentoringExp && (
+            {mentoringExpTouched && !mentoringExp && (
               <p className="font-urbanist text-xs m-0" style={{ color: '#f59e0b' }}>Required</p>
             )}
           </div>
