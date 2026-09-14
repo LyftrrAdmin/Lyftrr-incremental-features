@@ -34,7 +34,7 @@ import type {
 } from '../contracts/sessions';
 import { createSessionOrder, refundSessionPayment } from './session-payment';
 import { checkReferralConversion } from './referral.service';
-import { terminateSessionRoomIfActive } from './video.service';
+import { terminateSessionRoomIfActive, ensureVideoRoom } from './video.service';
 import { refreshReputationScore } from './reputation.service';
 import { scoredMatchForLifter } from './lifter-match.service';
 import { loadAverageRating } from './reputation.service';
@@ -263,6 +263,16 @@ interface SessionDetailExtras {
   escrowReleaseAt: string | null;
   paymentUpdatedAt: string | null;
   lifterPayoutStatus: SessionDetail['lifter_payout_status'];
+  /** From the booked offering — null for legacy sessions with no offering_id. */
+  priceInr: number | null;
+  // Real per-session payout breakdown, set once at order creation (not only
+  // once paid out) — null only when no session_payments row exists at all.
+  // Callers gate display on session.status === 'COMPLETED' (or similar)
+  // themselves; these numbers exist earlier too (e.g. a still-PENDING
+  // session), they just shouldn't be shown as if money had already moved.
+  amountPaise: number | null;
+  platformFeePaise: number | null;
+  lifterPayoutPaise: number | null;
 }
 
 /** Attach the caller-relative other party (riser sees lifter, lifter sees riser). */
@@ -288,13 +298,29 @@ function toDetailView(
     escrow_release_at: extras.escrowReleaseAt,
     payment_updated_at: extras.paymentUpdatedAt,
     lifter_payout_status: extras.lifterPayoutStatus,
+    price_inr: extras.priceInr,
+    amount_paise: extras.amountPaise,
+    platform_fee_paise: extras.platformFeePaise,
+    lifter_payout_paise: extras.lifterPayoutPaise,
   };
 }
 
+// Mirrors MySessionsPage.tsx's Upcoming tab (TAB_STATUSES.Upcoming) — a query
+// scoped to any of these is "what's coming up", read soonest-first. A query
+// scoped to only terminal statuses (Completed/Cancelled tabs) is a history
+// list, read most-recent-first instead — see the orderBy below.
+const UPCOMING_LIKE_STATUSES = new Set([
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION',
+]);
+
 /**
  * The caller's own sessions (rows where they are the riser or the lifter),
- * optionally narrowed by status and by which side they're on. Newest first,
- * paginated. Each row carries the caller-relative other party's name + title.
+ * optionally narrowed by status and by which side they're on. Ordered by the
+ * session's own slot time (scheduled_at) rather than booking order, so
+ * same-day/adjacent sessions land next to each other: soonest-first for a
+ * still-live status filter (Upcoming), most-recent-first for a terminal one
+ * (Completed/Cancelled) or no filter at all. Paginated. Each row carries the
+ * caller-relative other party's name + title.
  */
 export async function listSessions(
   ctx: TrajectoryAuthContext,
@@ -332,6 +358,8 @@ export async function listSessions(
     paymentVisible,
   );
 
+  const sortSoonestFirst = query.status?.some((s) => UPCOMING_LIKE_STATUSES.has(s)) ?? false;
+
   const [{ total }] = await db
     .select({ total: count() })
     .from(sessions)
@@ -344,16 +372,20 @@ export async function listSessions(
       payment_status: sessionPayments.status,
       duration_minutes: serviceOfferings.duration_minutes,
       offering_category: serviceOfferings.category,
+      price_inr: serviceOfferings.price_inr,
       escrow_release_at: sessionPayments.escrow_release_at,
       payment_updated_at: sessionPayments.updated_at,
       lifter_payout_status: lifterPayouts.status,
+      amount_paise: sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
     })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
     .where(where)
-    .orderBy(desc(sessions.created_at))
+    .orderBy(sortSoonestFirst ? asc(sessions.scheduled_at) : desc(sessions.scheduled_at))
     .limit(query.limit)
     .offset((query.page - 1) * query.limit);
 
@@ -364,9 +396,13 @@ export async function listSessions(
         paymentStatus: r.payment_status ?? null,
         durationMinutes: r.duration_minutes ?? null,
         offeringCategory: r.offering_category ?? null,
+        priceInr: r.price_inr ?? null,
         escrowReleaseAt: r.escrow_release_at?.toISOString() ?? null,
         paymentUpdatedAt: r.payment_updated_at?.toISOString() ?? null,
         lifterPayoutStatus: r.lifter_payout_status ?? null,
+        amountPaise: r.amount_paise ?? null,
+        platformFeePaise: r.platform_fee_paise ?? null,
+        lifterPayoutPaise: r.lifter_payout_paise ?? null,
       }),
     ),
     total,
@@ -877,6 +913,9 @@ export async function getSessionForUser(
       escrow_release_at: sessionPayments.escrow_release_at,
       updated_at: sessionPayments.updated_at,
       lifter_payout_status: lifterPayouts.status,
+      amount_paise: sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
     })
     .from(sessionPayments)
     .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
@@ -885,7 +924,11 @@ export async function getSessionForUser(
   const offering = row.offering_id
     ? (
         await db
-          .select({ duration: serviceOfferings.duration_minutes, category: serviceOfferings.category })
+          .select({
+            duration: serviceOfferings.duration_minutes,
+            category: serviceOfferings.category,
+            price: serviceOfferings.price_inr,
+          })
           .from(serviceOfferings)
           .where(eq(serviceOfferings.id, row.offering_id))
           .limit(1)
@@ -895,9 +938,13 @@ export async function getSessionForUser(
     paymentStatus: payment?.status ?? null,
     durationMinutes: offering?.duration ?? null,
     offeringCategory: offering?.category ?? null,
+    priceInr: offering?.price ?? null,
     escrowReleaseAt: payment?.escrow_release_at?.toISOString() ?? null,
     paymentUpdatedAt: payment?.updated_at?.toISOString() ?? null,
     lifterPayoutStatus: payment?.lifter_payout_status ?? null,
+    amountPaise: payment?.amount_paise ?? null,
+    platformFeePaise: payment?.platform_fee_paise ?? null,
+    lifterPayoutPaise: payment?.lifter_payout_paise ?? null,
   });
 }
 
@@ -1361,6 +1408,18 @@ export async function respondToReschedule(
     throw err;
   }
 
+  // D-followup: this used to stop at ACCEPTED with no video room, leaving the
+  // session permanently un-joinable (Join Session only ever enables for
+  // SCHEDULED/IN_PROGRESS) — accepting a rescheduled time is just as real a
+  // confirmation as accepting the original request, so mirror
+  // acceptSessionAndCreateRoom's room-creation + SCHEDULED transition here.
+  const roomId = await ensureVideoRoom(updated!, new Date());
+  const [scheduled] = await db
+    .update(sessions)
+    .set({ status: 'SCHEDULED', video_room_id: roomId })
+    .where(eq(sessions.id, sessionId))
+    .returning();
+
   await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_CONFIRMED', sessionId, {
     scheduled_at: proposedTime.toISOString(),
   });
@@ -1377,7 +1436,7 @@ export async function respondToReschedule(
       console.error('[sessions.service] failed to reschedule session reminders', err);
     });
 
-  return { session: toSessionView(updated!), alternatives: [] };
+  return { session: toSessionView(scheduled!), alternatives: [] };
 }
 
 // ─── Response-window expiry (auto-decline unanswered requests) ────────────────

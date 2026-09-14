@@ -141,6 +141,9 @@ export const sessionDetailSchema = sessionViewSchema.extend({
   // From the booked offering — lets a declined session's recovery UI link to
   // Connect pre-filtered to the same category, instead of a bare browse.
   offering_category: z.string().nullable(),
+  // From the booked offering, in whole rupees — null for legacy sessions with
+  // no offering_id.
+  price_inr: z.number().int().positive().nullable(),
   // Real payment/refund state — no fabricated step-by-step timeline (that level
   // of history isn't tracked anywhere yet). Null whenever no session_payments
   // row exists (legacy session, or payment never created).
@@ -148,6 +151,14 @@ export const sessionDetailSchema = sessionViewSchema.extend({
   payment_updated_at: z.string().nullable(),
   // Null unless a payout has actually been queued for this session's payment.
   lifter_payout_status: z.enum(LIFTER_PAYOUT_STATUSES).nullable(),
+  // Real per-session payout breakdown (gross/platform fee/lifter net), set once
+  // at order creation — not only once actually paid out. Null only when no
+  // session_payments row exists. Callers should gate display of these (e.g. a
+  // "Payout Details" section) on the session actually being COMPLETED, since
+  // the numbers exist earlier too but money hasn't moved yet.
+  amount_paise: z.number().int().nonnegative().nullable(),
+  platform_fee_paise: z.number().int().nonnegative().nullable(),
+  lifter_payout_paise: z.number().int().nonnegative().nullable(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the

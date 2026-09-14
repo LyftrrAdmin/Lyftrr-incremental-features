@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { VIDEO_JOIN_EARLY_MINUTES, VIDEO_JOIN_LATE_MINUTES } from '@lyftrr/constants';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/clerk-react';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
@@ -11,7 +12,16 @@ import { CancelBookingConfirmationModal, CancelSessionModal, RescheduleDateTimeM
 import { SessionFeedbackModal } from './SessionFeedbackModal';
 import { ReportIssueModal } from './ReportIssueModal';
 import { AgendaEditorModal } from './AgendaEditorModal';
-import { cancelSession, fetchSessions, type SessionDetail, type SessionPaymentStatus, type SessionStatus } from '@/lib/sessions';
+import { LifterBookingDetailModal } from './LifterBookingDetailModal';
+import {
+  cancelSession,
+  fetchSessions,
+  formatTimeRemaining,
+  respondToReschedule,
+  type SessionDetail,
+  type SessionPaymentStatus,
+  type SessionStatus,
+} from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
 const SESSION_TABS = ['Upcoming', 'Completed', 'Cancelled'] as const;
@@ -94,6 +104,21 @@ export function formatSessionDate(iso: string | null): string {
   const date = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
   return `${date}, ${time}`;
+}
+
+/** Mirrors the backend's own computeJoinWindow (video.service.ts) so the card's
+ * "can I join yet" affordance matches what the real join call will actually
+ * allow — same constants, same math — rather than the card just trusting
+ * status alone (which used to show an active-looking Join Session button the
+ * instant a session became SCHEDULED, even when it was days away). */
+function getJoinWindow(session: SessionDetail): { from: number; until: number } | null {
+  if (!session.scheduled_at) return null;
+  const start = new Date(session.scheduled_at).getTime();
+  const durationMs = (session.duration_minutes ?? 60) * 60_000;
+  return {
+    from: start - VIDEO_JOIN_EARLY_MINUTES * 60_000,
+    until: start + durationMs + VIDEO_JOIN_LATE_MINUTES * 60_000,
+  };
 }
 
 function CalendarIcon() {
@@ -243,16 +268,93 @@ function UpcomingSessionCard({
   session,
   lifterProfile,
   role,
+  now,
+  respondingRescheduleId,
   onCancelClick,
   onEditAgendaClick,
+  onRespondToReschedule,
+  onViewDetailsClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
   role: SessionsViewerRole;
+  now: number;
+  respondingRescheduleId: string | null;
   onCancelClick: (session: SessionDetail) => void;
   onEditAgendaClick: (session: SessionDetail) => void;
+  onRespondToReschedule: (session: SessionDetail, action: 'accept' | 'reject') => void;
+  onViewDetailsClick: (session: SessionDetail) => void;
 }) {
-  const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
+  // IN_PROGRESS means someone already validly joined — the call is objectively
+  // live, so always allow joining regardless of the computed window. SCHEDULED
+  // only counts as joinable once actually inside that window; before it, the
+  // card shows a "starts in" status instead of a falsely-active button.
+  const joinWindow = getJoinWindow(session);
+  const withinJoinWindow = joinWindow !== null && now >= joinWindow.from && now <= joinWindow.until;
+  const beforeJoinWindow = joinWindow !== null && now < joinWindow.from;
+  const canJoin = session.status === 'IN_PROGRESS' || (session.status === 'SCHEDULED' && withinJoinWindow);
+  const isResponding = respondingRescheduleId === session.id;
+
+  // Only the Riser can accept/reject a Lifter's proposed reschedule (backend-enforced) —
+  // the Lifter who proposed it sees a waiting state instead, same as PENDING below.
+  if (session.status === 'PENDING_RISER_CONFIRMATION') {
+    return (
+      <SessionCardShell session={session} lifterProfile={lifterProfile}>
+        {role === 'riser' ? (
+          <>
+            <div className="flex h-11 flex-1 flex-col items-start justify-center gap-0.5 rounded-[10px] bg-dash-disabled-bg px-3">
+              <span className="font-outfit text-xs text-dash-view-profile-text">New time proposed</span>
+              <span className="font-outfit text-xs font-medium text-auth-text">
+                {formatSessionDate(session.proposed_alternative_at)}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isResponding}
+              onClick={() => onRespondToReschedule(session, 'reject')}
+              className="flex h-11 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] border-dash-card-border px-4 font-outfit text-sm font-semibold text-dash-text-body transition-colors hover:bg-white/5 disabled:opacity-50"
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              disabled={isResponding}
+              onClick={() => onRespondToReschedule(session, 'accept')}
+              className="brand-gradient-bg flex h-11 shrink-0 items-center justify-center rounded-[10px] px-4 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              Accept
+            </button>
+          </>
+        ) : (
+          <div className="flex h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-[10px] bg-dash-disabled-bg px-3 text-center">
+            <span className="font-outfit text-xs text-dash-view-profile-text">
+              Waiting for {session.other_party.name} to confirm
+            </span>
+            <span className="font-outfit text-xs font-medium text-auth-text">
+              {formatSessionDate(session.proposed_alternative_at)}
+            </span>
+          </div>
+        )}
+        {role === 'lifter' ? (
+          <button
+            type="button"
+            onClick={() => onViewDetailsClick(session)}
+            className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+          >
+            View Details
+          </button>
+        ) : (
+          <Link
+            href={`/booking-confirmed?session=${session.id}`}
+            className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+          >
+            View Details
+          </Link>
+        )}
+      </SessionCardShell>
+    );
+  }
+
   return (
     <SessionCardShell session={session} lifterProfile={lifterProfile}>
       <button
@@ -264,6 +366,8 @@ function UpcomingSessionCard({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/cancel-session-icon.png" alt="" className="h-6 w-6 object-contain" aria-hidden />
       </button>
+      {/* Edit-agenda entry point disabled per product request (2026-09-11) — re-enable by
+          uncommenting when the feature is ready to ship again.
       {role === 'lifter' && (
         <button
           type="button"
@@ -271,10 +375,9 @@ function UpcomingSessionCard({
           onClick={() => onEditAgendaClick(session)}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-dash-insight-tag-bg transition-opacity hover:opacity-90"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/solar-calendar-linear-icon.png" alt="" className="h-5 w-5 object-contain" aria-hidden />
         </button>
-      )}
+      )} */}
       {canJoin ? (
         <Link
           href={`/video-pre-lobby?session=${session.id}`}
@@ -289,6 +392,54 @@ function UpcomingSessionCard({
           />
           Join Session
         </Link>
+      ) : session.status === 'PENDING' ? (
+        role === 'lifter' ? (
+          <Link
+            href="/dashboard-lifter/session-requests"
+            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] bg-dash-disabled-bg font-outfit text-sm text-dash-view-profile-text transition-colors hover:bg-white hover:text-dash-tab-active-text"
+          >
+            Respond to request →
+          </Link>
+        ) : (
+          // Deliberately styled unlike the buttons either side of it (outlined,
+          // not filled; a status icon instead of a call-to-action) — this is a
+          // read-only status, not something clickable, and the earlier filled
+          // "disabled button" look invited exactly that confusion.
+          <div className="flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-dash-card-border px-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/images/clock-icon.png" alt="" className="h-[13px] w-[13px] shrink-0 object-contain opacity-70" aria-hidden />
+            <span className="truncate font-outfit text-xs text-dash-text-quiet">
+              Awaiting {session.other_party.name}&apos;s response
+            </span>
+            {(() => {
+              const deadline = formatTimeRemaining(session.response_deadline, now);
+              if (deadline.expired || deadline.label === '—') return null;
+              return (
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 font-outfit text-[10px] font-semibold ${
+                    deadline.urgent
+                      ? 'bg-dash-badge-red/15 text-dash-badge-red'
+                      : 'bg-dash-success-green/15 text-dash-success-green'
+                  }`}
+                >
+                  {deadline.label}
+                </span>
+              );
+            })()}
+          </div>
+        )
+      ) : session.status === 'SCHEDULED' && beforeJoinWindow ? (
+        // Same "this is a status, not a button" treatment as the PENDING case
+        // above — showing an enabled-looking "Join Session" days or hours
+        // before the call can actually start just invites a click that goes
+        // nowhere useful.
+        <div className="flex h-11 flex-1 items-center justify-center gap-2 rounded-[10px] border border-dash-card-border px-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/clock-icon.png" alt="" className="h-[13px] w-[13px] shrink-0 object-contain opacity-70" aria-hidden />
+          <span className="truncate font-outfit text-xs text-dash-text-quiet">
+            Starts in {formatTimeRemaining(session.scheduled_at, now).label}
+          </span>
+        </div>
       ) : (
         <button
           type="button"
@@ -300,12 +451,22 @@ function UpcomingSessionCard({
           Join Session
         </button>
       )}
-      <Link
-        href={`/booking-confirmed?session=${session.id}`}
-        className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
-      >
-        View Details
-      </Link>
+      {role === 'lifter' ? (
+        <button
+          type="button"
+          onClick={() => onViewDetailsClick(session)}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          View Details
+        </button>
+      ) : (
+        <Link
+          href={`/booking-confirmed?session=${session.id}`}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          View Details
+        </Link>
+      )}
     </SessionCardShell>
   );
 }
@@ -317,6 +478,7 @@ function CompletedSessionCard({
   role,
   onAddReview,
   onRaiseDispute,
+  onViewDetailsClick,
 }: {
   session: SessionDetail;
   lifterProfile: LifterProfile | null;
@@ -324,6 +486,7 @@ function CompletedSessionCard({
   role: SessionsViewerRole;
   onAddReview: (session: SessionDetail) => void;
   onRaiseDispute: (session: SessionDetail) => void;
+  onViewDetailsClick: (session: SessionDetail) => void;
 }) {
   // Matches the backend's own gate (POST /:id/report-issue, 410 once resolved) —
   // only the Riser can dispute, and only while the payment is still in escrow.
@@ -351,12 +514,22 @@ function CompletedSessionCard({
           Raise Dispute
         </button>
       )}
-      <Link
-        href={`/sessions/detail?session=${session.id}&role=${role}`}
-        className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
-      >
-        View Details
-      </Link>
+      {role === 'lifter' ? (
+        <button
+          type="button"
+          onClick={() => onViewDetailsClick(session)}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          View Details
+        </button>
+      ) : (
+        <Link
+          href={`/sessions/detail?session=${session.id}&role=${role}`}
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+        >
+          View Details
+        </Link>
+      )}
     </SessionCardShell>
   );
 }
@@ -429,6 +602,16 @@ export function MySessionsPage({
   const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
   const [disputeFlowSession, setDisputeFlowSession] = useState<SessionDetail | null>(null);
   const [agendaFlowSession, setAgendaFlowSession] = useState<SessionDetail | null>(null);
+  const [lifterDetailSession, setLifterDetailSession] = useState<SessionDetail | null>(null);
+
+  const [now, setNow] = useState(() => Date.now());
+  const [respondingRescheduleId, setRespondingRescheduleId] = useState<string | null>(null);
+
+  // Keeps the PENDING-session deadline countdown fresh without a per-second re-render.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   // `?overlay=reschedule` is the deep link settings/notifications' "Booking
   // Cancelled!" notification sends users to. The link carries no session id (a pre-existing
@@ -535,6 +718,28 @@ export function MySessionsPage({
     }
   };
 
+  // Mirrors handleConfirmCancel's in-place-update pattern: 'reject' cancels the
+  // session (removed from Upcoming), 'accept' schedules it (merged in place —
+  // respondToReschedule only returns SessionView fields, so spread over the
+  // existing SessionDetail rather than replacing it, to keep other_party/payment_status/etc).
+  const handleRespondToReschedule = async (session: SessionDetail, action: 'accept' | 'reject') => {
+    setRespondingRescheduleId(session.id);
+    try {
+      const result = await respondToReschedule(session.id, action);
+      if (action === 'reject') {
+        setSessions((prev) => prev.filter((s) => s.id !== session.id));
+      } else {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === session.id ? { ...s, ...result.session } : s)),
+        );
+      }
+    } catch {
+      setError(true);
+    } finally {
+      setRespondingRescheduleId(null);
+    }
+  };
+
   const renderCard = (session: SessionDetail) => {
     const profile =
       session.other_party.role === 'lifter'
@@ -547,8 +752,12 @@ export function MySessionsPage({
           session={session}
           lifterProfile={profile}
           role={role}
+          now={now}
+          respondingRescheduleId={respondingRescheduleId}
           onCancelClick={handleCancelClick}
           onEditAgendaClick={setAgendaFlowSession}
+          onRespondToReschedule={handleRespondToReschedule}
+          onViewDetailsClick={setLifterDetailSession}
         />
       );
     }
@@ -562,6 +771,7 @@ export function MySessionsPage({
           role={role}
           onAddReview={setFeedbackFlowSession}
           onRaiseDispute={setDisputeFlowSession}
+          onViewDetailsClick={setLifterDetailSession}
         />
       );
     }
@@ -715,6 +925,12 @@ export function MySessionsPage({
             prev.map((s) => (s.id === agendaFlowSession?.id ? { ...s, agenda } : s)),
           );
         }}
+      />
+      <LifterBookingDetailModal
+        session={lifterDetailSession}
+        open={lifterDetailSession !== null}
+        onClose={() => setLifterDetailSession(null)}
+        onCancelClick={handleCancelClick}
       />
     </div>
   );

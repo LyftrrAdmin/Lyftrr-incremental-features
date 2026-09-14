@@ -11,6 +11,7 @@ import {
   declineSession,
   rescheduleSession,
   fetchLifterSessionRequests,
+  formatTimeRemaining,
   type LifterSessionRequest,
 } from '@/lib/sessions';
 
@@ -24,14 +25,9 @@ function formatRequestedFor(iso: string | null): string {
 }
 
 function formatDeadline(iso: string | null, now: number): { label: string; urgent: boolean; expired: boolean } {
-  if (!iso) return { label: '—', urgent: false, expired: false };
-  const ms = new Date(iso).getTime() - now;
-  if (ms <= 0) return { label: 'Expired', urgent: true, expired: true };
-  const totalMinutes = Math.floor(ms / 60_000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const label = hours > 0 ? `${hours}h ${minutes}m left to respond` : `${minutes}m left to respond`;
-  return { label, urgent: hours < 2, expired: false };
+  const remaining = formatTimeRemaining(iso, now);
+  if (remaining.expired || !iso) return remaining;
+  return { ...remaining, label: `${remaining.label} left to respond` };
 }
 
 type ActionKind = 'accept' | 'decline';
@@ -93,7 +89,9 @@ export default function SessionRequestsPage() {
         [id]:
           message === 'payment_required'
             ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly." }
-            : { text: 'Could not accept this request. Try again.' },
+            : message === 'slot_unavailable'
+              ? { text: 'This slot was just taken by another accepted request — decline this one or suggest an alternative time.' }
+              : { text: 'Could not accept this request. Try again.' },
       }));
       return false;
     } finally {
