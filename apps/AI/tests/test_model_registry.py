@@ -19,12 +19,12 @@ def test_no_override_by_default():
 
 def test_use_model_override_activates_and_resets():
     assert get_active_model_override() is None
-    with use_model_override("oss-120b"):
+    with use_model_override("gemini-2.5-flash"):
         active = get_active_model_override()
         assert active is not None
-        assert active.key == "oss-120b"
-        assert active.provider == "openai_compatible"
-        assert active.model == "openai/gpt-oss-120b"
+        assert active.key == "gemini-2.5-flash"
+        assert active.provider == "vertex"
+        assert active.model == "gemini-2.5-flash"
     # Must not leak past the `with` block.
     assert get_active_model_override() is None
 
@@ -60,8 +60,8 @@ def test_get_chat_provider_uses_active_override(monkeypatch):
     monkeypatch.setattr(factory, "_build_chat_provider_for_choice", fake_build)
     monkeypatch.setattr(factory, "maybe_wrap_traced_chat", lambda p: p)
 
-    with use_model_override("oss-120b"):
+    with use_model_override("gemini-2.5-flash"):
         provider = factory.get_chat_provider()
 
-    assert built["choice"].key == "oss-120b"
+    assert built["choice"].key == "gemini-2.5-flash"
     assert provider is not None

@@ -157,6 +157,40 @@ class Settings(BaseSettings):
     role_level_skills_source: str = "postgres"
     role_level_skills_json_path: str = ""
     role_resolution_skill_min_score: float = 35.0
+    # How much a cross-track skill match must beat the in-track hint by to be
+    # accepted (percentage points) — falls back to role_resolution.py's own
+    # _CROSS_TRACK_MARGIN_DEFAULT (10.0) when unset.
+    role_resolution_cross_track_margin: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_CROSS_TRACK_MARGIN"
+    )
+    # Minimum skill-match score (0-100) accepted when there is no in-track
+    # hint to compare against — falls back to role_resolution.py's own
+    # _UNHINTED_MIN_SCORE_DEFAULT (55.0) when unset.
+    role_resolution_unhinted_min_score: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_UNHINTED_MIN_SCORE"
+    )
+    # Fuzzy (non-skill) title-matching thresholds — fall back to
+    # role_resolution.py's own _FUZZY_MIN_RATIO_DEFAULT (90.0) and
+    # _FUZZY_TRACK_MARGIN_DEFAULT (5.0) when unset.
+    role_resolution_fuzzy_min_ratio: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUZZY_MIN_RATIO"
+    )
+    role_resolution_fuzzy_track_margin: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUZZY_TRACK_MARGIN"
+    )
+    # Bonus applied when a candidate level's function matches the profile's
+    # stated professional_function (percentage points) — falls back to
+    # role_resolution.py's own _FUNCTION_PRIOR_BONUS_DEFAULT (10.0) when unset.
+    role_resolution_function_prior_bonus: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUNCTION_PRIOR_BONUS"
+    )
+    # Role synthesis (LLM-generated role levels for unresolved titles) — off
+    # by default pending explicit product config; caps apply once enabled.
+    role_synthesis_enabled: bool = Field(default=False, validation_alias="ROLE_SYNTHESIS_ENABLED")
+    role_synthesis_max_per_day: int = Field(default=50, validation_alias="ROLE_SYNTHESIS_MAX_PER_DAY")
+    role_synthesis_max_per_user_per_day: int = Field(
+        default=3, validation_alias="ROLE_SYNTHESIS_MAX_PER_USER_PER_DAY"
+    )
     # Schema reflection: extra regenerations after first failed validation (BARS-style).
     llm_max_schema_reflect: int = Field(default=2, validation_alias="LLM_MAX_SCHEMA_REFLECT")
     # LLM observability (Langfuse + optional Vertex/GenAI OTEL). Off unless explicitly enabled.
