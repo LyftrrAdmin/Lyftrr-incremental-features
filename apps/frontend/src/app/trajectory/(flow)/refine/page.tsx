@@ -22,6 +22,8 @@ interface Trajectory {
 
 interface RefinementStatus {
   canRefine: boolean;
+  /** When true, ignore the counts below and render "Unlimited" (Accelerate). */
+  isUnlimited: boolean;
   refinementsRemaining: number;
   refinementsTotal: number;
   cooldownDays: number;
@@ -301,6 +303,7 @@ export default function TrajectoryRefinePage() {
   }
 
   const canRefine = refinementStatus?.canRefine ?? false;
+  const refIsUnlimited = refinementStatus?.isUnlimited ?? false;
   const refRemaining = refinementStatus?.refinementsRemaining ?? 0;
   const refTotal = refinementStatus?.refinementsTotal ?? 0;
   const nextRefineAt = refinementStatus?.nextRefineAt;
@@ -542,9 +545,9 @@ export default function TrajectoryRefinePage() {
                 <p className="text-[10px] text-zinc-500">
                   Refinements remaining:{' '}
                   <span className="text-white font-semibold">
-                    {refRemaining} of {refTotal}
+                    {refIsUnlimited ? 'Unlimited' : `${refRemaining} of ${refTotal}`}
                   </span>
-                  {refTotal > 0 && (
+                  {!refIsUnlimited && refTotal > 0 && (
                     <span className="text-zinc-600"> (per month for Rise tier)</span>
                   )}
                 </p>

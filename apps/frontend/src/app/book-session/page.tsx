@@ -17,6 +17,7 @@ import {
 } from '@/lib/connect';
 import { bookSession, cancelSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
 import { openOrderCheckout } from '@/lib/razorpay-checkout';
+import { buildCalendarCells } from '@/lib/calendar-grid';
 
 // Offering category chips cycle through the four Figma tag palettes (same as the lifter profile).
 const TAG_STYLES = [
@@ -74,26 +75,6 @@ function chipsForDay(
   return starts.sort((a, b) => a.getTime() - b.getTime());
 }
 
-type CalendarCell = { day: number; month: 'prev' | 'current' | 'next' };
-
-function buildCalendarCells(year: number, month: number): CalendarCell[] {
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const firstWeekdayMondayStart = (new Date(year, month, 1).getDay() + 6) % 7;
-  const prevMonthDays = new Date(year, month, 0).getDate();
-  const cells: CalendarCell[] = [];
-  for (let index = firstWeekdayMondayStart; index > 0; index -= 1) {
-    cells.push({ day: prevMonthDays - index + 1, month: 'prev' });
-  }
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    cells.push({ day, month: 'current' });
-  }
-  let nextDay = 1;
-  while (cells.length % 7 !== 0) {
-    cells.push({ day: nextDay, month: 'next' });
-    nextDay += 1;
-  }
-  return cells;
-}
 
 function CalendarNavChevron({ direction }: { direction: 'left' | 'right' }) {
   return (

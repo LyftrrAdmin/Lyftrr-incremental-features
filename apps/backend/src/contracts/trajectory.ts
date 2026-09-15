@@ -222,6 +222,9 @@ export const generateTrajectoryResponseSchema = z.object({
 
 export const refinementStatusSchema = z.object({
   canRefine: z.boolean(),
+  /** Unlimited (Accelerate) — when true, ignore refinementsRemaining/refinementsTotal's
+   * values below and render "Unlimited"; they carry no meaningful count in this case. */
+  isUnlimited: z.boolean(),
   refinementsRemaining: z.number().int().nonnegative(),
   refinementsTotal: z.number().int().nonnegative(),
   cooldownDays: z.number().int().nonnegative(),
