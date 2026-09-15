@@ -359,7 +359,9 @@ export default function TrajectoryGeneratingPage() {
           <div className="mb-8 text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-2">Step 4 of 4</p>
             <h1 className="text-2xl font-bold text-white mb-2">Choose your trajectory</h1>
-            <p className="text-sm text-zinc-400">Our AI found {paths.length} paths. Pick the one that fits your ambition.</p>
+            <p className="text-sm text-zinc-400">
+              Our AI found {paths.length} {paths.length === 1 ? 'path' : 'paths'}. Pick the one that fits your ambition.
+            </p>
           </div>
 
           {error && (

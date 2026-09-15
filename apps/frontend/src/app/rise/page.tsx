@@ -272,11 +272,30 @@ export default function RisePage() {
       { page: 1, limit: 1, ...(activeStageSkill ? { q: activeStageSkill } : {}) },
       ac.signal,
     )
-      .then((res) => {
-        if (!ac.signal.aborted) {
-          setLifterCount(res.total);
-          setRecommendedLifterId(res.lifters[0]?.lifter_id ?? null);
+      .then(async (res) => {
+        if (ac.signal.aborted) return;
+        // A skill-gap name is often a multi-word AI-generated label (e.g.
+        // "Technology Strategy"), not a real expertise tag — the keyword-AND
+        // search behind fetchLifters requires every word to literally appear
+        // in a profile, so it returns 0 for almost any such label even when
+        // real lifters exist. Rather than show a literal "0 lifters" next to
+        // a "Find a matching Lifter" CTA that plainly contradicts it, fall
+        // back to the real unfiltered total in that case.
+        if (res.total === 0 && activeStageSkill) {
+          try {
+            const unfiltered = await fetchLifters({ page: 1, limit: 1 }, ac.signal);
+            if (!ac.signal.aborted) {
+              setLifterCount(unfiltered.total);
+              setRecommendedLifterId(unfiltered.lifters[0]?.lifter_id ?? null);
+            }
+            return;
+          } catch {
+            // Fall through to the (0-count) result already in hand — still
+            // better than leaving the card in a permanently-loading state.
+          }
         }
+        setLifterCount(res.total);
+        setRecommendedLifterId(res.lifters[0]?.lifter_id ?? null);
       })
       .catch((err: unknown) => {
         // Non-critical stat — never blocks the page, but a Discover-plan user
