@@ -11,6 +11,7 @@ import {
   declineSession,
   rescheduleSession,
   fetchLifterSessionRequests,
+  formatTimeRemaining,
   type LifterSessionRequest,
 } from '@/lib/sessions';
 
@@ -24,14 +25,9 @@ function formatRequestedFor(iso: string | null): string {
 }
 
 function formatDeadline(iso: string | null, now: number): { label: string; urgent: boolean; expired: boolean } {
-  if (!iso) return { label: '—', urgent: false, expired: false };
-  const ms = new Date(iso).getTime() - now;
-  if (ms <= 0) return { label: 'Expired', urgent: true, expired: true };
-  const totalMinutes = Math.floor(ms / 60_000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const label = hours > 0 ? `${hours}h ${minutes}m left to respond` : `${minutes}m left to respond`;
-  return { label, urgent: hours < 2, expired: false };
+  const remaining = formatTimeRemaining(iso, now);
+  if (remaining.expired || !iso) return remaining;
+  return { ...remaining, label: `${remaining.label} left to respond` };
 }
 
 type ActionKind = 'accept' | 'decline';
@@ -93,7 +89,9 @@ export default function SessionRequestsPage() {
         [id]:
           message === 'payment_required'
             ? { text: "This Riser's payment hasn't been confirmed yet — try again shortly." }
-            : { text: 'Could not accept this request. Try again.' },
+            : message === 'slot_unavailable'
+              ? { text: 'This slot was just taken by another accepted request — decline this one or suggest an alternative time.' }
+              : { text: 'Could not accept this request. Try again.' },
       }));
       return false;
     } finally {
@@ -172,6 +170,7 @@ export default function SessionRequestsPage() {
             {requests.map((r) => {
               const deadline = formatDeadline(r.response_deadline, now);
               const isActioning = actioningId === r.session_id;
+              const paymentPending = r.payment_status === 'created';
               return (
                 <div
                   key={r.session_id}
@@ -205,17 +204,28 @@ export default function SessionRequestsPage() {
                         )}
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded px-2.5 py-1 font-outfit text-xs font-semibold ${
-                        deadline.expired
-                          ? 'bg-dash-badge-red/15 text-dash-badge-red'
-                          : deadline.urgent
-                            ? 'bg-dash-badge-gold/15 text-dash-badge-gold'
-                            : 'bg-dash-success-green/15 text-dash-success-green'
-                      }`}
-                    >
-                      {deadline.label}
-                    </span>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span
+                        className={`rounded px-2.5 py-1 font-outfit text-xs font-semibold ${
+                          deadline.expired
+                            ? 'bg-dash-badge-red/15 text-dash-badge-red'
+                            : deadline.urgent
+                              ? 'bg-dash-badge-gold/15 text-dash-badge-gold'
+                              : 'bg-dash-success-green/15 text-dash-success-green'
+                        }`}
+                      >
+                        {deadline.label}
+                      </span>
+                      {/* D-followup: the Riser's payment hasn't cleared yet — Accept
+                          will 402 until this becomes 'paid'. Decline/Suggest
+                          Alternative don't need payment to have succeeded, so
+                          only Accept is disabled below, not the whole card. */}
+                      {paymentPending && (
+                        <span className="rounded bg-dash-badge-gold/15 px-2.5 py-1 font-outfit text-xs font-semibold text-dash-badge-gold">
+                          Payment pending
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {r.match && (
@@ -231,7 +241,8 @@ export default function SessionRequestsPage() {
                     <button
                       type="button"
                       onClick={() => setConfirmTarget({ request: r, action: 'accept' })}
-                      disabled={isActioning}
+                      disabled={isActioning || paymentPending}
+                      title={paymentPending ? "Waiting on the Riser's payment to clear" : undefined}
                       className="brand-gradient-bg rounded-[10px] px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       Accept

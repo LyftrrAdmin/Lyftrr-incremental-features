@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SESSION_VALUE_MIN_INR } from '@lyftrr/constants';
 import {
   ServiceOfferingInputSchema,
   ServiceOfferingsPayloadSchema,
@@ -56,10 +57,12 @@ describe('ServiceOfferingInputSchema', () => {
     expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: -1 })).toThrow();
   });
 
-  // BUG-ONB-LIFTER-01 AC-8: the platform floor is Rs 500 — anything below that
-  // (including 0, which used to pass) must be rejected server-side.
-  it('rejects price_inr under 500', () => {
-    expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: 499 })).toThrow();
+  // BUG-ONB-LIFTER-01 AC-8: anything below the shared platform floor
+  // (including 0, which used to pass) must be rejected server-side. Asserted
+  // against SESSION_VALUE_MIN_INR itself so the test tracks the business
+  // decision rather than hard-coding one historical floor value.
+  it('rejects price_inr under the platform floor', () => {
+    expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: SESSION_VALUE_MIN_INR - 1 })).toThrow();
     expect(() => ServiceOfferingInputSchema.parse({ ...valid, price_inr: 0 })).toThrow();
   });
 });

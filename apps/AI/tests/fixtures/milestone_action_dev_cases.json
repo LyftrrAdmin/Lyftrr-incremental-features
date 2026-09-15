@@ -1,0 +1,420 @@
+{
+  "source": "apps/AI/sample_trajectories.json",
+  "built_at": "2026-09-09T11:18:24+00:00",
+  "case_count": 10,
+  "trajectory_count": 5,
+  "functions": [
+    "Data & Analytics",
+    "Engineering",
+    "Product Management"
+  ],
+  "note": "Real committed catalog content only. The spec asked for 40 milestones across 6 trajectories; the repo contains 22 across 5. See the plan's Revisions section.",
+  "dev_overlap": "milestone_action_dev_cases.json is a labelled SUBSET of this file, not a disjoint split, because a disjoint split of 22 cases would leave an eval set too small and too narrow to cover the engineering IC track.",
+  "subset_of": "milestone_action_cases.json",
+  "cases": [
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Own a Domain and Build Technical Depth",
+      "stage_objective": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+      "timeline_label": "12-18 months",
+      "milestone": {
+        "milestone": "Author and drive adoption of at least 2 technical design documents (RFCs) that are approved and implemented by the team",
+        "evidence": "Published RFCs with review comments and implementation links",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Distributed Systems Design",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free).",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 120,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Technical Writing (RFCs and Design Docs)",
+          "skill_category": "soft",
+          "how_to_acquire": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Author and drive adoption of at least 2 technical design documents (RFCs) that are approved and implemented by the team Published RFCs with review comments and implementation links Own a Domain and Build Technical Depth Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area. Distributed Systems Design Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free). technical Technical Writing (RFCs and Design Docs) Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers. soft",
+      "today": {
+        "description": "Published RFCs with review comments and implementation links",
+        "rationale": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+        "recommended_actions": [
+          "Published RFCs with review comments and implementation links",
+          "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free)."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Own a Domain and Build Technical Depth",
+      "stage_objective": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+      "timeline_label": "12-18 months",
+      "milestone": {
+        "milestone": "Reduce p99 latency or improve system reliability by a measurable amount (e.g., 30% latency reduction, 99.9% to 99.95% uptime) in your owned domain",
+        "evidence": "Before/after metrics dashboard, post-mortem or incident reduction data",
+        "typical_timeline_months": 12
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Distributed Systems Design",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free).",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 120,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Technical Writing (RFCs and Design Docs)",
+          "skill_category": "soft",
+          "how_to_acquire": "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Reduce p99 latency or improve system reliability by a measurable amount (e.g., 30% latency reduction, 99.9% to 99.95% uptime) in your owned domain Before/after metrics dashboard, post-mortem or incident reduction data Own a Domain and Build Technical Depth Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area. Distributed Systems Design Complete Designing Data-Intensive Applications (Martin Kleppmann book) and apply patterns to your domain. Supplement with MIT 6.824 lecture recordings (free). technical Technical Writing (RFCs and Design Docs) Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers. soft",
+      "today": {
+        "description": "Before/after metrics dashboard, post-mortem or incident reduction data",
+        "rationale": "Become the recognized technical authority in one specific domain within your team, owning end-to-end architecture decisions for that area.",
+        "recommended_actions": [
+          "Before/after metrics dashboard, post-mortem or incident reduction data",
+          "Write one RFC per quarter for your team. Study Google's and Uber's open-sourced design doc templates. Get feedback from senior engineers."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Expand Influence Across Teams",
+      "stage_objective": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Lead a cross-team technical initiative involving 2+ teams with a documented outcome (migration completed, shared service launched, platform upgraded)",
+        "evidence": "Project documentation, stakeholder sign-offs, post-implementation review",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Cross-team Technical Coordination",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 80,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Cloud Architecture (production-grade)",
+          "skill_category": "technical",
+          "how_to_acquire": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 100,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Lead a cross-team technical initiative involving 2+ teams with a documented outcome (migration completed, shared service launched, platform upgraded) Project documentation, stakeholder sign-offs, post-implementation review Expand Influence Across Teams Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams. Cross-team Technical Coordination Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority. soft Cloud Architecture (production-grade) AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure. technical",
+      "today": {
+        "description": "Project documentation, stakeholder sign-offs, post-implementation review",
+        "rationale": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+        "recommended_actions": [
+          "Project documentation, stakeholder sign-offs, post-implementation review",
+          "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Expand Influence Across Teams",
+      "stage_objective": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+      "timeline_label": "12-24 months",
+      "milestone": {
+        "milestone": "Establish a technical standard or practice adopted by at least 2 teams (testing framework, API design guidelines, monitoring standards)",
+        "evidence": "Published standard document, adoption metrics across teams",
+        "typical_timeline_months": 15
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Cross-team Technical Coordination",
+          "skill_category": "soft",
+          "how_to_acquire": "Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 80,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        },
+        {
+          "skill_name": "Cloud Architecture (production-grade)",
+          "skill_category": "technical",
+          "how_to_acquire": "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 100,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        }
+      ],
+      "source_text": "Establish a technical standard or practice adopted by at least 2 teams (testing framework, API design guidelines, monitoring standards) Published standard document, adoption metrics across teams Expand Influence Across Teams Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams. Cross-team Technical Coordination Volunteer to lead a cross-cutting technical initiative (migration, platform upgrade, shared service). Practice influence without authority. soft Cloud Architecture (production-grade) AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure. technical",
+      "today": {
+        "description": "Published standard document, adoption metrics across teams",
+        "rationale": "Move from single-team domain ownership to cross-team technical influence. Lead technical initiatives that require coordination across 2-3 teams.",
+        "recommended_actions": [
+          "Published standard document, adoption metrics across teams",
+          "AWS Solutions Architect Professional or GCP Professional Cloud Architect certification. Apply learnings to your company's infrastructure."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m1",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 2,
+      "milestone_index": 0,
+      "stage_title": "Secure the Staff Engineer Role",
+      "stage_objective": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Receive Staff Engineer title (either through internal promotion or external move)",
+        "evidence": "Updated title in HR system, revised compensation reflecting Staff band",
+        "typical_timeline_months": 6
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Vision and Roadmap Setting",
+          "skill_category": "domain",
+          "how_to_acquire": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Receive Staff Engineer title (either through internal promotion or external move) Updated title in HR system, revised compensation reflecting Staff band Secure the Staff Engineer Role Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope. Technical Vision and Roadmap Setting Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain. domain",
+      "today": {
+        "description": "Updated title in HR system, revised compensation reflecting Staff band",
+        "rationale": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+        "recommended_actions": [
+          "Updated title in HR system, revised compensation reflecting Staff band",
+          "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        ]
+      }
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m2",
+      "trajectory_id": "traj_eng_senior_swe_to_staff_engineer",
+      "function": "Engineering",
+      "stage_index": 2,
+      "milestone_index": 1,
+      "stage_title": "Secure the Staff Engineer Role",
+      "stage_objective": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Own the technical roadmap for a product area or platform component",
+        "evidence": "Published roadmap document endorsed by engineering leadership",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Technical Vision and Roadmap Setting",
+          "skill_category": "domain",
+          "how_to_acquire": "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Own the technical roadmap for a product area or platform component Published roadmap document endorsed by engineering leadership Secure the Staff Engineer Role Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope. Technical Vision and Roadmap Setting Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain. domain",
+      "today": {
+        "description": "Published roadmap document endorsed by engineering leadership",
+        "rationale": "Either get promoted to Staff Engineer internally or make a strategic job move to a company that offers the Staff title with matching scope.",
+        "recommended_actions": [
+          "Published roadmap document endorsed by engineering leadership",
+          "Study how companies like Stripe, Shopify, and Google structure their technical roadmaps. Practice writing 6-12 month technical vision documents for your domain."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m1",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 0,
+      "milestone_index": 0,
+      "stage_title": "Build the Statistical and ML Foundation",
+      "stage_objective": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+      "timeline_label": "4-10 months",
+      "milestone": {
+        "milestone": "Complete an end-to-end ML project: data collection, feature engineering, model training, evaluation, and documentation. Publish on GitHub with a clear README.",
+        "evidence": "GitHub repository with project, Kaggle profile with competition submissions",
+        "typical_timeline_months": 5
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn)",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 150,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Applied Statistics (Hypothesis Testing, Regression, A/B Testing)",
+          "skill_category": "technical",
+          "how_to_acquire": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Complete an end-to-end ML project: data collection, feature engineering, model training, evaluation, and documentation. Publish on GitHub with a clear README. GitHub repository with project, Kaggle profile with competition submissions Build the Statistical and ML Foundation Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms. Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn) Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions. technical Applied Statistics (Hypothesis Testing, Regression, A/B Testing) Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job. technical",
+      "today": {
+        "description": "GitHub repository with project, Kaggle profile with competition submissions",
+        "rationale": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+        "recommended_actions": [
+          "GitHub repository with project, Kaggle profile with competition submissions",
+          "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m2",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 0,
+      "milestone_index": 1,
+      "stage_title": "Build the Statistical and ML Foundation",
+      "stage_objective": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+      "timeline_label": "4-10 months",
+      "milestone": {
+        "milestone": "Apply ML or statistical modeling to a real problem at your current job (e.g., churn prediction, demand forecasting, customer segmentation) and present results to stakeholders",
+        "evidence": "Presentation deck, stakeholder feedback, measurable business impact",
+        "typical_timeline_months": 8
+      },
+      "stage_skills": [
+        {
+          "skill_name": "Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn)",
+          "skill_category": "technical",
+          "how_to_acquire": "Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 150,
+          "free_or_paid": "paid",
+          "indian_platform_available": true
+        },
+        {
+          "skill_name": "Applied Statistics (Hypothesis Testing, Regression, A/B Testing)",
+          "skill_category": "technical",
+          "how_to_acquire": "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job.",
+          "proficiency_target": "advanced",
+          "time_investment_hours": 60,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Apply ML or statistical modeling to a real problem at your current job (e.g., churn prediction, demand forecasting, customer segmentation) and present results to stakeholders Presentation deck, stakeholder feedback, measurable business impact Build the Statistical and ML Foundation Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms. Python for Data Science (NumPy, Pandas, Matplotlib, Scikit-learn) Complete Andrew Ng's Machine Learning Specialization on Coursera (Rs 3,000-4,000 or financial aid available). Supplement with Kaggle Learn modules (free). Build 2-3 Kaggle competition submissions. technical Applied Statistics (Hypothesis Testing, Regression, A/B Testing) Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job. technical",
+      "today": {
+        "description": "Presentation deck, stakeholder feedback, measurable business impact",
+        "rationale": "Close the core technical gap between analyst-level and scientist-level work. Master Python for data science, statistics beyond basics, and fundamental ML algorithms.",
+        "recommended_actions": [
+          "Presentation deck, stakeholder feedback, measurable business impact",
+          "Khan Academy Statistics (free) for foundations. StatQuest YouTube channel for intuitive explanations. Apply A/B testing concepts to a real project at your current job."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m1",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 1,
+      "milestone_index": 0,
+      "stage_title": "Transition to a Data Scientist Role",
+      "stage_objective": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Receive Data Scientist title at a product company, analytics firm, or startup with a 40-70% salary increase",
+        "evidence": "Offer letter with DS title and revised CTC",
+        "typical_timeline_months": 3
+      },
+      "stage_skills": [
+        {
+          "skill_name": "ML Model Deployment Basics",
+          "skill_category": "technical",
+          "how_to_acquire": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free).",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Receive Data Scientist title at a product company, analytics firm, or startup with a 40-70% salary increase Offer letter with DS title and revised CTC Transition to a Data Scientist Role Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months. ML Model Deployment Basics Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free). technical",
+      "today": {
+        "description": "Offer letter with DS title and revised CTC",
+        "rationale": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+        "recommended_actions": [
+          "Offer letter with DS title and revised CTC",
+          "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        ]
+      }
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m2",
+      "trajectory_id": "traj_data_analyst_to_data_scientist",
+      "function": "Data & Analytics",
+      "stage_index": 1,
+      "milestone_index": 1,
+      "stage_title": "Transition to a Data Scientist Role",
+      "stage_objective": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+      "timeline_label": "6-12 months",
+      "milestone": {
+        "milestone": "Deploy a production ML model or deliver a data science project with measurable business impact (revenue, cost savings, efficiency improvement)",
+        "evidence": "Model in production or stakeholder-validated impact metrics",
+        "typical_timeline_months": 9
+      },
+      "stage_skills": [
+        {
+          "skill_name": "ML Model Deployment Basics",
+          "skill_category": "technical",
+          "how_to_acquire": "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free).",
+          "proficiency_target": "intermediate",
+          "time_investment_hours": 40,
+          "free_or_paid": "free",
+          "indian_platform_available": false
+        }
+      ],
+      "source_text": "Deploy a production ML model or deliver a data science project with measurable business impact (revenue, cost savings, efficiency improvement) Model in production or stakeholder-validated impact metrics Transition to a Data Scientist Role Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months. ML Model Deployment Basics Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free). technical",
+      "today": {
+        "description": "Model in production or stakeholder-validated impact metrics",
+        "rationale": "Secure a formal Data Scientist position and establish credibility by delivering ML-driven business impact within the first 6 months.",
+        "recommended_actions": [
+          "Model in production or stakeholder-validated impact metrics",
+          "Learn Flask/FastAPI for model serving. Deploy one model on AWS SageMaker or GCP Vertex AI (free tier). Complete MLOps Zoomcamp by DataTalks.Club (free)."
+        ]
+      }
+    }
+  ]
+}

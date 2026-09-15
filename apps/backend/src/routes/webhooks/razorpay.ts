@@ -4,7 +4,7 @@ import { config } from '../../config';
 import { getDb } from '../../db';
 import { subscriptionRecords, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
-import { handlePaymentCaptured } from '../../services/session-payment';
+import { handlePaymentCaptured, handlePaymentFailed } from '../../services/session-payment';
 
 export const razorpayWebhookRouter = Router();
 
@@ -62,6 +62,31 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
           await handlePaymentCaptured(orderId, paymentId);
         } catch (err) {
           console.error('[razorpay-webhook] payment.captured error', { orderId, paymentId, err });
+        }
+      }
+    }
+    res.status(200).json({ received: true });
+    return;
+  }
+
+  // ── payment.failed — session order payment genuinely failed (card declined,
+  // etc.) — distinct from the Riser merely closing the checkout modal, which
+  // is handled client-side (see book-session/page.tsx's onDismiss). Without
+  // this, a failed payment left session_payments stuck at 'created' forever
+  // and the session PENDING (visible to the Lifter) for up to 24h until the
+  // response-expiry sweep caught it — see DRIFT-074's follow-up finding.
+  if (eventType === 'payment.failed') {
+    const paymentEntity = (payload?.['payment'] as Record<string, unknown>)?.['entity'] as Record<string, unknown> | undefined;
+    if (paymentEntity) {
+      const orderId = paymentEntity['order_id'] as string | undefined;
+      const paymentId = paymentEntity['id'] as string | undefined;
+      const notes = paymentEntity['notes'] as Record<string, string> | undefined;
+
+      if (orderId && notes?.['session_payment_type'] === 'session') {
+        try {
+          await handlePaymentFailed(orderId, paymentId ?? null);
+        } catch (err) {
+          console.error('[razorpay-webhook] payment.failed error', { orderId, paymentId, err });
         }
       }
     }

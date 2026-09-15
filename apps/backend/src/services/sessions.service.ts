@@ -3,6 +3,7 @@ import { getDb } from '../db';
 import {
   sessions,
   sessionPayments,
+  sessionFeedback,
   lifterPayouts,
   serviceOfferings,
   users,
@@ -32,16 +33,16 @@ import type {
   ListSessionsQuery,
   ListSessionsResponse,
 } from '../contracts/sessions';
-import { createSessionOrder, refundSessionPayment } from './session-payment';
+import { createSessionOrder, refundSessionPayment, handleSessionCompleted } from './session-payment';
 import { checkReferralConversion } from './referral.service';
-import { terminateSessionRoomIfActive } from './video.service';
+import { terminateSessionRoomIfActive, ensureVideoRoom } from './video.service';
 import { refreshReputationScore } from './reputation.service';
 import { scoredMatchForLifter } from './lifter-match.service';
 import { loadAverageRating } from './reputation.service';
 import { config } from '../config';
 import { dispatchNotification } from './notification-dispatch.service';
 import { aggregateTrajectoryStats } from './trajectory-stats';
-import { notifyRescheduleConfirmed } from './session-lifecycle-notifications';
+import { notifyBookingRequested, notifyRescheduleConfirmed, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
 
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS'] as const;
@@ -263,6 +264,19 @@ interface SessionDetailExtras {
   escrowReleaseAt: string | null;
   paymentUpdatedAt: string | null;
   lifterPayoutStatus: SessionDetail['lifter_payout_status'];
+  /** From the booked offering — null for legacy sessions with no offering_id. */
+  priceInr: number | null;
+  // Real per-session payout breakdown, set once at order creation (not only
+  // once paid out) — null only when no session_payments row exists at all.
+  // Callers gate display on session.status === 'COMPLETED' (or similar)
+  // themselves; these numbers exist earlier too (e.g. a still-PENDING
+  // session), they just shouldn't be shown as if money had already moved.
+  amountPaise: number | null;
+  platformFeePaise: number | null;
+  lifterPayoutPaise: number | null;
+  /** Whether the caller has already submitted their own feedback for this
+   * session — real session_feedback lookup, not inferred from status. */
+  hasSubmittedFeedback: boolean;
 }
 
 /** Attach the caller-relative other party (riser sees lifter, lifter sees riser). */
@@ -288,13 +302,30 @@ function toDetailView(
     escrow_release_at: extras.escrowReleaseAt,
     payment_updated_at: extras.paymentUpdatedAt,
     lifter_payout_status: extras.lifterPayoutStatus,
+    price_inr: extras.priceInr,
+    amount_paise: extras.amountPaise,
+    platform_fee_paise: extras.platformFeePaise,
+    lifter_payout_paise: extras.lifterPayoutPaise,
+    has_submitted_feedback: extras.hasSubmittedFeedback,
   };
 }
 
+// Mirrors MySessionsPage.tsx's Upcoming tab (TAB_STATUSES.Upcoming) — a query
+// scoped to any of these is "what's coming up", read soonest-first. A query
+// scoped to only terminal statuses (Completed/Cancelled tabs) is a history
+// list, read most-recent-first instead — see the orderBy below.
+const UPCOMING_LIKE_STATUSES = new Set([
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION',
+]);
+
 /**
  * The caller's own sessions (rows where they are the riser or the lifter),
- * optionally narrowed by status and by which side they're on. Newest first,
- * paginated. Each row carries the caller-relative other party's name + title.
+ * optionally narrowed by status and by which side they're on. Ordered by the
+ * session's own slot time (scheduled_at) rather than booking order, so
+ * same-day/adjacent sessions land next to each other: soonest-first for a
+ * still-live status filter (Upcoming), most-recent-first for a terminal one
+ * (Completed/Cancelled) or no filter at all. Paginated. Each row carries the
+ * caller-relative other party's name + title.
  */
 export async function listSessions(
   ctx: TrajectoryAuthContext,
@@ -332,6 +363,8 @@ export async function listSessions(
     paymentVisible,
   );
 
+  const sortSoonestFirst = query.status?.some((s) => UPCOMING_LIKE_STATUSES.has(s)) ?? false;
+
   const [{ total }] = await db
     .select({ total: count() })
     .from(sessions)
@@ -340,33 +373,66 @@ export async function listSessions(
 
   const rows = await db
     .select({
+      // duration_minutes intentionally NOT re-selected from serviceOfferings
+      // here — getTableColumns(sessions) below already provides the session's
+      // own real column (set at booking time), which must win over the
+      // offering's current value (the offering can be edited or deleted
+      // after booking; see sessions.ts's column comment).
       ...getTableColumns(sessions),
       payment_status: sessionPayments.status,
-      duration_minutes: serviceOfferings.duration_minutes,
       offering_category: serviceOfferings.category,
+      price_inr: serviceOfferings.price_inr,
       escrow_release_at: sessionPayments.escrow_release_at,
       payment_updated_at: sessionPayments.updated_at,
       lifter_payout_status: lifterPayouts.status,
+      amount_paise: sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
     })
     .from(sessions)
     .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
     .where(where)
-    .orderBy(desc(sessions.created_at))
+    .orderBy(sortSoonestFirst ? asc(sessions.scheduled_at) : desc(sessions.scheduled_at))
     .limit(query.limit)
     .offset((query.page - 1) * query.limit);
 
   const display = await loadUserDisplay([...new Set(rows.map((r) => otherPartyId(r, ctx.userId)))]);
+
+  // Batched, not per-row: which of this page's sessions the caller has already
+  // left feedback on — the real signal the "Add Review" / "Review Submitted"
+  // button needs, instead of the frontend's own page-lifetime memory of it.
+  const feedbackGivenSessionIds = rows.length
+    ? new Set(
+        (
+          await db
+            .select({ session_id: sessionFeedback.session_id })
+            .from(sessionFeedback)
+            .where(
+              and(
+                eq(sessionFeedback.author_id, ctx.userId),
+                inArray(sessionFeedback.session_id, rows.map((r) => r.id)),
+              ),
+            )
+        ).map((f) => f.session_id),
+      )
+    : new Set<string>();
+
   return {
     sessions: rows.map((r) =>
       toDetailView(r, ctx.userId, display, {
         paymentStatus: r.payment_status ?? null,
         durationMinutes: r.duration_minutes ?? null,
         offeringCategory: r.offering_category ?? null,
+        priceInr: r.price_inr ?? null,
         escrowReleaseAt: r.escrow_release_at?.toISOString() ?? null,
         paymentUpdatedAt: r.payment_updated_at?.toISOString() ?? null,
         lifterPayoutStatus: r.lifter_payout_status ?? null,
+        amountPaise: r.amount_paise ?? null,
+        platformFeePaise: r.platform_fee_paise ?? null,
+        lifterPayoutPaise: r.lifter_payout_paise ?? null,
+        hasSubmittedFeedback: feedbackGivenSessionIds.has(r.id),
       }),
     ),
     total,
@@ -389,6 +455,13 @@ export interface LifterSessionRequest {
   requested_time: string | null;
   response_deadline: string | null;
   match: { score: number; explanation: string } | null;
+  /** null only for a legacy request with no payment row at all. 'created' means
+   * the Riser hasn't completed checkout yet — accept() will 402 until this
+   * becomes 'paid'. A 'failed' payment never reaches this list: the
+   * payment.failed webhook cancels the session immediately (see DRIFT-074's
+   * follow-up), so the Lifter never sees a request that can no longer be
+   * accepted. */
+  payment_status: (typeof sessionPayments.$inferSelect)['status'] | null;
 }
 
 /**
@@ -415,10 +488,12 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
       riser_avatar_url: users.avatar_url,
       riser_role: profiles.current_role,
       riser_company: profiles.current_company,
+      payment_status: sessionPayments.status,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.riser_id))
     .leftJoin(profiles, eq(profiles.user_id, sessions.riser_id))
+    .leftJoin(sessionPayments, eq(sessionPayments.session_id, sessions.id))
     .where(and(eq(sessions.lifter_id, lifterId), eq(sessions.status, 'PENDING')))
     .orderBy(asc(sessions.response_deadline));
 
@@ -441,6 +516,7 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
         requested_time: row.scheduled_at ? row.scheduled_at.toISOString() : null,
         response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
         match,
+        payment_status: row.payment_status ?? null,
       };
     }),
   );
@@ -867,6 +943,9 @@ export async function getSessionForUser(
       escrow_release_at: sessionPayments.escrow_release_at,
       updated_at: sessionPayments.updated_at,
       lifter_payout_status: lifterPayouts.status,
+      amount_paise: sessionPayments.amount_paise,
+      platform_fee_paise: sessionPayments.platform_fee_paise,
+      lifter_payout_paise: sessionPayments.lifter_payout_paise,
     })
     .from(sessionPayments)
     .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
@@ -875,19 +954,35 @@ export async function getSessionForUser(
   const offering = row.offering_id
     ? (
         await db
-          .select({ duration: serviceOfferings.duration_minutes, category: serviceOfferings.category })
+          .select({
+            category: serviceOfferings.category,
+            price: serviceOfferings.price_inr,
+          })
           .from(serviceOfferings)
           .where(eq(serviceOfferings.id, row.offering_id))
           .limit(1)
       )[0]
     : undefined;
+  const [ownFeedback] = await db
+    .select({ id: sessionFeedback.id })
+    .from(sessionFeedback)
+    .where(and(eq(sessionFeedback.session_id, sessionId), eq(sessionFeedback.author_id, ctx.userId)))
+    .limit(1);
   return toDetailView(row, ctx.userId, display, {
     paymentStatus: payment?.status ?? null,
-    durationMinutes: offering?.duration ?? null,
+    // The session's own real column (set at booking time) — not the
+    // offering's current duration, which can drift or vanish (offering
+    // edited or deleted) after the session already happened.
+    durationMinutes: row.duration_minutes ?? null,
     offeringCategory: offering?.category ?? null,
+    priceInr: offering?.price ?? null,
     escrowReleaseAt: payment?.escrow_release_at?.toISOString() ?? null,
     paymentUpdatedAt: payment?.updated_at?.toISOString() ?? null,
     lifterPayoutStatus: payment?.lifter_payout_status ?? null,
+    amountPaise: payment?.amount_paise ?? null,
+    platformFeePaise: payment?.platform_fee_paise ?? null,
+    lifterPayoutPaise: payment?.lifter_payout_paise ?? null,
+    hasSubmittedFeedback: Boolean(ownFeedback),
   });
 }
 
@@ -979,11 +1074,25 @@ export async function bookSession(
         riser_id:     ctx.userId,
         lifter_id:    offering.lifterId,
         offering_id:  offering.id,
+        // Captured here, at the moment of booking — same treatment as
+        // topic (also copied from the offering) and session_payments'
+        // amount_paise, so this session keeps its own real duration even if
+        // the offering is later edited or deleted (see the sessions.schema.ts
+        // column comment).
+        duration_minutes: offering.duration,
         status:       'PENDING',
         topic:        offering.title,
         topic_notes:  input.topic_notes ?? null,
         scheduled_at: proposedTime,
-        response_deadline: new Date(Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000),
+        // D185: the flat 24h response window must never extend past the session's
+        // own start time — a same-day booking would otherwise show a deadline
+        // later than the session itself.
+        response_deadline: new Date(
+          Math.min(
+            Date.now() + config.SESSION_RESPONSE_WINDOW_HOURS * 60 * 60 * 1000,
+            proposedTime.getTime(),
+          ),
+        ),
       })
       .returning();
   } catch (err) {
@@ -1009,6 +1118,14 @@ export async function bookSession(
     await db.delete(sessions).where(eq(sessions.id, row.id));
     throw err;
   }
+
+  // Fire-and-forget, same convention as notifyBookingConfirmed in
+  // video.service.ts — a notification hiccup must never block booking itself.
+  // D181/D186: the Lifter otherwise had no signal at all that a request came
+  // in until they happened to check Session Requests.
+  notifyBookingRequested(row.id).catch((err) => {
+    console.error('[sessions.service] failed to notify booking requested', err);
+  });
 
   return { ...toSessionView(row), payment };
 }
@@ -1052,6 +1169,10 @@ export async function transitionSession(
         // Leaving PENDING by any path means the Lifter has effectively responded
         // (or the Riser withdrew) — the response-window deadline no longer applies.
         ...(row.status === 'PENDING' ? { response_deadline: null } : {}),
+        // This is a genuine, deliberate end (the Lifter's own "End Session"
+        // action) — it deserves the same ended_at the reactive webhook path
+        // sets, not a null one just because a human triggered it instead.
+        ...(action === 'complete' ? { ended_at: new Date() } : {}),
       })
       .where(eq(sessions.id, sessionId))
       .returning();
@@ -1075,6 +1196,18 @@ export async function transitionSession(
     // a 100ms API failure must not block the Lifter's completion action.
     terminateSessionRoomIfActive(sessionId).catch((err) => {
       console.error('[sessions.service] failed to terminate 100ms room on completion', err);
+    });
+
+    // This manual path used to stop here — no escrow start, no feedback
+    // notification — even though it's just as real a completion as the
+    // webhook path. Now it does the same two things that path does, so
+    // "End Session" (Zoom's "End for All") behaves like a genuine finish for
+    // both parties, not a half-completed one that only flips the status.
+    handleSessionCompleted(sessionId).catch((err) => {
+      console.error('[sessions.service] failed to start escrow after manual completion', err);
+    });
+    notifyFeedbackRequested(sessionId).catch((err) => {
+      console.error('[sessions.service] failed to notify feedback requested after manual completion', err);
     });
 
     // Crossing min_sessions_for_score doesn't require a feedback/reliability
@@ -1247,17 +1380,19 @@ export async function rescheduleSession(
   }
 
   const db = getDb();
-  const [offering] = row.offering_id
-    ? await db
-        .select({ duration: serviceOfferings.duration_minutes })
-        .from(serviceOfferings)
-        .where(eq(serviceOfferings.id, row.offering_id))
-        .limit(1)
-    : [{ duration: 60 }];
+  // The session's own real column (set at booking time) — not the offering's
+  // current duration, which can drift or vanish (offering edited or deleted)
+  // after the session was booked.
+  if (row.duration_minutes === null) {
+    console.warn('[sessions.service] session has no recorded duration — guessing default for reschedule slot check', {
+      sessionId: row.id,
+    });
+  }
+  const durationMinutes = row.duration_minutes ?? 60;
 
   const proposedTime = new Date(input.proposed_time);
   // Exclude this session from the open-slot check so it can move (incl. overlap of its own old slot).
-  await assertSlotBookable(row.lifter_id, proposedTime, offering?.duration ?? 60, sessionId);
+  await assertSlotBookable(row.lifter_id, proposedTime, durationMinutes, sessionId);
 
   const [updated] = await db
     .update(sessions)
@@ -1311,17 +1446,19 @@ export async function respondToReschedule(
   const proposedTime = row.proposed_alternative_at;
   if (!proposedTime) throw new InvalidTransitionError('no proposed alternative time to accept');
 
-  const [offering] = row.offering_id
-    ? await db
-        .select({ duration: serviceOfferings.duration_minutes })
-        .from(serviceOfferings)
-        .where(eq(serviceOfferings.id, row.offering_id))
-        .limit(1)
-    : [{ duration: 60 }];
+  // The session's own real column (set at booking time) — not the offering's
+  // current duration, which can drift or vanish (offering edited or deleted)
+  // after the session was booked.
+  if (row.duration_minutes === null) {
+    console.warn('[sessions.service] session has no recorded duration — guessing default for reschedule-accept slot check', {
+      sessionId: row.id,
+    });
+  }
+  const durationMinutes = row.duration_minutes ?? 60;
 
   // Re-validate: time may have passed since the Lifter proposed it, so re-check
   // the slot is still open rather than trusting the state from propose-time.
-  await assertSlotBookable(row.lifter_id, proposedTime, offering?.duration ?? 60, sessionId);
+  await assertSlotBookable(row.lifter_id, proposedTime, durationMinutes, sessionId);
 
   let updated: typeof sessions.$inferSelect;
   try {
@@ -1334,6 +1471,18 @@ export async function respondToReschedule(
     if (mapsUniqueViolation(err)) throw new SlotUnavailableError();
     throw err;
   }
+
+  // D-followup: this used to stop at ACCEPTED with no video room, leaving the
+  // session permanently un-joinable (Join Session only ever enables for
+  // SCHEDULED/IN_PROGRESS) — accepting a rescheduled time is just as real a
+  // confirmation as accepting the original request, so mirror
+  // acceptSessionAndCreateRoom's room-creation + SCHEDULED transition here.
+  const roomId = await ensureVideoRoom(updated!, new Date());
+  const [scheduled] = await db
+    .update(sessions)
+    .set({ status: 'SCHEDULED', video_room_id: roomId })
+    .where(eq(sessions.id, sessionId))
+    .returning();
 
   await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_CONFIRMED', sessionId, {
     scheduled_at: proposedTime.toISOString(),
@@ -1351,7 +1500,7 @@ export async function respondToReschedule(
       console.error('[sessions.service] failed to reschedule session reminders', err);
     });
 
-  return { session: toSessionView(updated!), alternatives: [] };
+  return { session: toSessionView(scheduled!), alternatives: [] };
 }
 
 // ─── Response-window expiry (auto-decline unanswered requests) ────────────────

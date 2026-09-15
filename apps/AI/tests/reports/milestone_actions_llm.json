@@ -1,0 +1,470 @@
+{
+  "arm": "llm",
+  "generated_at": "2026-09-10T14:03:07+00:00",
+  "fixture": "milestone_action_cases.json",
+  "notes": [
+    "R8 and R9 fire on every row for the b0/b1 arms because details and gain do not exist yet. That is the measured gap.",
+    "r1_first_token_histogram distinguishes a forgotten verb (many rows failing on one real verb) from a bare noun phrase."
+  ],
+  "metrics": {
+    "cases": 22,
+    "rows_total": 135,
+    "rows_per_milestone_median": 6.0,
+    "rows_per_milestone_min": 3,
+    "rows_per_milestone_max": 7,
+    "description_equals_row_1_rate": 0.0,
+    "verb_first_rate": 1.0,
+    "conjunction_rate": 0.0,
+    "gain_presence_rate": 1.0,
+    "details_per_row_median": 4,
+    "banned_token_count": 0,
+    "grounded_detail_rate": 0.1379,
+    "content_rule_pass_rate": 0.9545,
+    "fallback_rate": 0.0,
+    "partial_rate": 0.6364,
+    "blocked_row_count": 0,
+    "detail_pair_uniformity": 0.0,
+    "gain_uniformity": 0.0
+  },
+  "per_rule": {
+    "R6": 1
+  },
+  "per_rule_severity": {
+    "R6": "flag"
+  },
+  "provenance": {
+    "authored": 8,
+    "partial": 14
+  },
+  "r1_first_token_histogram": {},
+  "cases": [
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m1",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define a specific technical problem",
+        "Write the first version of the RFC",
+        "Circulate the RFC for team review",
+        "Lead a design review meeting",
+        "Support the engineering team during implementation",
+        "Link the RFC to its implemented artifacts"
+      ],
+      "description": "Demonstrates your ability to shape the technical direction of your team and ensure robust, well-considered solutions are built.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s1:m2",
+      "provenance": "authored",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Analyze system performance data",
+        "Design a solution architecture",
+        "Present the design for review",
+        "Implement the proposed changes",
+        "Monitor post-deployment metrics",
+        "Document the project's impact"
+      ],
+      "description": "Proves your ability to diagnose and resolve critical system performance or availability issues, establishing your expertise in a specific technical area.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m1",
+      "provenance": "partial",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define the initiative's technical scope",
+        "Propose the technical architecture",
+        "Draft the cross-team project plan",
+        "Secure formal stakeholder approvals",
+        "Coordinate cross-team implementation activities",
+        "Conduct a post-implementation review",
+        "Publish comprehensive project documentation"
+      ],
+      "description": "Demonstrates your ability to orchestrate complex technical changes across organizational boundaries, ensuring successful delivery and adoption.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s2:m2",
+      "provenance": "authored",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Analyze current technical inconsistencies",
+        "Draft a preliminary standard proposal",
+        "Present the proposal to key stakeholders",
+        "Incorporate feedback into the standard",
+        "Conduct a small-scale implementation",
+        "Finalize and publish the standard document",
+        "Collect and report adoption metrics"
+      ],
+      "description": "Proves your ability to drive technical consistency and influence engineering practices across organizational boundaries.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m1",
+      "provenance": "partial",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Analyze current system architecture",
+        "Draft a 6-12 month technical vision document",
+        "Present the technical vision to key stakeholders",
+        "Lead a significant cross-functional technical initiative",
+        "Gather feedback on technical leadership and impact"
+      ],
+      "description": "Demonstrates your ability to drive significant technical direction, influence across teams, and solve complex, ambiguous problems at scale.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_staff_engineer:s3:m2",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Interview key stakeholders",
+        "Draft a technical vision statement",
+        "Propose strategic initiatives",
+        "Prioritize roadmap items",
+        "Present the roadmap to engineering peers",
+        "Secure endorsement from engineering leadership"
+      ],
+      "description": "Proves you can define and guide the long-term technical direction of a significant system.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m1",
+      "provenance": "partial",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Select 2-3 junior engineers for mentorship",
+        "Conduct initial 1:1 meetings with each mentee",
+        "Assign mentees to independent project tasks",
+        "Hold weekly 1:1 sessions with each mentee",
+        "Record mentee achievements and progress",
+        "Request formal feedback from each mentee",
+        "Discuss mentee progress"
+      ],
+      "description": "Proves your ability to cultivate talent and build team capability.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s1:m2",
+      "provenance": "authored",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define feature requirements",
+        "Estimate project effort",
+        "Assemble the project team",
+        "Conduct daily stand-ups",
+        "Communicate project status",
+        "Solicit stakeholder feedback",
+        "Document project completion"
+      ],
+      "description": "Proves you can coordinate efforts and manage dependencies to achieve a shared goal.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m1",
+      "provenance": "partial",
+      "rows": 7,
+      "rows_flagged": 1,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Conduct one-on-one meetings with each team member",
+        "Map current team skills against project needs",
+        "Develop a structured interview rubric for open roles",
+        "Partner with HR to review the company's performance management system",
+        "Collect peer feedback for each team member",
+        "Deliver documented performance feedback to each team member",
+        "Create individual growth plans with each team member"
+      ],
+      "description": "Proves you can lead and develop a technical team through a complete performance cycle.",
+      "description_equals_row_1": false,
+      "violations": [
+        {
+          "row": 6,
+          "rule": "R6",
+          "severity": "flag",
+          "offending": "Learning resources"
+        }
+      ]
+    },
+    {
+      "id": "traj_eng_senior_swe_to_engineering_manager:s2:m2",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Design the structured interview process",
+        "Create a team-specific interview rubric",
+        "Shadow senior hiring managers",
+        "Conduct candidate interviews",
+        "Track hiring pipeline metrics",
+        "Review new hire performance"
+      ],
+      "description": "Proves your ability to build and execute a robust talent acquisition strategy, ensuring your team grows with high-performing individuals.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m1",
+      "provenance": "partial",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Observe user pain points",
+        "Quantify problem impact",
+        "Define the solution concept",
+        "Draft the feature proposal",
+        "Incorporate feedback"
+      ],
+      "description": "Establishes your capacity to think strategically about product direction and user value.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s1:m2",
+      "provenance": "authored",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Conduct user interviews",
+        "Analyze product usage data",
+        "Research competitor offerings",
+        "Synthesize discovery insights",
+        "Draft the discovery research document",
+        "Present findings to the product team",
+        "Publish the final research document"
+      ],
+      "description": "Demonstrates your ability to uncover user needs and market opportunities, guiding product development with evidence.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m1",
+      "provenance": "authored",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Conduct user research",
+        "Draft the feature specification",
+        "Prioritize feature backlog",
+        "Present feature roadmap to stakeholders",
+        "Prepare launch documentation",
+        "Analyze post-launch metrics"
+      ],
+      "description": "Demonstrates comprehensive ownership of the product lifecycle, from identifying user needs to delivering measurable business value.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_swe_to_product_manager:s2:m2",
+      "provenance": "authored",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Gather stakeholder input",
+        "Prioritize product initiatives",
+        "Draft the quarterly roadmap",
+        "Review with engineering teams",
+        "Present to business stakeholders",
+        "Iterate on roadmap content",
+        "Publish the accepted roadmap"
+      ],
+      "description": "Demonstrates the ability to translate strategic vision into actionable plans, securing critical cross-functional alignment.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m1",
+      "provenance": "partial",
+      "rows": 3,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Select a structured DSA curriculum",
+        "Analyze common problem patterns",
+        "Conduct timed problem-solving sessions"
+      ],
+      "description": "Demonstrates the analytical rigor and algorithmic proficiency required for high-performance product engineering roles.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s1:m2",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define the project scope",
+        "Implement core application logic",
+        "Write comprehensive test suites",
+        "Draft the project README",
+        "Refactor code for maintainability",
+        "Publish the project on GitHub"
+      ],
+      "description": "Demonstrates your ability to independently conceptualize, build, test, and deploy a production-ready software application.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m1",
+      "provenance": "partial",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Identify target companies",
+        "Optimize application materials",
+        "Practice technical interview skills",
+        "Submit targeted applications",
+        "Complete interview processes",
+        "Negotiate compensation packages",
+        "Secure multiple job offers"
+      ],
+      "description": "Demonstrates your ability to navigate a competitive job market, showcase advanced technical and negotiation skills, and significantly advance your career trajectory.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_eng_it_services_to_product_startup:s2:m2",
+      "provenance": "authored",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Map the core codebase",
+        "Propose an initial task",
+        "Implement the assigned task",
+        "Submit code for review",
+        "Coordinate feature release",
+        "Request performance feedback"
+      ],
+      "description": "Demonstrates your ability to quickly integrate into a new team, understand a complex system, and deliver tangible value.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m1",
+      "provenance": "authored",
+      "rows": 7,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Acquire a suitable dataset",
+        "Prepare the dataset for modeling",
+        "Train a machine learning model",
+        "Evaluate model performance",
+        "Document the project",
+        "Publish the project to GitHub",
+        "Submit predictions to Kaggle"
+      ],
+      "description": "Demonstrates the ability to translate a real-world problem into a deployable machine learning solution.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s1:m2",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define the business problem",
+        "Collect and preprocess data",
+        "Build and train a statistical model",
+        "Evaluate model performance",
+        "Prepare the stakeholder presentation",
+        "Deliver the project presentation"
+      ],
+      "description": "Proves your ability to translate complex data into actionable insights that drive business decisions.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m1",
+      "provenance": "partial",
+      "rows": 6,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Deploy a simple machine learning model",
+        "Complete the MLOps Zoomcamp curriculum",
+        "Develop an end-to-end machine learning project",
+        "Update professional resume",
+        "Conduct mock data science interviews",
+        "Submit applications to target companies"
+      ],
+      "description": "Establishes your professional standing as a practitioner capable of delivering impactful machine learning solutions.",
+      "description_equals_row_1": false,
+      "violations": []
+    },
+    {
+      "id": "traj_data_analyst_to_data_scientist:s2:m2",
+      "provenance": "partial",
+      "rows": 5,
+      "rows_flagged": 0,
+      "detail_pair_uniformity": 0.0,
+      "gain_uniformity": 0.0,
+      "actions": [
+        "Define project scope",
+        "Develop a proof-of-concept model",
+        "Build model serving API",
+        "Integrate model predictions into a business process",
+        "Quantify and present business impact"
+      ],
+      "description": "Demonstrates the ability to translate complex data insights into tangible business value, from conception to production.",
+      "description_equals_row_1": false,
+      "violations": []
+    }
+  ]
+}

@@ -7,9 +7,16 @@ from typing import Literal
 RoleResolutionConfidence = Literal["high", "medium", "low"]
 RoleResolutionMethod = Literal[
     "alias_exact",
+    "alias_exact_normalized",
+    "fuzzy_alias",
     "skill_overlap",
     "alias_plus_skill",
     "yoe_hint",
+    # Not a resolver tier. The synchronous resolver never returns this: it is
+    # set by the router's async synthesis stage after the resolver has already
+    # returned an unresolved leg. It lives in this union because the leg it
+    # produces is an ordinary resolved level from then on.
+    "llm_synthesized",
     "unresolved",
 ]
 
@@ -20,6 +27,10 @@ class TrackRecord:
     display_name: str
     industry: str = ""
     function: str = ""
+    #: True for LLM-synthesized tracks. Defaults False so every existing call
+    #: site, fixture and JSON payload stays valid untouched, and a database that
+    #: has not run 011 yet loads as entirely curated.
+    is_synthetic: bool = False
 
 
 @dataclass(frozen=True)
@@ -30,6 +41,11 @@ class LevelRecord:
     canonical_title: str
     aliases: tuple[str, ...] = field(default_factory=tuple)
     track: TrackRecord | None = None
+    #: True for LLM-synthesized levels. Such a level is reachable only by exact
+    #: normalized alias and by level_id hydration -- never by the fuzzy tier or
+    #: skills ranking. See loader._parse_taxonomy_payload and
+    #: role_resolution._rank_levels_by_skills.
+    is_synthetic: bool = False
 
     @property
     def function(self) -> str:

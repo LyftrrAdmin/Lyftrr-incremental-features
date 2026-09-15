@@ -15,7 +15,7 @@ import {
   type LifterAvailability,
   type LifterProfile,
 } from '@/lib/connect';
-import { bookSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
+import { bookSession, cancelSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
 import { openOrderCheckout } from '@/lib/razorpay-checkout';
 
 // Offering category chips cycle through the four Figma tag palettes (same as the lifter profile).
@@ -176,6 +176,12 @@ function BookSessionContent() {
   const preselectedOfferingId = searchParams.get('offering');
 
   const [profile, setProfile] = useState<LifterProfile | null>(null);
+  // D182: reaching this page directly by URL for your own Lifter profile
+  // (e.g. a stale link, or a "both" account) must not present a fillable
+  // form that only fails at the very last step — the entry points on the
+  // profile page already hide/disable Book Session for this case, so this
+  // is the same gate applied here as defense-in-depth.
+  const selfBookingLocked = profile?.is_own_profile === true;
   const [availability, setAvailability] = useState<LifterAvailability | null>(null);
   const [monthDate, setMonthDate] = useState(() => {
     const now = new Date();
@@ -349,10 +355,18 @@ function BookSessionContent() {
           router.push(`/booking-confirmed?session=${result.id}`);
         },
         onDismiss: () => {
+          // The session row (and the Lifter-visible request it produces) was
+          // already created by bookSession() above, before checkout even
+          // opened — closing the modal without paying must not leave that
+          // request sitting in the Lifter's queue for up to 24h looking live.
+          // Cancel it for real now; best-effort (a cleanup failure here must
+          // never block the Riser from retrying), the response-expiry sweep
+          // remains the backstop if this call itself fails.
+          cancelSession(result.id, 'payment_not_completed').catch((err) => {
+            console.error('[book-session] failed to cancel unpaid session request', err);
+          });
           setBooking(false);
-          setBookingError(
-            'Payment was not completed, so the lifter has not been notified. Pick your slot again to retry.',
-          );
+          setBookingError('Payment was not completed, so this request has been cancelled. Pick your slot again to retry.');
           requestAnimationFrame(() => bookingErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
           void loadAvailability();
         },
@@ -423,7 +437,23 @@ function BookSessionContent() {
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+      {!bookingLocked && selfBookingLocked && (
+        <div className="mt-6 rounded-[20px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
+          <p className="font-outfit text-sm text-dash-badge-red">
+            You can&apos;t book a session with yourself.
+          </p>
+        </div>
+      )}
+
+      {/* D38/D182: reaching this page directly by URL on a locked plan, or for
+          your own Lifter profile, must not leave the offering picker,
+          calendar, time slots, or Proceed button interactive underneath the
+          banner above — a single fieldset disables every control natively,
+          same pattern as D89 on connect-lifter. */}
+      <fieldset
+        disabled={bookingLocked || selfBookingLocked}
+        className={`mt-6 grid grid-cols-1 gap-6 border-0 p-0 lg:grid-cols-2 ${bookingLocked || selfBookingLocked ? 'pointer-events-none opacity-40' : ''}`}
+      >
         <section className="rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 sm:p-8">
           <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Select Offering</h2>
           <p className="mt-1 font-outfit text-sm capitalize text-dash-text-quiet">
@@ -603,7 +633,7 @@ function BookSessionContent() {
             <button
               type="button"
               onClick={() => void proceed()}
-              disabled={!selectedOffering || !selectedStart || booking || bookingLocked}
+              disabled={!selectedOffering || !selectedStart || booking || bookingLocked || selfBookingLocked}
               className="group flex h-[44px] items-center justify-center rounded-[10px] bg-auth-btn px-6 font-outfit text-sm text-white transition-colors duration-200 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-auth-btn"
             >
               <span className="transition-colors duration-200 group-hover:text-dash-tab-active-text">
@@ -612,7 +642,7 @@ function BookSessionContent() {
             </button>
           </div>
         </section>
-      </div>
+      </fieldset>
     </main>
   );
 }

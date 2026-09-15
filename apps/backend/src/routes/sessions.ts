@@ -612,11 +612,17 @@ sessionsRouter.post('/:id/messages/:messageId/reactions', async (req, res) => {
 
 // POST /api/sessions/:id/{start|complete} — state-machine transitions.
 //
-// start (→IN_PROGRESS) and complete (→COMPLETED) are PLACEHOLDERS: in production
-// they'll be driven by 100ms video webhooks (peer_joined / session_ended) under
-// P3-BE-04, not by a manual lifter call. They're exposed here only so the full
-// state machine is testable today; expect them to become webhook/system-driven
-// (or admin-only). accept/cancel are dedicated because they talk to 100ms.
+// start (→IN_PROGRESS) stays a placeholder: in practice it's driven by the
+// 100ms peer_joined webhook (video.service.ts), not called from here.
+//
+// complete (→COMPLETED) is a real, Lifter-only feature: "End Session" on the
+// live call, mirroring Zoom's host-only "End Meeting for All" — deliberately
+// separate from either party's own "Leave", which never ends it for anyone
+// else. The 100ms session_ended webhook is still the normal path for a call
+// that runs to its scheduled end, but it never completes a session early on
+// its own (see the scheduled-end check in handleHmsWebhookEvent) — this is
+// the only way to end one before that time.
+
 for (const action of ['start', 'complete'] as const) {
   sessionsRouter.post(`/:id/${action}`, async (req, res) => {
     const ctx = await authOr401(req, res);

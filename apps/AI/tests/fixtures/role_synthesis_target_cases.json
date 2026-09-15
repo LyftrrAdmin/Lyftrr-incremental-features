@@ -1,0 +1,519 @@
+[
+  {
+    "id": "t_legal_1",
+    "title": "General Counsel",
+    "industry": "Legal Services",
+    "professional_function": "Legal",
+    "years_experience": 12,
+    "skill_keys": [
+      "communication",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      4,
+      6
+    ],
+    "expect_skill_concepts": [
+      "governance",
+      "compliance",
+      "contract",
+      "risk",
+      "board"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "api_design",
+      "system_design"
+    ]
+  },
+  {
+    "id": "t_legal_2",
+    "title": "Head of Legal Operations",
+    "industry": "Legal Services",
+    "professional_function": "Legal",
+    "years_experience": 9,
+    "skill_keys": [
+      "project_management"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      3,
+      5
+    ],
+    "expect_skill_concepts": [
+      "process",
+      "vendor",
+      "contract",
+      "budget",
+      "legal"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "machine_learning"
+    ]
+  },
+  {
+    "id": "t_legal_3",
+    "title": "Chief Compliance Officer",
+    "industry": "Financial Services",
+    "professional_function": "Legal",
+    "years_experience": 15,
+    "skill_keys": [
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "legal",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "compliance",
+      "regulatory",
+      "risk",
+      "audit",
+      "policy"
+    ],
+    "forbid_skill_concepts": [
+      "api_design",
+      "frontend"
+    ]
+  },
+  {
+    "id": "t_design_1",
+    "title": "Head of Design",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 11,
+    "skill_keys": [
+      "communication"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      4,
+      6
+    ],
+    "expect_skill_concepts": [
+      "design system",
+      "research",
+      "critique",
+      "hiring",
+      "vision"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "sql"
+    ]
+  },
+  {
+    "id": "t_design_2",
+    "title": "Principal Product Designer",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 10,
+    "skill_keys": [
+      "prototyping"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "interaction",
+      "research",
+      "design system",
+      "prototyp",
+      "craft"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "t_design_3",
+    "title": "Design Director",
+    "industry": "Technology",
+    "professional_function": "Design",
+    "years_experience": 13,
+    "skill_keys": [
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "design",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "strategy",
+      "team",
+      "design",
+      "stakeholder",
+      "portfolio"
+    ],
+    "forbid_skill_concepts": [
+      "api_design"
+    ]
+  },
+  {
+    "id": "t_mkt_1",
+    "title": "VP of Marketing",
+    "industry": "Technology",
+    "professional_function": "Marketing",
+    "years_experience": 14,
+    "skill_keys": [
+      "communication",
+      "analytics_thinking"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "brand",
+      "demand",
+      "positioning",
+      "budget",
+      "growth"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "system_design"
+    ]
+  },
+  {
+    "id": "t_mkt_2",
+    "title": "Head of Growth",
+    "industry": "Technology",
+    "professional_function": "Marketing",
+    "years_experience": 8,
+    "skill_keys": [
+      "analytics_thinking"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      3,
+      5
+    ],
+    "expect_skill_concepts": [
+      "experiment",
+      "funnel",
+      "acquisition",
+      "analytics",
+      "retention"
+    ],
+    "forbid_skill_concepts": [
+      "payroll"
+    ]
+  },
+  {
+    "id": "t_mkt_3",
+    "title": "Chief Marketing Officer",
+    "industry": "Retail",
+    "professional_function": "Marketing",
+    "years_experience": 18,
+    "skill_keys": [
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "marketing",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "brand",
+      "strategy",
+      "budget",
+      "team",
+      "market"
+    ],
+    "forbid_skill_concepts": [
+      "api_design",
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "t_fin_1",
+    "title": "Chief Financial Officer",
+    "industry": "Technology",
+    "professional_function": "Finance",
+    "years_experience": 16,
+    "skill_keys": [
+      "analytics_thinking"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "forecast",
+      "capital",
+      "report",
+      "control",
+      "board"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "frontend"
+    ]
+  },
+  {
+    "id": "t_fin_2",
+    "title": "Head of Financial Planning and Analysis",
+    "industry": "Technology",
+    "professional_function": "Finance",
+    "years_experience": 10,
+    "skill_keys": [
+      "sql",
+      "analytics_thinking"
+    ],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "forecast",
+      "model",
+      "budget",
+      "variance",
+      "analysis"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "t_fin_3",
+    "title": "Corporate Controller",
+    "industry": "Manufacturing",
+    "professional_function": "Finance",
+    "years_experience": 12,
+    "skill_keys": [],
+    "expect_function": "finance",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "accounting",
+      "close",
+      "audit",
+      "control",
+      "report"
+    ],
+    "forbid_skill_concepts": [
+      "api_design"
+    ]
+  },
+  {
+    "id": "t_hr_1",
+    "title": "Chief People Officer",
+    "industry": "Technology",
+    "professional_function": "Human Resources",
+    "years_experience": 15,
+    "skill_keys": [
+      "communication"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "talent",
+      "culture",
+      "organisation",
+      "compensation",
+      "leadership"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes",
+      "sql"
+    ]
+  },
+  {
+    "id": "t_hr_2",
+    "title": "Head of Talent Acquisition",
+    "industry": "Technology",
+    "professional_function": "Human Resources",
+    "years_experience": 9,
+    "skill_keys": [
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      3,
+      5
+    ],
+    "expect_skill_concepts": [
+      "sourcing",
+      "hiring",
+      "pipeline",
+      "employer brand",
+      "interview"
+    ],
+    "forbid_skill_concepts": [
+      "api_design"
+    ]
+  },
+  {
+    "id": "t_hr_3",
+    "title": "Director of People Operations",
+    "industry": "Technology",
+    "professional_function": "Human Resources",
+    "years_experience": 11,
+    "skill_keys": [
+      "project_management"
+    ],
+    "expect_function": "hr",
+    "expect_ordinal_hint": [
+      4,
+      5
+    ],
+    "expect_skill_concepts": [
+      "policy",
+      "process",
+      "compliance",
+      "onboarding",
+      "people"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "t_exec_1",
+    "title": "CTO",
+    "industry": "Technology",
+    "professional_function": "Engineering",
+    "years_experience": 15,
+    "skill_keys": [
+      "system_design",
+      "team_leadership"
+    ],
+    "expect_function": "engineering",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "architecture",
+      "strategy",
+      "organisation",
+      "hiring",
+      "roadmap"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "invoice"
+    ]
+  },
+  {
+    "id": "t_exec_2",
+    "title": "VP of Engineering",
+    "industry": "Technology",
+    "professional_function": "Engineering",
+    "years_experience": 14,
+    "skill_keys": [
+      "team_leadership"
+    ],
+    "expect_function": "engineering",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "organisation",
+      "delivery",
+      "hiring",
+      "strategy",
+      "stakeholder"
+    ],
+    "forbid_skill_concepts": [
+      "payroll"
+    ]
+  },
+  {
+    "id": "t_exec_3",
+    "title": "Chief Product Officer",
+    "industry": "Technology",
+    "professional_function": "Product",
+    "years_experience": 15,
+    "skill_keys": [
+      "product_management",
+      "stakeholder_mgmt"
+    ],
+    "expect_function": "product",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "strategy",
+      "portfolio",
+      "discovery",
+      "roadmap",
+      "market"
+    ],
+    "forbid_skill_concepts": [
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "t_exec_4",
+    "title": "Head of Data",
+    "industry": "Technology",
+    "professional_function": "Data",
+    "years_experience": 12,
+    "skill_keys": [
+      "sql",
+      "machine_learning"
+    ],
+    "expect_function": "data",
+    "expect_ordinal_hint": [
+      4,
+      6
+    ],
+    "expect_skill_concepts": [
+      "platform",
+      "governance",
+      "analytics",
+      "team",
+      "strategy"
+    ],
+    "forbid_skill_concepts": [
+      "payroll"
+    ]
+  },
+  {
+    "id": "t_exec_5",
+    "title": "Engineering Director",
+    "industry": "Information Technology",
+    "professional_function": "Engineering",
+    "years_experience": 13,
+    "skill_keys": [
+      "team_leadership",
+      "system_design"
+    ],
+    "expect_function": "engineering",
+    "expect_ordinal_hint": [
+      5,
+      6
+    ],
+    "expect_skill_concepts": [
+      "delivery",
+      "organisation",
+      "budget",
+      "hiring",
+      "architecture"
+    ],
+    "forbid_skill_concepts": [
+      "payroll",
+      "invoice"
+    ]
+  }
+]

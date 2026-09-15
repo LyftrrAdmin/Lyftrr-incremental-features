@@ -1,12 +1,70 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { fetchSession, updateSessionSummary, type SessionDetail } from '@/lib/sessions';
+import { fetchSession, updateSessionSummary, type SessionDetail, type SessionStatus } from '@/lib/sessions';
 import { fetchSessionFeedback, type FeedbackView } from '@/lib/feedback';
 import { initialsFromName } from '@/lib/connect';
 import { SessionFeedbackForm, GivenFeedbackView } from './SessionFeedbackForm';
 import { ReportIssueModal } from './ReportIssueModal';
+
+// A session only ever reaches this page via "Leave Session," but the backend
+// marks it COMPLETED asynchronously — only once 100ms's real session_ended
+// webhook is processed, which can lag a few seconds behind the client-side
+// navigation here. These are the only statuses that mean feedback can never
+// be given for this session at all; anything else (chiefly IN_PROGRESS) is
+// just "hasn't finished processing yet," not a real failure.
+const TERMINAL_UNCOMPLETABLE_STATUSES: SessionStatus[] = ['CANCELLED', 'EXPIRED', 'NO_SHOW'];
+const POLL_INTERVAL_FAST_MS = 3_000;
+const POLL_INTERVAL_SLOW_MS = 15_000;
+const POLL_BACKOFF_AFTER_MS = 60_000;
+// session.duration_minutes is captured on the session at booking time, so
+// this only matters for a session booked before that column existed whose
+// offering has since been deleted too (genuinely rare) — matches the
+// backend's own DEFAULT_DURATION_MINUTES (video.service.ts). The backend is
+// the real authority on eligibility either way; this only decides whether to
+// show the form yet.
+const FALLBACK_DURATION_MINUTES = 60;
+
+// Independent-review eligibility, mirroring feedback.service.ts's
+// submitFeedback: a real call happened (IN_PROGRESS, i.e. both sides
+// genuinely joined) and the session's own fixed scheduled end has passed —
+// don't make either side wait on the other party, or on the backend's own
+// (sometimes-delayed) COMPLETED flip, to leave their review.
+function isEligibleForEarlyReview(session: SessionDetail): boolean {
+  if (session.status !== 'IN_PROGRESS' || !session.scheduled_at) return false;
+  const durationMinutes = session.duration_minutes ?? FALLBACK_DURATION_MINUTES;
+  return Date.now() >= new Date(session.scheduled_at).getTime() + durationMinutes * 60_000;
+}
+
+function FeedbackSection({
+  given,
+  sessionId,
+  role,
+  otherPartyName,
+  onSubmitted,
+}: {
+  given: FeedbackView | null | undefined;
+  sessionId: string;
+  role: 'riser' | 'lifter';
+  otherPartyName: string;
+  onSubmitted: (view: FeedbackView) => void;
+}) {
+  if (given === undefined) {
+    return <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>;
+  }
+  if (given) {
+    return (
+      <div className="flex flex-col gap-5">
+        <h2 className="font-outfit text-xl font-semibold text-white">Your review</h2>
+        <GivenFeedbackView feedback={given} />
+      </div>
+    );
+  }
+  return (
+    <SessionFeedbackForm sessionId={sessionId} role={role} otherPartyName={otherPartyName} onSubmitted={onSubmitted} />
+  );
+}
 
 function formatScheduledAt(iso: string | null): string {
   if (!iso) return '';
@@ -127,6 +185,7 @@ export function SessionCompletedHero({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const pollStartRef = useRef<number | null>(null);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -150,11 +209,103 @@ export function SessionCompletedHero({
     return () => ac.abort();
   }, [sessionId]);
 
+  // The backend only marks a session COMPLETED once 100ms's real session_ended
+  // webhook is processed — this page can be reached (via "Leave Session")
+  // before that's happened yet. Keep re-checking the real status with no
+  // arbitrary give-up: the only two honest outcomes are "not done yet" (keep
+  // waiting) or a genuine terminal status (stop and say so) — never a
+  // client-side timeout inventing a false failure.
+  useEffect(() => {
+    if (!session) return;
+    if (session.status === 'COMPLETED' || TERMINAL_UNCOMPLETABLE_STATUSES.includes(session.status)) return;
+    if (pollStartRef.current === null) pollStartRef.current = Date.now();
+
+    const elapsed = Date.now() - pollStartRef.current;
+    const delay = elapsed < POLL_BACKOFF_AFTER_MS ? POLL_INTERVAL_FAST_MS : POLL_INTERVAL_SLOW_MS;
+
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      fetchSession(sessionId, ac.signal)
+        .then((res) => {
+          if (!ac.signal.aborted) setSession(res);
+        })
+        .catch(() => undefined);
+    }, delay);
+    return () => {
+      ac.abort();
+      clearTimeout(timer);
+    };
+  }, [session, sessionId]);
+
   if (loading) {
     return <p className="px-6 py-16 text-center font-outfit text-sm text-dash-text-quiet">Loading…</p>;
   }
   if (error || !session) {
     return <p className="px-6 py-16 text-center font-outfit text-sm text-dash-text-quiet">Could not load this session.</p>;
+  }
+
+  if (session.status !== 'COMPLETED' && !TERMINAL_UNCOMPLETABLE_STATUSES.includes(session.status)) {
+    const waitingLong = pollStartRef.current !== null && Date.now() - pollStartRef.current > POLL_BACKOFF_AFTER_MS;
+    const canReviewEarly = isEligibleForEarlyReview(session);
+    return (
+      <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
+        <div className="flex flex-col items-center gap-3 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg py-16 text-center">
+          <div
+            className="h-8 w-8 animate-spin rounded-full border-2 border-dash-card-divider border-t-accent-cyan"
+            aria-hidden
+          />
+          <h1 className="font-outfit text-xl font-semibold text-white">Finalizing your session…</h1>
+          <p className="max-w-md font-outfit text-sm text-dash-text-quiet">
+            {waitingLong
+              ? "This is taking longer than usual, but we'll keep checking — no need to refresh."
+              : 'Wrapping up the call before you can rate it. This only takes a moment.'}
+          </p>
+        </div>
+
+        {/* The backend accepts feedback the moment a real call happened and its
+            scheduled time has passed — it doesn't wait on the other party
+            leaving or on this page's own COMPLETED poll above, so neither
+            should the reviewer. */}
+        {canReviewEarly && (
+          <section className="mt-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8">
+            <p className="mb-4 font-outfit text-sm text-dash-text-quiet">
+              No need to wait for this to finish processing — you can leave your review now.
+            </p>
+            <FeedbackSection
+              given={given}
+              sessionId={sessionId}
+              role={role}
+              otherPartyName={session.other_party.name}
+              onSubmitted={setGiven}
+            />
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  if (TERMINAL_UNCOMPLETABLE_STATUSES.includes(session.status)) {
+    const reasonCopy: Record<string, string> = {
+      CANCELLED: "This session was cancelled, so there's nothing to rate.",
+      NO_SHOW: "This session was marked as a no-show, so there's nothing to rate.",
+      EXPIRED: "This session expired before it started, so there's nothing to rate.",
+    };
+    return (
+      <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
+        <div className="flex flex-col items-center gap-3 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg py-16 text-center">
+          <h1 className="font-outfit text-xl font-semibold text-white">This session didn&apos;t complete</h1>
+          <p className="max-w-md font-outfit text-sm text-dash-text-quiet">{reasonCopy[session.status]}</p>
+          <Link
+            href={homeHref}
+            className="brand-gradient-bg mt-2 flex h-11 items-center justify-center rounded-[10px] p-px transition-opacity hover:opacity-90"
+          >
+            <span className="flex h-full items-center justify-center rounded-[9px] bg-dash-view-profile-bg px-6 font-outfit text-sm text-dash-view-profile-text">
+              Go to Dashboard
+            </span>
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -215,21 +366,13 @@ export function SessionCompletedHero({
         </section>
 
         <section className="flex-1 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8">
-          {given === undefined ? (
-            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
-          ) : given ? (
-            <div className="flex flex-col gap-5">
-              <h2 className="font-outfit text-xl font-semibold text-white">Your review</h2>
-              <GivenFeedbackView feedback={given} />
-            </div>
-          ) : (
-            <SessionFeedbackForm
-              sessionId={sessionId}
-              role={role}
-              otherPartyName={session.other_party.name}
-              onSubmitted={setGiven}
-            />
-          )}
+          <FeedbackSection
+            given={given}
+            sessionId={sessionId}
+            role={role}
+            otherPartyName={session.other_party.name}
+            onSubmitted={setGiven}
+          />
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Link

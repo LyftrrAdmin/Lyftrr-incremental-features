@@ -12,6 +12,18 @@ locals {
     DATABASE_URL = "lyftrr-database-url"
     REDIS_URL    = "lyftrr-redis-url"
   }
+  # DRIFT-074: worker's SA already had secretmanager.secretAccessor on this
+  # secret (secrets.tf's "postmark-server-token" entry, comment: "worker SA:
+  # clerk-email-delivery worker sends via Postmark from worker-main") but the
+  # container env var to actually mount it was never added — every
+  # transactional email the worker sends (booking confirmations, receipts,
+  # cancellations, etc.) has been silently failing with
+  # `email_provider_not_configured` since at least 2026-09-04. api already has
+  # this live (added out-of-band, matching the ignore_changes note below), so
+  # this only needs adding to worker.
+  worker_secret_env = {
+    POSTMARK_SERVER_TOKEN = "postmark-server-token"
+  }
 }
 
 # --- lyftrr-api (public via LB) ----------------------------------------------
@@ -152,6 +164,22 @@ resource "google_cloud_run_v2_service" "worker" {
             }
           }
         }
+      }
+      dynamic "env" {
+        for_each = local.worker_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      env {
+        name  = "POSTMARK_FROM_EMAIL"
+        value = "notifications@lyftrr.com"
       }
     }
   }

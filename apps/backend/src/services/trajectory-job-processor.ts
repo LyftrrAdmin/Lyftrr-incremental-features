@@ -57,6 +57,8 @@ import { hasFeature } from '../lib/plan-features';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
 import {
+  coerceActionDetails,
+  coerceActionGain,
   insertActivitiesForMilestone,
   proficiencyTargetToInt,
 } from './trajectory-activity-rollup';
@@ -565,6 +567,10 @@ export async function persistMilestonesPayload(
           return {
             action: String(row.action ?? '').trim(),
             skillKey: String(row.skillKey ?? row.skill_key ?? '').trim(),
+            // Carried, not dropped. This map used to keep only action and
+            // skillKey, so any structure the AI service authored died here.
+            details: coerceActionDetails(row.details),
+            gain: coerceActionGain(row.gain),
           };
         })
         .filter((t) => t.action && t.skillKey);

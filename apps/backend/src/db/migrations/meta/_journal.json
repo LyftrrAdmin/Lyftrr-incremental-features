@@ -519,6 +519,34 @@
       "when": 1788895509631,
       "tag": "0073_add_plan_billing_period",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1789048324055,
+      "tag": "0074_add_session_payment_failed",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1789048324056,
+      "tag": "0075_milestone_action_detail",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1789460573126,
+      "tag": "0076_baseline_questionnaire_role_taxonomy_catchup",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1789460601998,
+      "tag": "0077_add_session_duration_minutes",
+      "breakpoints": true
     }
   ]
 }

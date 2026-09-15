@@ -310,9 +310,10 @@ d('session booking (integration)', () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
     await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
     const result = await respondToReschedule(ctx(riserAccId), booked.id, 'accept');
-    expect(result.session.status).toBe('ACCEPTED');
+    expect(result.session.status).toBe('SCHEDULED');
     expect(result.session.scheduled_at).toBe(new Date(WED).toISOString());
     expect(result.session.proposed_alternative_at).toBeNull();
+    expect(result.session.video_room_id).toBeTruthy();
   });
 
   it('Riser rejecting the proposed alternative time cancels the session and returns alternatives', async () => {

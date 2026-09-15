@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '../config';
 import { getDb } from '../db';
-import { auditLogs, serviceOfferings, sessions, sessionReliabilityEvents } from '../db/schema';
+import { auditLogs, sessions, sessionReliabilityEvents } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import type { SessionRoomResponse, SessionView } from '../contracts/sessions';
 import {
@@ -13,16 +13,16 @@ import {
   assertSessionPaid,
   toSessionView,
 } from './sessions.service';
-import { handleSessionCompleted } from './session-payment';
+import { handleSessionCompleted, refundSessionPayment } from './session-payment';
 import { refreshReputationScore } from './reputation.service';
 import { notifyBookingConfirmed, notifyCancelled, notifyFeedbackRequested } from './session-lifecycle-notifications';
 import { scheduleSessionReminders, cancelSessionReminders } from '../workers/session-reminder.queue';
-import { VIDEO_JOIN_EARLY_MINUTES } from '@lyftrr/constants';
+import { VIDEO_JOIN_EARLY_MINUTES, VIDEO_JOIN_LATE_MINUTES, SESSION_CANCELLATION_REFUND_WINDOW_HOURS } from '@lyftrr/constants';
 
 const HMS_API_BASE = 'https://api.100ms.live/v2';
 export const DEFAULT_DURATION_MINUTES = 60;
 const JOIN_EARLY_MS = VIDEO_JOIN_EARLY_MINUTES * 60 * 1000;
-const JOIN_LATE_MS = 10 * 60 * 1000;
+const JOIN_LATE_MS = VIDEO_JOIN_LATE_MINUTES * 60 * 1000;
 // Reliability scoring's own "arrived late" threshold — distinct from JOIN_LATE_MS
 // above, which governs whether joining is allowed *at all* (relative to the
 // session's end). This is relative to the scheduled start, for scoring only.
@@ -233,24 +233,19 @@ async function loadSessionForParticipant(
   ctx: TrajectoryAuthContext,
 ): Promise<{ session: SessionRow; durationMinutes: number }> {
   const db = getDb();
-  const [row] = await db
-    .select({
-      session: sessions,
-      durationMinutes: serviceOfferings.duration_minutes,
-    })
-    .from(sessions)
-    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
 
   if (!row) throw new SessionNotFoundError();
-  if (row.session.riser_id !== ctx.userId && row.session.lifter_id !== ctx.userId) {
+  if (row.riser_id !== ctx.userId && row.lifter_id !== ctx.userId) {
     throw new SessionForbiddenError();
   }
 
+  // The session's own real column (set at booking time) — no join needed
+  // anymore. Only falls back for a session booked before this column existed
+  // whose offering has since been deleted too (genuinely unrecoverable).
   return {
-    session: row.session,
-    durationMinutes: row.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+    session: row,
+    durationMinutes: row.duration_minutes ?? DEFAULT_DURATION_MINUTES,
   };
 }
 
@@ -281,7 +276,7 @@ function assertInsideJoinWindow(now: Date, canJoinFrom: Date, canJoinUntil: Date
   }
 }
 
-async function ensureVideoRoom(row: SessionRow, now: Date): Promise<string> {
+export async function ensureVideoRoom(row: SessionRow, now: Date): Promise<string> {
   if (row.video_room_id) return row.video_room_id;
 
   const db = getDb();
@@ -406,6 +401,23 @@ export async function cancelSessionAndDisableRoom(
     throw new InvalidTransitionError(`cannot cancel from ${row.status}`);
   }
 
+  // Move the money FIRST, same principle as declineSession/resolveDispute: if
+  // the refund fails, the session must NOT already be marked CANCELLED —
+  // otherwise the error bubbles up as a 500 while the Riser's payment is
+  // stranded 'paid' with no refund and no way to retry through this same path.
+  // Full refund only when cancelling far enough ahead of the session's own
+  // scheduled_at, matching the cancellation policy shown on Booking Confirmed
+  // — applies regardless of whether the session had even been accepted yet.
+  // refundSessionPayment itself already no-ops for a payment still stuck at
+  // 'created' (Riser never completed checkout), so an unpaid PENDING request
+  // costs nothing to "refund" either way.
+  const refundWindowMs = SESSION_CANCELLATION_REFUND_WINDOW_HOURS * 60 * 60 * 1000;
+  const eligibleForRefund =
+    row.scheduled_at !== null && row.scheduled_at.getTime() - now.getTime() >= refundWindowMs;
+  if (eligibleForRefund) {
+    await refundSessionPayment(sessionId, ctx.userId, 'session_cancelled');
+  }
+
   if (row.video_room_id) {
     await disableHmsRoom(row.video_room_id, now);
   }
@@ -428,6 +440,7 @@ export async function cancelSessionAndDisableRoom(
       video_room_id: row.video_room_id ?? null,
       video_room_disabled: Boolean(row.video_room_id),
       reason: reason ?? null,
+      refunded: eligibleForRefund,
     },
   });
 
@@ -569,15 +582,59 @@ export async function handleHmsWebhookEvent(
   }
 
   if (isSessionEndedEvent(eventType)) {
+    // 100ms fires this the instant the room's peer count hits zero — that's
+    // not the same thing as "the appointment is genuinely over." Either party
+    // leaving briefly (a connectivity blip, an accidental click) empties the
+    // room too, and used to complete the session on the spot with no way
+    // back in. The session's own fixed scheduled end time is a real signal we
+    // already have and don't need a webhook to tell us: if the room emptied
+    // before that time, treat it as a premature/likely-temporary gap and
+    // leave the session IN_PROGRESS (already rejoinable — see canJoin in
+    // MySessionsPage.tsx) rather than finalizing it. A deliberate early
+    // finish is handled by the explicit Lifter "End Session" action
+    // (transitionSession('complete')) instead, not by this passive signal.
+    const [row] = await db
+      .select({
+        id: sessions.id,
+        riser_id: sessions.riser_id,
+        lifter_id: sessions.lifter_id,
+        scheduled_at: sessions.scheduled_at,
+        duration_minutes: sessions.duration_minutes,
+      })
+      .from(sessions)
+      .where(and(eq(sessions.video_room_id, roomId), eq(sessions.status, 'IN_PROGRESS')))
+      .limit(1);
+
+    if (!row) return { handled: true, eventType, roomId };
+
+    // duration_minutes is captured on the row at booking time (real column,
+    // not a join) — it's only missing for a session booked before that
+    // column existed whose offering has since been deleted too, genuinely
+    // unrecoverable. Logged loudly since a guessed duration here is a real
+    // guess, not routine.
+    if (row.duration_minutes === null) {
+      console.warn('[video.service] session has no recorded duration — guessing default for scheduled-end check', {
+        sessionId: row.id,
+        roomId,
+      });
+    }
+    const durationMinutes = row.duration_minutes ?? DEFAULT_DURATION_MINUTES;
+    const scheduledEndMs = row.scheduled_at ? row.scheduled_at.getTime() + durationMinutes * 60_000 : null;
+
+    if (scheduledEndMs !== null && now.getTime() < scheduledEndMs) {
+      console.log('[video.service] room emptied before scheduled end — leaving session open for rejoin', {
+        sessionId: row.id,
+        roomId,
+        scheduledEndMs,
+        nowMs: now.getTime(),
+      });
+      return { handled: true, eventType, roomId };
+    }
+
     const [completed] = await db
       .update(sessions)
       .set({ status: 'COMPLETED', ended_at: now })
-      .where(
-        and(
-          eq(sessions.video_room_id, roomId),
-          eq(sessions.status, 'IN_PROGRESS'),
-        ),
-      )
+      .where(and(eq(sessions.id, row.id), eq(sessions.status, 'IN_PROGRESS')))
       .returning({ id: sessions.id, riser_id: sessions.riser_id, lifter_id: sessions.lifter_id });
 
     // Only start the 48h escrow when this webhook actually completed the

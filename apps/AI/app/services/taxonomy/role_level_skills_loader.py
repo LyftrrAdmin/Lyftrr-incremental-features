@@ -116,7 +116,29 @@ async def load_role_level_skills(conn: Any | None = None) -> None:
 
 
 def reload_role_level_skills() -> None:
-    load_role_level_skills_from_json()
+    """Reload from the configured source, not unconditionally from JSON.
+
+    Reloading JSON here when ``role_level_skills_source=postgres`` throws away
+    the rows the service actually resolves against, which is the same defect
+    ``_rank_levels_by_skills`` used to have. Postgres needs a connection, which
+    a synchronous caller does not have, so the cache is dropped instead and the
+    next async load repopulates it; see ``invalidate_role_level_skills_cache``.
+    """
+    if get_settings().role_level_skills_source.lower() == "json":
+        load_role_level_skills_from_json()
+        return
+    invalidate_role_level_skills_cache()
+
+
+def invalidate_role_level_skills_cache() -> None:
+    """Drop the cached expectations so the next read reloads from source.
+
+    Mirrors ``loader.invalidate_taxonomy_cache``. Anything that writes
+    ``role_level_skills`` rows must call this in the same request, or the write
+    looks applied while changing nothing for the running process.
+    """
+    global _LEVEL_SKILLS
+    _LEVEL_SKILLS = {}
 
 
 def get_level_skill_expectations(level_id: str | None) -> Tuple[LevelSkillExpectation, ...]:
