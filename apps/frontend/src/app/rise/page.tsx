@@ -344,12 +344,13 @@ export default function RisePage() {
     const stageCount = stages.length || 1;
     const currentNum = summary?.currentStageNumber ?? 0;
     const estMonths = trajectory?.stats.estCompletionMonths;
-    const nextLabel =
-      summary?.timeToNextStageLabel?.trim() ||
-      nextMilestone?.name ||
-      (allStagesComplete
-        ? 'You have achieved your goals by completing all your milestones!'
-        : '—');
+    // D161: a completed roadmap must win regardless of what stale
+    // duration/milestone-name data summary/nextMilestone still carry —
+    // checked first, not as the last fallback in the chain, which never
+    // actually got reached whenever those still had a non-empty value.
+    const nextLabel = allStagesComplete
+      ? 'You have achieved your goals by completing all your milestones!'
+      : summary?.timeToNextStageLabel?.trim() || nextMilestone?.name || '—';
     return [
       {
         label: 'Progress',
@@ -371,7 +372,11 @@ export default function RisePage() {
       },
       {
         label: 'Estimate Completion',
-        value: estMonths != null ? formatMonthsDuration(estMonths) : '—',
+        // D161: this was the one-time trajectory-generation estimate,
+        // shown forever even after every stage was actually done.
+        value: allStagesComplete
+          ? 'Complete'
+          : estMonths != null ? formatMonthsDuration(estMonths) : '—',
         icon: 'calendar' as const,
         long: false,
       },
