@@ -7,6 +7,7 @@ import {
   SessionForbiddenError,
   InvalidTransitionError,
 } from './sessions.service';
+import { DEFAULT_DURATION_MINUTES } from './video.service';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { feedbackViewSchema } from '../contracts/feedback';
 import { refreshReputationScore } from './reputation.service';
@@ -91,11 +92,47 @@ function sessionDate(session: typeof sessions.$inferSelect): string {
   return (session.ended_at ?? session.scheduled_at ?? session.created_at).toISOString();
 }
 
+// A session that never actually ran has nothing to review, regardless of who
+// asks — distinct from IN_PROGRESS/COMPLETED, where a real call happened.
+const FEEDBACK_INELIGIBLE_STATUSES: ReadonlySet<string> = new Set([
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RISER_CONFIRMATION',
+  'CANCELLED', 'EXPIRED', 'NO_SHOW',
+]);
+
+/** Whether the session's own fixed scheduled end (scheduled_at + its own
+ * recorded duration) has passed — the same anchor Uber/Airbnb-style
+ * platforms use instead of waiting on a live, third-party signal that the
+ * call is "really" over. */
+function hasScheduledEndPassed(session: typeof sessions.$inferSelect, now = new Date()): boolean {
+  if (!session.scheduled_at) return true; // no schedule to wait on — don't block
+  // duration_minutes is captured on the row at booking time — only missing
+  // for a session booked before that column existed whose offering has
+  // since been deleted too (genuinely unrecoverable, hence the loud log).
+  if (session.duration_minutes === null) {
+    console.warn('[feedback.service] session has no recorded duration — guessing default for scheduled-end check', {
+      sessionId: session.id,
+    });
+  }
+  const durationMinutes = session.duration_minutes ?? DEFAULT_DURATION_MINUTES;
+  return now.getTime() >= session.scheduled_at.getTime() + durationMinutes * 60_000;
+}
+
 /**
- * Record one participant's feedback about a completed session. `authorRole` picks
- * the side: 'riser' for POST /feedback, 'lifter' for POST /lifter-feedback. The
- * caller must be that side of the session, the session must be COMPLETED, and the
- * 72h post-session window must still be open.
+ * Record one participant's feedback about a session. `authorRole` picks the
+ * side: 'riser' for POST /feedback, 'lifter' for POST /lifter-feedback. The
+ * caller must be that side of the session, and the 72h post-session window
+ * must still be open.
+ *
+ * Eligibility is intentionally independent per side, mirroring how Uber/Lyft
+ * (rate the instant your own trip ends) and Airbnb (each side reviews within
+ * its own window, never gated on the other) handle this — not gated on the
+ * session's shared `status` field reaching COMPLETED, which depends on a
+ * passive, sometimes-delayed 100ms webhook (or the Lifter's own separate "End
+ * Session" action) and used to make both sides wait on a signal neither of
+ * them controls. A caller can submit once the session actually happened
+ * (reached IN_PROGRESS or later) and *they personally* attended, once the
+ * session's own fixed scheduled end time has passed — they don't need the
+ * other party to have left, or the backend to have already finalized things.
  */
 export async function submitFeedback(
   ctx: TrajectoryAuthContext,
@@ -124,8 +161,17 @@ export async function submitFeedback(
   const expectedAuthorId = authorRole === 'riser' ? session.riser_id : session.lifter_id;
   if (ctx.userId !== expectedAuthorId) throw new SessionForbiddenError();
 
-  if (session.status !== 'COMPLETED') {
+  if (FEEDBACK_INELIGIBLE_STATUSES.has(session.status)) {
     throw new InvalidTransitionError(`cannot leave feedback while ${session.status}`);
+  }
+  if (session.status !== 'COMPLETED') {
+    // IN_PROGRESS: not yet finalized, but a real call happened — allow this
+    // side to submit once they actually attended and the scheduled end has
+    // passed, without waiting on the other party or on a webhook.
+    const authorJoinedAt = authorRole === 'riser' ? session.riser_joined_at : session.lifter_joined_at;
+    if (!authorJoinedAt || !hasScheduledEndPassed(session)) {
+      throw new InvalidTransitionError(`cannot leave feedback while ${session.status}`);
+    }
   }
 
   // 72h window is measured from the session end. A COMPLETED session should always

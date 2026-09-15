@@ -110,6 +110,9 @@ export interface SessionDetail extends SessionView {
   amount_paise: number | null;
   platform_fee_paise: number | null;
   lifter_payout_paise: number | null;
+  /** Whether the caller has already left feedback on this session — real
+   * session_feedback signal, not inferred from status. */
+  has_submitted_feedback: boolean;
 }
 
 /** Razorpay order returned by POST /api/sessions/book — `amount` is in paise. */
@@ -222,6 +225,19 @@ export async function acceptSession(id: string, signal?: AbortSignal): Promise<S
     { method: 'POST', signal },
   );
   if (!res.ok) await throwApiError(res, `accept_${res.status}`);
+  return res.json() as Promise<SessionView>;
+}
+
+/** Lifter-only "End Session" (mirrors Zoom's host-only "End Meeting for All") —
+ * ends the appointment for both parties immediately, distinct from either
+ * side's own "Leave" (which never ends it for the other party). 403 if the
+ * caller isn't the lifter, 409 `invalid_transition` if not IN_PROGRESS. */
+export async function completeSession(id: string, signal?: AbortSignal): Promise<SessionView> {
+  const res = await authedFetch(
+    `${config.NEXT_PUBLIC_API_URL}/api/sessions/${encodeURIComponent(id)}/complete`,
+    { method: 'POST', signal },
+  );
+  if (!res.ok) await throwApiError(res, `complete_${res.status}`);
   return res.json() as Promise<SessionView>;
 }
 
