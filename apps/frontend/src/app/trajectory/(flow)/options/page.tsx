@@ -8,7 +8,6 @@ import { TRAJECTORY_STALE_NOTICE_MS } from '@lyftrr/constants';
 import { config } from '@/config';
 import { fetchSse } from '@/lib/fetch-sse';
 import { pollAfterSseGrace, pollTrajectoryStatus } from '@/lib/trajectory-polling';
-import { fetchTrajectorySummary, type TrajectorySummary } from '@/lib/trajectory-paths';
 
 interface PathOption {
   id: string;
@@ -41,109 +40,6 @@ function matchColor(pct: number): string {
   if (pct >= 80) return 'text-accent-purple';
   if (pct >= 75) return 'text-amber-400';
   return 'text-blue-400';
-}
-
-function TrajectoryOptionCard({
-  path,
-  selectedId,
-  onSelect,
-}: {
-  path: PathOption;
-  selectedId: string | null;
-  onSelect: (pathId: string) => void;
-}) {
-  const isBest = path.isBestMatch;
-  const mColor = matchColor(path.matchScorePct);
-  const gapWidth = Math.min(100, (path.skillGapCount / 10) * 100);
-  const [summary, setSummary] = useState<TrajectorySummary | null>(null);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    fetchTrajectorySummary(path.id, ctrl.signal)
-      .then((result) => {
-        if (!ctrl.signal.aborted) setSummary(result.summary);
-      })
-      .catch(() => {
-        /* no AI Impact block below if the summary fetch fails — rest of the card still renders */
-      });
-    return () => ctrl.abort();
-  }, [path.id]);
-
-  return (
-    <div
-      className={[
-        'bg-zinc-900 border rounded-xl p-5 flex flex-col',
-        isBest ? 'border-accent-cyan/40' : 'border-zinc-800',
-      ].join(' ')}
-    >
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <p className={`text-2xl font-bold ${mColor}`}>{path.matchScorePct}%</p>
-          <p className="text-[10px] text-zinc-500 mb-1">match</p>
-          <h2 className="text-sm font-bold text-white">{path.pathName}</h2>
-        </div>
-        {isBest && (
-          <span className="shrink-0 inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5">
-            Best Match
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-4">
-        <span className="text-zinc-400">
-          <span className={`font-semibold ${matchColor(path.matchScorePct)}`}>{path.roiIndicator}</span>
-          {' '}ROI
-        </span>
-        <span className="text-zinc-400">
-          <span className="text-white font-semibold">
-            {path.salaryLpa ? `₹${path.salaryLpa} LPA` : '—'}
-          </span>
-        </span>
-        <span className="text-zinc-400">
-          <span className="text-white font-semibold">{path.timelineLabel}</span>
-        </span>
-      </div>
-
-      <div className="mb-4">
-        <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
-          <span>Skill gaps: {path.skillGapCount}</span>
-          <span>{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</span>
-        </div>
-        <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full ${isBest ? 'bg-accent-cyan' : 'bg-zinc-500'}`}
-            style={{ width: `${gapWidth}%` }}
-          />
-        </div>
-      </div>
-
-      <p className="text-xs text-zinc-500 leading-relaxed mb-4 flex-1">{path.whyThisPath}</p>
-
-      {summary && (
-        <div className="mb-4 rounded-lg border border-accent-cyan/30 bg-accent-cyan/5 px-4 py-3">
-          <p className="text-xs font-semibold capitalize text-white mb-1">
-            AI Impact: {summary.thingsToKnow.aiImpact.level}
-          </p>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            {summary.thingsToKnow.aiImpact.summary}
-          </p>
-        </div>
-      )}
-
-      <button
-        onClick={() => void onSelect(path.id)}
-        disabled={!!selectedId}
-        className={[
-          'w-full py-2.5 text-sm font-semibold rounded-xl transition-all disabled:opacity-50',
-          isBest
-            ? 'bg-accent-cyan text-black hover:opacity-90'
-            : 'border border-zinc-700 text-zinc-300 hover:border-zinc-500',
-        ].join(' ')}
-      >
-        Select This Path
-      </button>
-    </div>
-  );
 }
 
 export default function TrajectoryOptionsPage() {
@@ -404,14 +300,77 @@ export default function TrajectoryOptionsPage() {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {paths.map((path) => (
-            <TrajectoryOptionCard
-              key={path.id}
-              path={path}
-              selectedId={selectedId}
-              onSelect={handleSelectPath}
-            />
-          ))}
+          {paths.map((path) => {
+            const isBest = path.isBestMatch;
+            const mColor = matchColor(path.matchScorePct);
+            const gapWidth = Math.min(100, (path.skillGapCount / 10) * 100);
+
+            return (
+              <div
+                key={path.id}
+                className={[
+                  'bg-zinc-900 border rounded-xl p-5 flex flex-col',
+                  isBest ? 'border-accent-cyan/40' : 'border-zinc-800',
+                ].join(' ')}
+              >
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div>
+                    <p className={`text-2xl font-bold ${mColor}`}>{path.matchScorePct}%</p>
+                    <p className="text-[10px] text-zinc-500 mb-1">match</p>
+                    <h2 className="text-sm font-bold text-white">{path.pathName}</h2>
+                  </div>
+                  {isBest && (
+                    <span className="shrink-0 inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5">
+                      Best Match
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-4">
+                  <span className="text-zinc-400">
+                    <span className={`font-semibold ${matchColor(path.matchScorePct)}`}>{path.roiIndicator}</span>
+                    {' '}ROI
+                  </span>
+                  <span className="text-zinc-400">
+                    <span className="text-white font-semibold">
+                      {path.salaryLpa ? `₹${path.salaryLpa} LPA` : '—'}
+                    </span>
+                  </span>
+                  <span className="text-zinc-400">
+                    <span className="text-white font-semibold">{path.timelineLabel}</span>
+                  </span>
+                </div>
+
+                <div className="mb-4">
+                  <div className="flex justify-between text-[10px] text-zinc-500 mb-1">
+                    <span>Skill gaps: {path.skillGapCount}</span>
+                    <span>{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</span>
+                  </div>
+                  <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${isBest ? 'bg-accent-cyan' : 'bg-zinc-500'}`}
+                      style={{ width: `${gapWidth}%` }}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-xs text-zinc-500 leading-relaxed mb-4 flex-1">{path.whyThisPath}</p>
+
+                <button
+                  onClick={() => void handleSelectPath(path.id)}
+                  disabled={!!selectedId}
+                  className={[
+                    'w-full py-2.5 text-sm font-semibold rounded-xl transition-all disabled:opacity-50',
+                    isBest
+                      ? 'bg-accent-cyan text-black hover:opacity-90'
+                      : 'border border-zinc-700 text-zinc-300 hover:border-zinc-500',
+                  ].join(' ')}
+                >
+                  Select This Path
+                </button>
+              </div>
+            );
+          })}
         </div>
 
         <div className="mt-8 text-center">
