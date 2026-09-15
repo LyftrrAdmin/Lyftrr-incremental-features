@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarIcon, ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from "./icons";
+import { ChevronDownIcon, CloseIcon, EyeIcon, EyeOffIcon } from "./icons";
 import { SubmitButton } from "./SubmitButton";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { useSignUp } from "@/lib/clerk-react";
 import { LANGUAGE_OPTIONS } from "@/lib/user-profile";
 import { config } from "@/config";
@@ -344,24 +345,21 @@ export function RegisterPanel() {
 
           {/* DOB / Gender — placeholder-style fields, no separate label above (per Figma) */}
           <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-5">
-            <div className="relative flex-1 min-w-0">
-              <input
-                type="date"
+            <div className="flex-1 min-w-0">
+              <DatePicker
                 value={dob}
+                onChange={setDob}
                 max={maxDob}
-                onChange={(e) => setDob(e.target.value)}
-                onBlur={() => markTouched("dob")}
-                className={`${INPUT_CLASS} pr-12 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
-                style={{ background: C.inputBg }}
+                onTouched={() => markTouched("dob")}
+                placeholder="Date of birth"
+                triggerClassName={INPUT_CLASS}
+                triggerStyle={{ background: C.inputBg, color: dob ? undefined : C.placeholder }}
               />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: C.placeholder }}>
-                <CalendarIcon />
-              </span>
               {isUnderage && (
-                <p className="font-outfit text-xs text-red-500 m-0 mt-1">You must be 18 or older to sign up</p>
+                <p className="font-outfit text-xs text-red-500 m-0 mt-1.5">You must be 18 or older to sign up</p>
               )}
               {!isUnderage && touched.dob && !dob && (
-                <p className="font-outfit text-xs text-red-500 m-0 mt-1">Date of birth is required</p>
+                <p className="font-outfit text-xs text-red-500 m-0 mt-1.5">Date of birth is required</p>
               )}
             </div>
             <div className="relative flex-1 min-w-0">

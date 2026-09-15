@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, timestamp, uniqueIndex, jsonb, integer } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { users } from './users';
 import { serviceOfferings } from './service-offerings';
@@ -14,6 +14,13 @@ export const sessions = pgTable('sessions', {
   riser_id:      uuid('riser_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   lifter_id:     uuid('lifter_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   offering_id:   uuid('offering_id').references(() => serviceOfferings.id, { onDelete: 'set null' }),
+  // Captured from the booked offering at booking time, same treatment as
+  // session_payments.amount_paise for price — the offering itself can be
+  // deleted later (a real, intentional Lifter action, not just legacy data;
+  // see DELETE /api/lifter/offerings/:id) without losing this session's own
+  // real duration. Null only for sessions booked before this column existed
+  // whose offering has since been deleted too (truly unrecoverable).
+  duration_minutes: integer('duration_minutes'),
   status:        sessionStatusEnum('status').notNull().default('PENDING'),
   // Who cancelled — null until CANCELLED. A raw actor id (not a role label) so
   // "was it the lifter" is always derived by comparing to lifter_id/riser_id,

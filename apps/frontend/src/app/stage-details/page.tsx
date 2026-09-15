@@ -521,7 +521,9 @@ function StageDetailsContent() {
             ) : (
               <div className="mt-[33px] flex h-[29px] w-full max-w-[566px] items-center justify-center rounded-[6px] bg-dash-insight-tag-bg">
                 <p className="brand-gradient-text flex h-[21px] w-[354px] max-w-full items-center justify-center text-center font-outfit text-[12px] font-normal leading-5 tracking-normal">
-                  Keep going! You are on great track.
+                  {/* D161: this used to show unconditionally, including
+                      under a stage already marked completed/100%. */}
+                  {stage.status === 'completed' ? 'Stage complete!' : 'Keep going! You are on great track.'}
                 </p>
               </div>
             )}

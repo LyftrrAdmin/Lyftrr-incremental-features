@@ -111,6 +111,8 @@ export interface TrajectoryResponse {
 
 export interface RefinementStatus {
   canRefine: boolean;
+  /** When true, ignore the counts below and render "Unlimited" (Accelerate). */
+  isUnlimited: boolean;
   refinementsRemaining: number;
   refinementsTotal: number;
   cooldownDays: number;

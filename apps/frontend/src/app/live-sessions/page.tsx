@@ -22,6 +22,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { useHMSActions, useHMSNotifications, useHMSStore, useVideoRef } from '@/lib/hms';
 import { initialsFromName } from '@/lib/connect';
 import {
+  completeSession,
   fetchSession,
   getSessionRoom,
   type SessionAgendaItem,
@@ -147,6 +148,20 @@ const HEADER_LEAVE_SESSION_CLASS =
 
 const HEADER_LEAVE_SESSION_TEXT_CLASS =
   'whitespace-nowrap font-outfit text-[14px] font-normal leading-[24px] tracking-[0] text-[#FF6565] sm:text-[16px]';
+
+// Lifter-only "End Session" (Zoom's host-only "End Meeting for All") — an
+// outline instead of Leave's filled style, so the two are visually distinct:
+// one steps you out, the other ends it for everyone.
+const HEADER_END_SESSION_CLASS =
+  'flex h-[34px] shrink-0 items-center justify-center gap-2 rounded-[12px] border border-[#FF6565] px-4 transition-opacity hover:opacity-90 sm:px-5 disabled:cursor-not-allowed disabled:opacity-60';
+
+const HEADER_END_SESSION_TEXT_CLASS =
+  'whitespace-nowrap font-outfit text-[14px] font-normal leading-[24px] tracking-[0] text-[#FF6565] sm:text-[16px]';
+
+const END_SESSION_CONFIRM_ERROR_CLASS = 'mt-3 font-outfit text-sm text-[#FF6565]';
+
+const END_SESSION_CONFIRM_BUTTON_CLASS =
+  'flex h-11 flex-1 items-center justify-center rounded-[10px] bg-[#4D3838] font-outfit text-sm text-[#FF6565] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
 
 const MAIN_CLASS =
   'mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-8 2xl:px-10';
@@ -558,6 +573,9 @@ function LiveSessionContent() {
   const recordingState = useHMSStore(selectRecordingState);
   const [handRaised, setHandRaised] = useState(false);
   const [chatHidden, setChatHidden] = useState(false);
+  const [endSessionConfirmOpen, setEndSessionConfirmOpen] = useState(false);
+  const [endingSession, setEndingSession] = useState(false);
+  const [endSessionError, setEndSessionError] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [attachment, setAttachment] = useState<File | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -711,6 +729,27 @@ function LiveSessionContent() {
     }, HMSNotificationTypes.ERROR);
   }, [notifications]);
 
+  // Fires for whoever is still in the call when the OTHER party (the Lifter)
+  // clicks "End Session" — that call disables the 100ms room outright, which
+  // is what actually disconnects everyone else, not just a status change they
+  // wouldn't otherwise notice mid-call. Re-check the real session status
+  // rather than assuming completion, same reasoning as handleLeave below.
+  useEffect(() => {
+    return notifications.onNotification(() => {
+      if (state.status !== 'ready') return;
+      hasJoinedRef.current = false;
+      void fetchSession(state.session.id)
+        .then((fresh) => {
+          router.push(
+            fresh.status === 'COMPLETED'
+              ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
+              : sessionsPathFor(state.session.other_party.role),
+          );
+        })
+        .catch(() => router.push(sessionsPathFor(state.session.other_party.role)));
+    }, HMSNotificationTypes.ROOM_ENDED);
+  }, [notifications, state, router]);
+
   // Leave the room on unmount (navigating away, closing the tab is handled
   // server-side by 100ms's own connection-drop detection).
   useEffect(() => {
@@ -728,11 +767,50 @@ function LiveSessionContent() {
       hasJoinedRef.current = false;
       await hmsActions.leave();
     }
-    router.push(
-      state.status === 'ready'
-        ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
-        : '/sessions/upcoming',
-    );
+    if (state.status !== 'ready') {
+      router.push('/sessions/upcoming');
+      return;
+    }
+    // Leaving the call is not the same as the session being over — the other
+    // party may still be on the call, or may rejoin shortly. Re-check the
+    // real backend status right now (rather than trusting the stale value
+    // fetched on page load, or assuming "I left" always means "it's done")
+    // before deciding whether to route to the Session Completed screen.
+    // Only a genuinely terminal status sends the user there; anything else
+    // sends them back to their sessions list, where they can rejoin.
+    const path = sessionsPathFor(state.session.other_party.role);
+    try {
+      const fresh = await fetchSession(state.session.id);
+      router.push(
+        fresh.status === 'COMPLETED'
+          ? sessionCompletedPathFor(state.session.other_party.role, state.session.id)
+          : path,
+      );
+    } catch {
+      router.push(path);
+    }
+  }, [hmsActions, router, state]);
+
+  // Lifter-only "End Session" — Zoom's host-only "End Meeting for All",
+  // deliberately distinct from Leave: this is the one deliberate action that
+  // actually finishes the appointment early, rather than an inferred one from
+  // a room happening to go empty (the bug this whole redesign fixes). Ends
+  // the 100ms room for both parties (which fires ROOM_ENDED for whoever's
+  // still connected, handled above) and starts escrow/feedback like any
+  // other real completion.
+  const handleEndSession = useCallback(async () => {
+    if (state.status !== 'ready') return;
+    setEndingSession(true);
+    setEndSessionError(null);
+    try {
+      await completeSession(state.session.id);
+      hasJoinedRef.current = false;
+      await hmsActions.leave();
+      router.push(sessionCompletedPathFor(state.session.other_party.role, state.session.id));
+    } catch (err) {
+      setEndSessionError(err instanceof Error ? err.message : 'Could not end the session — please try again.');
+      setEndingSession(false);
+    }
   }, [hmsActions, router, state]);
 
   // Persist first (a reaction needs a real, stable message id, which only
@@ -851,6 +929,7 @@ function LiveSessionContent() {
 
   const { session, room } = state;
   const otherName = session.other_party.name;
+  const isLifter = session.other_party.role === 'riser';
 
   // hmsActions.join() can resolve successfully and still fail asynchronously
   // once the SDK talks to 100ms's servers (e.g. a token role the room's
@@ -924,11 +1003,66 @@ function LiveSessionContent() {
               <ElapsedTimer since={callStartedAt} durationMinutes={session.duration_minutes} />
             ) : null}
           </div>
+          {isLifter && (
+            <button
+              type="button"
+              onClick={() => setEndSessionConfirmOpen(true)}
+              className={HEADER_END_SESSION_CLASS}
+            >
+              <span className={HEADER_END_SESSION_TEXT_CLASS}>End Session</span>
+            </button>
+          )}
           <button type="button" onClick={() => void handleLeave()} className={HEADER_LEAVE_SESSION_CLASS}>
             <span className={HEADER_LEAVE_SESSION_TEXT_CLASS}>Leave Session</span>
           </button>
         </div>
       </header>
+
+      {endSessionConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[4px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="end-session-confirm-title"
+          onClick={() => {
+            if (!endingSession) setEndSessionConfirmOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-[420px] rounded-[28px] border border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="end-session-confirm-title" className="font-outfit text-lg font-semibold text-white">
+              End session for everyone?
+            </h2>
+            <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
+              This ends the call for {otherName} too, right now, and marks the session complete. If you just want to
+              step out yourself, use Leave Session instead — you can rejoin.
+            </p>
+            {endSessionError && (
+              <p className={END_SESSION_CONFIRM_ERROR_CLASS}>{endSessionError}</p>
+            )}
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setEndSessionConfirmOpen(false)}
+                disabled={endingSession}
+                className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-insight-tag-bg font-outfit text-sm text-dash-text-quiet transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleEndSession()}
+                disabled={endingSession}
+                className={END_SESSION_CONFIRM_BUTTON_CLASS}
+              >
+                {endingSession ? 'Ending…' : 'End Session'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className={MAIN_CLASS}>
         <div className={LEFT_COLUMN_CLASS}>

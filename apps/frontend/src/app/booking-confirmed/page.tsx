@@ -13,6 +13,19 @@ import {
   type SessionDetail,
 } from '@/lib/sessions';
 
+// This page's own canJoin below only ever distinguishes "before the join
+// window" from "joinable" — a session that has already reached a terminal
+// state (finished, or never happened) fell into the same "before the join
+// window" bucket by default, showing a stale "Join Session will be available
+// 5 minutes before start time" for a session that's long since over. These
+// mirror SessionCompletedHero's own terminal-state handling.
+const TERMINAL_UNCOMPLETABLE_STATUSES = ['CANCELLED', 'EXPIRED', 'NO_SHOW'] as const;
+const TERMINAL_REASON_COPY: Record<string, string> = {
+  CANCELLED: 'This session was cancelled.',
+  NO_SHOW: 'This session was marked as a no-show.',
+  EXPIRED: 'This session expired before it started.',
+};
+
 const CANCELLATION_POLICY = [
   `Sessions may be cancelled up to ${SESSION_CANCELLATION_REFUND_WINDOW_HOURS} hours before the scheduled start time for a full refund or free rescheduling.`,
   `Cancellations made within ${SESSION_CANCELLATION_REFUND_WINDOW_HOURS} hours of the session are non-refundable.`,
@@ -120,6 +133,8 @@ function BookingConfirmedContent() {
     : '—';
   const isPending = session.status === 'PENDING';
   const canJoin = session.status === 'SCHEDULED' || session.status === 'IN_PROGRESS';
+  const isCompleted = session.status === 'COMPLETED';
+  const isTerminalUncompletable = (TERMINAL_UNCOMPLETABLE_STATUSES as readonly string[]).includes(session.status);
 
   const instructions = [
     {
@@ -259,35 +274,59 @@ function BookingConfirmedContent() {
           </div>
 
           <div className="mt-6 flex flex-col items-start justify-between gap-4 rounded-2xl bg-dash-calendar-bg p-5 sm:flex-row sm:items-center">
-            <div>
-              <p className="font-outfit text-sm text-dash-text-quiet">
-                {canJoin ? 'Ready to join' : 'Join Session will be available'}
-              </p>
-              <p className="mt-1 font-outfit text-lg font-medium text-auth-text">
-                {canJoin ? 'Once the Lifter is ready' : '5 minutes before start time'}
-              </p>
-            </div>
-            {canJoin ? (
-              <Link
-                href={`/video-pre-lobby?session=${session.id}`}
-                className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
-                </svg>
-                Join Session
-              </Link>
+            {isCompleted ? (
+              <>
+                <div>
+                  <p className="font-outfit text-sm text-dash-text-quiet">This session has ended</p>
+                  <p className="mt-1 font-outfit text-lg font-medium text-auth-text">Your review is waiting</p>
+                </div>
+                <Link
+                  href={`/sessions/completed/${session.id}`}
+                  className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+                >
+                  View Session
+                </Link>
+              </>
+            ) : isTerminalUncompletable ? (
+              <div>
+                <p className="font-outfit text-sm text-dash-text-quiet">This session didn&apos;t happen</p>
+                <p className="mt-1 font-outfit text-lg font-medium text-auth-text">
+                  {TERMINAL_REASON_COPY[session.status] ?? 'This session is no longer active.'}
+                </p>
+              </div>
             ) : (
-              <button
-                type="button"
-                disabled
-                className="flex h-12 shrink-0 cursor-not-allowed items-center gap-2 rounded-[10px] bg-dash-disabled-bg px-5 font-outfit text-sm text-dash-text-quiet"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
-                </svg>
-                Join Session
-              </button>
+              <>
+                <div>
+                  <p className="font-outfit text-sm text-dash-text-quiet">
+                    {canJoin ? 'Ready to join' : 'Join Session will be available'}
+                  </p>
+                  <p className="mt-1 font-outfit text-lg font-medium text-auth-text">
+                    {canJoin ? 'Once the Lifter is ready' : '5 minutes before start time'}
+                  </p>
+                </div>
+                {canJoin ? (
+                  <Link
+                    href={`/video-pre-lobby?session=${session.id}`}
+                    className="flex h-12 shrink-0 items-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
+                    </svg>
+                    Join Session
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex h-12 shrink-0 cursor-not-allowed items-center gap-2 rounded-[10px] bg-dash-disabled-bg px-5 font-outfit text-sm text-dash-text-quiet"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l5-3v10l-5-3M4 6h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1z" />
+                    </svg>
+                    Join Session
+                  </button>
+                )}
+              </>
             )}
           </div>
 

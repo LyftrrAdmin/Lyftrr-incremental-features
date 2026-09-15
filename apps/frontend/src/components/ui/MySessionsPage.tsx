@@ -767,7 +767,7 @@ export function MySessionsPage({
           key={session.id}
           session={session}
           lifterProfile={profile}
-          reviewed={reviewedSessionIds.has(session.id)}
+          reviewed={session.has_submitted_feedback || reviewedSessionIds.has(session.id)}
           role={role}
           onAddReview={setFeedbackFlowSession}
           onRaiseDispute={setDisputeFlowSession}

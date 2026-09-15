@@ -39,6 +39,7 @@ export function buildRefinementStatus(input: {
   if (input.refinementLimit === 0) {
     return {
       canRefine: false,
+      isUnlimited: false,
       refinementsRemaining: 0,
       refinementsTotal: 0,
       cooldownDays: input.cooldownDays,
@@ -47,21 +48,18 @@ export function buildRefinementStatus(input: {
     };
   }
   if (input.refinementLimit === null) {
-    // "Unlimited" as a large number, not `null` — the RefinementStatus
-    // contract and 3 frontend call sites (refine pages, edit-roadmap's
-    // "X/Y remaining" display) all type this as a plain `number` today;
-    // changing to null=unlimited (the convention everywhere else in this
-    // fix) would need a matching frontend change this pass didn't scope in.
-    // Lower-risk to defer in PROD specifically: PROD's Razorpay account has
-    // no Accelerate plan today (DRIFT-066), so no PROD user can reach
-    // plan='accelerate' and this path is dormant there — but it's a
-    // per-environment fact, not universal (e.g. a dev/staging Razorpay
-    // account with a real Accelerate plan WOULD exercise this). Revisit
-    // together with the frontend change either way.
+    // isUnlimited (D158: was a 999/999 sentinel, which read as a real,
+    // arbitrary-looking cap and leaked an internal placeholder to
+    // customers). The 3 frontend call sites (refine pages, edit-roadmap's
+    // "X/Y remaining" display) now render "Unlimited" whenever this is true,
+    // ignoring refinementsRemaining/refinementsTotal below — they carry no
+    // meaningful count in this case, just kept at 0 rather than another
+    // sentinel.
     return {
       canRefine: true,
-      refinementsRemaining: 999,
-      refinementsTotal: 999,
+      isUnlimited: true,
+      refinementsRemaining: 0,
+      refinementsTotal: 0,
       cooldownDays: 0,
       nextRefineAt: null,
       isFirstRefinement: input.isFirstRefinement,
@@ -87,6 +85,7 @@ export function buildRefinementStatus(input: {
 
   return {
     canRefine,
+    isUnlimited: false,
     refinementsRemaining: remaining,
     refinementsTotal: input.refinementLimit,
     cooldownDays: input.cooldownDays,

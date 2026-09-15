@@ -58,6 +58,20 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname, "../.."),
   },
+  // The old trajectory results flow (options/summary) was superseded by
+  // matches/detail (richer UI, still the only pages every real entry point
+  // links to — see drift-log), but the old routes were never removed and
+  // stayed directly reachable by URL. Redirecting here (rather than editing
+  // every router.push('/trajectory/options'|'/trajectory/summary') call
+  // site) covers both direct hits and internal client-side navigation in one
+  // place — Next.js applies configured redirects to router.push/<Link> too,
+  // not just first-load requests.
+  async redirects() {
+    return [
+      { source: "/trajectory/options", destination: "/trajectory/matches", permanent: false },
+      { source: "/trajectory/summary", destination: "/trajectory/detail", permanent: false },
+    ];
+  },
   async headers() {
     if (config.NODE_ENV !== "production") {
       return [];
