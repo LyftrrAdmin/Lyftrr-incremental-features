@@ -65,13 +65,12 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
   /** Whether a brand-new or edited service offering needs admin review before
-   * Risers can see it. Default false (auto-approved) — a business decision
-   * with no fixed timeline. true re-enables real review; kept flag-controlled
-   * so manual review can come back without a code change if it's needed
-   * again. */
+   * Risers can see it. Default true (real review, starts 'pending') — set
+   * REQUIRE_OFFERING_APPROVAL=false to auto-approve instead, kept
+   * flag-controlled so that can change without a code change. */
   REQUIRE_OFFERING_APPROVAL: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   // Cloud-Run readiness gates. Defaults preserve single-process VPS behaviour;
   // production sets these false on the API service (workers/migrations/cron run

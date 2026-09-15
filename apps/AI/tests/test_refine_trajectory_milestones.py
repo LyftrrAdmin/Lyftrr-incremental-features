@@ -38,6 +38,56 @@ async def test_refine_reorders_stages_by_stage_order() -> None:
     assert [s["name"] for s in out["stages"]] == ["Foundation", "Growth"]
 
 
+def test_deterministic_refinement_splits_timeline_per_stage_not_total() -> None:
+    """Regression test for a bug where every stage's timelineLabel was set to
+    the exact same string -- built from a `per` value computed once OUTSIDE
+    the stage loop, with the trajectory-level total baked directly into the
+    text ("~{per} mo blocks (~{months} mo total)"). Every stage displayed
+    the same total-months figure, so users saw one identical time on every
+    stage that read as the trajectory's overall total rather than that
+    stage's own share of it. Each stage must get its own distinct months
+    figure (equal shares here, remainder spread across the first stages) and
+    the label must never re-embed the trajectory-level total."""
+    current = {
+        "stages": [
+            {"number": 1, "name": "Foundation", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 2, "name": "Growth", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 3, "name": "Mastery", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 4, "name": "Leadership", "timelineLabel": "old", "milestones": [], "skills": []},
+        ],
+        "detailsCache": {},
+    }
+    out = apply_deterministic_refinement({"timelineMonths": 24}, current)
+    labels = [s["timelineLabel"] for s in out["stages"]]
+
+    # Every stage must show its OWN per-stage months, not the 24-month total.
+    for label in labels:
+        assert "24" not in label, f"stage label {label!r} leaked the trajectory total"
+
+    # With 24 months split evenly across 4 stages, each gets 6 -- and they
+    # must sum back to the original total.
+    assert labels == ["6 months", "6 months", "6 months", "6 months"]
+
+
+def test_deterministic_refinement_distributes_remainder_across_stages() -> None:
+    """25 months across 4 stages doesn't divide evenly -- the remainder must
+    be spread across stages (not silently truncated/dropped, and not piled
+    onto a single stage) so the per-stage figures still sum to the total."""
+    current = {
+        "stages": [
+            {"number": 1, "name": "A", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 2, "name": "B", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 3, "name": "C", "timelineLabel": "old", "milestones": [], "skills": []},
+            {"number": 4, "name": "D", "timelineLabel": "old", "milestones": [], "skills": []},
+        ],
+        "detailsCache": {},
+    }
+    out = apply_deterministic_refinement({"timelineMonths": 25}, current)
+    months = [int(s["timelineLabel"].split()[0]) for s in out["stages"]]
+    assert sum(months) == 25
+    assert months == [7, 6, 6, 6]
+
+
 @pytest.mark.asyncio
 async def test_refine_free_text_adds_this_week_action() -> None:
     current = {

@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     openai_compatible_model: str = ""
     openai_compatible_api_key: Optional[str] = None
     # Optional: override the chat-completions path appended to the base URL.
-    # Most OpenAI-compatible hosts (vLLM, LM Studio, Groq, OpenRouter) use
+    # Most OpenAI-compatible hosts (vLLM, LM Studio, OpenRouter, Together) use
     # "{base}/v1/chat/completions" and need no override. A provider whose
     # base URL already ends right before "/chat/completions" (e.g. Google
     # AI Studio's "https://generativelanguage.googleapis.com/v1beta/openai")
@@ -61,7 +61,18 @@ class Settings(BaseSettings):
     # Vertex AI Gemini — LLM_CHAT_PROVIDER=vertex + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION
     google_cloud_project: str = ""
     google_cloud_location: str = "us-central1"
-    gemini_chat_model: str = "gemini-2.5-flash"
+    # Primary chat model. On persistent rate limiting (after exhausting the
+    # retry budget below) requests fall back to gemini_fallback_chat_model.
+    # Set the fallback equal to the primary (or blank) to disable fallback.
+    gemini_chat_model: str = "gemini-3.5-flash"
+    gemini_fallback_chat_model: str = "gemini-2.5-flash"
+    # GCP-recommended truncated exponential backoff for Vertex Gemini calls —
+    # see llm/retry.py. Applies per-model (primary and fallback each get
+    # their own retry budget before FallbackChatProvider switches models).
+    llm_retry_max_attempts: int = Field(default=5, validation_alias="LLM_RETRY_MAX_ATTEMPTS")
+    llm_retry_initial_delay_s: float = Field(default=1.0, validation_alias="LLM_RETRY_INITIAL_DELAY_S")
+    llm_retry_max_delay_s: float = Field(default=32.0, validation_alias="LLM_RETRY_MAX_DELAY_S")
+    llm_retry_multiplier: float = Field(default=2.0, validation_alias="LLM_RETRY_MULTIPLIER")
     # Vertex text embeddings — must match DB / index dimension (text-embedding-004 default 768).
     gemini_embedding_model: str = "text-embedding-004"
     gemini_embedding_dimension: int = 768
@@ -134,10 +145,6 @@ class Settings(BaseSettings):
     bars_rephrase_enabled: bool = False
     # Milestone skill derivation + activity tagging (TI-BE-04/05)
     trajectory_derivation_enabled: bool = True
-    # LLM authoring of milestone action rows. Off by default and a kill switch
-    # by design: off behaves exactly as the deterministic split does, not as
-    # the pre-split behaviour did, so turning it off is safe at any time.
-    trajectory_action_authoring_enabled: bool = False
     derivation_taxonomy_version: str = "v1"
     derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
@@ -150,49 +157,40 @@ class Settings(BaseSettings):
     role_level_skills_source: str = "postgres"
     role_level_skills_json_path: str = ""
     role_resolution_skill_min_score: float = 35.0
-    # Phase-1 resolver tiers. Kill switches by design: raising
-    # role_resolution_fuzzy_min_ratio above 100 disables the fuzzy tier, and
-    # raising role_resolution_unhinted_min_score above 100 disables resolution
-    # of titles that hint no track. See tests/reports/role_resolution_sweep.json.
-    role_resolution_fuzzy_min_ratio: float = 90.0
-    role_resolution_fuzzy_track_margin: float = 5.0
-    role_resolution_function_prior_bonus: float = 10.0
-    role_resolution_cross_track_margin: float = 10.0
-    role_resolution_unhinted_min_score: float = 55.0
-    # Phase-2 LLM role synthesis. Off by default, everywhere: with
-    # role_synthesis_enabled false no LLM call can happen no matter what a caller
-    # asks for, which makes the kill switch an env change rather than a redeploy.
-    # Both this and the per-request allow_synthesis flag must be true for a
-    # single call to be made.
-    role_synthesis_enabled: bool = False
-    # 12.0, not the 8.0 the plan guessed before anything had been measured.
-    # tests/reports/role_synthesis_eval.json records p50 7.2 s and p95 10.1 s
-    # against vertex/gemini-2.5-flash, so an 8 s bound would abandon roughly half
-    # of all syntheses -- including ones whose transaction had already committed.
-    # 12.0 sits above the measured p95 and inside the backend's own 15 s fetch
-    # timeout (role-resolution.service.ts). The spec's "< 8 s p95" is a *quality*
-    # target for the model and is currently unmet; this is the operational bound,
-    # and setting it below the measured latency guarantees failures rather than
-    # enforcing the target.
-    role_synthesis_timeout_seconds: float = 12.0
-    # Abuse and cost bounds, both counted from role_level_synthesis and both
-    # evaluated before the provider is touched. The per-user number is a guess
-    # pending real data, not a measurement.
-    role_synthesis_max_per_user_per_day: int = 3
-    role_synthesis_max_per_day: int = 200
-    # Written to role_level_synthesis.prompt_version. Bumping it does not
-    # re-synthesize existing rows -- they are stable by design.
-    role_synthesis_prompt_version: str = "v1"
-    # Phase-3 target-leg synthesis. A separate switch from role_synthesis_enabled
-    # on purpose: the two legs have different blast radii. Synthesizing an
-    # aspirational *target* title writes a level nobody holds, so it is the half
-    # of the feature worth being able to stop without also stopping the current-
-    # leg synthesis that phase 2 shipped. With this false no target LLM call can
-    # happen no matter what a caller asks for, and the result -- when it is true
-    # -- reaches only ResolveProfileRolesResponse.questionnaire_target. It never
-    # reaches `target`, because the trajectory scores the user's goal against
-    # that field.
-    role_synthesis_target_enabled: bool = False
+    # How much a cross-track skill match must beat the in-track hint by to be
+    # accepted (percentage points) — falls back to role_resolution.py's own
+    # _CROSS_TRACK_MARGIN_DEFAULT (10.0) when unset.
+    role_resolution_cross_track_margin: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_CROSS_TRACK_MARGIN"
+    )
+    # Minimum skill-match score (0-100) accepted when there is no in-track
+    # hint to compare against — falls back to role_resolution.py's own
+    # _UNHINTED_MIN_SCORE_DEFAULT (55.0) when unset.
+    role_resolution_unhinted_min_score: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_UNHINTED_MIN_SCORE"
+    )
+    # Fuzzy (non-skill) title-matching thresholds — fall back to
+    # role_resolution.py's own _FUZZY_MIN_RATIO_DEFAULT (90.0) and
+    # _FUZZY_TRACK_MARGIN_DEFAULT (5.0) when unset.
+    role_resolution_fuzzy_min_ratio: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUZZY_MIN_RATIO"
+    )
+    role_resolution_fuzzy_track_margin: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUZZY_TRACK_MARGIN"
+    )
+    # Bonus applied when a candidate level's function matches the profile's
+    # stated professional_function (percentage points) — falls back to
+    # role_resolution.py's own _FUNCTION_PRIOR_BONUS_DEFAULT (10.0) when unset.
+    role_resolution_function_prior_bonus: Optional[float] = Field(
+        default=None, validation_alias="ROLE_RESOLUTION_FUNCTION_PRIOR_BONUS"
+    )
+    # Role synthesis (LLM-generated role levels for unresolved titles) — off
+    # by default pending explicit product config; caps apply once enabled.
+    role_synthesis_enabled: bool = Field(default=False, validation_alias="ROLE_SYNTHESIS_ENABLED")
+    role_synthesis_max_per_day: int = Field(default=50, validation_alias="ROLE_SYNTHESIS_MAX_PER_DAY")
+    role_synthesis_max_per_user_per_day: int = Field(
+        default=3, validation_alias="ROLE_SYNTHESIS_MAX_PER_USER_PER_DAY"
+    )
     # Schema reflection: extra regenerations after first failed validation (BARS-style).
     llm_max_schema_reflect: int = Field(default=2, validation_alias="LLM_MAX_SCHEMA_REFLECT")
     # LLM observability (Langfuse + optional Vertex/GenAI OTEL). Off unless explicitly enabled.

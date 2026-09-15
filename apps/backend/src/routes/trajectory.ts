@@ -102,9 +102,14 @@ trajectoryRouter.post('/generate', async (req, res) => {
   }
   const correlationId =
     (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
+  // Internal model-picker override — see apps/AI/app/llm/model_registry.py for
+  // valid keys. Only honored when explicitly sent; omitted for all normal
+  // trajectory generation.
+  const rawModel = (req.body as { model?: unknown } | undefined)?.model;
+  const model = typeof rawModel === 'string' && rawModel.trim() ? rawModel.trim() : undefined;
   let result;
   try {
-    result = await postGenerate(ctx.userId, correlationId);
+    result = await postGenerate(ctx.userId, correlationId, model);
   } catch (err) {
     if (err instanceof GenerationInProgressError) {
       res.status(409).json({ error: 'generation_in_progress' });

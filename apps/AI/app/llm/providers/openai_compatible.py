@@ -1,4 +1,4 @@
-"""Chat completions via OpenAI-compatible HTTP API (vLLM, LM Studio, Groq,
+"""Chat completions via OpenAI-compatible HTTP API (vLLM, LM Studio,
 OpenRouter, Google AI Studio, etc.).
 
 Swapping providers should be plug-and-play: change OPENAI_COMPATIBLE_BASE_URL,
@@ -6,8 +6,8 @@ OPENAI_COMPATIBLE_MODEL and OPENAI_COMPATIBLE_API_KEY and it should just work.
 The one wrinkle is that "OpenAI-compatible" hosts don't all mount the chat
 endpoint at the same path relative to their base URL:
 
-  - vLLM / LM Studio / Groq / OpenRouter: {base}/v1/chat/completions
-    (base URL is given WITHOUT a trailing /v1, e.g. https://api.groq.com/openai)
+  - vLLM / LM Studio / OpenRouter: {base}/v1/chat/completions
+    (base URL is given WITHOUT a trailing /v1)
   - Google AI Studio's OpenAI-compat surface: {base}/chat/completions
     (base URL already ends in /openai, e.g.
      https://generativelanguage.googleapis.com/v1beta/openai)
@@ -44,7 +44,7 @@ def _resolve_chat_url(base_url: str, chat_path: Optional[str] = None) -> str:
         return f"{base}/chat/completions"
 
     # Default: standard OpenAI-compatible shape used by vLLM, LM Studio,
-    # Groq, OpenRouter, Together, etc.
+    # OpenRouter, Together, etc.
     return f"{base}{_DEFAULT_CHAT_PATH}"
 
 

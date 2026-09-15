@@ -160,8 +160,20 @@ export interface TrajectoryPathGenerationResult {
  * reporting the job failed) ends the wait as a failure; the poll backstop
  * loops indefinitely otherwise rather than truncating after one batch.
  */
-export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
+export function useTrajectoryPathGeneration(opts?: {
+  /** Internal model-picker override (see apps/AI/app/llm/model_registry.py) —
+   * forwarded for this generation only. Omitted uses the default model. */
+  model?: string;
+  /** When false, generation does not start yet (no SSE, no POST /generate).
+   * Defaults to true — every existing caller keeps today's exact behavior of
+   * generating immediately on mount. Only a caller that wants the user to
+   * confirm something first (e.g. a model choice) passes false, then flips
+   * it to true once ready. */
+  ready?: boolean;
+}): TrajectoryPathGenerationResult {
   const { userId, getToken } = useAuth();
+  const model = opts?.model;
+  const ready = opts?.ready ?? true;
   const [status, setStatus] = useState<TrajectoryPathsStatus>('loading');
   const [paths, setPaths] = useState<TrajectoryPathOption[]>([]);
   const [realityCheck, setRealityCheck] = useState<RealityCheck | null>(null);
@@ -176,6 +188,7 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
 
   useEffect(() => {
     if (!userId) return;
+    if (!ready) return;
 
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
@@ -304,7 +317,7 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
         const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/generate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
+          body: JSON.stringify(model ? { model } : {}),
         });
         if (!res.ok) {
           const data = (await res.json()) as { error?: string };
@@ -370,7 +383,7 @@ export function useTrajectoryPathGeneration(): TrajectoryPathGenerationResult {
       ctrl.abort();
       pollCtrl.abort();
     };
-  }, [userId, getToken]);
+  }, [userId, getToken, ready, model]);
 
   return { status, paths, realityCheck, realityCheckAcknowledgedAt, error, isSlow, isStale };
 }

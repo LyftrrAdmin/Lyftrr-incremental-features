@@ -78,5 +78,7 @@ infra/terraform/tfplan*
 .env.prod
 LYFTRR_GoLive_Task_Tracker*
 
-
-my_docs
+# Personal dev convenience scripts and throwaway ad hoc SQL/testing scripts —
+# not meant to be shared repo content
+start-*.bat
+**/scripts-adhoc/

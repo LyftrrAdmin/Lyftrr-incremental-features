@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Header, HTTPException
 
 from ..config import get_settings
+from ..llm.model_registry import use_model_override
 from ..db import get_pool
 from ..derivation import enrich_milestones_payload
 from ..internal_trajectory_schemas import (
@@ -59,7 +60,8 @@ async def generate_paths(
     """Return 3–4 path cards plus Gap 4/13 aspiration ``realityCheck``."""
     _require_internal_key(x_internal_api_key)
     p = profile_from_body(body.profile.model_dump())
-    payload = await generate_paths_payload_for_profile(p)
+    with use_model_override(body.model):
+        payload = await generate_paths_payload_for_profile(p)
     return GeneratePathsResponse.model_validate(payload)
 
 
@@ -71,7 +73,8 @@ async def generate_milestones(
     """Map a catalog trajectory document into stages, milestones, skills, and details cache."""
     _require_internal_key(x_internal_api_key)
     p = profile_from_body(body.profile.model_dump())
-    payload = await milestones_payload_with_fallback(body.catalog_trajectory_id, p)
+    with use_model_override(body.model):
+        payload = await milestones_payload_with_fallback(body.catalog_trajectory_id, p)
     if payload is None:
         raise HTTPException(status_code=404, detail="Catalog trajectory not found")
     return payload
@@ -140,11 +143,12 @@ async def refine_trajectory(
     """Adjust an existing milestone payload using refinement constraints (no new path cards)."""
     _require_internal_key(x_internal_api_key)
     profile = profile_from_body(body.profile.model_dump())
-    payload = await refine_trajectory_milestones(
-        profile,
-        body.refinement_request,
-        body.current_trajectory,
-    )
+    with use_model_override(body.model):
+        payload = await refine_trajectory_milestones(
+            profile,
+            body.refinement_request,
+            body.current_trajectory,
+        )
     return RefineTrajectoryResponse.model_validate(payload)
 
 

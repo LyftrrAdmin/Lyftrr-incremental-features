@@ -10,11 +10,14 @@ import {
   TRAJECTORY_STALE_NOTICE_MS,
   TRAJECTORY_POLL_MAX_ATTEMPTS,
 } from '@lyftrr/constants';
+import Link from 'next/link';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
+import { fetchTrajectorySummary, type TrajectorySummary } from '@/lib/trajectory-paths';
+import { pathSourceBadge } from '@/lib/trajectory-card-display';
 
 const PROGRESS_MESSAGES = [
   'Analyzing your career data...',
@@ -43,13 +46,146 @@ interface PathOption {
   skillGapCount: number;
   matchScorePct: number;
   isBestMatch: boolean;
+  source?: 'curated' | 'ai';
+  catalogTrajectoryId?: string;
 }
 
 const EFFORT_LABEL: Record<string, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
+  very_high: 'Very High',
 };
+
+const OPTION_LETTERS = ['Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F'];
+
+function SourceBadgePill({ source }: { source: 'curated' | 'ai' }) {
+  if (source === 'curated') {
+    return (
+      <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-dash-tag-purple-bg px-3">
+        <span className="text-center font-outfit text-[13px] font-normal text-dash-tag-purple-text">Curated</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3"
+      style={{ background: 'linear-gradient(90deg, #0B9BC1 1.1%, #052E1F 101.2%)' }}
+    >
+      <span className="text-center font-outfit text-[13px] font-normal text-white">AI Assisted</span>
+    </span>
+  );
+}
+
+function TrajectoryPathCard({ path, index }: { path: PathOption; index: number }) {
+  const [summary, setSummary] = useState<TrajectorySummary | null>(null);
+  const source = pathSourceBadge(path);
+  const optionLabel = OPTION_LETTERS[index] ?? `Option ${index + 1}`;
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchTrajectorySummary(path.id, ctrl.signal)
+      .then((result) => {
+        if (!ctrl.signal.aborted) setSummary(result.summary);
+      })
+      .catch(() => {
+        /* no AI Impact block below if the summary fetch fails — rest of the card still renders */
+      });
+    return () => ctrl.abort();
+  }, [path.id]);
+
+  return (
+    <article
+      className={[
+        'flex h-full w-full flex-col rounded-3xl bg-dash-card-bg p-6 shadow-[0px_0px_20px_0px_rgba(0,0,0,0.08)]',
+        path.isBestMatch ? 'border-[1.5px] border-brand-green' : 'border border-dash-card-border',
+      ].join(' ')}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="font-outfit text-[15px] font-light text-brand-green">{optionLabel}</span>
+        <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
+          <span className="text-center font-outfit text-[13px] font-normal text-dash-match-pct-text">
+            {path.matchScorePct}% Profile Fit
+          </span>
+        </span>
+        {path.isBestMatch && (
+          <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-brand-green bg-brand-green/10 px-3">
+            <span className="text-center font-outfit text-[13px] font-medium text-brand-green">Best Match</span>
+          </span>
+        )}
+        <div className="ml-auto shrink-0">
+          <SourceBadgePill source={source} />
+        </div>
+      </div>
+
+      <h2 className="mt-3 font-outfit text-[18px] font-medium text-auth-text">{path.pathName}</h2>
+
+      <div className="mt-4 h-0 w-full border-t border-dash-card-divider" aria-hidden />
+
+      <div className="mt-4 grid grid-cols-2 gap-y-4">
+        <div>
+          <p className="font-outfit text-[13px] text-dash-text-role">Salary</p>
+          <p className="mt-1 font-outfit text-[15px] font-light text-auth-text">
+            Typ ₹{path.salaryLpa} LPA
+          </p>
+        </div>
+        <div>
+          <p className="font-outfit text-[13px] text-dash-text-role">Timeline</p>
+          <p className="mt-1 font-outfit text-[15px] font-light text-auth-text">{path.timelineLabel}</p>
+        </div>
+        <div>
+          <p className="font-outfit text-[13px] text-dash-text-role">Difficulty</p>
+          <p className="mt-1 font-outfit text-[15px] font-light text-auth-text">
+            {EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}
+          </p>
+        </div>
+        <div>
+          <p className="font-outfit text-[13px] text-dash-text-role">Skill Gaps</p>
+          <p className="mt-1 font-outfit text-[15px] font-light text-auth-text">{path.skillGapCount}</p>
+        </div>
+      </div>
+
+      <div className="mt-4 h-0 w-full border-t border-dash-card-divider" aria-hidden />
+
+      {path.whyThisPath && (
+        <div className="mt-4 mb-4">
+          <p className="font-outfit text-[13px] text-dash-text-role">The reason this fits you</p>
+          <p className="brand-gradient-text mt-2 font-outfit text-[13px] leading-5">{path.whyThisPath}</p>
+        </div>
+      )}
+
+      <div className="mt-auto flex flex-col gap-4">
+        {summary && (
+          <div
+            className="flex min-h-[64px] w-full flex-col justify-start gap-2 rounded-xl border border-transparent px-5 py-3"
+            style={{
+              backgroundImage:
+                'linear-gradient(var(--color-dash-view-profile-bg), var(--color-dash-view-profile-bg)), linear-gradient(90deg, #0B9BC1 1.1%, #16F3A2 101.2%)',
+              backgroundOrigin: 'border-box',
+              backgroundClip: 'padding-box, border-box',
+            }}
+          >
+            <p className="font-outfit text-[15px] capitalize text-auth-text">
+              AI Impact: {summary.thingsToKnow.aiImpact.level}
+            </p>
+            <p className="font-outfit text-[13px] text-dash-text-role">
+              {summary.thingsToKnow.aiImpact.summary}
+            </p>
+          </div>
+        )}
+
+        <Link
+          href={`/trajectory/detail?id=${encodeURIComponent(path.id)}`}
+          className="flex h-[50px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-auth-btn px-5 py-3 transition-colors hover:bg-white"
+        >
+          <span className="font-outfit text-[15px] font-medium text-white transition-colors hover:text-dash-tab-active-text">
+            View All Details
+          </span>
+        </Link>
+      </div>
+    </article>
+  );
+}
 
 export default function TrajectoryGeneratingPage() {
   const router = useRouter();
@@ -354,8 +490,13 @@ export default function TrajectoryGeneratingPage() {
   // ── Path selection screen ──────────────────────────────────────────────────
   if (phase === 'paths') {
     return (
-      <div className="min-h-screen bg-base flex flex-col items-center px-6 py-12">
-        <div className="w-full max-w-2xl">
+      <div className="relative min-h-screen bg-dash-header-bg px-6 py-12">
+        <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+          <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
+          <div className="absolute left-[-65px] top-[726px] h-[553px] w-[553px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
+        </div>
+
+        <div className="relative mx-auto w-full max-w-4xl">
           <div className="mb-8 text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-accent-cyan mb-2">Step 4 of 4</p>
             <h1 className="text-2xl font-bold text-white mb-2">Choose your trajectory</h1>
@@ -370,57 +511,9 @@ export default function TrajectoryGeneratingPage() {
             </div>
           )}
 
-          <div className="flex flex-col gap-4">
-            {paths.map(path => (
-              <button
-                key={path.id}
-                onClick={() => void handleSelectPath(path.id)}
-                className={[
-                  'text-left w-full bg-zinc-900 border rounded-xl p-5 transition-all hover:border-accent-cyan/60 hover:bg-zinc-800/60 active:scale-[0.99]',
-                  path.isBestMatch ? 'border-accent-cyan/40' : 'border-zinc-800',
-                ].join(' ')}
-              >
-                <div className="flex items-start justify-between gap-4 mb-3">
-                  <div>
-                    {path.isBestMatch && (
-                      <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5 mb-2">
-                        Best Match
-                      </span>
-                    )}
-                    <h2 className="text-base font-bold text-white">{path.pathName}</h2>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-2xl font-bold text-accent-cyan">{path.matchScorePct}%</p>
-                    <p className="text-[10px] text-zinc-500">match</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-3">
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Salary</p>
-                    <p className="text-white font-medium">₹{path.salaryLpa} LPA</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Timeline</p>
-                    <p className="text-white font-medium">{path.timelineLabel}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">ROI</p>
-                    <p className="text-white font-medium">{path.roiIndicator}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-zinc-600 uppercase tracking-wider mb-0.5">Effort</p>
-                    <p className="text-white font-medium">{EFFORT_LABEL[path.effortLevel] ?? path.effortLevel}</p>
-                  </div>
-                </div>
-
-                <p className="text-xs text-zinc-400 leading-relaxed">{path.whyThisPath}</p>
-
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-xs text-zinc-600">{path.skillGapCount} skill gaps to close</span>
-                  <span className="text-xs font-semibold text-accent-cyan">Choose this path →</span>
-                </div>
-              </button>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {paths.map((path, index) => (
+              <TrajectoryPathCard key={path.id} path={path} index={index} />
             ))}
           </div>
         </div>

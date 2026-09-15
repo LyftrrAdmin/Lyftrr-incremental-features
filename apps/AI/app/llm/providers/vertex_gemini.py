@@ -6,6 +6,7 @@ from google import genai
 from google.genai import types
 
 from ..base import ChatProvider, EmbeddingProvider
+from ..retry import RateLimitExceeded, is_rate_limit_error, is_retryable_error, retry_with_backoff
 
 
 def _openai_messages_to_gemini(
@@ -37,6 +38,10 @@ class VertexGeminiChatProvider(ChatProvider):
         location: str,
         model: str,
         timeout_s: float = 120.0,
+        max_retries: int = 5,
+        retry_initial_delay_s: float = 1.0,
+        retry_max_delay_s: float = 32.0,
+        retry_multiplier: float = 2.0,
     ) -> None:
         self._model = model
         self._client = genai.Client(
@@ -45,6 +50,12 @@ class VertexGeminiChatProvider(ChatProvider):
             location=location.strip(),
             http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
         )
+        # GCP-recommended truncated exponential backoff (see llm/retry.py) for
+        # 429 rate-limit and transient 5xx errors from this model.
+        self._max_retries = max_retries
+        self._retry_initial_delay_s = retry_initial_delay_s
+        self._retry_max_delay_s = retry_max_delay_s
+        self._retry_multiplier = retry_multiplier
 
     async def complete(self, messages: List[dict], **kwargs: object) -> str:
         system_instruction, contents = _openai_messages_to_gemini(messages)
@@ -64,11 +75,33 @@ class VertexGeminiChatProvider(ChatProvider):
             types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
         )
 
-        response = await self._client.aio.models.generate_content(
-            model=self._model,
-            contents=contents,
-            config=config,
-        )
+        async def _call():
+            return await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=contents,
+                config=config,
+            )
+
+        try:
+            response = await retry_with_backoff(
+                _call,
+                max_attempts=self._max_retries,
+                initial_delay_s=self._retry_initial_delay_s,
+                max_delay_s=self._retry_max_delay_s,
+                multiplier=self._retry_multiplier,
+                is_retryable=is_retryable_error,
+            )
+        except Exception as exc:
+            # Retries are exhausted (or the error wasn't retryable at all).
+            # Only surface a distinct RateLimitExceeded for genuine rate
+            # limiting — a caller wrapping this in FallbackChatProvider uses
+            # that to decide whether it's worth trying a different model.
+            if is_rate_limit_error(exc):
+                raise RateLimitExceeded(
+                    f"Vertex model {self._model!r} still rate-limited after "
+                    f"{self._max_retries} attempt(s): {exc}"
+                ) from exc
+            raise
         text = getattr(response, "text", None)
         if text is None:
             return ""
