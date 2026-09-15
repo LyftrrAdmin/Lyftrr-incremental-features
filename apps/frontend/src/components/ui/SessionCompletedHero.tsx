@@ -18,6 +18,53 @@ const TERMINAL_UNCOMPLETABLE_STATUSES: SessionStatus[] = ['CANCELLED', 'EXPIRED'
 const POLL_INTERVAL_FAST_MS = 3_000;
 const POLL_INTERVAL_SLOW_MS = 15_000;
 const POLL_BACKOFF_AFTER_MS = 60_000;
+// session.duration_minutes is captured on the session at booking time, so
+// this only matters for a session booked before that column existed whose
+// offering has since been deleted too (genuinely rare) — matches the
+// backend's own DEFAULT_DURATION_MINUTES (video.service.ts). The backend is
+// the real authority on eligibility either way; this only decides whether to
+// show the form yet.
+const FALLBACK_DURATION_MINUTES = 60;
+
+// Independent-review eligibility, mirroring feedback.service.ts's
+// submitFeedback: a real call happened (IN_PROGRESS, i.e. both sides
+// genuinely joined) and the session's own fixed scheduled end has passed —
+// don't make either side wait on the other party, or on the backend's own
+// (sometimes-delayed) COMPLETED flip, to leave their review.
+function isEligibleForEarlyReview(session: SessionDetail): boolean {
+  if (session.status !== 'IN_PROGRESS' || !session.scheduled_at) return false;
+  const durationMinutes = session.duration_minutes ?? FALLBACK_DURATION_MINUTES;
+  return Date.now() >= new Date(session.scheduled_at).getTime() + durationMinutes * 60_000;
+}
+
+function FeedbackSection({
+  given,
+  sessionId,
+  role,
+  otherPartyName,
+  onSubmitted,
+}: {
+  given: FeedbackView | null | undefined;
+  sessionId: string;
+  role: 'riser' | 'lifter';
+  otherPartyName: string;
+  onSubmitted: (view: FeedbackView) => void;
+}) {
+  if (given === undefined) {
+    return <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>;
+  }
+  if (given) {
+    return (
+      <div className="flex flex-col gap-5">
+        <h2 className="font-outfit text-xl font-semibold text-white">Your review</h2>
+        <GivenFeedbackView feedback={given} />
+      </div>
+    );
+  }
+  return (
+    <SessionFeedbackForm sessionId={sessionId} role={role} otherPartyName={otherPartyName} onSubmitted={onSubmitted} />
+  );
+}
 
 function formatScheduledAt(iso: string | null): string {
   if (!iso) return '';
@@ -199,6 +246,7 @@ export function SessionCompletedHero({
 
   if (session.status !== 'COMPLETED' && !TERMINAL_UNCOMPLETABLE_STATUSES.includes(session.status)) {
     const waitingLong = pollStartRef.current !== null && Date.now() - pollStartRef.current > POLL_BACKOFF_AFTER_MS;
+    const canReviewEarly = isEligibleForEarlyReview(session);
     return (
       <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
         <div className="flex flex-col items-center gap-3 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg py-16 text-center">
@@ -213,6 +261,25 @@ export function SessionCompletedHero({
               : 'Wrapping up the call before you can rate it. This only takes a moment.'}
           </p>
         </div>
+
+        {/* The backend accepts feedback the moment a real call happened and its
+            scheduled time has passed — it doesn't wait on the other party
+            leaving or on this page's own COMPLETED poll above, so neither
+            should the reviewer. */}
+        {canReviewEarly && (
+          <section className="mt-6 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8">
+            <p className="mb-4 font-outfit text-sm text-dash-text-quiet">
+              No need to wait for this to finish processing — you can leave your review now.
+            </p>
+            <FeedbackSection
+              given={given}
+              sessionId={sessionId}
+              role={role}
+              otherPartyName={session.other_party.name}
+              onSubmitted={setGiven}
+            />
+          </section>
+        )}
       </div>
     );
   }
@@ -299,21 +366,13 @@ export function SessionCompletedHero({
         </section>
 
         <section className="flex-1 rounded-[30px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8">
-          {given === undefined ? (
-            <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
-          ) : given ? (
-            <div className="flex flex-col gap-5">
-              <h2 className="font-outfit text-xl font-semibold text-white">Your review</h2>
-              <GivenFeedbackView feedback={given} />
-            </div>
-          ) : (
-            <SessionFeedbackForm
-              sessionId={sessionId}
-              role={role}
-              otherPartyName={session.other_party.name}
-              onSubmitted={setGiven}
-            />
-          )}
+          <FeedbackSection
+            given={given}
+            sessionId={sessionId}
+            role={role}
+            otherPartyName={session.other_party.name}
+            onSubmitted={setGiven}
+          />
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Link

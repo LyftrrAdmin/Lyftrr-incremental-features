@@ -159,6 +159,11 @@ export const sessionDetailSchema = sessionViewSchema.extend({
   amount_paise: z.number().int().nonnegative().nullable(),
   platform_fee_paise: z.number().int().nonnegative().nullable(),
   lifter_payout_paise: z.number().int().nonnegative().nullable(),
+  // Whether the caller (not the other party) has already left feedback on this
+  // session — real signal from session_feedback, not inferred from status.
+  // Lets the sessions list show "Review Submitted" correctly across reloads
+  // instead of forgetting the moment the page remounts.
+  has_submitted_feedback: z.boolean(),
 });
 
 // Razorpay order details returned alongside a freshly-booked session, so the

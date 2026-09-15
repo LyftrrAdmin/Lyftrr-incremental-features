@@ -540,6 +540,13 @@
       "when": 1789460573126,
       "tag": "0076_baseline_questionnaire_role_taxonomy_catchup",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1789460601998,
+      "tag": "0077_add_session_duration_minutes",
+      "breakpoints": true
     }
   ]
 }

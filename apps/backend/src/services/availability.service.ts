@@ -4,7 +4,6 @@ import { getDb } from '../db';
 import {
   availabilityWindows,
   availabilityExceptions,
-  serviceOfferings,
   sessions,
   userSettings,
 } from '../db/schema';
@@ -24,7 +23,10 @@ import { DAYS_OF_WEEK } from '../contracts/availability';
 const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
 const DEFAULT_RANGE_DAYS = 28;
 const MAX_RANGE_DAYS = 90;
-// Legacy sessions without an offering have no known duration; reserve a default hour.
+// sessions.duration_minutes is captured on the row at booking time — this
+// only matters for a session booked before that column existed whose
+// offering has since been deleted too (genuinely rare, hence the loud log
+// at each use site below rather than a routine silent default).
 const FALLBACK_SESSION_MINUTES = 60;
 
 type WriteDb = Pick<DrizzleDB, 'insert' | 'delete' | 'select'>;
@@ -242,11 +244,15 @@ export async function getAvailability(
 
   const bookedRows = await db
     .select({
+      id:          sessions.id,
       scheduledAt: sessions.scheduled_at,
-      duration:    serviceOfferings.duration_minutes,
+      // The session's own real column (set at booking time) — not the
+      // offering's current duration, which can drift or vanish (offering
+      // edited or deleted) after the session was booked. Reading it directly
+      // also means no join is needed here at all.
+      duration:    sessions.duration_minutes,
     })
     .from(sessions)
-    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .where(
       and(
         eq(sessions.lifter_id, lifterId),
@@ -287,6 +293,11 @@ export async function getAvailability(
     // Bucket the UTC instant by the lifter's local date/minute-of-day so it lines up
     // with the wall-clock availability windows.
     const { date, minutes } = zonedDateAndMinutes(b.scheduledAt, timeZone);
+    if (b.duration === null) {
+      console.warn('[availability.service] booked session has no recorded duration — guessing default, may under-block the calendar', {
+        sessionId: b.id,
+      });
+    }
     const dur = b.duration ?? FALLBACK_SESSION_MINUTES;
     (bookedByDate[date] ??= []).push({ start: minutes, end: minutes + dur });
   }
@@ -360,10 +371,12 @@ async function findAvailabilityConflicts(
       id: sessions.id,
       topic: sessions.topic,
       scheduledAt: sessions.scheduled_at,
-      duration: serviceOfferings.duration_minutes,
+      // The session's own real column (set at booking time), not the
+      // offering's current duration — see the identical fix in getAvailability
+      // above.
+      duration: sessions.duration_minutes,
     })
     .from(sessions)
-    .leftJoin(serviceOfferings, eq(serviceOfferings.id, sessions.offering_id))
     .where(
       and(
         eq(sessions.lifter_id, lifterId),
@@ -398,6 +411,11 @@ async function findAvailabilityConflicts(
   for (const row of bookedRows) {
     if (!row.scheduledAt) continue;
     const { date, minutes } = zonedDateAndMinutes(row.scheduledAt, timeZone);
+    if (row.duration === null) {
+      console.warn('[availability.service] booked session has no recorded duration — guessing default, may miss a real conflict', {
+        sessionId: row.id,
+      });
+    }
     const dur = row.duration ?? FALLBACK_SESSION_MINUTES;
     const sessionInterval: Interval = { start: minutes, end: minutes + dur };
 
