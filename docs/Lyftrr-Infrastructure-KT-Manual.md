@@ -390,6 +390,15 @@ never breaks a pipeline**.
 
 Only for changing *shape*: a new bucket, a scaling ceiling in code, an alert, a new secret container, a service.
 
+**Where things are.** The code is modular: `modules/environment/` declares one complete runtime environment
+(runtime SAs, secrets, Cloud SQL, Redis, the five services, migration jobs, LB attachment). `environments.tf`
+instantiates it twice — `module.prod` and `module.staging` — and is the only place per-environment values live
+(tiers, instance limits, secret list, flags). Shared pieces stay in the root: `network.tf`, `main.tf` (APIs,
+Artifact Registry), `iam.tf` (WIF, deployer), `cloud-armor.tf`, `loadbalancer.tf` (fed by module outputs),
+`storage.tf`, `cloudrun-jobs.tf` (nightly cleanup), `monitoring.tf`. To change something for **one**
+environment, edit its block in `environments.tf`; to change how **every** environment is built, edit the module.
+The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
+
 ```bash
 cd infra/terraform
 terraform init
@@ -511,6 +520,7 @@ gcloud logging read 'resource.labels.service_name="lyftrr-api" AND severity>=ERR
 | `docs/Lyftrr-Infrastructure-Handover.md` (+ PDF) | Complete resource & credential-location inventory |
 | `docs/prod-secrets-runbook.md` | Which secret feeds which service; cutover order; manual/emergency deploy pattern |
 | `docs/event-runbook.md` | High-traffic event playbook |
+| `docs/terraform-modularization-plan.md` | Terraform layout, the state-only refactor method (moved blocks + plan gate), execution record, and the pending per-environment state split |
 | `docs/production-architecture-gcp.md` (+ PDF) | Approved architecture and budget |
 | `docs/current-architecture-asbuilt.md` (+ PDF) | As-built reference with sequence diagrams |
 | `Lyftrr-Sizing-Calculator.html` + capacity plan PDF | Scaling and cost model |

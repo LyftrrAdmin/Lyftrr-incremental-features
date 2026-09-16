@@ -1,6 +1,7 @@
 # Terraform Modularization Plan — zero-downtime refactor
 
-> **Status: PROPOSED · 16 September 2026 · Owner: infra**
+> **Status: Phases 0–2 EXECUTED 16 September 2026 (zero downtime, no resource replaced) · Phase 3 (per-environment state) open · Owner: infra**
+> Execution record in §9.
 > Scope: `infra/terraform/` — 208 state entries (79 staging) in one state file. Goal: a reusable
 > `environment` module instantiated for prod and staging, explicit shared `platform` / `edge` modules,
 > and (optionally) one state per environment — with **no resource replaced, no traffic interrupted**.
@@ -148,3 +149,17 @@ Total ≈ 2.5–3.5 operator-days, all state-only. Freeze other Terraform change
 | Someone changes infra with gcloud/console mid-refactor | announce a freeze window; runtime env/image/scaling are `ignore_changes` and stay safe |
 | Operator error with `-target` or a stale lock | forbid `-target`; check lock age/holder before `force-unlock` (17-Aug lesson) |
 | Prod night mode during Phase 2 | do Phase 2 with prod awake so the 200-check is meaningful; moves themselves are indifferent |
+
+## 9. Execution record — 16 September 2026
+
+| Step | Result |
+|---|---|
+| Bucket versioning | enabled on `lyftrr-terraform-state`; state backups `backups/phase0-…`, `phase1-pre-…`, `phase2-pre-…` |
+| Phase 0 import | `1 to import, 0/0/0` → applied → **"No changes"**. Live Cloud Armor rules matched `cloud-armor.tf` exactly |
+| Phase 1 (staging) | first plan flagged **3 in-place updates**: `template.scaling.max_instance_count` (staging 2 vs prod 5/3/3) — the gate working as intended; fixed by a per-service `max_instances` input. Second plan: 79 moves, `0/0/0` → applied → "No changes" |
+| Phase 2 (prod) | 79 moves, `0/0/0` on the first plan → applied → "No changes"; `app`/`api` returned 200 before and after |
+| Final state layout | `module.prod` 79 · `module.staging` 79 · root 52 (platform, edge, monitoring, buckets, cleanup) |
+| Not done | Phase 3 state split (deliberately deferred: it changes operator commands and cross-root wiring; do it after the handover, staging root first). `prevent_destroy` tripwires: added on shared root resources only — the module is shared with staging, whose data stores must stay destroyable |
+| Cleanup later | delete `moved-staging.tf` / `moved-prod.tf` once every operator has run a plan against the moved state |
+
+**Lessons:** `lifecycle.ignore_changes = [scaling]` covers the *service-level* scaling block, not `template.scaling` — instance limits are real config and must be parameterised per environment. Display names, deletion protection and backup shape all differed between environments and had to become inputs; the mechanical gate (`actions == ["no-op"]`) caught every one before apply.

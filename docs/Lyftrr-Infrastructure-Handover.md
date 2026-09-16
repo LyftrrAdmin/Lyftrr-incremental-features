@@ -1,6 +1,7 @@
 # Lyftrr Platform — Infrastructure Handover Document
 
-> **Version 1.2 · 16 September 2026 · Prepared for client handover**
+> **Version 1.3 · 16 September 2026 · Prepared for client handover**
+> *v1.3 changes: Terraform modularised — one `environment` module instantiated for prod and staging, shared platform/edge in the root (state-only refactor, no resource replaced); Cloud Armor policy brought under Terraform state; staging DNS confirmed Cloudflare-proxied.*
 > *v1.2 changes: AI chat model → Gemini 3.8 Flash primary with 3.5 Flash fallback on the Vertex `global` endpoint (all envs).*
 > *v1.1 changes: AI chat model → Gemini 3.5 Flash (all envs); prod Cloudflare now orange-cloud (proxied);
 > dev VPS git auth → dedicated read-only deploy key; staging AI region/model baked; migration checkpoints refreshed.*
@@ -37,9 +38,17 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
 ## 2. GCP project
 
 - **Project:** `lyftrr-492808` · **Region:** `asia-south1` (Mumbai) · Billing account `01A429-50F801-9F7F6F`
-- **Infrastructure as Code:** Terraform in `infra/terraform/` (state in GCS bucket `lyftrr-terraform-state`).
-  Terraform owns infra (network, SQL, Redis, LB, service *config*); the deploy pipelines own container *images*
-  and runtime env; secret *values* are added out-of-band.
+- **Infrastructure as Code:** Terraform in `infra/terraform/` (state in GCS bucket `lyftrr-terraform-state`,
+  object versioning on; pre-refactor backups under `backups/`). Terraform owns infra (network, SQL, Redis, LB,
+  service *config*); the deploy pipelines own container *images* and runtime env; secret *values* are added
+  out-of-band. **Layout (modular since 16-Sep):** `modules/environment/` declares one complete runtime
+  environment — runtime service accounts + IAM, secrets, Cloud SQL, Redis, the five Cloud Run services, the
+  migration jobs and the LB attachment — and is instantiated twice in `environments.tf` as `module.prod` and
+  `module.staging` (only the per-environment inputs differ: tiers, names, flags). The root keeps what is shared
+  or prod-only: network/PSA/NAT (`network.tf`), Artifact Registry + APIs (`main.tf`), WIF + deployer/scheduler
+  (`iam.tf`), Cloud Armor (`cloud-armor.tf`), the load balancer fed by module outputs (`loadbalancer.tf`), buckets,
+  the nightly cleanup job + scheduler (`cloudrun-jobs.tf`) and monitoring. Operator commands are unchanged
+  (`cd infra/terraform && terraform plan`). Design and execution record: `docs/terraform-modularization-plan.md`.
 - **Shared plumbing** (paid once, used by prod + staging): VPC + Private Service Access, Cloud NAT,
   Global HTTPS Load Balancer (static IP **34.98.122.155**), Artifact Registry
   `asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr` ({backend, frontend, ai} images).
@@ -225,6 +234,7 @@ staging) simply stays up; that is the accepted cost of safety.
 | `docs/prod-secrets-runbook.md` | Full credential map, cutover order, env-gate cheat sheet, manual cleanup SQL |
 | `docs/prod-migration-progress.md` | Complete decision log of the migration |
 | `docs/event-runbook.md` | High-traffic event playbook |
+| `docs/terraform-modularization-plan.md` | Terraform module layout, the zero-downtime refactor method (moved/import blocks + plan gate) and its execution record; Phase 3 (per-environment state) still open |
 | `Lyftrr-Staging-Environment-Proposal.pdf` | Staging design, parity model, costs |
 | `docs/Lyftrr-Capacity-Scaling-Plan.pdf` + `Lyftrr-Sizing-Calculator.html` | Capacity & scaling model |
 | `docs/Aztra-Production-Delivery-Runbook-Lyftrr.pdf` | Delivery runbook (13-Aug edition; superseded where this document differs) |
