@@ -8,6 +8,12 @@
 
 resource "google_compute_global_address" "lb_ip" {
   name = "lyftrr-lb-ip"
+
+  # The public front door for prod AND staging (DNS points here). A plan that
+  # would destroy it must fail at plan time, not at 21:10 on a weekday.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_compute_url_map" "lyftrr" {
@@ -90,4 +96,9 @@ resource "google_compute_global_forwarding_rule" "https" {
   target                = google_compute_target_https_proxy.lyftrr.id
   ip_address            = google_compute_global_address.lb_ip.address
   port_range            = "443"
+
+  # Destroying this is the 26-Aug outage. Tripwire.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

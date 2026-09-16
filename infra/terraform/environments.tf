@@ -124,8 +124,8 @@ module "prod" {
 
   # secret name → runtime SAs that may read it (values are added out-of-band).
   secrets = {
-    "lyftrr-database-url"      = ["api", "worker", "ai"]
-    "lyftrr-redis-url"         = ["api", "worker", "ai"]
+    "lyftrr-database-url" = ["api", "worker", "ai"]
+    "lyftrr-redis-url"    = ["api", "worker", "ai"]
     # worker: migrate/cleanup jobs run as worker and config.ts requires Clerk
     # keys at load time. frontend: Next.js server-side Clerk auth.
     "clerk-secret-key"         = ["api", "worker", "frontend"]
@@ -139,13 +139,13 @@ module "prod" {
     "ai-internal-api-key"      = ["api", "worker", "ai"]
     "bull-board-password"      = ["api"]
     # worker: clerk-email-delivery worker sends via Postmark from worker-main.
-    "postmark-server-token"    = ["api", "worker"]
-    "langfuse-secret-key"      = ["ai"]
+    "postmark-server-token" = ["api", "worker"]
+    "langfuse-secret-key"   = ["ai"]
     # Owner bootstrap runs in the migrate job (worker SA) — nothing else needs it.
-    "owner-default-password"   = ["worker"]
+    "owner-default-password" = ["worker"]
     # Mobile push: mounted as FILES on api/worker by the deploy pipeline.
-    "lyftrr-fcm-sa"            = ["api", "worker"]
-    "lyftrr-apns-key"          = ["api", "worker"]
+    "lyftrr-fcm-sa"   = ["api", "worker"]
+    "lyftrr-apns-key" = ["api", "worker"]
   }
   create_placeholder_versions = false
 

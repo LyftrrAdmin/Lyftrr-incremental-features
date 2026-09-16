@@ -58,6 +58,12 @@ resource "google_project_iam_member" "deployer_ar" {
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github-pool"
   display_name              = "GitHub Actions"
+
+  # Deleted pools are soft-deleted for 30 days and their id cannot be reused —
+  # losing this breaks every CI deploy. Tripwire.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_iam_workload_identity_pool_provider" "github" {
