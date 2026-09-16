@@ -82,3 +82,6 @@ LYFTRR_GoLive_Task_Tracker*
 # not meant to be shared repo content
 start-*.bat
 **/scripts-adhoc/
+
+# Personal notes/screenshots — never repo content
+my_docs/
