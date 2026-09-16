@@ -24,7 +24,7 @@ credentials, only where credentials live.
 
 1. **Tools on your machine:** `git`, the Google Cloud SDK (`gcloud`), Terraform ≥ 1.12 (only for infra-shape
    changes), and Node.js (for the Claude Code CLI). SSH access to the dev VPS if you will operate dev.
-2. **Access** (see KT Manual §2): GCP project `lyftrr-492808` (Editor for day-to-day ops), the GitHub repository,
+2. **Access** (KT Manual, section 2 — *Access & tooling for a new operator*): GCP project `lyftrr-492808` (Editor for day-to-day ops), the GitHub repository,
    Cloudflare, Langfuse. Then `gcloud auth login && gcloud config set project lyftrr-492808`.
 3. **Install Claude Code:** `npm install -g @anthropic-ai/claude-code` (or use the VS Code / JetBrains extension or
    desktop app). Start it inside the repo: `cd lyftrr && claude`, and sign in when prompted.
@@ -59,9 +59,11 @@ anything on production.
 
 ## 5. Example prompts by task
 
-Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-is or adapt it.
+Each group names the KT Manual sections it maps to, so you can read the manual recipe and the Claude prompt
+side by side. Copy a prompt as-is or adapt it.
 
 ### Orientation
+*KT Manual: 1 — The three environments · 10 — Quick reference*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -69,16 +71,18 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "Where does the Postmark token live and which services read it?" | reads the handover / runbook, may run `gcloud secrets describe` | secret name, consumers — never the value |
 | "What changed in infra in the last two weeks?" | reads `docs/prod-migration-progress.md` + `git log -- infra/` | a dated summary |
 
-### Health & deploys (KT §3, §6.1, §6.2)
+### Health & deploys
+*KT Manual: 3 — Production · 6.1 — Deploy a release to Production · 6.2 — Roll back a bad production deploy*
 
 | You say | Claude does | You get |
 |---|---|---|
 | "Check prod health and the last deploy. Read-only." | `curl` app/api, `gcloud run revisions list`, error logs | 200/200, current revisions per service, any errors |
-| "The last prod deploy went out 10 minutes ago and users report 500s on the API. Triage, don't change anything yet." | error logs on `lyftrr-api`, revision diff, §7 triage table | a diagnosis and the rollback command ready |
+| "The last prod deploy went out 10 minutes ago and users report 500s on the API. Triage, don't change anything yet." | error logs on `lyftrr-api`, revision diff, the first-five-minutes triage table (KT Manual, section 7) | a diagnosis and the rollback command ready |
 | "Roll `lyftrr-api` back to the previous revision." | lists revisions, **confirms the target with you**, then `update-traffic` | traffic moved, health re-checked; reminder that migrations are not undone |
 | "Promote develop to staging and run the smoke checks." | reminds you to wake staging SQL first, then guides/triggers the manual workflow | staging on the new build, 200s |
 
-### Staging & night mode (KT §4.2, §6.3, §6.4)
+### Staging & night mode
+*KT Manual: 4.2 — Sleeping and waking Staging · 6.3 — Production night mode and wake · 6.4 — Wake Staging for a test cycle*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -86,7 +90,8 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "Put staging back to sleep." | SQL → `NEVER` **and nothing else** (it will not touch Redis) | done, with the 26-Aug reason if you ask |
 | "Run prod night mode." / "Wake prod." | the 4-service min-instances loop, SQL, the two alert policies — in the right order | commands shown, then health check on wake |
 
-### Configuration (KT §6.5, §6.6)
+### Configuration
+*KT Manual: 6.5 — Change a runtime setting on a Cloud Run service · 6.6 — Rotate a secret*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -95,7 +100,8 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "Rotate the Clerk webhook secret." | `printf … \| gcloud secrets versions add …` pattern, then a new revision on the consuming service | rotated, without the value ever appearing in the chat |
 | "Add a new secret `foo-api-key` for the API." | Terraform secret container (`environments.tf` secrets map) → plan → add a **version** before wiring it (Cloud Run refuses empty secrets) | the right order, no failed revision |
 
-### Terraform (KT §6.14, `infra/terraform/CLAUDE.md`)
+### Terraform
+*KT Manual: 6.14 — Change the infrastructure itself (Terraform) · plus the rules in `infra/terraform/CLAUDE.md`*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -104,7 +110,8 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "Someone ran a plan and it wants to *create* a resource that already exists in GCP." | recognises the import case, writes an `import {}` block, plan shows `1 to import` | imported, converged — no 409 |
 | "Add a QA environment." | one more `module` block + host rules; explains the state-split plan (Phase 3) | a reviewed plan, not a surprise |
 
-### Data & caches (KT §6.7, `CLAUDE.md` rule 8)
+### Data & caches
+*KT Manual: 6.7 — Run database migrations by hand · plus `CLAUDE.md` hard rule 8 (never full-flush Redis)*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -112,7 +119,8 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "We deployed a change to milestone derivation — clear the cache." | purges **only** `lyftrr:deriv:*` (and `lyftrr:actions:*`), counts first, keeps `bars`/`ragjob`; on prod, via a one-off job inside the VPC | before/after key counts |
 | "Bring up an empty database for a DR test." | historical migration checkpoints (55P04), then the skills seed | the sequence, not a single failing run |
 
-### Observability (KT §6.8–6.10, §7)
+### Observability
+*KT Manual: 6.8 — Read logs · 6.9 — Inspect an AI request (trace) · 6.10 — Check background queues · 7 — Monitoring & alerts*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -120,7 +128,8 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "The uptime alert fired at 02:10. Was that night mode?" | checks min-instances / SQL state, alert policy status | yes/no with evidence |
 | "Show me the API's errors from the last hour, grouped." | `gcloud logging read … severity>=ERROR`, groups by message | a short table |
 
-### Dev VPS (KT §5)
+### Dev VPS
+*KT Manual: 5 — Dev (Hostinger VPS, Docker Compose)*
 
 | You say | Claude does | You get |
 |---|---|---|
@@ -129,6 +138,7 @@ Each row maps to a recipe in the KT Manual (§ references). Copy the prompt as-i
 | "Show me what's running on the dev VPS." | `docker compose ps`, recent logs | status per container |
 
 ### Documentation
+*KT Manual: 10 — Quick reference (related documents)*
 
 | You say | Claude does | You get |
 |---|---|---|
