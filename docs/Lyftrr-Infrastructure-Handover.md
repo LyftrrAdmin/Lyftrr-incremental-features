@@ -1,6 +1,7 @@
 # Lyftrr Platform — Infrastructure Handover Document
 
-> **Version 1.1 · 15 September 2026 · Prepared for client handover**
+> **Version 1.2 · 16 September 2026 · Prepared for client handover**
+> *v1.2 changes: AI chat model → Gemini 3.8 Flash primary with 3.5 Flash fallback on the Vertex `global` endpoint (all envs).*
 > *v1.1 changes: AI chat model → Gemini 3.5 Flash (all envs); prod Cloudflare now orange-cloud (proxied);
 > dev VPS git auth → dedicated read-only deploy key; staging AI region/model baked; migration checkpoints refreshed.*
 > Companion documents: [production-architecture-gcp.md](./production-architecture-gcp.md) (architecture & budget),
@@ -88,11 +89,12 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
   Wake the staging DB first (see §7) — the migration step fails against a stopped database.
 - Staging deliberately has **no Postmark key**: the email provider reports unconfigured and all email
   sends are skipped (decision 26-Aug, preserves the Postmark free-tier quota for prod).
-- Staging AI uses the same Vertex project/region; `LLM_CHAT_PROVIDER=vertex` and
-  `GEMINI_CHAT_MODEL=gemini-3.5-flash` are set in Terraform for both AI services, and
-  `GOOGLE_CLOUD_LOCATION=asia-south1` is now baked on `lyftrr-ai-celery-staging` too (it was missing —
-  and Gemini 3.5 Flash is served **only** in asia-south1, so model and region must stay in lockstep).
-  `LLM_CHAT_PROVIDER` must be set explicitly — if it is unset the provider factory silently falls back to a mock chat provider.
+- Staging AI uses the same Vertex project, endpoint and models as production. Terraform bakes
+  `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash`
+  and `GOOGLE_CLOUD_LOCATION=global` on both AI services. `global` is the Vertex global endpoint, not a region:
+  Gemini 3.8 Flash is served only from it (404 on asia-south1 / us-central1); the 3.5 Flash fallback and the
+  embedding model are available there too. `LLM_CHAT_PROVIDER` must be set explicitly — if it is unset the
+  provider factory silently falls back to a mock chat provider.
 - Langfuse tracing on staging: currently off (optional; enable by copying the prod pattern with
   `LANGFUSE_TRACING_ENVIRONMENT=staging`).
 
@@ -137,8 +139,8 @@ There are **no cloud credentials in GitHub** — deploys authenticate via Worklo
 
 Host `88.222.241.77`, repo at `/home/Lyftrr`. Credentials in `.env` files per app
 (`apps/backend/.env`, `apps/frontend/.env`, `apps/AI/.env`) — Clerk dev instance keys, Razorpay dev test
-keys, Langfuse keys, etc.; `apps/AI/.env` now also sets `GEMINI_CHAT_MODEL=gemini-3.5-flash` and
-`GOOGLE_CLOUD_LOCATION=asia-south1` (switched from us-central1 so 3.5 is reachable). Deployed by
+keys, Langfuse keys, etc.; `apps/AI/.env` also sets `GEMINI_CHAT_MODEL=gemini-3.8-flash`,
+`GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only). Deployed by
 `deploy-develop.yml` over SSH on every `develop` push. On the VPS, `git fetch`/`pull` authenticates to
 GitHub with a **dedicated read-only deploy key** (`~/.ssh/lyftrr_deploy`, registered under the repo's
 **Deploy keys**) via a scoped SSH alias `github-lyftrr` — not any individual's personal account, so dev
@@ -155,7 +157,7 @@ deploys survive team-membership changes.
 | 100ms | Free tier / dev template | Production template = vendor wave |
 | Langfuse | Core plan, US region (`us.cloud.langfuse.com`), single project "Lyftrr" | Environment tags separate `production` / `default` (dev) traces |
 | Cloudflare | Free plan, DNS for lyftrr.com; **prod `app`/`api` now proxied (orange-cloud)** | Pro/WAF rules = vendor wave; orange-cloud now mitigates the CF-Connecting-IP spoof risk |
-| Google Cloud / Vertex AI | Project `lyftrr-492808`, **Gemini 3.5 Flash** in asia-south1 (set via `GEMINI_CHAT_MODEL` on `ai`+`ai-celery` in every env; 3.5 is asia-south1-only) | Quota increase request recommended before scale-up |
+| Google Cloud / Vertex AI | Project `lyftrr-492808`; **Gemini 3.8 Flash** primary, **3.5 Flash** fallback on persistent rate limiting, via the Vertex **`global` endpoint** (`GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL`, `GOOGLE_CLOUD_LOCATION` on `ai`+`ai-celery` in every env) | The automatic fallback ships in the retry/fallback release currently on `develop`; production runs 3.8 Flash single-model until that release reaches `main`. Quota increase recommended before scale-up |
 | Google/LinkedIn OAuth | Redirects via `clerk.lyftrr.com` (prod) | LinkedIn connect uses `api.lyftrr.com` redirect |
 
 ## 6. CI/CD
@@ -207,9 +209,10 @@ staging) simply stays up; that is the accepted cost of safety.
 - Approved prod budget: **₹19,500–26,500/month** (GCP) + third-party ≈ ₹0 at launch (test tiers; vendor wave adds ~₹7.5–8.5k/mo later).
 - Staging adds ≈ **₹4,000–5,000/month** in the on-demand pattern (sleeps by default; Redis always on).
 - Night mode reduces overnight burn to ≈ ₹165–235/day across both environments.
-- **AI model note (Sep-2026):** chat model moved from Gemini 2.5 → **3.5 Flash** — roughly **3.6×** the
-  per-request cost on current usage (~₹0.8 → ~₹2.9 per 1,000 trajectories, output-token driven). Usage-based,
-  outside the fixed GCP budget above; watch as volume grows.
+- **AI model note (Sep-2026):** chat model is now **Gemini 3.8 Flash** (3.5 Flash as rate-limit fallback).
+  At Google's 2026 launch pricing 3.8 Flash costs ≈ ₹1.3 per 1,000 trajectories — about half of 3.5 Flash
+  (≈ ₹2.9) and ≈ 1.6× the original 2.5 Flash (≈ ₹0.8); the list price doubles from January 2027 (≈ ₹2.5).
+  Usage-based, outside the fixed GCP budget above; watch as volume grows.
 - Full month-by-month scaling model: `Lyftrr-Sizing-Calculator.html` + capacity plan PDF.
 
 ## 9. Document index

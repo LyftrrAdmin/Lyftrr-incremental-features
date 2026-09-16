@@ -152,7 +152,7 @@ Staging is a **mirror of production at the smallest tiers**: services `lyftrr-{a
 accounts (`sa-lyftrr-*-stg`) and secrets (`*-staging`). Nothing in Staging can touch production data.
 
 - **Deliberately no email provider key** on staging → all email sends are skipped (protects the production email quota).
-- AI on staging uses the same Vertex AI project/region and model as production (`gemini-3.5-flash`, `asia-south1`).
+- AI on staging uses the same Vertex AI project, endpoint and models as production: `gemini-3.8-flash` (primary), `gemini-3.5-flash` (fallback on persistent rate limiting), location `global`.
 
 ### 4.1 Promote a release candidate to Staging
 
@@ -278,11 +278,13 @@ That is the **entire** procedure. Do not touch staging Redis or any Terraform ta
 
 ### 6.5 Change a runtime setting (environment variable) on a Cloud Run service
 
-Example — the AI chat model. The AI stack reads its model from `GEMINI_CHAT_MODEL` on **both** AI services:
+Example — the AI chat models. The AI stack reads its primary and fallback model from `GEMINI_CHAT_MODEL` /
+`GEMINI_FALLBACK_CHAT_MODEL` on **both** AI services:
 
 ```bash
 for s in lyftrr-ai lyftrr-ai-celery; do
-  gcloud run services update "$s" --update-env-vars=GEMINI_CHAT_MODEL=gemini-3.5-flash
+  gcloud run services update "$s" \
+    --update-env-vars=GEMINI_CHAT_MODEL=gemini-3.8-flash,GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash,GOOGLE_CLOUD_LOCATION=global
 done
 # verify
 gcloud run services describe lyftrr-ai --format="value(spec.template.spec.containers[0].env)"
@@ -290,8 +292,11 @@ gcloud run services describe lyftrr-ai --format="value(spec.template.spec.contai
 
 - Each update creates a new revision and shifts traffic to it (zero downtime).
 - Terraform ignores runtime env vars on these services, so the change is durable — nothing will revert it.
-- Some settings live in pairs. `GEMINI_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` must match: Gemini 3.5 Flash is
-  served **only in `asia-south1`** (it returns 404 in `us-central1`).
+- Some settings live in groups. `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION`
+  must agree: Gemini 3.8 Flash is served **only from the `global` endpoint** (it returns 404 on `asia-south1`
+  and `us-central1`); the 3.5 Flash fallback and the embedding model are available on `global` as well.
+- The fallback is used only after the primary is still rate-limited (HTTP 429) once its retry budget
+  (`LLM_RETRY_MAX_ATTEMPTS`, default 5 with exponential backoff) is exhausted — never for other errors.
 - For **Staging**, use the `-staging` service names. For **Dev**, edit the `.env` on the VPS and `--force-recreate` (§5.3).
 
 ### 6.6 Rotate a secret
@@ -343,7 +348,8 @@ Swap the service name for `lyftrr-worker`, `lyftrr-ai`, etc. For jobs use `resou
 ### 6.9 Inspect an AI request (trace)
 
 Langfuse → project **Lyftrr** → filter **Environment = `production`** (staging/dev traces carry their own tags).
-Each trace shows the prompt, retrieved context, model (`gemini-3.5-flash`), tokens and latency.
+Each trace shows the prompt, retrieved context, the model that actually answered (`gemini-3.8-flash`, or
+`gemini-3.5-flash` when the fallback served the request), tokens and latency.
 
 ### 6.10 Check background queues
 
@@ -417,7 +423,7 @@ The uptime and 5xx policies are the two silenced during night mode (§6.3) — m
 |---|---|
 | Uptime alert / site down | Is it night mode with services at min 0 and SQL stopped? If not → Cloud Run → service → Revisions (did a deploy just roll?) → Logs (§6.8) |
 | 5xx burst right after a deploy | Roll back the affected service (§6.2), then read the logs |
-| "Could not build trajectory…" / AI features failing | `lyftrr-ai` and `lyftrr-ai-celery` logs; Langfuse traces (§6.9); confirm `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL`, `GOOGLE_CLOUD_LOCATION=asia-south1` are set on **both** AI services (§6.5) |
+| "Could not build trajectory…" / AI features failing | `lyftrr-ai` and `lyftrr-ai-celery` logs; Langfuse traces (§6.9); confirm `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL`, `GOOGLE_CLOUD_LOCATION=global` are set on **both** AI services (§6.5) |
 | Background jobs piling up | Bull Board (§6.10); `lyftrr-worker` logs; is Redis healthy? |
 | SQL disk / memory alert | Cloud SQL → instance → Monitoring; growth is usually gradual — plan a tier/disk increase via Terraform (§6.14) |
 | Staging deploy fails at the migration step | The staging database is asleep — wake it (§6.4) and re-run |
@@ -433,7 +439,7 @@ The uptime and 5xx policies are the two silenced during night mode (§6.3) — m
 4. **Never turn the production API's env gates back on** (`WORKERS_ENABLED`, `RUN_MIGRATIONS_ON_BOOT`, `SCHEDULE_CLEANUP_ON_BOOT` must stay `false`, §3.4). Migrations run **only** through the job.
 5. **Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.**
 6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. No service-account key files exist anywhere — keep it that way (CI uses keyless federation).
-7. **Never change the AI model and region independently** — `GEMINI_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (§6.5). Set them on **both** AI services.
+7. **Never change the AI models and the Vertex location independently** — `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (§6.5); today all three assume the `global` endpoint. Set them on **both** AI services.
 8. **Never expose the databases** — no public IP, no Auth Proxy. Cloud SQL Studio only (a deliberate decision).
 9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (§6.7).
 10. **Never edit the dev VPS deploy pipeline casually** — it is the team's daily loop; changes go through the normal PR review like any other code.
@@ -448,7 +454,7 @@ The uptime and 5xx policies are the two silenced during night mode (§6.3) — m
 | Staging, on-demand pattern | **₹4,000–5,000 / month** | keep SQL stopped when not testing; Redis always on (~₹2,000–2,500 of this) |
 | Overnight burn with night mode (both envs) | **≈ ₹165–235 / day** | §6.3 every evening |
 | Night mode saving | **≈ ₹350–500 / night** | — |
-| AI model usage (Gemini 3.5 Flash) | usage-based, **≈ ₹2.9 per 1,000 trajectories** (≈ 3.6× the previous 2.5 Flash) | outside the fixed budget — watch as volume grows |
+| AI model usage (Gemini 3.8 Flash; 3.5 Flash fallback) | usage-based, **≈ ₹1.3 per 1,000 trajectories** at Google's 2026 launch pricing (≈ ₹2.5 from January 2027 when list price doubles); 3.5 Flash fallback calls cost ≈ ₹2.9 | outside the fixed budget — watch as volume grows |
 | Third-party vendors | ≈ ₹0 at launch (test tiers); live-key "vendor wave" adds ≈ ₹7,500–8,500 / month later | client decision |
 
 Where to look: *Billing → Reports*, filter by project `lyftrr-492808` (dev VPS costs are billed separately by the VPS provider).
@@ -475,7 +481,7 @@ The month-by-month scaling model is in `Lyftrr-Sizing-Calculator.html` and the c
 | Domains | prod `app.lyftrr.com`, `api.lyftrr.com` · staging `staging.lyftrr.com`, `api-staging.lyftrr.com` |
 | Workflows | `deploy-develop.yml` (auto, dev) · `deploy-staging.yml` (manual) · `deploy-prod.yml` (auto, gated by `PROD_DEPLOY_ENABLED`) |
 | Dev VPS | `root@88.222.241.77`, repo `/home/Lyftrr`, compose `infra/docker-compose.yml` |
-| AI model settings (all envs) | `LLM_CHAT_PROVIDER=vertex` · `GEMINI_CHAT_MODEL=gemini-3.5-flash` · `GOOGLE_CLOUD_LOCATION=asia-south1` |
+| AI model settings (all envs) | `LLM_CHAT_PROVIDER=vertex` · `GEMINI_CHAT_MODEL=gemini-3.8-flash` · `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` · `GOOGLE_CLOUD_LOCATION=global` |
 
 ### Command cheat-sheet
 
