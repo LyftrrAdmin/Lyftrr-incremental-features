@@ -10,16 +10,16 @@
 
 ## How to use this manual
 
-| If you want to… | Go to |
+| If you want to… | Go to section |
 |---|---|
-| Understand the three environments and how a release moves between them | §1 |
-| Get a new team member set up with access and tools | §2 |
-| Operate Production / Staging / Dev | §3 / §4 / §5 |
-| Do a specific task (deploy, roll back, wake/sleep, change a setting, rotate a secret, run migrations, read logs…) | §6 — step-by-step recipes |
-| Understand alerts and what to do when one fires | §7 |
-| Know what must **never** be done | §8 — read this before touching Terraform or Staging |
-| Control cost | §9 |
-| Look up an ID, name or command quickly | §10 |
+| Understand the three environments and how a release moves between them | **1. The three environments** |
+| Get a new team member set up with access and tools | **2. Access & tooling for a new operator** |
+| Operate a specific environment day to day | **3. Production** · **4. Staging** · **5. Dev** |
+| Do a specific task — deploy, roll back, night mode / wake, change a setting, rotate a secret, run migrations, read logs, add an operator, change infrastructure | **6. Task recipes** (14 step-by-step procedures, 6.1 – 6.14) |
+| Understand the alerts and what to do in the first five minutes when one fires | **7. Monitoring & alerts** |
+| Know what must **never** be done — read before touching Terraform or Staging | **8. Hard rules** |
+| Understand and control monthly cost | **9. Cost controls** |
+| Look up an ID, resource name, command or related document quickly | **10. Quick reference** |
 
 ---
 
