@@ -13,6 +13,7 @@ import { config } from '@/config';
  */
 
 const MODEL_OPTIONS = [
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
   { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
   { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
 ] as const;
@@ -28,7 +29,7 @@ const SAMPLE_PROFILE = {
 
 export default function AdminModelLabPage() {
   const { getToken } = useAuth();
-  const [model, setModel] = useState<(typeof MODEL_OPTIONS)[number]['value']>('gemini-3.5-flash');
+  const [model, setModel] = useState<(typeof MODEL_OPTIONS)[number]['value']>('gemini-3.8-flash');
   const [profileText, setProfileText] = useState(JSON.stringify(SAMPLE_PROFILE, null, 2));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

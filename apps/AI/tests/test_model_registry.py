@@ -48,6 +48,13 @@ def test_gemini_3_5_flash_choice_registered():
     assert choice.model == "gemini-3.5-flash"
 
 
+def test_gemini_3_8_flash_choice_registered():
+    # The production primary must be selectable in the Model Lab too.
+    choice = SELECTABLE_CHAT_MODELS["gemini-3.8-flash"]
+    assert choice.provider == "vertex"
+    assert choice.model == "gemini-3.8-flash"
+
+
 def test_get_chat_provider_uses_active_override(monkeypatch):
     from app.llm import factory
 
