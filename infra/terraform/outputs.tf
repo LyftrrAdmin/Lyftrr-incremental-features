@@ -8,16 +8,16 @@ output "artifact_registry" {
 }
 
 output "cloud_sql_private_ip" {
-  value = google_sql_database_instance.prod.private_ip_address
+  value = module.prod.sql_private_ip
 }
 
 output "redis_host" {
-  value = google_redis_instance.redis.host
+  value = module.prod.redis_host
 }
 
 output "ai_service_url" {
   description = "Internal-only URL — set as AI_SERVICE_URL on api/worker (deploy pipeline)"
-  value       = google_cloud_run_v2_service.ai.uri
+  value       = module.prod.ai_uri
 }
 
 output "wif_provider" {
@@ -27,4 +27,8 @@ output "wif_provider" {
 
 output "deployer_service_account" {
   value = google_service_account.deployer.email
+}
+
+output "staging_cloud_sql_private_ip" {
+  value = module.staging.sql_private_ip
 }

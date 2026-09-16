@@ -1,25 +1,7 @@
-# Per-service service accounts (least privilege) + keyless GitHub deploys (WIF).
+# Shared IAM: the deployer (GitHub Actions via WIF) and the scheduler SA, plus
+# prod-only bucket/signing grants for the API runtime SA. Runtime service
+# accounts themselves live in modules/environment (module.prod / module.staging).
 # No cloudsql.client roles needed — DB access is private-IP TCP + password.
-
-resource "google_service_account" "api" {
-  account_id   = "sa-lyftrr-api"
-  display_name = "Lyftrr API (Cloud Run)"
-}
-
-resource "google_service_account" "worker" {
-  account_id   = "sa-lyftrr-worker"
-  display_name = "Lyftrr BullMQ worker (Cloud Run)"
-}
-
-resource "google_service_account" "frontend" {
-  account_id   = "sa-lyftrr-frontend"
-  display_name = "Lyftrr frontend (Cloud Run)"
-}
-
-resource "google_service_account" "ai" {
-  account_id   = "sa-lyftrr-ai"
-  display_name = "Lyftrr AI service + Celery (Cloud Run)"
-}
 
 resource "google_service_account" "deployer" {
   account_id   = "sa-lyftrr-deployer"
@@ -31,40 +13,28 @@ resource "google_service_account" "scheduler" {
   display_name = "Cloud Scheduler job invoker"
 }
 
-# --- Runtime roles -----------------------------------------------------------
-
-# Vertex AI (Gemini + embeddings) — api (resume parser), worker, ai
-resource "google_project_iam_member" "vertex_users" {
-  for_each = {
-    api    = google_service_account.api.email
-    worker = google_service_account.worker.email
-    ai     = google_service_account.ai.email
-  }
-  project = var.project_id
-  role    = "roles/aiplatform.user"
-  member  = "serviceAccount:${each.value}"
-}
+# --- Prod runtime grants outside the module (prod-only buckets) ---------------
 
 # Uploads bucket — API only (avatar/profile uploads)
 resource "google_storage_bucket_iam_member" "api_uploads" {
   bucket = google_storage_bucket.uploads.name
   role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.api.email}"
+  member = "serviceAccount:${module.prod.sa_emails.api}"
 }
 
 # Private attachments bucket (support-ticket evidence etc.) — served via signed URLs.
 resource "google_storage_bucket_iam_member" "api_private_bucket" {
   bucket = google_storage_bucket.private.name
   role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.api.email}"
+  member = "serviceAccount:${module.prod.sa_emails.api}"
 }
 
 # Signed-URL generation under ADC (no key file) needs the SA to sign as itself
 # via the IAM Credentials signBlob API.
 resource "google_service_account_iam_member" "api_self_token_creator" {
-  service_account_id = google_service_account.api.name
+  service_account_id = module.prod.sa_names.api
   role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:${google_service_account.api.email}"
+  member             = "serviceAccount:${module.prod.sa_emails.api}"
 }
 
 # --- Deployer (GitHub Actions) ----------------------------------------------
@@ -81,18 +51,7 @@ resource "google_project_iam_member" "deployer_ar" {
   member  = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# Deployer may attach the runtime SAs to services it deploys.
-resource "google_service_account_iam_member" "deployer_actas" {
-  for_each = {
-    api      = google_service_account.api.name
-    worker   = google_service_account.worker.name
-    frontend = google_service_account.frontend.name
-    ai       = google_service_account.ai.name
-  }
-  service_account_id = each.value
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.deployer.email}"
-}
+# (Deployer "actAs" on the runtime SAs is granted inside each environment module.)
 
 # --- Workload Identity Federation (GitHub OIDC → deployer SA) -----------------
 
