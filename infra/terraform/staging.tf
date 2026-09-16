@@ -443,8 +443,11 @@ resource "google_cloud_run_v2_service" "ai_staging" {
         value = var.project_id
       }
       env {
+        # The global endpoint, not a region: Gemini 3.8 Flash is served only
+        # from it (404 on asia-south1 / us-central1). Embeddings use the same
+        # location and text-embedding-004 is available on global too.
         name  = "GOOGLE_CLOUD_LOCATION"
-        value = var.region
+        value = "global"
       }
       env {
         # Prod lesson (24-Aug): the provider factory silently falls back to a
@@ -453,9 +456,12 @@ resource "google_cloud_run_v2_service" "ai_staging" {
         value = "vertex"
       }
       env {
-        # Gemini 3.5 Flash is only served in asia-south1 (var.region), NOT
-        # us-central1 — a 404 if the region and model ever drift apart.
         name  = "GEMINI_CHAT_MODEL"
+        value = "gemini-3.8-flash"
+      }
+      env {
+        # Used only after the primary exhausts its 429 retry budget.
+        name  = "GEMINI_FALLBACK_CHAT_MODEL"
         value = "gemini-3.5-flash"
       }
       dynamic "env" {
@@ -529,11 +535,11 @@ resource "google_cloud_run_v2_service" "ai_celery_staging" {
         value = var.project_id
       }
       env {
-        # Was missing here (present on ai-staging) — without it Vertex calls
-        # from the Celery worker have no region, and Gemini 3.5 Flash (asia
-        # only) 404s. Keep it in lockstep with GEMINI_CHAT_MODEL below.
+        # Keep in lockstep with lyftrr-ai-staging: the Celery worker makes the
+        # same Vertex calls. "global" because Gemini 3.8 Flash is served only
+        # from the global endpoint.
         name  = "GOOGLE_CLOUD_LOCATION"
-        value = var.region
+        value = "global"
       }
       env {
         name  = "LLM_CHAT_PROVIDER"
@@ -541,6 +547,10 @@ resource "google_cloud_run_v2_service" "ai_celery_staging" {
       }
       env {
         name  = "GEMINI_CHAT_MODEL"
+        value = "gemini-3.8-flash"
+      }
+      env {
+        name  = "GEMINI_FALLBACK_CHAT_MODEL"
         value = "gemini-3.5-flash"
       }
       dynamic "env" {
