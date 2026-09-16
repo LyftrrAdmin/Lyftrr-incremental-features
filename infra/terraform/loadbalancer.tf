@@ -77,11 +77,11 @@ resource "google_compute_url_map" "lyftrr" {
   }
   path_matcher {
     name            = "frontend-staging"
-    default_service = google_compute_backend_service.frontend_staging.id
+    default_service = module.staging.frontend_backend_id
   }
   path_matcher {
     name            = "api-staging"
-    default_service = google_compute_backend_service.api_staging.id
+    default_service = module.staging.api_backend_id
   }
 }
 
@@ -128,7 +128,7 @@ resource "google_compute_target_https_proxy" "lyftrr" {
   # expired exact-match cert can never shadow the wildcard on SNI selection.
   ssl_certificates = [
     google_compute_managed_ssl_certificate.lyftrr.id,
-    google_compute_managed_ssl_certificate.staging.id,
+    module.staging.cert_id,
     data.google_compute_ssl_certificate.cf_origin.id,
   ]
 }
