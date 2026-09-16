@@ -582,6 +582,19 @@ def filter_catalog_by_stated_domain(
     )
     kept: List[Tuple[TrajectorySearchItem, float]] = []
     for item, score in scored:
+        if _is_no_forward_progress(item, profile):
+            # Same fix as ``compose_requested_and_catalog_cards`` -- a
+            # catalog item whose own target role is effectively the Riser's
+            # CURRENT role isn't a step forward for THIS Riser no matter how
+            # on-domain it is (see ``_is_no_forward_progress`` docstring).
+            # Centralized here rather than only in that one caller because
+            # this same function also feeds the two catalog-only fallback
+            # branches in ``_build_path_cards_with_merged`` and
+            # ``paths_from_catalog_slice`` -- those build cards directly from
+            # this filtered list with no other domain/relevance gate, so the
+            # "product manager to Product Manager" bug could still reach a
+            # Riser through either of them even after the first fix.
+            continue
         item_tokens = _item_domain_tokens(item)
         if stated_groups:
             if _domain_group_indexes(item_tokens) & stated_groups:
