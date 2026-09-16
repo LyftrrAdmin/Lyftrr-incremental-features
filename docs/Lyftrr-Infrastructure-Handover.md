@@ -83,7 +83,9 @@ owner account), `lyftrr-ai-migrate` (AI SQL migrations), `lyftrr-plan-selections
 (nightly 02:00 UTC via Cloud Scheduler).
 
 **Monitoring:** 2 uptime checks (app + api) and 6 alert policies (uptime, 5xx burst, SQL disk/memory,
-Redis memory, background-job failures) → email channel. Budget alert at ₹26,500 (80% / 100%).
+Redis memory, background-job failures) → email notification channels, one per recipient (three today: the
+operator and the two client leads; the list is `alert_emails` in `infra/terraform/monitoring.tf` — add an address,
+plan, apply). Budget alert at ₹26,500 (80% / 100%).
 
 **Important env gates (backend config):** `WORKERS_ENABLED=false` on the API (workers run only in
 `lyftrr-worker`), `RUN_MIGRATIONS_ON_BOOT=false` (migrations only via the job), `SCHEDULE_CLEANUP_ON_BOOT=false`

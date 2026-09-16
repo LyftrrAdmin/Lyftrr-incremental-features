@@ -493,7 +493,7 @@ night mode (6.3). Reaching for Terraform for those is the most common new-operat
 
 | Monitor | What it watches | Notifies |
 |---|---|---|
-| 2 uptime checks | `app.lyftrr.com`, `api.lyftrr.com` return 200 | e-mail channel |
+| 2 uptime checks | `app.lyftrr.com`, `api.lyftrr.com` return 200 | e-mail — one channel per recipient (three today); the list is `alert_emails` in `infra/terraform/monitoring.tf` |
 | Alert: uptime failure | either check failing | e-mail |
 | Alert: 5xx burst | server errors on the API | e-mail |
 | Alert: Cloud SQL disk / memory | `lyftrr-prod-pg` pressure | e-mail |
