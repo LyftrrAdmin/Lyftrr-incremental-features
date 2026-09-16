@@ -37,7 +37,7 @@ coverage
 
 # Claude
 .claude/
-CLAUDE.md
+CLAUDE.local.md
 AGENTS.md
 
 # Docs (managed separately) — track Markdown design docs; keep client/source files (e.g. .docx, .html) out
