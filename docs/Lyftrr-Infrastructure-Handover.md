@@ -92,7 +92,7 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
   `GEMINI_CHAT_MODEL=gemini-3.5-flash` are set in Terraform for both AI services, and
   `GOOGLE_CLOUD_LOCATION=asia-south1` is now baked on `lyftrr-ai-celery-staging` too (it was missing —
   and Gemini 3.5 Flash is served **only** in asia-south1, so model and region must stay in lockstep).
-  See Known issues §9 for why `LLM_CHAT_PROVIDER` matters.
+  `LLM_CHAT_PROVIDER` must be set explicitly — if it is unset the provider factory silently falls back to a mock chat provider.
 - Langfuse tracing on staging: currently off (optional; enable by copying the prod pattern with
   `LANGFUSE_TRACING_ENVIRONMENT=staging`).
 
@@ -148,13 +148,13 @@ deploys survive team-membership changes.
 
 | Vendor | Instance / mode | Notes |
 |---|---|---|
-| Clerk | PROD instance on lyftrr.com (live keys, Google + LinkedIn SSO) · DEV instance `destined-newt-62` (dev + staging) | Prod webhook endpoint registered; **verify `user.created` is subscribed** (see §9). Apple sign-in pending |
+| Clerk | PROD instance on lyftrr.com (live keys, Google + LinkedIn SSO) · DEV instance `destined-newt-62` (dev + staging) | Prod webhook endpoint registered; **verify `user.created` is subscribed**. Apple sign-in pending |
 | Razorpay | TEST mode (two accounts: one wired to prod, dev account wired to dev + staging) | Live KYC + key swap = vendor wave; plans must be re-created in live mode (IDs change) |
 | RazorpayX | Test | Live activation is the slowest vendor step — file first when the wave starts |
 | Postmark | Production server token on prod | Sender `notifications@lyftrr.com` — confirm sender-signature/DKIM before relying on email |
 | 100ms | Free tier / dev template | Production template = vendor wave |
 | Langfuse | Core plan, US region (`us.cloud.langfuse.com`), single project "Lyftrr" | Environment tags separate `production` / `default` (dev) traces |
-| Cloudflare | Free plan, DNS for lyftrr.com; **prod `app`/`api` now proxied (orange-cloud)** | Pro/WAF rules = vendor wave; orange-cloud now mitigates the CF-Connecting-IP spoof risk (§9 #5) |
+| Cloudflare | Free plan, DNS for lyftrr.com; **prod `app`/`api` now proxied (orange-cloud)** | Pro/WAF rules = vendor wave; orange-cloud now mitigates the CF-Connecting-IP spoof risk |
 | Google Cloud / Vertex AI | Project `lyftrr-492808`, **Gemini 3.5 Flash** in asia-south1 (set via `GEMINI_CHAT_MODEL` on `ai`+`ai-celery` in every env; 3.5 is asia-south1-only) | Quota increase request recommended before scale-up |
 | Google/LinkedIn OAuth | Redirects via `clerk.lyftrr.com` (prod) | LinkedIn connect uses `api.lyftrr.com` redirect |
 
@@ -212,23 +212,7 @@ staging) simply stays up; that is the accepted cost of safety.
   outside the fixed GCP budget above; watch as volume grows.
 - Full month-by-month scaling model: `Lyftrr-Sizing-Calculator.html` + capacity plan PDF.
 
-## 9. Known issues & pending items
-
-| # | Item | Owner | Status |
-|---|---|---|---|
-| 1 | **User deletion broken app-wide** — `audit_logs` immutability trigger rolls back deletes; Clerk `user.deleted` webhook returns 500 (seen again 27-Aug) | Backend team | Open. Manual cleanup SQL in the secrets runbook |
-| 2 | Clerk prod endpoint event subscriptions — ensure `user.created` (and related events) are subscribed; without it new signups get "Failed to save your role" | Client/ops | Verify in Clerk dashboard |
-| 3 | Postmark sender `notifications@lyftrr.com` — sender-signature/DKIM verification + first end-to-end email test | Client/ops | Pending |
-| 4 | `RATE_LIMIT_DEBUG_LOG=true` + temporary debug logging in rate-limit middleware | Backend team | Remove after CF-Connecting-IP validation |
-| 5 | Rate-limit keying trusts `CF-Connecting-IP` — **orange-cloud (proxy) is now enabled on prod `app`/`api`** (verified Sep-2026), so the header is set by Cloudflare and no longer client-spoofable from the open internet. Residual: restrict the origin LB to accept only Cloudflare IP ranges | Backend team | Largely mitigated; origin-IP allowlist still recommended |
-| 6 | `RATE_LIMIT_ALLOWLIST` env on prod API (load-test IPs) | Ops | Remove after the load-test window |
-| 7 | Owner account default password | Client | Change after first login |
-| 8 | Postmark token intentionally removed from prod **worker** but still present on prod **api** | Backend team + ops | Confirm intended split (API sends verification emails) |
-| 9 | Vendor wave (Razorpay/RazorpayX live, Clerk SMS/Pro, Cloudflare Pro, 100ms prod, Apple sign-in) | Client | Deferred by decision; RazorpayX first |
-| 10 | Load test (k6 plan finalised; allowlist ready) | Backend team + ops | Awaiting slot |
-| 11 | Staging smoke sign-off (signup, trajectory, SSE, payments test-mode) | QA | In progress |
-
-## 10. Document index
+## 9. Document index
 
 | Document | Purpose |
 |---|---|
