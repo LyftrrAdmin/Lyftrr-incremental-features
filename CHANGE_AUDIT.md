@@ -115,4 +115,22 @@ the change, and a one-line justification.
   — only the user-facing copy changed.
 - Status: **kept** — this is the direct fix for the reported issue.
 
+### 2026-09-16 — export formatPathOptionId (CI build break)
+
+- Files: `apps/backend/src/services/trajectory.service.ts`
+- Feature: none — this is a plain compile fix, not a feature change.
+- Why: CI's `nx run-many -t build` failed on `backend:build` with
+  `TS2459: Module "./trajectory.service" declares 'formatPathOptionId'
+  locally, but it is not exported`. `trajectory-job-processor.ts` imports
+  `formatPathOptionId` alongside six other named imports from
+  `trajectory.service.ts`; every other import in that same block (
+  `buildPathOptionsForSse`, `captureTrajectorySnapshotV1`,
+  `getRefinementStatusDto`, `loadProfileSnapshot`, `selectPath`,
+  `upsertRealityCheck`, `TrajectoryPathOptionInsertFields`) was already
+  correctly exported — only `formatPathOptionId` was declared as a plain,
+  non-exported `function`. Added the missing `export` keyword; no other
+  change. No duplicate export existed for this name, and no other import in
+  the same block was affected.
+- Status: **kept** — direct fix for the CI build failure.
+
 <!-- New entries go above this line -->

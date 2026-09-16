@@ -722,7 +722,7 @@ export function buildPathOptionsForSse(
   });
 }
 
-function formatPathOptionId(uuid: string): string {
+export function formatPathOptionId(uuid: string): string {
   return `path_${uuid.replace(/-/g, '')}`;
 }
 
