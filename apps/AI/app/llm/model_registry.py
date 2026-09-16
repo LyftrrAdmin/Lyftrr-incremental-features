@@ -35,14 +35,19 @@ class ModelChoice:
 # The models selectable from the internal model picker. Add new entries here
 # — nothing else needs to change to make a new model choosable.
 #
-# Both entries here are Vertex Gemini models — Groq/oss-120b has been removed
+# All entries here are Vertex Gemini models — Groq/oss-120b has been removed
 # (see PR: retry strategy + Groq removal). The production default chat
-# provider (LLM_CHAT_PROVIDER=vertex, see llm/factory.py) already runs
-# gemini-3.5-flash as primary with automatic fallback to gemini-2.5-flash on
-# rate limits; these two entries let an internal caller force one or the
-# other explicitly for a single request, with no automatic fallback between
-# them (an explicit choice is meant to test that exact model).
+# provider (LLM_CHAT_PROVIDER=vertex, see llm/factory.py) runs
+# gemini-3.8-flash as primary with automatic fallback to gemini-3.5-flash on
+# rate limits; these entries let an internal caller force one model
+# explicitly for a single request, with no automatic fallback (an explicit
+# choice is meant to test that exact model).
 SELECTABLE_CHAT_MODELS: Dict[str, ModelChoice] = {
+    "gemini-3.8-flash": ModelChoice(
+        key="gemini-3.8-flash",
+        provider="vertex",
+        model="gemini-3.8-flash",
+    ),
     "gemini-3.5-flash": ModelChoice(
         key="gemini-3.5-flash",
         provider="vertex",

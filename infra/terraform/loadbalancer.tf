@@ -1,52 +1,24 @@
-# Global External HTTPS LB: one stable anycast IP for app./api. domains,
-# Google-managed certs, serverless NEGs onto Cloud Run. Cloudflare (Pro) stays
-# in front as DNS/WAF in Full-strict mode. Caddy is retired in prod.
+# Global External HTTPS LB (shared by prod + staging): one stable anycast IP,
+# Google-managed certs + the Cloudflare origin cert, serverless NEGs onto Cloud
+# Run. Cloudflare stays in front as DNS/proxy; Cloud Armor (cloud-armor.tf)
+# admits only Cloudflare's edge ranges.
+#
+# Per-environment pieces (NEGs, backend services, managed cert, public-invoker
+# bindings) live in modules/environment and are wired in here by output.
 
 resource "google_compute_global_address" "lb_ip" {
   name = "lyftrr-lb-ip"
-}
 
-resource "google_compute_region_network_endpoint_group" "frontend" {
-  name                  = "lyftrr-neg-frontend"
-  region                = var.region
-  network_endpoint_type = "SERVERLESS"
-  cloud_run {
-    service = google_cloud_run_v2_service.frontend.name
-  }
-}
-
-resource "google_compute_region_network_endpoint_group" "api" {
-  name                  = "lyftrr-neg-api"
-  region                = var.region
-  network_endpoint_type = "SERVERLESS"
-  cloud_run {
-    service = google_cloud_run_v2_service.api.name
-  }
-}
-
-resource "google_compute_backend_service" "frontend" {
-  name                  = "lyftrr-be-frontend"
-  load_balancing_scheme = "EXTERNAL_MANAGED"
-  protocol              = "HTTPS"
-  backend {
-    group = google_compute_region_network_endpoint_group.frontend.id
-  }
-}
-
-resource "google_compute_backend_service" "api" {
-  name                  = "lyftrr-be-api"
-  load_balancing_scheme = "EXTERNAL_MANAGED"
-  protocol              = "HTTPS"
-  # No timeout_sec: not supported (nor enforced) with serverless NEGs — SSE
-  # stream lifetime is governed by the Cloud Run service timeout (3600s).
-  backend {
-    group = google_compute_region_network_endpoint_group.api.id
+  # The public front door for prod AND staging (DNS points here). A plan that
+  # would destroy it must fail at plan time, not at 21:10 on a weekday.
+  lifecycle {
+    prevent_destroy = true
   }
 }
 
 resource "google_compute_url_map" "lyftrr" {
   name            = "lyftrr-lb"
-  default_service = google_compute_backend_service.frontend.id
+  default_service = module.prod.frontend_backend_id
 
   host_rule {
     hosts        = [var.app_domain]
@@ -67,25 +39,25 @@ resource "google_compute_url_map" "lyftrr" {
 
   path_matcher {
     name            = "frontend"
-    default_service = google_compute_backend_service.frontend.id
+    default_service = module.prod.frontend_backend_id
   }
   path_matcher {
     name            = "api"
-    default_service = google_compute_backend_service.api.id
+    default_service = module.prod.api_backend_id
   }
   path_matcher {
     name            = "frontend-staging"
-    default_service = google_compute_backend_service.frontend_staging.id
+    default_service = module.staging.frontend_backend_id
   }
   path_matcher {
     name            = "api-staging"
-    default_service = google_compute_backend_service.api_staging.id
+    default_service = module.staging.api_backend_id
   }
 }
 
-# Managed certs provision only after DNS records point at the LB IP (15min–24h).
-# Certs are immutable + attached to the proxy, so a domain change must create
-# the new cert first (unique suffix) and detach/destroy the old one after.
+# Managed certs are immutable + attached to the proxy, so a prod domain change
+# must create the new cert first (unique suffix) and detach/destroy the old one
+# after. The suffix is kept here because it is part of the shared edge's identity.
 resource "random_id" "cert_suffix" {
   byte_length = 3
   keepers = {
@@ -93,25 +65,28 @@ resource "random_id" "cert_suffix" {
   }
 }
 
-resource "google_compute_managed_ssl_certificate" "lyftrr" {
-  name = "lyftrr-cert-${random_id.cert_suffix.hex}"
-  managed {
-    domains = [var.app_domain, var.api_domain]
-  }
-
-  lifecycle {
-    create_before_destroy = true
-  }
+# Cloudflare Origin CA certificate (*.lyftrr.com + lyftrr.com, valid to 2041).
+# Created OUTSIDE Terraform (gcloud, 7-Sep) so the private key never enters
+# Terraform state — referenced here read-only. Serves CF→origin TLS; passes
+# Full (strict) because Cloudflare trusts its own Origin CA. To rotate: create
+# the new cert with gcloud, update the name here, apply, then delete the old one.
+data "google_compute_ssl_certificate" "cf_origin" {
+  name = "lyftrr-cf-origin"
 }
 
 resource "google_compute_target_https_proxy" "lyftrr" {
   name    = "lyftrr-https-proxy"
   url_map = google_compute_url_map.lyftrr.id
-  # Prod + staging certs side by side (SNI selects). Staging cert lives in
-  # staging.tf; while it provisions, prod TLS is unaffected.
+  # Prod + staging managed certs side by side (SNI selects) plus the CF origin
+  # cert. The Google-managed certs stop auto-renewing while DNS is orange-cloud
+  # (their validation needs A records pointing straight at the LB) — the CF
+  # origin cert serves the proxied traffic; the managed ones MUST be removed
+  # before their expiry (~10 Nov 2026) so an expired exact-match cert can never
+  # shadow the wildcard on SNI selection.
   ssl_certificates = [
-    google_compute_managed_ssl_certificate.lyftrr.id,
-    google_compute_managed_ssl_certificate.staging.id,
+    module.prod.cert_id,
+    module.staging.cert_id,
+    data.google_compute_ssl_certificate.cf_origin.id,
   ]
 }
 
@@ -121,32 +96,9 @@ resource "google_compute_global_forwarding_rule" "https" {
   target                = google_compute_target_https_proxy.lyftrr.id
   ip_address            = google_compute_global_address.lb_ip.address
   port_range            = "443"
-}
 
-# Public (unauthenticated) invocation for the two LB-fronted services — app-level
-# auth is Clerk JWTs. Internal services (worker/ai/celery) get no such binding.
-resource "google_cloud_run_v2_service_iam_member" "frontend_public" {
-  name     = google_cloud_run_v2_service.frontend.name
-  location = var.region
-  role     = "roles/run.invoker"
-  member   = "allUsers"
-}
-
-resource "google_cloud_run_v2_service_iam_member" "api_public" {
-  name     = google_cloud_run_v2_service.api.name
-  location = var.region
-  role     = "roles/run.invoker"
-  member   = "allUsers"
-}
-
-# The AI service keeps ingress=internal (unreachable from the internet — only
-# VPC egress from our own services can hit it) but must allow unauthenticated
-# INVOCATION: the backend's AI client sends only AI_INTERNAL_API_KEY, it has no
-# Google ID-token plumbing (works on the VPS, and Cloud Run's IAM check was
-# rejecting every call before the app-level key could even be verified).
-resource "google_cloud_run_v2_service_iam_member" "ai_internal_invoker" {
-  name     = google_cloud_run_v2_service.ai.name
-  location = var.region
-  role     = "roles/run.invoker"
-  member   = "allUsers"
+  # Destroying this is the 26-Aug outage. Tripwire.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

@@ -124,7 +124,7 @@ def _get_default_chat_provider() -> ChatProvider:
             raise ValueError(
                 "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
             )
-        primary_model = (s.gemini_chat_model or "gemini-3.5-flash").strip()
+        primary_model = (s.gemini_chat_model or "gemini-3.8-flash").strip()
         fallback_model = (s.gemini_fallback_chat_model or "").strip()
         retry_kwargs = dict(
             max_retries=s.llm_retry_max_attempts,
@@ -149,14 +149,17 @@ def _get_default_chat_provider() -> ChatProvider:
                 model=fallback_model,
                 **retry_kwargs,
             )
-            provider = FallbackChatProvider(
-                primary_provider,
-                fallback_provider,
+            # Trace each real model, not the chain: the Langfuse generation
+            # must carry the model that actually answered (primary or
+            # fallback). Wrapping FallbackChatProvider itself records the
+            # wrapper's class name as the model and loses per-model cost.
+            return FallbackChatProvider(
+                maybe_wrap_traced_chat(primary_provider),
+                maybe_wrap_traced_chat(fallback_provider),
                 primary_model=primary_model,
                 fallback_model=fallback_model,
             )
-        else:
-            provider = primary_provider
+        provider = primary_provider
     else:
         raise NotImplementedError(f"Chat provider not implemented: {p}")
     return maybe_wrap_traced_chat(provider)

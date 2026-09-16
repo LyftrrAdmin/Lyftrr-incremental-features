@@ -5,6 +5,11 @@ resource "google_compute_network" "vpc" {
   name                    = "lyftrr-vpc"
   auto_create_subnetworks = false
   depends_on              = [google_project_service.apis]
+
+  # Both environments' SQL/Redis private IPs live in this VPC. Tripwire.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_compute_subnetwork" "serverless" {

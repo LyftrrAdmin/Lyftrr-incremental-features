@@ -60,12 +60,15 @@ class Settings(BaseSettings):
     )
     # Vertex AI Gemini — LLM_CHAT_PROVIDER=vertex + GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION
     google_cloud_project: str = ""
-    google_cloud_location: str = "us-central1"
+    # "global" is the global endpoint, not a region: Gemini 3.8 Flash is served
+    # only from it (404 on asia-south1 / us-central1). The same location is
+    # used for embeddings — text-embedding-004 is available on global too.
+    google_cloud_location: str = "global"
     # Primary chat model. On persistent rate limiting (after exhausting the
     # retry budget below) requests fall back to gemini_fallback_chat_model.
     # Set the fallback equal to the primary (or blank) to disable fallback.
-    gemini_chat_model: str = "gemini-3.5-flash"
-    gemini_fallback_chat_model: str = "gemini-2.5-flash"
+    gemini_chat_model: str = "gemini-3.8-flash"
+    gemini_fallback_chat_model: str = "gemini-3.5-flash"
     # GCP-recommended truncated exponential backoff for Vertex Gemini calls —
     # see llm/retry.py. Applies per-model (primary and fallback each get
     # their own retry budget before FallbackChatProvider switches models).

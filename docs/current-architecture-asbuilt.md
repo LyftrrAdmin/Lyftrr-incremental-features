@@ -98,7 +98,7 @@ API client: `lib/authed-fetch.ts` attaches a fresh Clerk Bearer token per call a
 | `/internal/baseline/*` | Adaptive questionnaire: anchors, session plan, BARS answer scoring |
 | `/trajectories/*` (public) | Search + RAG Q&A, sync and async (Celery job, Redis state `lyftrr:ragjob:*`, 7-day TTL, poll-based progress) |
 | Hybrid retrieval | Lexical (Postgres FTS + trigram + rapidfuzz rerank) + dense (text-embedding-004 768-dim, pgvector HNSW cosine) + optional SPLADE sparse → RRF fusion (k=60) |
-| Generation + fallbacks | If retrieval insufficient (rank<40 / fit<60): Gemini 2.5-flash generates a catalog entry, optionally grounded with live salary data (DuckDuckGo → LLM extraction), persisted with embeddings; terminal fallbacks = catalog slice → deterministic stubs (never hard-fails) |
+| Generation + fallbacks | If retrieval insufficient (rank<40 / fit<60): Gemini 3.8 Flash (3.5 Flash as rate-limit fallback, Vertex `global` endpoint) generates a catalog entry, optionally grounded with live salary data (DuckDuckGo → LLM extraction), persisted with embeddings; terminal fallbacks = catalog slice → deterministic stubs (never hard-fails) |
 | Derivation + personalization | Per-milestone LLM skill derivation + activity tagging, then personalization (drop cleared skills, order by gaps); cached by taxonomy version + content hash |
 | Schema reflection | LLM JSON validated; errors fed back for regeneration (≤2 retries) — wired into drift-regen |
 | LLM abstraction | `llm/factory`: Vertex Gemini / vLLM-OpenAI-compatible / Ollama / mock; deterministic fallback when LLM unavailable; optional Langfuse tracing (off by default) |

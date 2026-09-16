@@ -3,6 +3,10 @@
 > **Version 1.0 · 28 August 2026 · Step-by-step guide for operating the Lyftrr dev / staging / production infrastructure.**
 > Written so that any engineer with project access can perform day-to-day operations safely, without prior context.
 > Companion reference: Lyftrr-Infrastructure-Handover.pdf (what exists & where credentials live).
+>
+> ⚠️ **Superseded (16 September 2026)** by **Lyftrr-Infrastructure-KT-Manual** (`docs/Lyftrr-Infrastructure-KT-Manual.md` / PDF),
+> which carries the current Terraform layout, AI model settings, Cloudflare/Cloud Armor posture and task recipes.
+> Kept for reference only — where the two differ, the KT Manual is correct.
 
 ---
 

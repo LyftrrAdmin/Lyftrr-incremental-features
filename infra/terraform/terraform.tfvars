@@ -1,6 +1,6 @@
 # Real values for prod apply — matches the approved plan (docs/production-architecture-gcp.md v1.2).
-project_id      = "lyftrr-492808"
-region          = "asia-south1"
+project_id = "lyftrr-492808"
+region     = "asia-south1"
 # Temporary test hostnames on the .com zone (old production owns lyftrr.com root;
 # final cutover names decided at go-live). .ai names were never published.
 app_domain      = "app.lyftrr.com"
