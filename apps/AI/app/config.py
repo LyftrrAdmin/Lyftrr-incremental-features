@@ -148,6 +148,9 @@ class Settings(BaseSettings):
     bars_rephrase_enabled: bool = False
     # Milestone skill derivation + activity tagging (TI-BE-04/05)
     trajectory_derivation_enabled: bool = True
+    # Milestone action-row authoring (details + gain per action). Off by
+    # default: environments opt in via TRAJECTORY_ACTION_AUTHORING_ENABLED.
+    trajectory_action_authoring_enabled: bool = False
     derivation_taxonomy_version: str = "v1"
     derivation_cache_ttl_seconds: int = 2_592_000
     # Grounded salary extraction for LLM catalog fallback
@@ -193,6 +196,16 @@ class Settings(BaseSettings):
     role_synthesis_max_per_day: int = Field(default=50, validation_alias="ROLE_SYNTHESIS_MAX_PER_DAY")
     role_synthesis_max_per_user_per_day: int = Field(
         default=3, validation_alias="ROLE_SYNTHESIS_MAX_PER_USER_PER_DAY"
+    )
+    # Target-leg synthesis has its own kill switch (different blast radius from
+    # the current leg — see internal_taxonomy.resolve_profile_roles_route).
+    role_synthesis_target_enabled: bool = Field(
+        default=False, validation_alias="ROLE_SYNTHESIS_TARGET_ENABLED"
+    )
+    # Wall-clock bound for one synthesis stage; the backend's HTTP timeout
+    # (20 s) must stay above this or completed synthesis work gets discarded.
+    role_synthesis_timeout_seconds: float = Field(
+        default=12.0, validation_alias="ROLE_SYNTHESIS_TIMEOUT_SECONDS"
     )
     # Schema reflection: extra regenerations after first failed validation (BARS-style).
     llm_max_schema_reflect: int = Field(default=2, validation_alias="LLM_MAX_SCHEMA_REFLECT")
