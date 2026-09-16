@@ -8,6 +8,7 @@ import {
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
+  trajectoryRealityChecks,
   trajectoryRefinementLog,
   trajectoryRefinementPreviews,
   trajectorySkills,
@@ -40,8 +41,10 @@ import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
   buildPathOptionsForSse,
   captureTrajectorySnapshotV1,
+  formatPathOptionId,
   getRefinementStatusDto,
   loadProfileSnapshot,
+  selectPath,
   upsertRealityCheck,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
@@ -758,6 +761,21 @@ export async function processTrajectoryJob(
       let bestIdx = pathPayloads.findIndex((p) => p.isBestMatch);
       if (bestIdx < 0) bestIdx = 0;
 
+      // Only an `source: 'ai'` card is guaranteed to actually be titled for
+      // `profileSnapshot.target_role` -- the AI service always puts that
+      // card first (100% match, isBestMatch) when it has one. A catalog
+      // ("curated") card ending up as "best" instead means the AI-generated
+      // card for this exact target was missing (a retrieval/generation gap),
+      // and "best" then just means "top of a merely similar list" -- it can
+      // be a wrong-domain neighbor with no real connection to the target
+      // (e.g. "Data Scientist" surfacing as "best" for a "Financial Analyst"
+      // target). That's fine to show a human on a path-picker screen, who
+      // can see it's wrong and pick something else -- but autoSelectBestPath
+      // has no human in the loop, so it must never silently build a roadmap
+      // from it.
+      const bestIsAiRequested = pathPayloads[bestIdx]?.source === 'ai';
+      const autoSelectBestPath = !!data.autoSelectBestPath && bestIsAiRequested;
+
       const inserted: { id: string }[] = [];
       for (let i = 0; i < pathPayloads.length; i++) {
         const p = pathPayloads[i]!;
@@ -797,12 +815,26 @@ export async function processTrajectoryJob(
         await upsertRealityCheck(data.userId, data.generationUuid, realityCheck);
       }
 
+      // autoSelectBestPath: this generation's target was JUST adopted from a
+      // Reality Check's "Nearer Goal, Faster" suggestion -- it was already
+      // vetted then, so this generation's own reality check must never be
+      // shown for it. Pre-acknowledge it (in the DB, and by not putting it on
+      // the wire at all here) BEFORE publishing "paths_ready", so there's no
+      // window where a client could render a reality-check modal for a
+      // generation that's about to skip straight past it anyway.
+      if (autoSelectBestPath && realityCheck) {
+        await db
+          .update(trajectoryRealityChecks)
+          .set({ acknowledged_at: new Date(), resolution: 'nearer_goal' })
+          .where(eq(trajectoryRealityChecks.generation_id, data.generationUuid));
+      }
+
       await publishTrajectoryGen(data.userId, {
         type: 'paths_ready',
         jobId: data.publicJobId,
         generationId: genIdStr,
         paths: pathsForSse,
-        realityCheck,
+        realityCheck: autoSelectBestPath ? null : realityCheck,
       });
 
       await db
@@ -813,6 +845,16 @@ export async function processTrajectoryJob(
           last_event_at: new Date(),
         })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
+
+      if (autoSelectBestPath) {
+        // Go straight into building the roadmap for the single best-matching
+        // path instead of leaving the user on a path-picker for a goal they
+        // already committed to one step ago.
+        const bestOption = inserted[bestIdx];
+        if (bestOption) {
+          await selectPath(data.userId, formatPathOptionId(bestOption.id));
+        }
+      }
     } else if (data.kind === 'refine') {
       assertWithinDeadline(jobStarted);
       if (!data.refinementRequest || !data.preRefineSnapshot) {

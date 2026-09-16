@@ -72,22 +72,33 @@ async def ensure_catalog_entry_for_query(
     *,
     rag_fingerprint: str | None = None,
     profile_ctx: ProfileFallbackContext | None = None,
+    force_regenerate: bool = False,
 ) -> TrajectorySearchItem:
-    """Reuse generated row or create one via LLM; persists to catalog."""
-    if profile_ctx is not None:
-        fp = normalize_profile_fingerprint(profile_ctx)
-        reuse = await fetch_generated_by_profile_fingerprint(conn, fp)
-        if reuse is not None:
-            item, _ = reuse
-            emit_json(log, logging.INFO, "bff.llm_fallback", branch="reused_profile", fingerprint_len=len(fp))
-            return item
-    else:
-        fp = rag_fingerprint or normalize_rag_query_fingerprint(query)
-        reuse = await fetch_generated_by_rag_fingerprint(conn, fp)
-        if reuse is not None:
-            item, _ = reuse
-            emit_json(log, logging.INFO, "rag.llm_fallback", branch="reused_query", fingerprint_len=len(fp))
-            return item
+    """Reuse generated row or create one via LLM; persists to catalog.
+
+    ``force_regenerate=True`` skips the fingerprint-based reuse lookup, so a
+    fresh LLM generation always happens. Used by the trajectory reflexion
+    agent's bounded retry (see ``services/trajectory_reflexion.py``): a plain
+    re-call here would otherwise just return the SAME cached row keyed by
+    the profile fingerprint (which doesn't change between attempts) --
+    silently making the "retry with feedback" a no-op that reproduces the
+    exact draft reflexion just rejected.
+    """
+    if not force_regenerate:
+        if profile_ctx is not None:
+            fp = normalize_profile_fingerprint(profile_ctx)
+            reuse = await fetch_generated_by_profile_fingerprint(conn, fp)
+            if reuse is not None:
+                item, _ = reuse
+                emit_json(log, logging.INFO, "bff.llm_fallback", branch="reused_profile", fingerprint_len=len(fp))
+                return item
+        else:
+            fp = rag_fingerprint or normalize_rag_query_fingerprint(query)
+            reuse = await fetch_generated_by_rag_fingerprint(conn, fp)
+            if reuse is not None:
+                item, _ = reuse
+                emit_json(log, logging.INFO, "rag.llm_fallback", branch="reused_query", fingerprint_len=len(fp))
+                return item
 
     settings = get_settings()
     use_grounded = settings.trajectory_grounded_salary_enabled

@@ -45,6 +45,10 @@ the change, and a one-line justification.
   `autoSelectBestPath` field this guard depends on. Verified against the
   CFO reproduction case.
 - Status: **kept** — verified, directly required by tonight's work.
+  (These two files were written to disk when this fix was made but not
+  committed with the rest of that session's work until now — this note's
+  own diff is what carries them into a commit alongside this file, per the
+  pre-commit hook's requirement.)
 
 ### 2026-09-16 — reverted, not required for current work
 

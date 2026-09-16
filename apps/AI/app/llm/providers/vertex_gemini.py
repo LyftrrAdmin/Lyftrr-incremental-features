@@ -6,7 +6,14 @@ from google import genai
 from google.genai import types
 
 from ..base import ChatProvider, EmbeddingProvider
-from ..retry import RateLimitExceeded, is_rate_limit_error, is_retryable_error, retry_with_backoff
+from ..retry import (
+    ModelUnavailableError,
+    RateLimitExceeded,
+    is_model_unavailable_error,
+    is_rate_limit_error,
+    is_retryable_error,
+    retry_with_backoff,
+)
 
 
 def _openai_messages_to_gemini(
@@ -93,13 +100,22 @@ class VertexGeminiChatProvider(ChatProvider):
             )
         except Exception as exc:
             # Retries are exhausted (or the error wasn't retryable at all).
-            # Only surface a distinct RateLimitExceeded for genuine rate
-            # limiting — a caller wrapping this in FallbackChatProvider uses
-            # that to decide whether it's worth trying a different model.
+            # Surface distinct, catchable exceptions for the two cases where
+            # trying a DIFFERENT model is worth it — genuine rate limiting,
+            # and the configured model itself being unavailable (wrong name,
+            # not released, or no project/region access) — so a caller
+            # wrapping this in FallbackChatProvider can decide to switch
+            # models. Any other error (e.g. a bad request) propagates as-is:
+            # a different model would not fix it.
             if is_rate_limit_error(exc):
                 raise RateLimitExceeded(
                     f"Vertex model {self._model!r} still rate-limited after "
                     f"{self._max_retries} attempt(s): {exc}"
+                ) from exc
+            if is_model_unavailable_error(exc):
+                raise ModelUnavailableError(
+                    f"Vertex model {self._model!r} is unavailable "
+                    f"(not found or no project/region access): {exc}"
                 ) from exc
             raise
         text = getattr(response, "text", None)
