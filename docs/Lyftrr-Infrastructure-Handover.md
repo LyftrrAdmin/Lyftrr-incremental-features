@@ -43,10 +43,11 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
 - **Shared plumbing** (paid once, used by prod + staging): VPC + Private Service Access, Cloud NAT,
   Global HTTPS Load Balancer (static IP **34.98.122.155**), Artifact Registry
   `asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr` ({backend, frontend, ai} images).
-- **DNS:** Cloudflare, zone lyftrr.com. Prod records (`app`, `api`) are now **proxied (orange cloud)** —
-  traffic flows through Cloudflare (verified Sep-2026: they resolve to Cloudflare anycast IPs
-  `104.26.x` / `172.67.x`, not the origin LB); staging records (`staging`, `api-staging`) were validated
-  grey-cloud (certificate is issued).
+- **DNS:** Cloudflare, zone lyftrr.com. All four records — prod `app`, `api` and staging `staging`,
+  `api-staging` — are **proxied (orange cloud)**: traffic flows through Cloudflare (verified Sep-2026: each
+  resolves to Cloudflare anycast IPs `104.26.x` / `172.67.x`, not the origin LB). The origin LB additionally
+  carries a Cloud Armor policy (`lyftrr-cf-only`) that accepts only Cloudflare's published edge IP ranges,
+  so the LB IP cannot be hit directly to bypass Cloudflare.
   Certificates: `lyftrr-cert-2fd137` (prod domains) + `lyftrr-cert-staging` (staging domains), both
   Google-managed, attached side-by-side on the HTTPS proxy.
 - **IAM:** managed via console (IAM & Admin). Current model: operator account holds infra-admin roles,

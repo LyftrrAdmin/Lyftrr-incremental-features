@@ -50,8 +50,9 @@ Nothing is tried on Production first. A release that has not run on Staging does
 
 **GCP essentials:** project **`lyftrr-492808`**, region **`asia-south1`** (Mumbai). Prod and Staging share one
 Global HTTPS Load Balancer (static IP **34.98.122.155**), one VPC, one Artifact Registry
-(`asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr`). DNS is on Cloudflare (zone `lyftrr.com`); the production
-`app` / `api` records are **proxied (orange cloud)**, staging records are DNS-only.
+(`asia-south1-docker.pkg.dev/lyftrr-492808/lyftrr`). DNS is on Cloudflare (zone `lyftrr.com`); all four records —
+`app`, `api`, `staging`, `api-staging` — are **proxied (orange cloud)**, and a Cloud Armor policy on the
+origin LB (`lyftrr-cf-only`) accepts traffic only from Cloudflare's edge IP ranges.
 
 ---
 
