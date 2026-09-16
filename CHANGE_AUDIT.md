@@ -1,0 +1,114 @@
+# Backend / Frontend Change Audit
+
+This project's AI-agent editing scope is `apps/AI` only. Any commit that
+touches `apps/backend` or `apps/frontend` is blocked by the
+`.githooks/pre-commit` hook unless this file is updated in the same commit
+explaining why.
+
+**One-time setup** (run once per clone):
+
+```
+git config core.hooksPath .githooks
+```
+
+Each entry below: date, files touched, the AI-folder feature that required
+the change, and a one-line justification.
+
+---
+
+### 2026-09-16 — repo tooling setup (not an apps/backend or apps/frontend change)
+
+- Files: `.githooks/pre-commit` (new), `CHANGE_AUDIT.md` (new)
+- Feature: none yet — this is the audit mechanism itself, set up ahead of
+  the parallel-web-search + reflexion trajectory feature (apps/AI only)
+  so any future exception is tracked from the start.
+- Why: requested directly — a standing record of any change outside
+  `apps/AI`, since the AI feature work is meant to be scoped to that folder.
+
+### 2026-09-16 — auto-select guard for wrong-domain "best match" cards
+
+- Files: `apps/backend/src/services/trajectory-job-processor.ts`,
+  `apps/backend/src/workers/trajectory.queue.ts`
+- Feature: supports the target-domain correctness work being done in
+  `apps/AI` this session (reflexion agent, domain-group filtering) — the
+  reflexion rules are meaningless if the backend can still silently auto-build
+  a roadmap from an off-target "best match" card before a human ever sees it.
+- Why: `autoSelectBestPath` (used when a goal is adopted straight from a
+  Reality Check's "Nearer Goal, Faster" suggestion) trusted whichever
+  path option was flagged `isBestMatch`, even when that card was a same-domain
+  catalog neighbor rather than the actual AI-generated card for the adopted
+  target. Confirmed live: a CFO target's "Nearer Goal, Faster" flow
+  auto-built an unrelated "Data Scientist" roadmap. Fixed by adding a
+  `bestIsAiRequested = pathPayloads[bestIdx]?.source === 'ai'` guard so
+  auto-select only ever fires on the AI-generated card for the adopted
+  target, never a catalog fallback; `trajectory.queue.ts` carries the
+  `autoSelectBestPath` field this guard depends on. Verified against the
+  CFO reproduction case.
+- Status: **kept** — verified, directly required by tonight's work.
+
+### 2026-09-16 — reverted, not required for current work
+
+- Files reverted to their committed state (discarded working-tree changes):
+  `apps/backend/src/services/trajectory.service.ts`,
+  `apps/frontend/src/app/trajectory/(flow)/summary/page.tsx`,
+  `apps/frontend/src/app/trajectory/matches/page.tsx`
+- Why: these had uncommitted edits from earlier in this session but aren't
+  needed for the reflexion/web-search feature or the auto-select fix above,
+  and were discarded before merging in 8 incoming upstream commits to avoid
+  unnecessary conflict surface outside the AI-only editing scope. If the
+  frontend summary-page styling fix or the matches-page change are still
+  wanted, they'll need to be redone deliberately as their own tracked change.
+
+### 2026-09-16 — wire up autoSelectBestPath for the "Nearer Goal, Faster" flow
+
+- Files: `apps/backend/src/services/trajectory.service.ts`
+- Feature: closes the Reality-Check loop bug reported live (software developer
+  engineer → IT Project Manager: choosing "Nearer Goal, Faster" → "Associate
+  Project Manager" re-triggered another Reality Check instead of building the
+  trajectory, repeatedly).
+- Why: `trajectory-job-processor.ts` already had a full pre-acknowledge +
+  auto-build mechanism gated on `TrajectoryJobPayload.autoSelectBestPath`
+  (built for the earlier CFO/wrong-domain auto-select-guard fix, see above)
+  -- but `enqueueGenerationJob()` never accepted or forwarded that flag, and
+  `regeneratePathsForRealityCheckResolution()` (the function that runs
+  specifically when a user adopts a "Nearer Goal, Faster" suggestion) never
+  passed it. So every nearer-goal adoption ran as a plain `generate_paths`
+  job, which lets the AI service's reflexion/aspiration-realism check
+  re-evaluate the just-adopted goal from scratch and potentially flag it
+  again -- an already-vetted target looping back into another Reality Check.
+  Fixed by adding an `autoSelectBestPath` parameter to `enqueueGenerationJob()`
+  and passing `true` from `regeneratePathsForRealityCheckResolution()` only
+  (not from `postGenerate` or `regenerateTrajectoryForNewGoal`/"Change Career
+  Goal", which still need their own first Reality Check). Per the explicit
+  request: reflexion's Reality Check now only ever runs on the first
+  generation for a target; adopting "Nearer Goal, Faster" goes straight into
+  building that trajectory.
+- Status: **kept** — this is the direct fix for the reported loop.
+
+### 2026-09-16 — drop the false-precision duration claim on the nearest-goal suggestion
+
+- Files: `apps/frontend/src/components/trajectory/RealityCheckModal.tsx`
+- Feature: supports the `apps/AI` reflexion/aspiration-realism work this
+  session — the "Realistic Nearest Step" / "Nearer Goal, Faster" suggestion
+  is computed with a generic ordinal-gap heuristic
+  (`gap * _MONTHS_PER_LEVEL_ESTIMATE` in `aspiration_realism.py`) that has no
+  idea some steps require years of schooling/licensing rather than an
+  ordinary promotion. Confirmed live: "fashion designer → neuro surgeon"
+  produced "Intern in General Surgery, achievable in 1 year" — a specific,
+  confident duration claim that is actively wrong for that step.
+- Why: rather than trying to make the heuristic domain-aware (a much bigger
+  change), the fix is to stop asserting a specific duration for the nearest
+  goal in the UI at all, per direct request ("while suggesting the nearest
+  goal dont give the time for it"). `apps/AI`'s `aspiration_realism.py` and
+  `trajectory_reflexion.py` (web-search fallback) now use a caption with no
+  duration ("a more attainable next step from your current level") instead
+  of "achievable in {timeline} from your current level"; this frontend file
+  is the other half — the "Nearer Goal, Faster" option card's subtitle
+  dropped `in ${nearestSuggestion.timelineLabel}` from its text so it no
+  longer states a time either. `timelineLabel` is left on the underlying
+  suggestion object/schema untouched (it's still used internally when the
+  suggestion is adopted, in `resolveRealityCheck`'s `patchUserProfile` call)
+  — only the user-facing copy changed.
+- Status: **kept** — this is the direct fix for the reported issue.
+
+<!-- New entries go above this line -->

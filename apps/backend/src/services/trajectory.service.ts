@@ -288,6 +288,7 @@ async function enqueueGenerationJob(
   existing: typeof careerTrajectories.$inferSelect | undefined,
   correlationId?: string,
   model?: string,
+  autoSelectBestPath?: boolean,
 ) {
   const db = getDb();
   const profile = await loadProfileSnapshot(userId);
@@ -345,6 +346,7 @@ async function enqueueGenerationJob(
       correlationId,
       profileSnapshot: profile,
       model,
+      autoSelectBestPath,
     },
     bullMqJobIdFromPublicJobId(publicJobId),
   );
@@ -396,7 +398,22 @@ export async function regeneratePathsForRealityCheckResolution(
     throw new GenerationInProgressError();
   }
 
-  const result = await enqueueGenerationJob(userId, existing);
+  // autoSelectBestPath: this regeneration exists ONLY because the user just
+  // adopted a Reality Check's "Nearer Goal, Faster" suggestion -- that target
+  // was already vetted by the reality check they just resolved, so showing
+  // another one (or making them pick again from path cards) for the very
+  // goal they just committed to is the loop the team reported. The
+  // pre-acknowledge + auto-build mechanism for this already existed in
+  // trajectory-job-processor.ts (built for the CFO/auto-select-guard fix)
+  // but was never actually wired up from this call site -- this is that
+  // wiring.
+  const result = await enqueueGenerationJob(
+    userId,
+    existing,
+    undefined,
+    undefined,
+    true,
+  );
   return {
     generationId: formatGenerationId(result.genUuid),
     publicJobId: result.publicJobId,

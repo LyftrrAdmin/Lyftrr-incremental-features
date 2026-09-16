@@ -198,7 +198,7 @@ export function RealityCheckModal({
                 title="Nearer Goal, Faster"
                 subtitle={
                   nearestSuggestion
-                    ? `Target ${nearestSuggestion.title} in ${nearestSuggestion.timelineLabel}; revisit the longer goal later`
+                    ? `Target ${nearestSuggestion.title}; revisit the longer goal later`
                     : 'No nearer-term suggestion available'
                 }
                 selected={choice === 'nearer_goal'}
