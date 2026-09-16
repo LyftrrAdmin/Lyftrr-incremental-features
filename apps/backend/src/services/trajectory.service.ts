@@ -209,7 +209,7 @@ export async function loadProfileSnapshot(userId: string) {
   );
 }
 
-export async function postGenerate(userId: string, correlationId?: string) {
+export async function postGenerate(userId: string, correlationId?: string, model?: string) {
   const db = getDb();
   const [existing] = await db
     .select()
@@ -275,7 +275,7 @@ export async function postGenerate(userId: string, correlationId?: string) {
     // fall through and regenerate for real.
   }
 
-  const result = await enqueueGenerationJob(userId, existing, correlationId);
+  const result = await enqueueGenerationJob(userId, existing, correlationId, model);
   return { alreadyReady: false as const, ...result };
 }
 
@@ -287,6 +287,7 @@ async function enqueueGenerationJob(
   userId: string,
   existing: typeof careerTrajectories.$inferSelect | undefined,
   correlationId?: string,
+  model?: string,
 ) {
   const db = getDb();
   const profile = await loadProfileSnapshot(userId);
@@ -343,6 +344,7 @@ async function enqueueGenerationJob(
       kind: 'generate_paths',
       correlationId,
       profileSnapshot: profile,
+      model,
     },
     bullMqJobIdFromPublicJobId(publicJobId),
   );

@@ -176,6 +176,7 @@ interface FetchedPaths {
 async function fetchPathsFromAi(
   profile: TrajectoryJobPayload['profileSnapshot'],
   correlationId?: string,
+  model?: string,
 ): Promise<FetchedPaths> {
   const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
   const key = config.AI_INTERNAL_API_KEY;
@@ -193,7 +194,7 @@ async function fetchPathsFromAi(
     const res = await fetch(`${base}/internal/trajectory/generate-paths`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ profile }),
+      body: JSON.stringify(model ? { profile, model } : { profile }),
       signal: ctrl.signal,
     });
     if (!res.ok) {
@@ -742,6 +743,7 @@ export async function processTrajectoryJob(
       const { paths: pathPayloads, realityCheck } = await fetchPathsFromAi(
         data.profileSnapshot,
         data.correlationId,
+        data.model,
       );
       assertWithinDeadline(jobStarted);
       await db

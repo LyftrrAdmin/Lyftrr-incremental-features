@@ -11,6 +11,7 @@ import { authedFetch } from '@/lib/authed-fetch';
 import { computeAge } from '@/lib/age';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
+import { DatePicker } from '@/components/ui/DatePicker';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -587,25 +588,16 @@ export default function SettingsProfileEditPage() {
                         <label htmlFor="dob" className={FIELD_LABEL_CLASS}>
                           DOB
                         </label>
-                        <div className="relative">
-                          <input
-                            id="dob"
-                            type="date"
-                            max={new Date().toISOString().slice(0, 10)}
-                            className={`${FIELD_INPUT_CLASS} pr-10 [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0`}
-                            value={dob}
-                            onChange={(e) => setDob(e.target.value)}
-                          />
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src="/images/profile-dob-calendar-icon.png"
-                            alt=""
-                            className="pointer-events-none absolute bottom-[13px] right-4 h-[19px] w-[19px] object-contain"
-                            aria-hidden
-                          />
-                        </div>
+                        <DatePicker
+                          id="dob"
+                          value={dob}
+                          onChange={setDob}
+                          max={new Date().toISOString().slice(0, 10)}
+                          placeholder="Select date of birth"
+                          triggerClassName={FIELD_INPUT_CLASS}
+                        />
                         {isDobUnderage && (
-                          <p className="mt-1 font-outfit text-xs text-accent-red">You must be 18 or older.</p>
+                          <p className="mt-1.5 font-outfit text-xs text-accent-red">You must be 18 or older.</p>
                         )}
                       </div>
                       <div>

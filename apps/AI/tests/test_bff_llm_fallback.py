@@ -245,6 +245,60 @@ async def test_sufficient_retrieval_returns_catalog_without_llm() -> None:
 
 
 @pytest.mark.asyncio
+async def test_existing_catalog_match_is_actually_reused_not_dropped() -> None:
+    """Regression test for a bug where finding an existing catalog row that
+    already matches the stated current->target pair (logged as
+    "bff.paths.reused_existing_catalog_match") set want_requested = False but
+    never put that match into `requested` -- so `requested` stayed empty,
+    `if requested:` fell through, and the code degraded all the way to
+    stub_paths_from_profile(), which never sets catalogTrajectoryId. Any path
+    chosen from that stub then fails permanently in the generate_milestones
+    job (no catalog row to build a roadmap from), with no way to retry into
+    success. Finding an existing match is the GOOD, common case and must
+    produce real, selectable cards -- not the worst-case stub."""
+    profile = ProfileFields(
+        current_role="Data Analyst",
+        target_role="Chief Executive Officer",
+        movement_type="switch_careers",
+    )
+    existing = make_trajectory_item(
+        trajectory_id="traj_gen_existing_ceo",
+        title="Data Analyst to Chief Executive Officer",
+        start_title="Data Analyst",
+        target_title="Chief Executive Officer",
+        rank=90.0,
+        document={"is_generated": True},
+    )
+
+    with patch(
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
+        new=AsyncMock(return_value=[(existing, 95.0)]),
+    ), patch(
+        "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
+        new=AsyncMock(),
+    ) as mock_ensure, patch(
+        "app.services.bff_trajectory_catalog.get_settings",
+        return_value=_default_settings(),
+    ):
+        out = await generate_path_cards_for_profile(profile)
+
+    # The LLM must never be called -- an existing match was found and should
+    # be reused as-is.
+    mock_ensure.assert_not_called()
+    assert len(out) >= 1
+    # Every returned card must carry a real catalogTrajectoryId. The old
+    # buggy behavior fell through to stub_paths_from_profile(), whose cards
+    # have catalogTrajectoryId absent/None -- that's exactly what this test
+    # guards against.
+    for card in out:
+        assert card.get("catalogTrajectoryId"), (
+            f"card {card.get('pathName')!r} has no catalogTrajectoryId -- "
+            "this is the stub fallback dead end, not a real reused match"
+        )
+    assert any(card.get("catalogTrajectoryId") == "traj_gen_existing_ceo" for card in out)
+
+
+@pytest.mark.asyncio
 async def test_switch_careers_mixes_requested_ai_path_with_catalog() -> None:
     profile = ProfileFields(
         current_role="Software Development Engineer",

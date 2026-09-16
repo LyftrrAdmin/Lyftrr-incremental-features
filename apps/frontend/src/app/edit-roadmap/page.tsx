@@ -472,7 +472,10 @@ export default function EditRoadmapPage() {
             </p>
             {refinement && !isLocked ? (
               <p className="mt-2 font-outfit text-[14px] text-dash-insight-body">
-                Refinements remaining: {refinement.refinementsRemaining}/{refinement.refinementsTotal}
+                Refinements remaining:{' '}
+                {refinement.isUnlimited
+                  ? 'Unlimited'
+                  : `${refinement.refinementsRemaining}/${refinement.refinementsTotal}`}
               </p>
             ) : null}
           </div>

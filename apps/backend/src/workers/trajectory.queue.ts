@@ -25,6 +25,10 @@ export interface TrajectoryJobPayload {
   kind: 'generate_paths' | 'generate_milestones' | 'refine' | 'refine_preview';
   correlationId?: string;
   pathOptionId?: string;
+  /** Internal model-picker override (e.g. "oss-120b", "gemini-3.5-flash") —
+   * forwarded to the AI service for this job only. Omitted/undefined uses the
+   * AI service's default configured model; unrelated to normal generation. */
+  model?: string;
   /** Present for ``kind: 'refine'`` / ``'refine_preview'`` — state captured before enqueue for merge + reset. */
   preRefineSnapshot?: TrajectorySnapshotV1;
   refinementRequest?: TrajectoryRefinementRequestPayload;
