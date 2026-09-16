@@ -521,6 +521,7 @@ gcloud logging read 'resource.labels.service_name="lyftrr-api" AND severity>=ERR
 | `docs/prod-secrets-runbook.md` | Which secret feeds which service; cutover order; manual/emergency deploy pattern |
 | `docs/event-runbook.md` | High-traffic event playbook |
 | `docs/terraform-modularization-plan.md` | Terraform layout, the state-only refactor method (moved blocks + plan gate), execution record, and the pending per-environment state split |
+| `CLAUDE.md` (repo root) + `infra/terraform/CLAUDE.md` | Operating context for **Claude Code**: clone the repo, open Claude Code, and it already knows the environments, hard rules, commands and past lessons — ask it to perform any recipe in this manual and it will follow these rules |
 | `docs/production-architecture-gcp.md` (+ PDF) | Approved architecture and budget |
 | `docs/current-architecture-asbuilt.md` (+ PDF) | As-built reference with sequence diagrams |
 | `Lyftrr-Sizing-Calculator.html` + capacity plan PDF | Scaling and cost model |
