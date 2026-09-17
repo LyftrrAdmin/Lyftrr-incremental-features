@@ -902,7 +902,7 @@ export default function RisePage() {
 
             <section className="min-h-[520px] rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg px-[36px] pb-[36px] pt-[43px] shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
               <h2 className="flex min-h-5 w-[417px] max-w-full items-center font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-dash-text-heading">
-                Career Outlook &amp; Earning Value Unlocked
+                Career Outlook
               </h2>
               {yearByYear.length > 0 ? (
                 <ol className="relative mt-[43px] min-h-[355px] w-full max-w-[587.5px]">
@@ -910,10 +910,6 @@ export default function RisePage() {
                     .map((step, index) => ({
                       key: `${step.label}-${index}`,
                       label: step.label,
-                      salary:
-                        typeof step.salaryLpa === 'number'
-                          ? `${step.salaryLpa} LPA`
-                          : String(step.salaryLpa),
                       timing: step.growthPct ? `${step.growthPct}%` : null,
                     }))
                     .map((step, index, list) => (
@@ -964,15 +960,10 @@ export default function RisePage() {
                             />
                           </svg>
                         </span>
-                        <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
                           <p className="flex h-[22px] max-w-full items-center font-outfit text-[20px] font-medium leading-5 tracking-normal text-dash-text-heading">
                             {step.label}
                             {step.timing ? ` (${step.timing})` : ''}
-                          </p>
-                          <p className="flex h-[22px] shrink-0 items-center">
-                            <span className="brand-gradient-text font-outfit text-[18px] font-medium leading-5 tracking-normal">
-                              {step.salary}
-                            </span>
                           </p>
                         </div>
                       </li>
