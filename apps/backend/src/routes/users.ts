@@ -36,7 +36,7 @@ import {
   patchUserSettings,
   UserSettingsNotFoundError,
 } from '../services/user-settings.service';
-import { ensureUserFromClerk } from '../services/user-provisioning.service';
+import { ensureUserFromClerk, EmailAlreadyRegisteredError } from '../services/user-provisioning.service';
 import {
   requireAdminUserReset,
   requireSelfUserReset,
@@ -683,6 +683,13 @@ usersRouter.post('/role', async (req: Request, res: Response): Promise<void> => 
       userType: updated[0].user_type,
     });
   } catch (err) {
+    if (err instanceof EmailAlreadyRegisteredError) {
+      // A previous account with this email was deleted in Clerk but its
+      // local users row wasn't cleaned up — not the caller's fault and not
+      // "account doesn't exist", so don't report it as user_not_found.
+      res.status(409).json({ success: false, error: 'email_already_registered' });
+      return;
+    }
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });
   }
