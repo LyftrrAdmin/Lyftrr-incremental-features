@@ -28,6 +28,7 @@ import {
   parseGenerationId,
 } from '../lib/trajectory-ids';
 import { publishTrajectoryGen, publishTrajectoryUpd } from './trajectory-redis';
+import { isRetryableErrorCode } from './trajectory-error-codes';
 import { recalculateAndCacheRoi } from './roi-cache';
 import {
   cancelPendingTrajectoryJobsForUser,
@@ -89,6 +90,24 @@ export class GenerationInProgressError extends Error {
   constructor() {
     super('A trajectory generation is already in progress for this user');
     this.name = 'GenerationInProgressError';
+  }
+}
+
+/** `POST /api/trajectory/retry` with no trajectory on file for this user at all. */
+export class NoTrajectoryToRetryError extends Error {
+  constructor() {
+    super('No trajectory generation found for this user');
+    this.name = 'NoTrajectoryToRetryError';
+  }
+}
+
+/** `POST /api/trajectory/retry` on a trajectory that isn't in a failed state,
+ * or whose last failure wasn't classified as retryable (e.g. a real bug, not
+ * apps/AI being slow/unavailable) — retrying it would just fail identically. */
+export class TrajectoryNotRetryableError extends Error {
+  constructor() {
+    super('This trajectory generation cannot be retried');
+    this.name = 'TrajectoryNotRetryableError';
   }
 }
 
@@ -356,6 +375,126 @@ async function enqueueGenerationJob(
     genUuid,
     estimatedSeconds: 60,
     trajectoryId: trajId,
+  };
+}
+
+/**
+ * `POST /api/trajectory/retry` — re-runs whichever phase (`generate_paths` or
+ * `generate_milestones`) most recently failed, instead of the frontend's old
+ * `window.location.reload()` "Try again". Uses a fresh public/BullMQ job id
+ * so it never collides with the failed job's own retained BullMQ record
+ * (`removeOnFail: 50` keeps those around).
+ *
+ * Two deliberate gates, not just "is this trajectory `failed`":
+ *  - The status flip (`failed` -> `generating`) happens in one atomic
+ *    UPDATE...WHERE, so two near-simultaneous retry calls (a double-click, or
+ *    an auto-retry racing a manual one) can't both pass and both enqueue.
+ *  - The last job's `error_code` (trajectory-error-codes.ts) must be one of
+ *    the AI-unavailable/timeout/crash family. A genuine bug (e.g. the
+ *    `trajectory_skills` insert failure found in prod logs, caused by a bad
+ *    skill_key, not a slow AI call) fails the exact same way every time —
+ *    retrying it isn't a fix, so it's surfaced as not-retryable instead.
+ *
+ * Scoped to `generate_paths`/`generate_milestones` only — a failed `refine`/
+ * `refine_preview` job needs its own recovery data (the pre-refine snapshot
+ * and refinement request aren't persisted on the job row) and isn't what
+ * this endpoint was built for.
+ */
+export async function retryTrajectoryGeneration(
+  userId: string,
+  correlationId?: string,
+): Promise<{ publicJobId: string; generationId: string; estimatedSeconds: number }> {
+  const db = getDb();
+
+  const [claimed] = await db
+    .update(careerTrajectories)
+    .set({ status: 'generating', updated_at: new Date() })
+    .where(
+      and(
+        eq(careerTrajectories.user_id, userId),
+        eq(careerTrajectories.status, 'failed'),
+      ),
+    )
+    .returning();
+
+  if (!claimed) {
+    const [existing] = await db
+      .select()
+      .from(careerTrajectories)
+      .where(eq(careerTrajectories.user_id, userId))
+      .limit(1);
+    if (!existing) throw new NoTrajectoryToRetryError();
+    if (existing.status === 'generating') throw new GenerationInProgressError();
+    throw new TrajectoryNotRetryableError();
+  }
+
+  const [lastJob] = await db
+    .select()
+    .from(trajectoryGenerationJobs)
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.trajectory_id, claimed.id),
+        sql`${trajectoryGenerationJobs.status} IN ('failed', 'escalated')`,
+      ),
+    )
+    .orderBy(desc(trajectoryGenerationJobs.created_at))
+    .limit(1);
+
+  const retryableKind =
+    lastJob?.kind === 'generate_paths' || lastJob?.kind === 'generate_milestones';
+
+  if (!lastJob || !retryableKind || !isRetryableErrorCode(lastJob.error_code)) {
+    // Refusing, not attempting — roll back the claim above.
+    await db
+      .update(careerTrajectories)
+      .set({ status: 'failed', updated_at: new Date() })
+      .where(eq(careerTrajectories.id, claimed.id));
+    throw new TrajectoryNotRetryableError();
+  }
+
+  const profile = await loadProfileSnapshot(userId);
+  const publicJobId = formatJobId();
+  const genUuid = claimed.generation_id ?? newGenerationUuid();
+  const kind = lastJob.kind as 'generate_paths' | 'generate_milestones';
+
+  await db.insert(trajectoryGenerationJobs).values({
+    public_job_id: publicJobId,
+    generation_id: genUuid,
+    trajectory_id: claimed.id,
+    user_id: userId,
+    kind,
+    status: 'queued',
+    path_option_id_for_milestones: lastJob.path_option_id_for_milestones,
+    profile_snapshot: profile as unknown as Record<string, unknown>,
+    correlation_id: correlationId ?? null,
+    last_event_at: new Date(),
+  });
+
+  await publishTrajectoryGen(userId, {
+    type: 'queued',
+    jobId: publicJobId,
+    generationId: formatGenerationId(genUuid),
+    estimatedSeconds: 60,
+  });
+
+  await enqueueTrajectoryJob(
+    {
+      userId,
+      publicJobId,
+      generationUuid: genUuid,
+      trajectoryId: claimed.id,
+      kind,
+      correlationId,
+      pathOptionId: lastJob.path_option_id_for_milestones ?? undefined,
+      profileSnapshot: profile,
+    },
+    bullMqJobIdFromPublicJobId(publicJobId),
+  );
+
+  return {
+    publicJobId,
+    generationId: formatGenerationId(genUuid),
+    estimatedSeconds: 60,
   };
 }
 

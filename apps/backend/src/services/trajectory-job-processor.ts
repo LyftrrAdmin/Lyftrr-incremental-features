@@ -70,6 +70,7 @@ import {
 } from './trajectory-stats';
 import { enqueueTrajectoryJob, type TrajectoryJobPayload } from '../workers/trajectory.queue';
 import { withHydratedNearerGoal } from './reality-check-targets';
+import { classifyJobError, isRetryableErrorCode } from './trajectory-error-codes';
 import type { z } from 'zod';
 
 const log = pino({
@@ -1120,11 +1121,7 @@ export async function processTrajectoryJob(
       .returning({ c: trajectoryGenerationJobs.consecutive_failures });
 
     const fails = row?.c ?? 1;
-    const errCode =
-      String(err).includes('trajectory_job_deadline_exceeded') ||
-      String(err).includes('abort')
-        ? 'GEMINI_TIMEOUT'
-        : 'PROCESSING_ERROR';
+    const errCode = classifyJobError(err);
     if (fails >= 3) {
       log.warn({
         event: 'trajectory.job.escalated',
@@ -1134,7 +1131,7 @@ export async function processTrajectoryJob(
       });
       await db2
         .update(trajectoryGenerationJobs)
-        .set({ status: 'escalated', updated_at: new Date() })
+        .set({ status: 'escalated', error_code: errCode, updated_at: new Date() })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
       await publishTrajectoryGen(data.userId, {
         type: 'escalated',
@@ -1147,14 +1144,14 @@ export async function processTrajectoryJob(
     }
     await db2
       .update(trajectoryGenerationJobs)
-      .set({ status: 'failed', updated_at: new Date() })
+      .set({ status: 'failed', error_code: errCode, updated_at: new Date() })
       .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
     await publishTrajectoryGen(data.userId, {
       type: 'failed',
       jobId: data.publicJobId,
       generationId: genIdStr,
       errorCode: errCode,
-      retryable: true,
+      retryable: isRetryableErrorCode(errCode),
     });
     await markCareerTrajectoryFailed(data.trajectoryId);
     throw err;
@@ -1169,6 +1166,56 @@ async function markCareerTrajectoryFailed(
     .update(careerTrajectories)
     .set({ status: 'failed', updated_at: new Date() })
     .where(eq(careerTrajectories.id, trajectoryRowId));
+}
+
+/**
+ * Called from the BullMQ Worker's own 'failed' event (trajectory.worker.ts) —
+ * distinct from the try/catch above, which only runs when `processTrajectoryJob`
+ * itself throws. This instead covers the worker PROCESS dying mid-job (crash,
+ * OOM, redeploy) before that catch block ever gets a chance to run. Without
+ * this, such a job's row stays at 'processing' and the user's trajectory stays
+ * at 'generating' forever — no failure ever recorded, so nothing (not even a
+ * retry) can ever get them unstuck. Guarded on the row still being
+ * 'processing' so it's a no-op for the normal case, where the in-process catch
+ * already moved it to 'failed'/'escalated'.
+ */
+export async function recoverStalledTrajectoryJob(
+  data: TrajectoryJobPayload,
+  err: unknown,
+): Promise<void> {
+  const db = getDb();
+  const [row] = await db
+    .update(trajectoryGenerationJobs)
+    .set({
+      status: 'failed',
+      error_code: 'WORKER_CRASHED',
+      consecutive_failures: sql`${trajectoryGenerationJobs.consecutive_failures} + 1`,
+      updated_at: new Date(),
+    })
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.public_job_id, data.publicJobId),
+        eq(trajectoryGenerationJobs.status, 'processing'),
+      ),
+    )
+    .returning({ id: trajectoryGenerationJobs.id });
+
+  if (!row) return;
+
+  log.error({
+    event: 'trajectory.job.recovered_after_crash',
+    jobId: data.publicJobId,
+    userId: data.userId,
+    err: String(err),
+  });
+  await markCareerTrajectoryFailed(data.trajectoryId);
+  await publishTrajectoryGen(data.userId, {
+    type: 'failed',
+    jobId: data.publicJobId,
+    generationId: formatGenerationId(data.generationUuid),
+    errorCode: 'WORKER_CRASHED',
+    retryable: true,
+  });
 }
 
 type ThisWeekAction = {

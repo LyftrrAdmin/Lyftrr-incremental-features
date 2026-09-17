@@ -78,6 +78,14 @@ const BackendConfigSchema = z.object({
     .int()
     .positive()
     .default(TRAJECTORY_JOB_DEADLINE_MS_DEFAULT),
+  /**
+   * How many trajectory jobs (generate_paths/generate_milestones/refine, all
+   * one shared queue) the worker processes at once. Left at 2 by default —
+   * raising it isn't free: every concurrent job also calls apps/AI, and this
+   * repo has no visibility into that service's real Vertex AI/Gemini quota.
+   * Bump this only after confirming there's actual headroom upstream.
+   */
+  TRAJECTORY_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
   /** Hours a Lifter has to accept/decline/suggest-alternative on a session request
    * before it auto-expires (session-response-expiry sweep). */
   SESSION_RESPONSE_WINDOW_HOURS: z.coerce.number().int().positive().default(24),

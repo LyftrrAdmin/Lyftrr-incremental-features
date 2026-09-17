@@ -1,8 +1,18 @@
 import type { ConnectionOptions } from 'bullmq';
 import { Worker } from 'bullmq';
 import pino from 'pino';
+import { config } from '../config';
 import type { TrajectoryJobPayload } from './trajectory.queue';
-import { processTrajectoryJob } from '../services/trajectory-job-processor';
+import {
+  processTrajectoryJob,
+  recoverStalledTrajectoryJob,
+} from '../services/trajectory-job-processor';
+
+// Headroom added on top of TRAJECTORY_JOB_DEADLINE_MS for the worker's own
+// lock — the lock must outlive the longest a job is actually allowed to run,
+// or BullMQ decides the job stalled mid-processing and re-delivers it while
+// the original attempt (correctly, per its own deadline) is still finishing.
+const LOCK_DURATION_MARGIN_MS = 30_000;
 
 export { getTrajectoryQueue } from './trajectory.queue';
 
@@ -63,8 +73,8 @@ export function startTrajectoryWorker(): Worker<TrajectoryJobPayload> {
     },
     {
       connection: getRedisConnection(),
-      concurrency: 2,
-      lockDuration: 180_000,
+      concurrency: config.TRAJECTORY_WORKER_CONCURRENCY,
+      lockDuration: config.TRAJECTORY_JOB_DEADLINE_MS + LOCK_DURATION_MARGIN_MS,
       stalledInterval: 60_000,
     },
   );
@@ -75,6 +85,20 @@ export function startTrajectoryWorker(): Worker<TrajectoryJobPayload> {
       jobId: job?.id,
       err: err instanceof Error ? err.message : String(err),
     });
+
+    // Recovery path for the worker PROCESS itself dying mid-job (crash/OOM/
+    // redeploy), not the normal "job code threw" case — see
+    // recoverStalledTrajectoryJob's own comment for why this is needed.
+    const payload = job?.data as TrajectoryJobPayload | undefined;
+    if (payload) {
+      void recoverStalledTrajectoryJob(payload, err).catch((recoverErr) => {
+        log.error({
+          event: 'trajectory.job.recovery_failed',
+          jobId: job?.id,
+          err: String(recoverErr),
+        });
+      });
+    }
   });
 
   return worker;
