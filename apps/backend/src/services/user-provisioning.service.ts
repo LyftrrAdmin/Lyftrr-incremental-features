@@ -159,6 +159,27 @@ export async function tryAttributeReferral(
   }
 }
 
+/** A `users.email` unique-violation from `insertUserIfPossible` — distinct from
+ * the "lost the race to a concurrent webhook insert" case, which returns
+ * `null` instead of throwing (see that function's `onConflictDoNothing`
+ * target). Surfaces e.g. when a previously-deleted account's local row was
+ * never cleaned up (its Clerk account is gone, but its `users` row — and the
+ * email on it — lingers) and someone re-registers with the same email. */
+export class EmailAlreadyRegisteredError extends Error {
+  constructor() {
+    super('email_already_registered');
+    this.name = 'EmailAlreadyRegisteredError';
+  }
+}
+
+const UNIQUE_VIOLATION = '23505';
+
+function isUniqueViolation(err: unknown): boolean {
+  const hasCode = (e: unknown): boolean =>
+    typeof e === 'object' && e !== null && (e as { code?: string }).code === UNIQUE_VIOLATION;
+  return hasCode(err) || hasCode((err as { cause?: unknown })?.cause);
+}
+
 export async function insertUserIfPossible(
   database: DrizzleDB,
   values: typeof schema.users.$inferInsert,
@@ -169,8 +190,20 @@ export async function insertUserIfPossible(
     typeof (insertResult as { onConflictDoNothing?: unknown })
       .onConflictDoNothing === 'function'
   ) {
-    const [newUser] = await insertResult.onConflictDoNothing().returning();
-    return newUser ?? null;
+    try {
+      // Targeted at clerk_id only — that's the sole conflict this function is
+      // meant to absorb (a concurrent webhook/lazy-create race on the same
+      // Clerk account). Any other unique violation (email, referral_code) is
+      // a real, distinct problem and must not be swallowed into a silent
+      // no-op that looks identical to a successful no-op race.
+      const [newUser] = await insertResult
+        .onConflictDoNothing({ target: schema.users.clerk_id })
+        .returning();
+      return newUser ?? null;
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new EmailAlreadyRegisteredError();
+      throw err;
+    }
   }
   await insertResult;
   return null;
