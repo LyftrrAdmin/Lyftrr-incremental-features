@@ -12,6 +12,16 @@ import { users } from './users';
 // "gone forever" flag (RazorPayX has no real delete); `active` on RazorPayX's side
 // remains the single source of truth for which account payouts actually go to —
 // session-payment.ts's escrow release still reads that directly, not this table.
+//
+// `is_verified` is false only for the one case where RazorPayX's Fund Account
+// Validation call itself couldn't run — currently because our own RazorPayX
+// Banking account isn't activated yet, not because the lifter's bank/UPI details
+// were rejected (that case is never persisted at all — see routes/lifter.ts).
+// An unverified row is always inactive on RazorPayX's side and can never become
+// the active payout target (routes/lifter.ts guards this on every path that
+// could flip `active`); it exists purely so the details already stored in
+// RazorPayX can be surfaced to the lifter (with a "not verified" note) and
+// exported for finance once RazorPayX activates and it's re-validated for real.
 export const lifterFundAccounts = pgTable(
   'lifter_fund_accounts',
   {
@@ -20,6 +30,7 @@ export const lifterFundAccounts = pgTable(
     razorpayx_fund_account_id: text('razorpayx_fund_account_id').notNull(),
     bank_name:                 text('bank_name'),
     is_deleted:                boolean('is_deleted').notNull().default(false),
+    is_verified:               boolean('is_verified').notNull().default(true),
     created_at:                timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

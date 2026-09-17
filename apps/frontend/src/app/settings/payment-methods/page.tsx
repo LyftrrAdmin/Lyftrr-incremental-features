@@ -291,7 +291,13 @@ export default function SettingsPaymentMethodsPage() {
       setToast(
         editingAccount
           ? { title: 'Payout Method Updated', message: 'Your payout method details have been updated.' }
-          : { title: 'Payout Method Added', message: 'New payout method has been successfully added' },
+          : created.verified
+            ? { title: 'Payout Method Added', message: 'New payout method has been successfully added' }
+            : {
+                title: 'Payout Method Saved — Not Verified',
+                message:
+                  'We could not verify this account right now. It has been saved but is not active — use it at your own risk until it is verified.',
+              },
       );
     } catch (err) {
       if (err instanceof FundAccountError) {
@@ -479,11 +485,21 @@ export default function SettingsPaymentMethodsPage() {
                                 Primary
                               </span>
                             )}
+                            {!account.verified && (
+                              <span className="shrink-0 rounded border border-dash-badge-red/40 bg-dash-badge-red/10 px-2 py-0.5 text-[11px] font-semibold text-dash-badge-red">
+                                Not Verified
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 font-outfit text-xs text-dash-payment-subtitle">
                             {maskedTypeLabel(account.account_type)}
                             {account.ifsc ? ` | IFSC: ${account.ifsc}` : ''}
                           </p>
+                          {!account.verified && (
+                            <p className="mt-1 font-urbanist text-xs text-dash-badge-red">
+                              Details not verified — use at your own risk until this is confirmed.
+                            </p>
+                          )}
                           {deleteError?.id === account.id && (
                             <p className="mt-1 font-urbanist text-xs text-dash-badge-red">{deleteError.message}</p>
                           )}
@@ -491,7 +507,7 @@ export default function SettingsPaymentMethodsPage() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-                        {!account.active && (
+                        {!account.active && account.verified && (
                           <button
                             type="button"
                             onClick={() => setPrimaryTarget(account)}

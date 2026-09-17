@@ -25,49 +25,55 @@ vi.mock('../../lib/ifsc', () => ({
   ),
 }));
 
-vi.mock('../../lib/razorpayx', () => ({
-  createContact: vi.fn(async (params: { name: string }) => ({
-    id: `cont_${++rzpState.contactSeq}`,
-    name: params.name,
-    type: 'vendor',
-    active: true,
-  })),
-  createFundAccount: vi.fn(
-    async (params: {
-      contact_id: string;
-      account_type: 'vpa' | 'bank_account';
-      vpa?: { address: string };
-      bank_account?: { name: string; ifsc: string; account_number: string };
-    }) => {
-      const id = `fa_${++rzpState.faSeq}`;
-      const account = { id, contact_id: params.contact_id, account_type: params.account_type, active: true, vpa: params.vpa, bank_account: params.bank_account };
-      rzpState.accounts.set(id, account);
-      return account;
-    },
-  ),
-  getFundAccounts: vi.fn(async (contactId: string) => ({
-    items: [...rzpState.accounts.values()].filter((a) => a.contact_id === contactId),
-  })),
-  validateFundAccount: vi.fn(async (params: { fund_account_id: string }) => ({
-    id: `val_${params.fund_account_id}`,
-    entity: 'fund_account_validation' as const,
-    fund_account_id: params.fund_account_id,
-    status: 'completed' as const,
-    results: { account_status: 'active' as const, registered_name: 'Test Lifter' },
-  })),
-  getFundAccountValidation: vi.fn(),
-  deactivateFundAccount: vi.fn(async (id: string) => {
-    const a = rzpState.accounts.get(id);
-    if (a) a.active = false;
-    return a;
-  }),
-  activateFundAccount: vi.fn(async (id: string) => {
-    const a = rzpState.accounts.get(id);
-    if (!a) throw new Error(`[fake razorpayx] fund account ${id} not found`);
-    a.active = true;
-    return a;
-  }),
-}));
+vi.mock('../../lib/razorpayx', async () => {
+  // Real class, not a fake — routes/lifter.ts does `err instanceof RazorpayXApiError`,
+  // and that only works if both sides resolve the same mocked module's export.
+  const actual = await vi.importActual<typeof import('../../lib/razorpayx')>('../../lib/razorpayx');
+  return {
+    RazorpayXApiError: actual.RazorpayXApiError,
+    createContact: vi.fn(async (params: { name: string }) => ({
+      id: `cont_${++rzpState.contactSeq}`,
+      name: params.name,
+      type: 'vendor',
+      active: true,
+    })),
+    createFundAccount: vi.fn(
+      async (params: {
+        contact_id: string;
+        account_type: 'vpa' | 'bank_account';
+        vpa?: { address: string };
+        bank_account?: { name: string; ifsc: string; account_number: string };
+      }) => {
+        const id = `fa_${++rzpState.faSeq}`;
+        const account = { id, contact_id: params.contact_id, account_type: params.account_type, active: true, vpa: params.vpa, bank_account: params.bank_account };
+        rzpState.accounts.set(id, account);
+        return account;
+      },
+    ),
+    getFundAccounts: vi.fn(async (contactId: string) => ({
+      items: [...rzpState.accounts.values()].filter((a) => a.contact_id === contactId),
+    })),
+    validateFundAccount: vi.fn(async (params: { fund_account_id: string }) => ({
+      id: `val_${params.fund_account_id}`,
+      entity: 'fund_account_validation' as const,
+      fund_account_id: params.fund_account_id,
+      status: 'completed' as const,
+      results: { account_status: 'active' as const, registered_name: 'Test Lifter' },
+    })),
+    getFundAccountValidation: vi.fn(),
+    deactivateFundAccount: vi.fn(async (id: string) => {
+      const a = rzpState.accounts.get(id);
+      if (a) a.active = false;
+      return a;
+    }),
+    activateFundAccount: vi.fn(async (id: string) => {
+      const a = rzpState.accounts.get(id);
+      if (!a) throw new Error(`[fake razorpayx] fund account ${id} not found`);
+      a.active = true;
+      return a;
+    }),
+  };
+});
 
 let pool: import('pg').Pool;
 let lifterId = '';
@@ -110,6 +116,7 @@ d('lifter fund-accounts routes (integration)', () => {
 
   let firstAccountId = '';
   let secondAccountId = '';
+  let unverifiedAccountId = '';
 
   it('registers the first fund account as primary (active)', async () => {
     const res = await request(app)
@@ -198,6 +205,68 @@ d('lifter fund-accounts routes (integration)', () => {
 
     const list = await request(app).get('/api/lifter/fund-accounts');
     expect(list.body.fund_accounts).toHaveLength(0);
+  });
+
+  it("saves an unverified fund account when RazorPayX rejects our own account number (not the lifter's)", async () => {
+    const { validateFundAccount, RazorpayXApiError } = await import('../../lib/razorpayx');
+    vi.mocked(validateFundAccount).mockImplementationOnce(async () => {
+      throw new RazorpayXApiError(400, {
+        error: { description: 'The RazorPayX Account number is invalid.', field: 'account_number' },
+      });
+    });
+
+    const res = await request(app)
+      .post('/api/lifter/fund-accounts')
+      .send({ account_type: 'vpa', vpa: { address: 'unverified@upi' } });
+
+    expect(res.status).toBe(201);
+    expect(res.body.active).toBe(false);
+    expect(res.body.verified).toBe(false);
+    unverifiedAccountId = res.body.fund_account_id;
+    // Never activated on RazorPayX's side, regardless of the outcome.
+    expect(rzpState.accounts.get(unverifiedAccountId)?.active).toBe(false);
+  });
+
+  it('lists the unverified account with verified: false and active: false', async () => {
+    const res = await request(app).get('/api/lifter/fund-accounts');
+    expect(res.status).toBe(200);
+    expect(res.body.fund_accounts).toHaveLength(1);
+    const [row] = res.body.fund_accounts;
+    expect(row.id).toBe(unverifiedAccountId);
+    expect(row.verified).toBe(false);
+    expect(row.active).toBe(false);
+  });
+
+  it('refuses to make an unverified account primary', async () => {
+    const res = await request(app).patch(`/api/lifter/fund-accounts/${unverifiedAccountId}/primary`);
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('fund_account_unverified');
+    expect(rzpState.accounts.get(unverifiedAccountId)?.active).toBe(false);
+  });
+
+  it('still rejects (and never saves) a fund account RazorPayX validates as actually invalid', async () => {
+    const { validateFundAccount } = await import('../../lib/razorpayx');
+    vi.mocked(validateFundAccount).mockImplementationOnce(async (params: { fund_account_id: string }) => ({
+      id: `val_${params.fund_account_id}`,
+      entity: 'fund_account_validation' as const,
+      fund_account_id: params.fund_account_id,
+      status: 'completed' as const,
+      results: { account_status: 'invalid' as const },
+      error: { code: 'BAD_REQUEST_ERROR', description: 'Beneficiary bank account is invalid.' },
+    }));
+
+    const res = await request(app)
+      .post('/api/lifter/fund-accounts')
+      .send({ account_type: 'vpa', vpa: { address: 'bad@upi' } });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('fund_account_validation_failed');
+
+    // Still just the one unverified account from before — this genuinely-bad
+    // attempt (distinct from the systemic case above) is never persisted.
+    const list = await request(app).get('/api/lifter/fund-accounts');
+    expect(list.body.fund_accounts).toHaveLength(1);
+    expect(list.body.fund_accounts[0].id).toBe(unverifiedAccountId);
   });
 
   it('resolves a known IFSC code to a bank/branch name', async () => {
