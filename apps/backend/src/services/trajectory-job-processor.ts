@@ -41,10 +41,8 @@ import { classifyRefinementAgainstSnapshot } from './trajectory-change';
 import {
   buildPathOptionsForSse,
   captureTrajectorySnapshotV1,
-  formatPathOptionId,
   getRefinementStatusDto,
   loadProfileSnapshot,
-  selectPath,
   upsertRealityCheck,
   type TrajectoryPathOptionInsertFields,
 } from './trajectory.service';
@@ -761,20 +759,36 @@ export async function processTrajectoryJob(
       let bestIdx = pathPayloads.findIndex((p) => p.isBestMatch);
       if (bestIdx < 0) bestIdx = 0;
 
-      // Only an `source: 'ai'` card is guaranteed to actually be titled for
-      // `profileSnapshot.target_role` -- the AI service always puts that
-      // card first (100% match, isBestMatch) when it has one. A catalog
-      // ("curated") card ending up as "best" instead means the AI-generated
-      // card for this exact target was missing (a retrieval/generation gap),
-      // and "best" then just means "top of a merely similar list" -- it can
-      // be a wrong-domain neighbor with no real connection to the target
-      // (e.g. "Data Scientist" surfacing as "best" for a "Financial Analyst"
-      // target). That's fine to show a human on a path-picker screen, who
-      // can see it's wrong and pick something else -- but autoSelectBestPath
-      // has no human in the loop, so it must never silently build a roadmap
-      // from it.
+      // `data.autoSelectBestPath` no longer means "silently build the
+      // roadmap with no human in the loop" -- it used to (see git history /
+      // CHANGE_AUDIT.md's "wire up autoSelectBestPath" entry), but that
+      // turned out to be its own bug: the Riser was shown what LOOKED like a
+      // multi-card path picker (all options were still generated, stored,
+      // and published on the wire) while the backend had already committed
+      // one of them out from under them a moment earlier, via `selectPath()`
+      // below. Confirmed live: adopting "Nearer Goal, Faster" for
+      // "Financial Analyst -> CFO" (suggested nearer goal "FP&A Manager")
+      // landed the Riser straight on the Rise dashboard with FP&A Manager
+      // already marked as their trajectory, with no "Proceed" ever clicked --
+      // the existing "already committed" redirect guards on
+      // /trajectory/matches and /trajectory/detail (DRIFT-072/D199) fired
+      // before the Riser could ever see or act on the cards.
+      //
+      // What THIS flag still legitimately does: suppress the fresh Reality
+      // Check this new generation could otherwise trigger for the
+      // just-adopted target, since that target was already vetted one Reality
+      // Check ago -- re-showing another one for it is what caused the
+      // original infinite-loop bug this flag was built to fix. It no longer
+      // calls `selectPath()` -- the Riser still lands on a real path picker
+      // and must explicitly proceed, same as any other generation.
+      //
+      // The `source === 'ai'` check on the best card is kept even though
+      // it's no longer guarding an auto-select: a catalog ("curated") card
+      // ending up "best" means the AI-generated card for this exact target
+      // was missing, so the reality-check suppression below shouldn't
+      // pretend this generation is a clean, fully-vetted result either.
       const bestIsAiRequested = pathPayloads[bestIdx]?.source === 'ai';
-      const autoSelectBestPath = !!data.autoSelectBestPath && bestIsAiRequested;
+      const nearerGoalAlreadyVetted = !!data.autoSelectBestPath && bestIsAiRequested;
 
       const inserted: { id: string }[] = [];
       for (let i = 0; i < pathPayloads.length; i++) {
@@ -815,14 +829,17 @@ export async function processTrajectoryJob(
         await upsertRealityCheck(data.userId, data.generationUuid, realityCheck);
       }
 
-      // autoSelectBestPath: this generation's target was JUST adopted from a
-      // Reality Check's "Nearer Goal, Faster" suggestion -- it was already
-      // vetted then, so this generation's own reality check must never be
-      // shown for it. Pre-acknowledge it (in the DB, and by not putting it on
-      // the wire at all here) BEFORE publishing "paths_ready", so there's no
-      // window where a client could render a reality-check modal for a
-      // generation that's about to skip straight past it anyway.
-      if (autoSelectBestPath && realityCheck) {
+      // nearerGoalAlreadyVetted: this generation's target was JUST adopted
+      // from a Reality Check's "Nearer Goal, Faster" suggestion -- it was
+      // already vetted then, so this generation's own reality check must
+      // never be shown for it. Pre-acknowledge it (in the DB, and by not
+      // putting it on the wire at all here) BEFORE publishing "paths_ready",
+      // so there's no window where a client could render a reality-check
+      // modal for a generation that's about to skip straight past it anyway.
+      // This does NOT skip the path picker itself -- see the docstring above
+      // `nearerGoalAlreadyVetted` for why that used to happen and no longer
+      // does.
+      if (nearerGoalAlreadyVetted && realityCheck) {
         await db
           .update(trajectoryRealityChecks)
           .set({ acknowledged_at: new Date(), resolution: 'nearer_goal' })
@@ -834,7 +851,7 @@ export async function processTrajectoryJob(
         jobId: data.publicJobId,
         generationId: genIdStr,
         paths: pathsForSse,
-        realityCheck: autoSelectBestPath ? null : realityCheck,
+        realityCheck: nearerGoalAlreadyVetted ? null : realityCheck,
       });
 
       await db
@@ -846,15 +863,10 @@ export async function processTrajectoryJob(
         })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
 
-      if (autoSelectBestPath) {
-        // Go straight into building the roadmap for the single best-matching
-        // path instead of leaving the user on a path-picker for a goal they
-        // already committed to one step ago.
-        const bestOption = inserted[bestIdx];
-        if (bestOption) {
-          await selectPath(data.userId, formatPathOptionId(bestOption.id));
-        }
-      }
+      // Deliberately no auto-`selectPath()` here any more -- see the
+      // docstring above `nearerGoalAlreadyVetted`. The Riser sees the same
+      // multi-card path picker as any other generation and must explicitly
+      // proceed with one before anything is committed.
     } else if (data.kind === 'refine') {
       assertWithinDeadline(jobStarted);
       if (!data.refinementRequest || !data.preRefineSnapshot) {

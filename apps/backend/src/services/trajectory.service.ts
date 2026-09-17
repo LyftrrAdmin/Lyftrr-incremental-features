@@ -401,12 +401,20 @@ export async function regeneratePathsForRealityCheckResolution(
   // autoSelectBestPath: this regeneration exists ONLY because the user just
   // adopted a Reality Check's "Nearer Goal, Faster" suggestion -- that target
   // was already vetted by the reality check they just resolved, so showing
-  // another one (or making them pick again from path cards) for the very
-  // goal they just committed to is the loop the team reported. The
-  // pre-acknowledge + auto-build mechanism for this already existed in
-  // trajectory-job-processor.ts (built for the CFO/auto-select-guard fix)
-  // but was never actually wired up from this call site -- this is that
-  // wiring.
+  // ANOTHER reality check for the very goal they just committed to is the
+  // loop the team originally reported. This flag tells the job processor to
+  // suppress that redundant reality check.
+  //
+  // It does NOT skip the path picker or auto-build a roadmap on the Riser's
+  // behalf -- an earlier version of this fix did exactly that (see
+  // CHANGE_AUDIT.md's "wire up autoSelectBestPath" entry and
+  // trajectory-job-processor.ts's docstring on `nearerGoalAlreadyVetted` for
+  // the live repro that reversed it: the Riser was shown what looked like a
+  // multi-card picker while the backend had already committed one of the
+  // cards out from under them, with no "Proceed" ever clicked). The name is
+  // kept for now to avoid churn across the queue payload type / this
+  // parameter, but by the time the job processor sees it, all it does is
+  // suppress the reality check -- the Riser still explicitly proceeds.
   const result = await enqueueGenerationJob(
     userId,
     existing,

@@ -159,4 +159,37 @@ the change, and a one-line justification.
   judging a candidate's relatedness.
 - Status: **kept** — direct fix for the reported issue.
 
+### 2026-09-17 — stop auto-committing a path on "Nearer Goal, Faster"; require explicit Proceed
+
+- Files: `apps/backend/src/services/trajectory-job-processor.ts`,
+  `apps/backend/src/services/trajectory.service.ts`
+- Feature: reverses part of the "wire up autoSelectBestPath for the Nearer
+  Goal, Faster flow" fix logged above in this file (2026-09-16), which this
+  session's own testing showed to be its own bug.
+- Why: confirmed live -- adopting "Nearer Goal, Faster" for "Financial
+  Analyst -> CFO" (suggested nearer goal "FP&A Manager") landed the Riser
+  directly on the Rise dashboard with "FP&A Manager" already marked as their
+  committed trajectory, with no "Proceed" ever clicked. Root cause: the
+  generation triggered by adopting a nearer goal still computed and
+  published ALL path option cards on the wire (as if presenting a real
+  choice), but `autoSelectBestPath` then called `selectPath()` on the best
+  one immediately afterward in the same job -- before the Riser could ever
+  see or act on the cards, the existing "already committed" redirect guards
+  on `/trajectory/matches` and `/trajectory/detail` (DRIFT-072/D199) would
+  fire on next load and bounce them straight past the picker. The multi-card
+  picker was never functionally real in this flow. Fixed by removing the
+  `selectPath()` call entirely -- `trajectory-job-processor.ts`'s local flag
+  is renamed `nearerGoalAlreadyVetted` to reflect what it still legitimately
+  does (suppress the redundant Reality Check this generation would otherwise
+  trigger for a target that was already vetted one Reality Check ago, which
+  is what the original "wire up autoSelectBestPath" fix was actually for and
+  the real fix for the reported infinite-loop bug). The `autoSelectBestPath`
+  name is kept on the queue payload type / `trajectory.service.ts` parameter
+  to avoid churn, with comments updated to say plainly it no longer
+  auto-selects. Net effect: adopting a nearer goal still skips a second
+  Reality Check (no loop), but the Riser now always sees the real path
+  picker and must explicitly proceed, same as any other generation.
+- Status: **kept** — direct fix for the reported issue, per explicit request
+  to require an explicit Proceed step.
+
 <!-- New entries go above this line -->
