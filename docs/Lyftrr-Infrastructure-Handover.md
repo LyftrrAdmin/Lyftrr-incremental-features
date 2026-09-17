@@ -80,7 +80,9 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
 
 **Cloud Run jobs:** `lyftrr-migrate` (Drizzle migrations + post-migration bootstrap: Discover plan,
 owner account), `lyftrr-ai-migrate` (AI SQL migrations), `lyftrr-plan-selections-cleanup`
-(nightly 02:00 UTC via Cloud Scheduler).
+(nightly 02:00 UTC via Cloud Scheduler), `lyftrr-redis-purge` (on-demand, inside the VPC: count or delete Redis
+cache keys by `lyftrr:` prefix — Memorystore is private-IP, so this job is the only supported purge path;
+protected prefixes are refused).
 
 **Monitoring:** 2 uptime checks (app + api) and 6 alert policies (uptime, 5xx burst, SQL disk/memory,
 Redis memory, background-job failures) → email notification channels, one per recipient (the operator, the client
@@ -95,7 +97,7 @@ add an address, plan, apply). Budget alert at ₹26,500 (80% / 100%).
 
 Mirror of production at the smallest tiers, fully isolated at the data layer (own SQL instance, own Redis,
 own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,worker,frontend,ai,ai-celery}-staging`
-(all min-0), jobs `lyftrr-migrate-staging` / `lyftrr-ai-migrate-staging`.
+(all min-0), jobs `lyftrr-migrate-staging` / `lyftrr-ai-migrate-staging` / `lyftrr-redis-purge-staging`.
 
 - Deploy: GitHub Actions → **"Deploy staging (manual promote → Cloud Run)"** → Run workflow → branch `develop`.
   Wake the staging DB first (see §7) — the migration step fails against a stopped database.
