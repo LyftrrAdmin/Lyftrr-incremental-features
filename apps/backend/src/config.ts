@@ -40,6 +40,18 @@ const BackendConfigSchema = z.object({
   // comment below: that coerces the string "false" to `true`, the wrong way
   // round for a switch that must stay off (fail closed) unless explicitly on.
   REVENUECAT_ALLOW_SANDBOX: z.string().optional().transform((v) => v === 'true'),
+  // MSG91 — SMS OTP send/verify for phone sign-in and registration-time phone
+  // verification (see _command-center/docs/msg91-clerk-mobile-otp-auth-spec.md).
+  // Server-side only, never exposed to the client.
+  MSG91_AUTH_KEY: z.string().optional(),
+  // OTP template registered in MSG91's dashboard under the approved "LYFTRR" DLT header.
+  MSG91_OTP_TEMPLATE_ID: z.string().optional(),
+  // DEV-ONLY, explicitly one-time-approved exception to this repo's own
+  // "no auth bypasses" rule — unblocks mobile integration testing while real
+  // DLT/MSG91 template approval is pending. MUST remain unset in production;
+  // see lib/msg91.ts's header comment for exactly what it does and why.
+  // Never set this in the production GCP Cloud Run config.
+  MSG91_DEV_STATIC_OTP: z.string().optional(),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z

@@ -109,6 +109,10 @@ services:
         NEXT_PUBLIC_CLERK_SIGN_UP_URL: ${NEXT_PUBLIC_CLERK_SIGN_UP_URL:-/sign-up}
         NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: ${NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL:-/dashboard}
         NEXT_PUBLIC_RAZORPAY_KEY_ID: ${NEXT_PUBLIC_RAZORPAY_KEY_ID:-}
+        # Phone sign-in/registration (MSG91) — defaults "true" to match config.ts's own
+        # schema default; set NEXT_PUBLIC_ENABLE_PHONE_LOGIN=false in an environment's
+        # apps/frontend/.env to turn it off there without a code change.
+        NEXT_PUBLIC_ENABLE_PHONE_LOGIN: ${NEXT_PUBLIC_ENABLE_PHONE_LOGIN:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     env_file:

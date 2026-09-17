@@ -9,6 +9,7 @@ import { RefCapture } from "../components/RefCapture";
 import { TokenSync } from "../components/auth/TokenSync";
 import { AiDisclosureFooter } from "../components/AiDisclosureFooter";
 import { IdleTimeoutGuard } from "../components/IdleTimeoutGuard";
+import { PendingPhoneReminder } from "../components/settings/PendingPhoneReminder";
 // Disabled — full-screen overlay was firing too often (any fetch over 150ms)
 // and made the site feel slow. Uncomment to re-enable.
 // import { GlobalLoadingOverlay } from "../components/ui/GlobalLoadingOverlay";
@@ -77,6 +78,7 @@ export default function RootLayout({
             <TokenSync />
             <IdleTimeoutGuard />
             {/* <GlobalLoadingOverlay /> */}
+            <PendingPhoneReminder />
             {children}
             <AiDisclosureFooter />
           </PlanProvider>

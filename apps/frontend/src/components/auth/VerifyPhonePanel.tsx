@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useSignUp } from "@/lib/clerk-react";
+import { useAuth } from "@/lib/clerk-react";
+import { sendPhoneOtp, verifyOtpForRegistration, OtpApiError } from "@/lib/phone-otp";
 import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
@@ -12,9 +13,11 @@ const C = {
   subtitle: "#A9A5A5",
 } as const;
 
-// Reached only from RegisterPanel when phone login is enabled and a phone number
-// was provided — verifies it first, then hands off to the existing /auth/verify-email
-// step (email verification always still runs; this just runs before it).
+// Reached from VerifyEmailPanel, after email verification has already
+// completed the sign-up and created a real session — never mid-signUp (see
+// msg91-clerk-mobile-otp-auth-spec.md for why: Clerk only creates the User
+// once email, the one required field, is verified). Verifies the phone via
+// MSG91 and attaches/flips it to verified on the now-real, authenticated user.
 export function VerifyPhonePanel() {
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(""));
   const [error, setError] = useState("");
@@ -28,22 +31,23 @@ export function VerifyPhonePanel() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const phone = searchParams.get("phone") ?? "";
-  const email = searchParams.get("email") ?? "";
 
-  const { signUp, isLoaded } = useSignUp();
+  const { isLoaded, isSignedIn } = useAuth();
 
-  // Redirect to register if landed here directly with no pending sign-up
+  // No session (landed here directly) or nothing to verify — bounce out.
   useEffect(() => {
-    if (!phone || !email) router.replace("/auth/register");
-  }, [phone, email, router]);
+    if (!isLoaded) return;
+    if (!isSignedIn) { router.replace("/auth/register"); return; }
+    if (!phone) router.replace("/onboarding");
+  }, [isLoaded, isSignedIn, phone, router]);
 
-  // Send verification code once on mount
+  // Send verification code once on mount — via MSG91, not Clerk's own SMS
+  // (see phone-otp.ts's header comment).
   useEffect(() => {
-    if (!isLoaded || !signUp || !phone || hasSent.current) return;
+    if (!phone || hasSent.current) return;
     hasSent.current = true;
-    signUp.preparePhoneNumberVerification({ strategy: "phone_code" })
-      .catch(() => {/* ignore — stale attempt or network; user can resend */});
-  }, [isLoaded, signUp, phone]);
+    sendPhoneOtp(phone).catch(() => {/* ignore — stale attempt or network; user can resend */});
+  }, [phone]);
 
   // Countdown timer
   useEffect(() => {
@@ -53,12 +57,12 @@ export function VerifyPhonePanel() {
   }, [resendSeconds]);
 
   async function handleResend() {
-    if (!canResend || !signUp) return;
+    if (!canResend || !phone) return;
     setCanResend(false);
     setResendSeconds(RESEND_SECONDS);
     setDigits(Array(CODE_LENGTH).fill(""));
     setError("");
-    await signUp.preparePhoneNumberVerification({ strategy: "phone_code" });
+    await sendPhoneOtp(phone).catch(() => {/* surfaced to the user on next submit attempt instead */});
     inputRefs.current[0]?.focus();
   }
 
@@ -88,25 +92,19 @@ export function VerifyPhonePanel() {
 
   async function handleSubmit() {
     const code = digits.join("");
-    if (code.length < CODE_LENGTH || isSubmitting || !signUp) return;
+    if (code.length < CODE_LENGTH || isSubmitting || !phone) return;
     setIsSubmitting(true);
     setError("");
     try {
-      const result = await signUp.attemptPhoneNumberVerification({ code });
-      // Phone verified but the signUp still needs email verification (Clerk
-      // requires it at this instance) — continue the existing chain rather than
-      // treating "complete" here as the finish line.
-      if (result.status !== "complete") {
-        await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
-      }
-      router.push(`/auth/verify-email?email=${encodeURIComponent(email)}`);
+      await verifyOtpForRegistration(phone, code);
+      router.push("/onboarding");
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: { code: string }[] };
-      const errCode = clerkErr?.errors?.[0]?.code;
-      if (errCode === "form_code_incorrect") {
-        setError("Invalid code");
-      } else if (errCode === "too_many_requests" || errCode === "verification_failed") {
-        setError("Too many attempts! Try again in 1 minute");
+      if (err instanceof OtpApiError) {
+        if (err.code === "invalid_otp") setError("Invalid code");
+        else if (err.code === "otp_expired") setError("This code has expired — request a new one");
+        else if (err.code === "rate_limited") setError("Too many attempts! Try again in 1 minute");
+        else if (err.code === "phone_already_in_use") setError("This phone number is already registered to another account");
+        else setError("Something went wrong. Please try again.");
       } else {
         setError("Something went wrong. Please try again.");
       }
