@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { VerifyPhoneModal } from './VerifyPhoneModal';
@@ -24,17 +24,19 @@ const DISMISSED_AT_KEY = 'lyftrr_pending_phone_dismissed_at';
 export function PendingPhoneReminder() {
   const { isLoaded, isSignedIn, user } = useUser();
   const pathname = usePathname();
-  const [snoozed, setSnoozed] = useState(true); // default hidden until localStorage check runs, avoids a flash
-  const [modalOpen, setModalOpen] = useState(false);
-
-  useEffect(() => {
+  // Lazy-init (not an effect): read once, on first render, never re-derived. Safe against
+  // SSR/hydration mismatches despite reading a browser-only API — this component always
+  // renders null until Clerk's own isLoaded flips true (well after hydration completes),
+  // so `snoozed`'s value can never differ between what the server and the client painted.
+  const [snoozed, setSnoozed] = useState(() => {
     try {
       const dismissedAt = Number(localStorage.getItem(DISMISSED_AT_KEY) ?? 0);
-      setSnoozed(Date.now() - dismissedAt < SNOOZE_MS);
+      return Date.now() - dismissedAt < SNOOZE_MS;
     } catch {
-      setSnoozed(false);
+      return false;
     }
-  }, []);
+  });
+  const [modalOpen, setModalOpen] = useState(false);
 
   if (!isLoaded || !isSignedIn || !user) return null;
   if (pathname?.startsWith('/auth')) return null;
@@ -60,7 +62,7 @@ export function PendingPhoneReminder() {
   return (
     <>
       {hasPendingPhone && !alreadyVerified && !snoozed && (
-        <div className="flex flex-wrap items-center justify-center gap-3 bg-[#0B3A45] px-4 py-3 text-center font-outfit text-sm text-white">
+        <div className="flex flex-wrap items-center justify-center gap-3 bg-auth-btn px-4 py-3 text-center font-outfit text-sm text-white">
           <span>
             You started adding <span className="font-medium">{pendingPhone}</span> — verify it to enable phone sign-in.
           </span>
