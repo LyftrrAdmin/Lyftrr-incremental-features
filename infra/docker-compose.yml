@@ -39,17 +39,15 @@ services:
       - PORT=4000
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-      # Same reasoning as REDIS_URL above: apps/backend/.env's DATABASE_URL is set up for
-      # running the backend directly on the host (localhost:${POSTGRES_PORT:-5433}, the
-      # HOST-mapped port), which is unreachable from inside this container -- "localhost"
-      # there means the container itself. Confirmed live: the backend container failed at
-      # startup with ECONNREFUSED trying to run drizzle migrations against localhost, even
-      # though the `postgres` service was already up and healthy. Point the containerized
-      # backend at the `postgres` Compose service on its internal port (always 5432,
-      # regardless of what POSTGRES_PORT maps it to on the host) -- same pattern
-      # apps/AI/.env already uses successfully for the `ai` service's own DATABASE_URL.
-      # If you override POSTGRES_PASSWORD/POSTGRES_DB in infra/.env, override this too.
-      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/lyftrr}
+      # NOTE: no DATABASE_URL override here. Unlike REDIS_URL/AI_SERVICE_URL, this service's
+      # `postgres` container is opt-in (profile ai-db, see line ~193) and not part of the
+      # web/proxy profiles this file deploys with -- there's no `postgres` hostname to resolve
+      # here. apps/backend/.env's own DATABASE_URL (the hosted DB) is the real one; an
+      # override defaulting to postgres:5432 broke every deploy with
+      # `getaddrinfo EAI_AGAIN postgres` since Compose's `environment:` always wins over
+      # `env_file:` regardless of the default's usefulness. If you run a local `postgres`
+      # container (profile ai-db) and want the backend to use it, set DATABASE_URL in your
+      # own infra/.env -- don't add a repo-wide default back here.
       # Same reasoning again: apps/backend/.env's AI_SERVICE_URL is localhost:8000, which
       # only works when the backend runs directly on the host. Confirmed live: "Generate
       # Trajectory" failed with trajectory.job.error err="Error: ai_service_unreachable"
