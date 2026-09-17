@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
+import { sendPhoneOtp, verifyOtpForSignIn, OtpApiError } from "@/lib/phone-otp";
 import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
@@ -37,29 +38,29 @@ export function OtpPanel() {
     if (!identifier) router.replace("/auth");
   }, [identifier, router]);
 
-  const prepareCode = useCallback(async (si: NonNullable<typeof signIn>) => {
-    const strategy = phone ? "phone_code" : "email_code";
-    const factor = si.supportedFirstFactors?.find(f => f.strategy === strategy);
-    if (!factor) return;
-
-    if (strategy === "phone_code" && "phoneNumberId" in factor) {
-      setFactorId(factor.phoneNumberId as string);
-      await si.prepareFirstFactor({ strategy: "phone_code", phoneNumberId: factor.phoneNumberId as string });
-    } else if (strategy === "email_code" && "emailAddressId" in factor) {
-      setFactorId(factor.emailAddressId as string);
-      await si.prepareFirstFactor({ strategy: "email_code", emailAddressId: factor.emailAddressId as string });
-    }
-  }, [phone]);
+  // Email sign-in still runs entirely on Clerk's own email_code strategy —
+  // only phone moved to MSG91 (see phone-otp.ts's header comment).
+  const prepareEmailCode = useCallback(async (si: NonNullable<typeof signIn>) => {
+    const factor = si.supportedFirstFactors?.find(f => f.strategy === "email_code");
+    if (!factor || !("emailAddressId" in factor)) return;
+    setFactorId(factor.emailAddressId as string);
+    await si.prepareFirstFactor({ strategy: "email_code", emailAddressId: factor.emailAddressId as string });
+  }, []);
 
   // Send OTP once on mount
   useEffect(() => {
-    if (!isLoaded || !signIn || !identifier || hasSent.current) return;
+    if (!identifier || hasSent.current) return;
+    if (phone) {
+      hasSent.current = true;
+      sendPhoneOtp(phone).catch(() => {/* ignore — stale attempt or network; user can resend */});
+      return;
+    }
+    if (!isLoaded || !signIn) return;
     hasSent.current = true;
-
     signIn.create({ identifier })
-      .then(si => prepareCode(si))
+      .then(si => prepareEmailCode(si))
       .catch(() => {/* ignore — stale session or network; user can resend */});
-  }, [isLoaded, signIn, identifier, prepareCode]);
+  }, [isLoaded, signIn, identifier, phone, prepareEmailCode]);
 
   // Countdown timer
   useEffect(() => {
@@ -69,17 +70,22 @@ export function OtpPanel() {
   }, [resendSeconds]);
 
   async function handleResend() {
-    if (!canResend || !signIn || !factorId) return;
+    if (!canResend) return;
+    if (phone) {
+      setCanResend(false);
+      setResendSeconds(RESEND_SECONDS);
+      setDigits(Array(CODE_LENGTH).fill(""));
+      setError("");
+      await sendPhoneOtp(phone).catch(() => {/* surfaced to the user on next submit attempt instead */});
+      inputRefs.current[0]?.focus();
+      return;
+    }
+    if (!signIn || !factorId) return;
     setCanResend(false);
     setResendSeconds(RESEND_SECONDS);
     setDigits(Array(CODE_LENGTH).fill(""));
     setError("");
-    const strategy = phone ? "phone_code" : "email_code";
-    if (strategy === "phone_code") {
-      await signIn.prepareFirstFactor({ strategy: "phone_code", phoneNumberId: factorId });
-    } else {
-      await signIn.prepareFirstFactor({ strategy: "email_code", emailAddressId: factorId });
-    }
+    await signIn.prepareFirstFactor({ strategy: "email_code", emailAddressId: factorId });
     inputRefs.current[0]?.focus();
   }
 
@@ -109,14 +115,40 @@ export function OtpPanel() {
 
   async function handleSubmit() {
     const code = digits.join("");
-    if (code.length < CODE_LENGTH || isSubmitting || !signIn) return;
+    if (code.length < CODE_LENGTH || isSubmitting) return;
     setIsSubmitting(true);
     setError("");
+
+    if (phone) {
+      try {
+        const { ticket } = await verifyOtpForSignIn(phone, code);
+        if (!signIn || !setActive) return;
+        const result = await signIn.create({ strategy: "ticket", ticket });
+        if (result.status === "complete") {
+          await setActive({ session: result.createdSessionId });
+          router.push(getPostAuthRedirectForUser());
+        } else {
+          setError("Something went wrong. Please try again.");
+        }
+      } catch (err: unknown) {
+        if (err instanceof OtpApiError) {
+          if (err.code === "invalid_otp") setError("Invalid OTP");
+          else if (err.code === "otp_expired") setError("This code has expired — request a new one");
+          else if (err.code === "no_account_for_phone") setError("No account found for this phone number");
+          else if (err.code === "rate_limited") setError("Too many attempts! Try again in 1 minute");
+          else setError("Something went wrong. Please try again.");
+        } else {
+          setError("Something went wrong. Please try again.");
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (!signIn) { setIsSubmitting(false); return; }
     try {
-      const result = await signIn.attemptFirstFactor({
-        strategy: phone ? "phone_code" : "email_code",
-        code,
-      });
+      const result = await signIn.attemptFirstFactor({ strategy: "email_code", code });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
         // Route based on the now-active session's real role/onboarding status instead

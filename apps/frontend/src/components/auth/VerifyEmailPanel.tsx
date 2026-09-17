@@ -25,6 +25,7 @@ export function VerifyEmailPanel() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") ?? "";
+  const phone = searchParams.get("phone");
 
   const { signUp, isLoaded, setActive } = useSignUp();
 
@@ -91,6 +92,12 @@ export function VerifyEmailPanel() {
       const result = await signUp.attemptEmailAddressVerification({ code });
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
+        if (phone) {
+          // A real, authenticated user now exists — phone verification (MSG91)
+          // runs next against it, not the in-progress signUp attempt.
+          router.push(`/auth/verify-phone?phone=${encodeURIComponent(phone)}`);
+          return;
+        }
         // Fresh sign-up is never onboarded — skip the /dashboard→proxy→/onboarding bounce
         router.push("/onboarding");
       }
