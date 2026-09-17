@@ -24,6 +24,7 @@ import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { hmsWebhookRouter } from './routes/webhooks/hms';
 import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
+import { revenuecatWebhookRouter } from './routes/webhooks/revenuecat';
 import { sessionsRouter } from './routes/sessions';
 import { lifterRouter } from './routes/lifter';
 import { adminDisputesRouter } from './routes/admin/disputes';
@@ -60,6 +61,7 @@ import { statusRouter } from './routes/auth/status';
 import { linkRouter } from './routes/auth/link';
 import { linkConfirmRouter } from './routes/auth/link-confirm';
 import { signOutRouter } from './routes/auth/sign-out';
+import { otpRouter } from './routes/auth/otp';
 import { usersRouter } from './routes/users';
 import { supportTicketsRouter } from './routes/support-tickets';
 import { referralsRouter } from './routes/referrals';
@@ -119,6 +121,11 @@ app.use(
   razorpayx_webhookRouter,
 );
 app.use(
+  '/api/webhooks/revenuecat',
+  express.raw({ type: 'application/json' }),
+  revenuecatWebhookRouter,
+);
+app.use(
   '/api/webhooks/100ms',
   express.raw({ type: 'application/json' }),
   hmsWebhookRouter,
@@ -168,6 +175,7 @@ app.use('/api/auth/status', statusRouter);
 app.use('/api/auth/link-account/confirm', linkConfirmRouter);
 app.use('/api/auth/link-account', linkRouter);
 app.use('/api/auth/sign-out', signOutRouter);
+app.use('/api/auth', otpRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/trajectory', trajectoryRouter);
 app.use('/api/notifications', notificationsRouter);

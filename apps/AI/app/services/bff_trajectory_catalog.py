@@ -139,9 +139,42 @@ _DOMAIN_GROUPS = (
             "healthcare",
         }
     ),
-    frozenset({"finance", "financial", "accounting", "cfo", "fp&a", "treasury", "audit"}),
+    frozenset(
+        {
+            "finance",
+            "financial",
+            "accounting",
+            "accountant",
+            "accountancy",
+            "auditor",
+            "auditing",
+            "cfo",
+            "fp&a",
+            "treasury",
+            "audit",
+        }
+    ),
     frozenset({"software", "sde", "swe", "engineer", "developer", "engineering"}),
     frozenset({"product", "pm", "roadmap", "roadmapping"}),
+    # Sales/retail/business-development -- added after a live repro where a
+    # "Fashion Designer -> Sales Manager" target had NO domain-group coverage
+    # at all, which makes the reflexion Rule 3 domain check (see
+    # trajectory_reflexion.py) vacuously pass anything, since an empty
+    # target-group set is treated as "no restriction". A malformed web-search
+    # nearer-goal candidate ("Data Scientist (with sales-focused learning)")
+    # sailed straight through as a result and got adopted as the new target,
+    # triggering an endless Reality Check loop.
+    frozenset(
+        {
+            "sales",
+            "salesperson",
+            "selling",
+            "retail",
+            "merchandising",
+            "merchandiser",
+            "bd",
+        }
+    ),
 )
 
 
@@ -523,19 +556,51 @@ def filter_catalog_by_stated_domain(
     scored: List[Tuple[TrajectorySearchItem, float]],
     profile: ProfileFields,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
-    """Keep catalog neighbors that share the Riser's stated domain group."""
+    """Keep catalog neighbors that share the Riser's stated domain group.
+
+    ``_stated_domain_tokens`` pools tokens from BOTH current_role and
+    target_role, so on a genuine domain switch (e.g. Software Development
+    Engineer -> Chartered Accountant) its resulting group set contains BOTH
+    the origin domain (software) and the destination domain (finance) --
+    which means a same-current-domain catalog neighbor like "Senior Software
+    Development Engineer" passes this filter and gets shown as a "similar"
+    path option, even though it has nothing to do with the stated target.
+    "Similar" for a domain switch has to mean similar to where the Riser is
+    headed, not where they're leaving from -- so when current and target
+    resolve to different, non-overlapping domain groups, filter against the
+    TARGET's group only.
+    """
     stated = _stated_domain_tokens(profile)
     if not stated:
         return scored
-    stated_groups = _domain_group_indexes(stated)
+    current_groups = _domain_group_indexes(_tokenize_role_text(profile.current_role))
+    target_groups = _domain_group_indexes(_tokenize_role_text(profile.target_role, profile.industry))
+    is_domain_switch = bool(current_groups) and bool(target_groups) and not (current_groups & target_groups)
+    stated_groups = target_groups if is_domain_switch else _domain_group_indexes(stated)
+    distinctive_base = (
+        _tokenize_role_text(profile.target_role, profile.industry) if is_domain_switch else stated
+    )
     kept: List[Tuple[TrajectorySearchItem, float]] = []
     for item, score in scored:
+        if _is_no_forward_progress(item, profile):
+            # Same fix as ``compose_requested_and_catalog_cards`` -- a
+            # catalog item whose own target role is effectively the Riser's
+            # CURRENT role isn't a step forward for THIS Riser no matter how
+            # on-domain it is (see ``_is_no_forward_progress`` docstring).
+            # Centralized here rather than only in that one caller because
+            # this same function also feeds the two catalog-only fallback
+            # branches in ``_build_path_cards_with_merged`` and
+            # ``paths_from_catalog_slice`` -- those build cards directly from
+            # this filtered list with no other domain/relevance gate, so the
+            # "product manager to Product Manager" bug could still reach a
+            # Riser through either of them even after the first fix.
+            continue
         item_tokens = _item_domain_tokens(item)
         if stated_groups:
             if _domain_group_indexes(item_tokens) & stated_groups:
                 kept.append((item, score))
             continue
-        distinctive = stated - _GENERIC_DOMAIN_TOKENS
+        distinctive = distinctive_base - _GENERIC_DOMAIN_TOKENS
         if distinctive and item_tokens & distinctive:
             kept.append((item, score))
     return kept
@@ -818,6 +883,33 @@ def _is_near_duplicate(left: TrajectorySearchItem, right: TrajectorySearchItem) 
     return False
 
 
+def _is_no_forward_progress(item: TrajectorySearchItem, profile: ProfileFields) -> bool:
+    """True when a catalog item's own target role is effectively the Riser's
+    CURRENT role -- i.e. showing it as a "trajectory match" would mean
+    telling someone who already IS a Product Manager that their match is
+    "product manager to Product Manager".
+
+    These items are perfectly legitimate catalog entries for someone ELSE
+    (e.g. an SDE or Analyst whose own path target is "Product Manager") --
+    ``_path_card_title`` intentionally frames every card as "your current
+    role -> {item's target}" so the card reads as the Riser's own path, but
+    that framing silently collapses into a self-referential, useless label
+    whenever the item's target happens to equal the Riser's current role.
+    Confirmed live: a Product Manager's "Trajectory Matches" page showed
+    three cards all titled "product manager to Product Manager" (each with a
+    genuinely different, unrelated "reason this fits you" describing an SDE
+    or Analyst's transition -- the reason text was honest, only the title
+    was wrong). Filtering these out here, rather than patching the title, is
+    correct: a same-role "match" isn't a real forward step for this Riser no
+    matter how the label is worded.
+    """
+    current = (profile.current_role or "").strip()
+    target = (item.target_title or "").strip()
+    if not current or not target:
+        return False
+    return _best_wratio(target, [current]) >= 90
+
+
 def _stated_request_as_item(profile: ProfileFields) -> TrajectorySearchItem:
     """Wrap the literal stated current/target roles so they can be compared
     against catalog items with the same near-duplicate logic used elsewhere."""
@@ -905,11 +997,22 @@ def compose_requested_and_catalog_cards(
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
         out.append(card)
         used_ids.add(str(item.trajectory_id))
+    accepted_catalog_items: List[TrajectorySearchItem] = []
     for item, score in catalog:
         tid = str(item.trajectory_id)
         if tid in used_ids:
             continue
         if any(_is_near_duplicate(item, req) for req, _ in requested):
+            continue
+        # Also check against catalog items already accepted THIS call, not
+        # just the AI-generated "requested" card above -- without this, two
+        # distinct catalog rows with the same (or near-identical) title, e.g.
+        # two separately-sourced "SDE to DevOps Engineer" entries, both slip
+        # through since neither is a duplicate of `requested`, and the
+        # Riser sees the same path twice as if they were different options.
+        if any(_is_near_duplicate(item, accepted) for accepted in accepted_catalog_items):
+            continue
+        if _is_no_forward_progress(item, profile):
             continue
         out.append(
             _catalog_item_to_path_dict(
@@ -919,6 +1022,7 @@ def compose_requested_and_catalog_cards(
                 profile=profile,
             )
         )
+        accepted_catalog_items.append(item)
         used_ids.add(tid)
         if len(out) >= MAX_PATH_CARDS:
             break
@@ -1282,14 +1386,26 @@ async def _try_llm_catalog_fallback(
     *,
     near_miss_titles: List[str] | None,
     gate_reason: str | None = None,
+    force_regenerate: bool = False,
+    extra_query_context: str | None = None,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
-    """Generate or reuse a catalog row via LLM; returns merged tuple list or []."""
+    """Generate or reuse a catalog row via LLM; returns merged tuple list or [].
+
+    ``force_regenerate`` / ``extra_query_context`` exist for the trajectory
+    reflexion agent's bounded retry (see ``services/trajectory_reflexion.py``):
+    when a first draft fails a reflexion rule, the retry needs to (a) skip the
+    fingerprint-reuse cache so it doesn't just get the same rejected row back,
+    and (b) tell the LLM what to fix. Normal (non-reflexion) callers leave
+    both at their defaults and get identical behavior to before.
+    """
     settings = get_settings()
     if not settings.trajectory_bff_llm_fallback:
         return []
     roles = resolve_roles_for_profile(profile)
     movement = _stated_movement(profile, roles)
     q = build_profile_search_query(profile)
+    if extra_query_context:
+        q = f"{q}\n\n{extra_query_context.strip()}"
     level_distance: int | None = None
     if roles.start is not None and roles.target is not None:
         level_distance = abs(roles.target.ordinal - roles.start.ordinal)
@@ -1311,7 +1427,9 @@ async def _try_llm_catalog_fallback(
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
-            item = await ensure_catalog_entry_for_query(conn, q, profile_ctx=ctx)
+            item = await ensure_catalog_entry_for_query(
+                conn, q, profile_ctx=ctx, force_regenerate=force_regenerate
+            )
         dual = score_trajectory_dual_fit(
             profile,
             item,
@@ -1499,11 +1617,26 @@ async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[s
 async def generate_paths_payload_for_profile(
     profile: ProfileFields,
 ) -> Dict[str, Any]:
-    """Path cards plus Gap 4/13 ``realityCheck`` (shared retrieval grounding)."""
+    """Path cards plus Gap 4/13 ``realityCheck`` (shared retrieval grounding).
+
+    Runs the result through the trajectory reflexion evaluator (see
+    ``services/trajectory_reflexion.py``) before returning: this always
+    mechanically enforces "one nearest goal, target-domain only, no
+    compound titles" and "similar options must relate to the target role",
+    and additionally checks (with a bounded, feedback-driven retry) that the
+    headline path is genuinely about the target role when
+    ``settings.trajectory_reflexion_enabled`` is on.
+    """
     from .aspiration_realism import assess_aspiration_realism
+    from .trajectory_reflexion import apply_reflexion
 
     paths, merged_items = await _build_path_cards_with_merged(profile)
     reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
+    try:
+        result = await apply_reflexion(profile, {"paths": paths, "realityCheck": reality_check})
+        paths, reality_check = result.paths, result.reality_check
+    except Exception:
+        log.exception("bff_trajectory.reflexion_failed")
     return {"paths": paths, "realityCheck": reality_check}
 
 

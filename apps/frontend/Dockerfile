@@ -33,6 +33,14 @@ ARG NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
 ENV NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL
 ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
 ENV NEXT_PUBLIC_RAZORPAY_KEY_ID=$NEXT_PUBLIC_RAZORPAY_KEY_ID
+# Phone sign-in/registration (MSG91). The default lives on the ARG itself, not just
+# docker-compose's args — deploy-staging.yml/deploy-prod.yml build this image via
+# plain `docker build --build-arg` (no compose) and don't pass this one, so without
+# a Dockerfile-level default it would come through as an empty string, which fails
+# config.ts's z.enum(['true','false']).parse() at build time (default() only rescues
+# undefined, not an explicitly-empty value) and breaks the build outright.
+ARG NEXT_PUBLIC_ENABLE_PHONE_LOGIN=true
+ENV NEXT_PUBLIC_ENABLE_PHONE_LOGIN=$NEXT_PUBLIC_ENABLE_PHONE_LOGIN
 
 WORKDIR /repo/apps/frontend
 RUN npm run build

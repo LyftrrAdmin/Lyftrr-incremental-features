@@ -37,6 +37,8 @@ export interface Plan {
   refinement_cooldown_days: number;
   pulse_insights_per_week: number | null;
   razorpay_plan_id: string | null;
+  /** RC entitlement (e.g. 'rise') this plan maps to for mobile IAP — null until wired up. */
+  revenuecat_entitlement_id: string | null;
   is_active: boolean;
   created_at: string;
   billing_period: 'monthly' | 'yearly' | 'free';

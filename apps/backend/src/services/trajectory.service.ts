@@ -288,6 +288,7 @@ async function enqueueGenerationJob(
   existing: typeof careerTrajectories.$inferSelect | undefined,
   correlationId?: string,
   model?: string,
+  autoSelectBestPath?: boolean,
 ) {
   const db = getDb();
   const profile = await loadProfileSnapshot(userId);
@@ -345,6 +346,7 @@ async function enqueueGenerationJob(
       correlationId,
       profileSnapshot: profile,
       model,
+      autoSelectBestPath,
     },
     bullMqJobIdFromPublicJobId(publicJobId),
   );
@@ -396,7 +398,30 @@ export async function regeneratePathsForRealityCheckResolution(
     throw new GenerationInProgressError();
   }
 
-  const result = await enqueueGenerationJob(userId, existing);
+  // autoSelectBestPath: this regeneration exists ONLY because the user just
+  // adopted a Reality Check's "Nearer Goal, Faster" suggestion -- that target
+  // was already vetted by the reality check they just resolved, so showing
+  // ANOTHER reality check for the very goal they just committed to is the
+  // loop the team originally reported. This flag tells the job processor to
+  // suppress that redundant reality check.
+  //
+  // It does NOT skip the path picker or auto-build a roadmap on the Riser's
+  // behalf -- an earlier version of this fix did exactly that (see
+  // CHANGE_AUDIT.md's "wire up autoSelectBestPath" entry and
+  // trajectory-job-processor.ts's docstring on `nearerGoalAlreadyVetted` for
+  // the live repro that reversed it: the Riser was shown what looked like a
+  // multi-card picker while the backend had already committed one of the
+  // cards out from under them, with no "Proceed" ever clicked). The name is
+  // kept for now to avoid churn across the queue payload type / this
+  // parameter, but by the time the job processor sees it, all it does is
+  // suppress the reality check -- the Riser still explicitly proceeds.
+  const result = await enqueueGenerationJob(
+    userId,
+    existing,
+    undefined,
+    undefined,
+    true,
+  );
   return {
     generationId: formatGenerationId(result.genUuid),
     publicJobId: result.publicJobId,
@@ -622,10 +647,27 @@ export async function resolveRealityCheck(
   } else if (choice === 'nearer_goal') {
     const suggestion = nearerGoalSuggestion(row.payload);
     if (!suggestion) throw new RealityCheckNoSuggestionError();
-    await patchUserProfile(userId, {
+    // Preserve the long-term aspiration this suggestion was adopted FROM,
+    // before target_role is overwritten with the nearer-term goal --
+    // otherwise it's gone from the profile entirely. Confirmed live: "SDE ->
+    // Marine Biologist", downgraded to "Research Assistant", still surfaced
+    // an "SDE to Machine Learning Engineer" catalog card as a "similar
+    // path" -- the AI service's reflexion domain checks only ever see the
+    // CURRENT target_role/industry, and "Research Assistant" alone is
+    // genuinely ambiguous (it's just as often a CS/ML role), so the judge
+    // had no signal this one was specifically a life-sciences track. Only
+    // backfills `career_ambition` when the Riser hasn't already set their
+    // own career goal in Settings, so this never overwrites an explicit
+    // value with an inferred one.
+    const priorSnapshot = await loadProfileSnapshot(userId);
+    const patch: Parameters<typeof patchUserProfile>[1] = {
       targetRole: suggestion.title,
       targetTimeline: suggestion.timelineLabel,
-    });
+    };
+    if (!priorSnapshot.career_ambition && priorSnapshot.target_role) {
+      patch.careerAmbition = priorSnapshot.target_role;
+    }
+    await patchUserProfile(userId, patch);
   }
 
   await db
@@ -705,7 +747,7 @@ export function buildPathOptionsForSse(
   });
 }
 
-function formatPathOptionId(uuid: string): string {
+export function formatPathOptionId(uuid: string): string {
   return `path_${uuid.replace(/-/g, '')}`;
 }
 

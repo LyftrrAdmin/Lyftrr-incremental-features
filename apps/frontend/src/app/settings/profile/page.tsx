@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useEffect, useState } from 'react';
-import { useAuth, useClerk } from '@/lib/clerk-react';
+import { useAuth, useClerk, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
 } from '@/components/settings/AccountSettingsSidebar';
+import { VerifyPhoneModal } from '@/components/settings/VerifyPhoneModal';
 import {
   experienceLabel,
   prettifySkillKey,
@@ -75,6 +76,8 @@ const DELETE_ACCOUNT_ERROR_MESSAGES: Record<string, string> = {
 export default function SettingsProfilePage() {
   const { isLoaded, isSignedIn } = useAuth();
   const { signOut } = useClerk();
+  const { user } = useUser();
+  const [phoneModalOpen, setPhoneModalOpen] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [roadmap, setRoadmap] = useState<RoadmapData | null>(null);
   const [sessionCount, setSessionCount] = useState<number | null>(null);
@@ -284,6 +287,39 @@ export default function SettingsProfilePage() {
                     </div>
                   </div>
                 </div>
+              </section>
+
+              {/* Phone number — read from Clerk client-side directly (verified phone /
+                  pending_phone), not the backend profile fetch above; see
+                  PendingPhoneReminder for the same source of truth. */}
+              <section className="rounded-[24px] border border-dash-panel-border bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]">
+                {(() => {
+                  const verifiedPhone = user?.phoneNumbers.find((p) => p.verification?.status === 'verified');
+                  const pendingPhone = user?.unsafeMetadata?.['pending_phone'];
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-outfit text-lg font-semibold text-auth-text lg:text-2xl">Phone number</h3>
+                        <p className="mt-2 font-outfit text-sm text-dash-text-body-muted">
+                          {verifiedPhone
+                            ? verifiedPhone.phoneNumber
+                            : typeof pendingPhone === 'string' && pendingPhone
+                              ? `${pendingPhone} — not verified yet`
+                              : 'Not added yet.'}
+                        </p>
+                      </div>
+                      {!verifiedPhone && (
+                        <button
+                          type="button"
+                          onClick={() => setPhoneModalOpen(true)}
+                          className="rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-sm text-white transition-opacity hover:opacity-90"
+                        >
+                          {typeof pendingPhone === 'string' && pendingPhone ? 'Verify phone' : 'Add phone'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* About / Career Goal / Skills / Languages */}
@@ -519,6 +555,13 @@ export default function SettingsProfilePage() {
           )}
         </div>
       </main>
+
+      <VerifyPhoneModal
+        open={phoneModalOpen}
+        onClose={() => setPhoneModalOpen(false)}
+        initialPhone={typeof user?.unsafeMetadata?.['pending_phone'] === 'string' ? (user.unsafeMetadata['pending_phone'] as string) : undefined}
+        onVerified={() => void user?.reload()}
+      />
     </div>
   );
 }
