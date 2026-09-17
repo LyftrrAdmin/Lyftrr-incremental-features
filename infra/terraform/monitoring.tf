@@ -1,17 +1,34 @@
 # Uptime checks + alert policies (PRD-24). Email channel goes to the ops address.
 
-variable "alert_email" {
-  description = "Email address for monitoring alerts"
-  type        = string
-  default     = "ameen.hussaini@lyftrr.ai"
+variable "alert_emails" {
+  description = "Email recipients for every monitoring alert — one notification channel each. Add a person here, plan, apply."
+  type        = list(string)
+  default = [
+    "ameen.hussaini@lyftrr.ai",
+    "santosh.pal@lyftrr.com",
+    "jiten.sharma@lyftrr.com",
+    "infra@lyftrr.com",
+  ]
 }
 
 resource "google_monitoring_notification_channel" "email" {
-  display_name = "Lyftrr Ops Email"
+  for_each     = toset(var.alert_emails)
+  display_name = "Lyftrr Ops Email (${each.key})"
   type         = "email"
   labels = {
-    email_address = var.alert_email
+    email_address = each.key
   }
+}
+
+# The original single channel became the first entry of the set — a state
+# rename only, so the existing channel (and its alert history) is kept.
+moved {
+  from = google_monitoring_notification_channel.email
+  to   = google_monitoring_notification_channel.email["ameen.hussaini@lyftrr.ai"]
+}
+
+locals {
+  alert_channel_ids = [for c in google_monitoring_notification_channel.email : c.id]
 }
 
 # --- Uptime checks (external, hit the LB like a real user) -------------------
@@ -64,7 +81,7 @@ resource "google_monitoring_uptime_check_config" "frontend" {
 resource "google_monitoring_alert_policy" "api_down" {
   display_name          = "API uptime check failing"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "api /health failing"
@@ -90,7 +107,7 @@ resource "google_monitoring_alert_policy" "api_down" {
 resource "google_monitoring_alert_policy" "api_5xx" {
   display_name          = "API 5xx error burst"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "lyftrr-api 5xx > 10 in 5m"
@@ -111,7 +128,7 @@ resource "google_monitoring_alert_policy" "api_5xx" {
 resource "google_monitoring_alert_policy" "sql_memory" {
   display_name          = "Cloud SQL memory > 90%"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "lyftrr-prod-pg memory utilization"
@@ -132,7 +149,7 @@ resource "google_monitoring_alert_policy" "sql_memory" {
 resource "google_monitoring_alert_policy" "sql_disk" {
   display_name          = "Cloud SQL disk > 85%"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "lyftrr-prod-pg disk utilization"
@@ -153,7 +170,7 @@ resource "google_monitoring_alert_policy" "sql_disk" {
 resource "google_monitoring_alert_policy" "redis_memory" {
   display_name          = "Redis memory > 80%"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "lyftrr-redis memory usage ratio"
@@ -184,7 +201,7 @@ resource "google_logging_metric" "job_failures" {
 resource "google_monitoring_alert_policy" "job_failures" {
   display_name          = "Background job failures"
   combiner              = "OR"
-  notification_channels = [google_monitoring_notification_channel.email.id]
+  notification_channels = local.alert_channel_ids
 
   conditions {
     display_name = "worker job failures > 3 in 10m"

@@ -62,7 +62,7 @@ origin LB (`lyftrr-cf-only`) accepts traffic only from Cloudflare's edge IP rang
 |---|---|---|
 | **GCP project `lyftrr-492808`** | Everything in Staging and Production | Project owner adds you in *IAM & Admin*. Day-to-day operations need **Editor** (or: Cloud Run Admin + Cloud SQL Admin + Secret Manager Admin + Logs Viewer + Monitoring Editor) |
 | **`gcloud` CLI** | All operational commands in this manual | Install the Google Cloud SDK, then run the one-time setup below |
-| **Terraform ≥ 1.12** | Only for *infrastructure-shape* changes (§6.14) — not for daily ops | Install locally; state lives in GCS bucket `lyftrr-terraform-state` |
+| **Terraform ≥ 1.12** | Only for *infrastructure-shape* changes (section 6.14) — not for daily ops | Install locally; state lives in GCS bucket `lyftrr-terraform-state` |
 | **GitHub repo `LyftrrAdmin/Lyftrr`** | Triggering deploys, reading pipeline runs | *Write* to push/promote; *Admin* to edit repository variables, secrets and deploy keys |
 | **Cloudflare — zone `lyftrr.com`** | DNS and proxy settings | Cloudflare account admin invites you |
 | **Dev VPS SSH** | Operating the dev environment | Your SSH public key is appended to `/root/.ssh/authorized_keys` on the VPS |
@@ -122,7 +122,7 @@ curl -s -o /dev/null -w "app  %{http_code}\n" https://app.lyftrr.com/
 curl -s -o /dev/null -w "api  %{http_code}\n" https://api.lyftrr.com/health
 ```
 
-Both must print `200`. Anything else → §7 triage.
+Both must print `200`. Anything else → section 7 triage.
 
 ### 3.4 Settings that must stay as they are on the production API
 
@@ -139,10 +139,10 @@ Both must print `200`. Anything else → §7 triage.
 
 | Layer | Owner | How you change it |
 |---|---|---|
-| Network, SQL, Redis, load balancer, service *shape* (CPU/memory, ingress, scaling limits) | **Terraform** (`infra/terraform/`) | edit → `terraform plan` → review → `terraform apply` (§6.14) |
+| Network, SQL, Redis, load balancer, service *shape* (CPU/memory, ingress, scaling limits) | **Terraform** (`infra/terraform/`) | edit → `terraform plan` → review → `terraform apply` (section 6.14) |
 | Container **images** | **Deploy pipeline** | push to `main` |
-| Runtime **environment variables** on the Cloud Run services | **Deploy-owned** — Terraform deliberately ignores them (`ignore_changes`) | `gcloud run services update … --update-env-vars=…` (§6.5). Terraform will **not** revert these |
-| **Secret values** | **Secret Manager** only | add a new secret *version* (§6.6) — never edit Terraform or GitHub for a value |
+| Runtime **environment variables** on the Cloud Run services | **Deploy-owned** — Terraform deliberately ignores them (`ignore_changes`) | `gcloud run services update … --update-env-vars=…` (section 6.5). Terraform will **not** revert these |
+| **Secret values** | **Secret Manager** only | add a new secret *version* (section 6.6) — never edit Terraform or GitHub for a value |
 
 ---
 
@@ -157,16 +157,16 @@ accounts (`sa-lyftrr-*-stg`) and secrets (`*-staging`). Nothing in Staging can t
 
 ### 4.1 Promote a release candidate to Staging
 
-1. **Wake the staging database first** (§6.4) — the migration step fails against a stopped instance.
+1. **Wake the staging database first** (section 6.4) — the migration step fails against a stopped instance.
 2. GitHub → **Actions** → **"Deploy staging (manual promote → Cloud Run)"** → *Run workflow* → branch **`develop`**.
 3. The pipeline builds `staging-<sha>` images → runs staging migrations → deploys the 5 staging services → health smoke.
 4. Test on https://staging.lyftrr.com / https://api-staging.lyftrr.com.
-5. When done, **put staging back to sleep** (§6.4).
+5. When done, **put staging back to sleep** (section 6.4).
 
 ### 4.2 Sleeping and waking Staging — the only safe way
 
 Staging sleep = **stop the SQL instance. Nothing else.** Services are already min 0 and cost nothing idle.
-Staging Redis **stays up on purpose** (≈ ₹2,000–2,500/month) — see §8 rule 2 for the incident that made this a rule.
+Staging Redis **stays up on purpose** (≈ ₹2,000–2,500/month) — see section 8 rule 2 for the incident that made this a rule.
 
 ---
 
@@ -213,15 +213,15 @@ The VPS could not authenticate to GitHub. Check GitHub → repo **Settings → D
 
 ## 6. Task recipes
 
-> All `gcloud` commands assume the defaults from §2 (`project lyftrr-492808`, `region asia-south1`).
+> All `gcloud` commands assume the defaults from section 2 (`project lyftrr-492808`, `region asia-south1`).
 
 ### 6.1 Deploy a release to Production
 
-1. Confirm the release has been **promoted to Staging and tested** (§4.1).
+1. Confirm the release has been **promoted to Staging and tested** (section 4.1).
 2. Open a PR `develop → main`, review, merge.
 3. GitHub → Actions → watch *CI and deploy (prod)* to green (typically 8–12 minutes).
-4. Run the health check (§3.3). Spot-check the new feature on https://app.lyftrr.com.
-5. Keep an eye on the error alert for the next 30 minutes (§7).
+4. Run the health check (section 3.3). Spot-check the new feature on https://app.lyftrr.com.
+5. Keep an eye on the error alert for the next 30 minutes (section 7).
 
 ### 6.2 Roll back a bad production deploy
 
@@ -265,17 +265,17 @@ gcloud alpha monitoring policies update projects/lyftrr-492808/alertPolicies/132
 gcloud alpha monitoring policies update projects/lyftrr-492808/alertPolicies/11799955023564784190 --enabled
 ```
 
-Then run the health check (§3.3). (Alert policies can equally be toggled in the console: *Monitoring → Alerting*.)
+Then run the health check (section 3.3). (Alert policies can equally be toggled in the console: *Monitoring → Alerting*.)
 
 ### 6.4 Wake Staging for a test cycle / put it back to sleep
 
 ```bash
 gcloud sql instances patch lyftrr-staging-pg --activation-policy=ALWAYS    # wake (3–5 min)
-# … promote + test (§4.1) …
+# … promote + test (section 4.1) …
 gcloud sql instances patch lyftrr-staging-pg --activation-policy=NEVER     # sleep
 ```
 
-That is the **entire** procedure. Do not touch staging Redis or any Terraform target (§8).
+That is the **entire** procedure. Do not touch staging Redis or any Terraform target (section 8).
 
 ### 6.5 Change a runtime setting (environment variable) on a Cloud Run service
 
@@ -298,7 +298,7 @@ gcloud run services describe lyftrr-ai --format="value(spec.template.spec.contai
   and `us-central1`); the 3.5 Flash fallback and the embedding model are available on `global` as well.
 - The fallback is used only after the primary is still rate-limited (HTTP 429) once its retry budget
   (`LLM_RETRY_MAX_ATTEMPTS`, default 5 with exponential backoff) is exhausted — never for other errors.
-- For **Staging**, use the `-staging` service names. For **Dev**, edit the `.env` on the VPS and `--force-recreate` (§5.3).
+- For **Staging**, use the `-staging` service names. For **Dev**, edit the `.env` on the VPS and `--force-recreate` (section 5.3).
 
 ### 6.6 Rotate a secret
 
@@ -312,7 +312,7 @@ printf '%s' "<NEW_VALUE>" | gcloud secrets versions add <SECRET_NAME> --data-fil
 gcloud run services update <SERVICE> --update-secrets=<ENV_VAR_NAME>=<SECRET_NAME>:latest
 ```
 
-Which services consume which secret is listed in the Handover document (§5.1 there). After rotating, refresh the
+Which services consume which secret is listed in the Handover document (section 5.1 there). After rotating, refresh the
 offline snapshot `.env.prod` kept by the operator (it is gitignored and must never be committed).
 Never paste a secret value into GitHub, a document, a chat message or a Terraform file.
 
@@ -355,7 +355,7 @@ Each trace shows the prompt, retrieved context, the model that actually answered
 ### 6.10 Check background queues
 
 Bull Board is served by the API (`admin` / secret `bull-board-password`). Look for growing *waiting* counts or
-*failed* jobs; the *background-job failures* alert (§7) fires on the latter automatically.
+*failed* jobs; the *background-job failures* alert (section 7) fires on the latter automatically.
 
 ### 6.11 Open the database
 
@@ -377,13 +377,13 @@ The detailed playbook (what to watch, when to scale SQL) is `docs/event-runbook.
 
 | Grant / revoke | Where |
 |---|---|
-| GCP roles (§2) | IAM & Admin → project `lyftrr-492808` |
+| GCP roles (section 2) | IAM & Admin → project `lyftrr-492808` |
 | GitHub repo access | repo Settings → Collaborators & teams |
 | Dev VPS SSH | add/remove the person's public key in `/root/.ssh/authorized_keys` |
 | Cloudflare | account → Members |
 | Langfuse | organisation → Members |
 
-Because the VPS pulls code with a repository deploy key (§5.2) and CI uses keyless federation, **removing a person
+Because the VPS pulls code with a repository deploy key (section 5.2) and CI uses keyless federation, **removing a person
 never breaks a pipeline**.
 
 ### 6.14 Change the infrastructure itself (Terraform)
@@ -399,17 +399,93 @@ Artifact Registry), `iam.tf` (WIF, deployer), `cloud-armor.tf`, `loadbalancer.tf
 environment, edit its block in `environments.tf`; to change how **every** environment is built, edit the module.
 The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
 
-```bash
-cd infra/terraform
-terraform init
-terraform plan -out=tfplan        # READ the plan. Anything "destroy" on prod, LB, Redis or SQL → stop and review with a second person
-terraform apply tfplan
-```
+#### 6.14.1 First-time setup on a new machine (≈15 minutes, read-only)
 
-- State is in GCS bucket `lyftrr-terraform-state` (a stale lock from an interrupted run is released with
-  `terraform force-unlock <ID>` — check the lock's age and owner first).
-- Expect the plan to show runtime-env and image differences on the Cloud Run services as *ignored* — that is by design (§3.5).
-- **Never** run a targeted destroy against staging Redis (§8, rule 2).
+1. **Tools:** Terraform ≥ 1.7 (the team runs 1.12), the Google Cloud SDK, git.
+2. **GCP roles** on project `lyftrr-492808` (ask the project owner): **Editor**, plus — because Terraform manages
+   service accounts, Workload Identity Federation and the private-service peering — `roles/iam.serviceAccountAdmin`,
+   `roles/iam.workloadIdentityPoolAdmin`, `roles/servicenetworking.networksAdmin`, and `roles/secretmanager.admin`
+   (to change *who may read* a secret; values are never Terraform's business).
+3. **Authenticate twice** — once for `gcloud`, once for Terraform's Application Default Credentials:
+   ```bash
+   gcloud auth login
+   gcloud config set project lyftrr-492808
+   gcloud auth application-default login
+   gcloud auth application-default set-quota-project lyftrr-492808   # avoids "API requires a quota project" errors
+   ```
+4. **Initialise:**
+   ```bash
+   cd infra/terraform
+   terraform init      # connects to the GCS state (bucket lyftrr-terraform-state, prefix prod),
+                       # installs the pinned providers (.terraform.lock.hcl) and the local module
+   ```
+   Nothing to fill in: `terraform.tfvars` is committed and holds only non-secret values (project, region, domains,
+   tiers, bucket names). Every variable has a default.
+5. **Your first plan — and your day-one rule: do not apply anything.**
+   ```bash
+   terraform plan
+   ```
+   Expected output is **`No changes. Your infrastructure matches the configuration.`** — or only the "expected
+   drift" described in 6.14.3. Anything else means someone changed infrastructure outside Terraform; stop and ask.
+   `terraform validate` and `terraform fmt -check -recursive` should both be clean as well.
+
+#### 6.14.2 How to read a plan
+
+| Symbol | Meaning | Your reaction |
+|---|---|---|
+| `No changes.` | code and cloud agree | the normal state |
+| `~ update in-place` | an attribute changes on an existing resource | fine if it is the change you made |
+| `+ create` | a new resource | fine if you added it; **suspicious** if you did not — it may already exist in GCP and need an `import` block instead (a bare `apply` would fail with 409) |
+| `- destroy` / `-/+ must be replaced` | a resource is deleted (and maybe recreated) | on production, the load balancer, Cloud SQL or Redis → **stop, second person** |
+| `(known after apply)` | a value computed at apply time | normal on new resources |
+| `# … has moved to …` | a state rename only, no cloud change | expected during refactors |
+
+Always plan to a file and apply that exact file — `terraform plan -out=tfplan` then `terraform apply tfplan` — so what
+you read is what runs. For refactors, the mechanical check is
+`terraform show -json tfplan | jq -r '[.resource_changes[].change.actions[]] | unique'` → must print `["no-op"]`.
+
+#### 6.14.3 Expected drift (do not "fix" these in code)
+
+- **Prod in night mode** (6.3): the plan shows `min_instance_count 0 → 1` on the four scaled-down services and
+  `activation_policy NEVER → ALWAYS` on `lyftrr-prod-pg`. This is night mode, not a bug. **Applying during night
+  mode wakes production** — only do so if that is what you want; otherwise wake with gcloud first and re-plan.
+- **Staging awake for a test window:** `activation_policy ALWAYS → NEVER` on `lyftrr-staging-pg`. Applying puts it
+  back to sleep, which is fine after the test.
+- Runtime env vars, images and service-level labels on Cloud Run **never** appear in a plan — they are deploy-owned
+  and ignored by design (3.5). If you expected an env-var change to show up here, use 6.5 instead.
+
+#### 6.14.4 Making a change — two worked examples
+
+**Raise the production API instance ceiling for an event (5 → 8):**
+1. `environments.tf` → in `module "prod"` set `max_instances = { api = 8, … }` (leave the others).
+2. `terraform fmt && terraform validate`
+3. `terraform state pull > backup-$(date +%F).tfstate` and copy it to `gs://lyftrr-terraform-state/backups/`.
+4. `terraform plan -out=tfplan` → expect exactly **`1 to change`**: `module.prod.google_cloud_run_v2_service.api`,
+   `max_instance_count 5 → 8`, in place. Anything else → stop.
+5. `terraform apply tfplan` → `terraform plan` → `No changes.` → `curl` app/api → 200.
+6. Commit the one-line change (conventional message). Revert the same way after the event.
+
+**Add a new secret the API will read:**
+1. `environments.tf` → `module "prod"` → `secrets` map: `"my-new-secret" = ["api"]`.
+2. Plan → expect `+ create` for the secret container **and** one IAM member per reader. Apply.
+3. **Before wiring it into any service**, add a value: `printf '%s' "<value>" | gcloud secrets versions add my-new-secret --data-file=-`.
+   Cloud Run refuses a revision that references a secret with no version.
+4. Attach it to the service with `gcloud run services update … --update-secrets=MY_ENV=my-new-secret:latest` (6.5) —
+   runtime env is deploy-owned, not Terraform's.
+
+**Things that are *not* Terraform changes:** runtime env vars (6.5), secret values (6.6), images (the pipelines),
+night mode (6.3). Reaching for Terraform for those is the most common new-operator mistake.
+
+#### 6.14.5 Locks, backups, rollback
+
+- **Lock error** (`Error acquiring the state lock`): someone else's `plan`/`apply` may be running. Check the lock's
+  `Created` time and `Who` in the message; `terraform force-unlock <ID>` **only** if it is clearly stale (an
+  interrupted run from hours ago), never to jump a live apply.
+- **State is safe by default:** the bucket has object versioning; the team keeps pre-change backups under
+  `backups/`. A wrong *state* operation is reverted with `terraform state push <backup.tfstate>`; a wrong *cloud*
+  change is reverted by fixing the code and applying again — never by editing state by hand.
+- **Never** `-target` anything, and never destroy staging Redis (section 8, rules 1–2). The Terraform-specific
+  rules live in `infra/terraform/CLAUDE.md` and `infra/terraform/README.md`.
 
 ---
 
@@ -417,7 +493,7 @@ terraform apply tfplan
 
 | Monitor | What it watches | Notifies |
 |---|---|---|
-| 2 uptime checks | `app.lyftrr.com`, `api.lyftrr.com` return 200 | e-mail channel |
+| 2 uptime checks | `app.lyftrr.com`, `api.lyftrr.com` return 200 | e-mail — one channel per recipient (operator, client leads, shared infra mailbox); the authoritative list is `alert_emails` in `infra/terraform/monitoring.tf` |
 | Alert: uptime failure | either check failing | e-mail |
 | Alert: 5xx burst | server errors on the API | e-mail |
 | Alert: Cloud SQL disk / memory | `lyftrr-prod-pg` pressure | e-mail |
@@ -425,19 +501,19 @@ terraform apply tfplan
 | Alert: background-job failures | failed BullMQ / Celery jobs | e-mail |
 | Budget | ₹26,500/month at 80 % and 100 % | billing e-mail |
 
-The uptime and 5xx policies are the two silenced during night mode (§6.3) — make sure they are back **on** in the morning.
+The uptime and 5xx policies are the two silenced during night mode (section 6.3) — make sure they are back **on** in the morning.
 
 **Triage — first five minutes**
 
 | Symptom | Check first |
 |---|---|
-| Uptime alert / site down | Is it night mode with services at min 0 and SQL stopped? If not → Cloud Run → service → Revisions (did a deploy just roll?) → Logs (§6.8) |
-| 5xx burst right after a deploy | Roll back the affected service (§6.2), then read the logs |
-| "Could not build trajectory…" / AI features failing | `lyftrr-ai` and `lyftrr-ai-celery` logs; Langfuse traces (§6.9); confirm `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL`, `GOOGLE_CLOUD_LOCATION=global` are set on **both** AI services (§6.5) |
-| Background jobs piling up | Bull Board (§6.10); `lyftrr-worker` logs; is Redis healthy? |
-| SQL disk / memory alert | Cloud SQL → instance → Monitoring; growth is usually gradual — plan a tier/disk increase via Terraform (§6.14) |
-| Staging deploy fails at the migration step | The staging database is asleep — wake it (§6.4) and re-run |
-| Dev deploy fails with "Repository not found" | §5.4 |
+| Uptime alert / site down | Is it night mode with services at min 0 and SQL stopped? If not → Cloud Run → service → Revisions (did a deploy just roll?) → Logs (section 6.8) |
+| 5xx burst right after a deploy | Roll back the affected service (section 6.2), then read the logs |
+| "Could not build trajectory…" / AI features failing | `lyftrr-ai` and `lyftrr-ai-celery` logs; Langfuse traces (section 6.9); confirm `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL`, `GOOGLE_CLOUD_LOCATION=global` are set on **both** AI services (section 6.5) |
+| Background jobs piling up | Bull Board (section 6.10); `lyftrr-worker` logs; is Redis healthy? |
+| SQL disk / memory alert | Cloud SQL → instance → Monitoring; growth is usually gradual — plan a tier/disk increase via Terraform (section 6.14) |
+| Staging deploy fails at the migration step | The staging database is asleep — wake it (section 6.4) and re-run |
+| Dev deploy fails with "Repository not found" | section 5.4 |
 
 ---
 
@@ -446,12 +522,12 @@ The uptime and 5xx policies are the two silenced during night mode (§6.3) — m
 1. **Never merge to `main` without the release having run on Staging.** Staging exists so that images, migrations and pipeline steps are exercised once before live users see them.
 2. **Never `terraform destroy -target` the staging Redis (or anything the staging services depend on).** On 26 Aug 2026 a targeted destroy cascaded through Terraform's dependency graph into the *shared* load balancer and took **production down for ~8 minutes**. Staging sleep is *SQL stop only* — Redis stays up as the price of safety.
 3. **Never `terraform apply` a plan you have not read.** Any `destroy` touching production, the load balancer, SQL or Redis needs a second pair of eyes.
-4. **Never turn the production API's env gates back on** (`WORKERS_ENABLED`, `RUN_MIGRATIONS_ON_BOOT`, `SCHEDULE_CLEANUP_ON_BOOT` must stay `false`, §3.4). Migrations run **only** through the job.
+4. **Never turn the production API's env gates back on** (`WORKERS_ENABLED`, `RUN_MIGRATIONS_ON_BOOT`, `SCHEDULE_CLEANUP_ON_BOOT` must stay `false`, section 3.4). Migrations run **only** through the job.
 5. **Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.**
 6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. No service-account key files exist anywhere — keep it that way (CI uses keyless federation).
-7. **Never change the AI models and the Vertex location independently** — `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (§6.5); today all three assume the `global` endpoint. Set them on **both** AI services.
+7. **Never change the AI models and the Vertex location independently** — `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (section 6.5); today all three assume the `global` endpoint. Set them on **both** AI services.
 8. **Never expose the databases** — no public IP, no Auth Proxy. Cloud SQL Studio only (a deliberate decision).
-9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (§6.7).
+9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (section 6.7).
 10. **Never edit the dev VPS deploy pipeline casually** — it is the team's daily loop; changes go through the normal PR review like any other code.
 
 ---
@@ -462,7 +538,7 @@ The uptime and 5xx policies are the two silenced during night mode (§6.3) — m
 |---|---|---|
 | Production, on during business hours | **₹19,500–26,500 / month** (approved budget) | min-instances, night mode |
 | Staging, on-demand pattern | **₹4,000–5,000 / month** | keep SQL stopped when not testing; Redis always on (~₹2,000–2,500 of this) |
-| Overnight burn with night mode (both envs) | **≈ ₹165–235 / day** | §6.3 every evening |
+| Overnight burn with night mode (both envs) | **≈ ₹165–235 / day** | section 6.3 every evening |
 | Night mode saving | **≈ ₹350–500 / night** | — |
 | AI model usage (Gemini 3.8 Flash; 3.5 Flash fallback) | usage-based, **≈ ₹1.3 per 1,000 trajectories** at Google's 2026 launch pricing (≈ ₹2.5 from January 2027 when list price doubles); 3.5 Flash fallback calls cost ≈ ₹2.9 | outside the fixed budget — watch as volume grows |
 | Third-party vendors | ≈ ₹0 at launch (test tiers); live-key "vendor wave" adds ≈ ₹7,500–8,500 / month later | client decision |
@@ -498,7 +574,7 @@ The month-by-month scaling model is in `Lyftrr-Sizing-Calculator.html` and the c
 ```bash
 # health
 curl -s -o /dev/null -w "%{http_code}\n" https://api.lyftrr.com/health
-# prod sleep / wake                                 → §6.3
+# prod sleep / wake                                 → section 6.3
 # staging wake / sleep
 gcloud sql instances patch lyftrr-staging-pg --activation-policy=ALWAYS   # / NEVER
 # roll back a service
@@ -521,6 +597,8 @@ gcloud logging read 'resource.labels.service_name="lyftrr-api" AND severity>=ERR
 | `docs/prod-secrets-runbook.md` | Which secret feeds which service; cutover order; manual/emergency deploy pattern |
 | `docs/event-runbook.md` | High-traffic event playbook |
 | `docs/terraform-modularization-plan.md` | Terraform layout, the state-only refactor method (moved blocks + plan gate), execution record, and the pending per-environment state split |
+| `CLAUDE.md` (repo root) + `infra/terraform/CLAUDE.md` | Operating context for **Claude Code**: clone the repo, open Claude Code, and it already knows the environments, hard rules, commands and past lessons — ask it to perform any recipe in this manual and it will follow these rules |
+| `docs/Lyftrr-Claude-Code-Guide.md` (+ PDF) | How to operate this infrastructure with Claude Code: setup, how it behaves here, prompt habits, and example prompts for every recipe above |
 | `docs/production-architecture-gcp.md` (+ PDF) | Approved architecture and budget |
 | `docs/current-architecture-asbuilt.md` (+ PDF) | As-built reference with sequence diagrams |
 | `Lyftrr-Sizing-Calculator.html` + capacity plan PDF | Scaling and cost model |
