@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import { VerifyPhoneModal } from './VerifyPhoneModal';
@@ -24,26 +24,19 @@ const DISMISSED_AT_KEY = 'lyftrr_pending_phone_dismissed_at';
 export function PendingPhoneReminder() {
   const { isLoaded, isSignedIn, user } = useUser();
   const pathname = usePathname();
-  const [snoozed, setSnoozed] = useState(true); // default hidden until localStorage check runs, avoids a flash
-  const [modalOpen, setModalOpen] = useState(false);
-
-  useEffect(() => {
-    // This effect exists specifically to read localStorage -- unavailable
-    // during SSR, which is why the initial state above defaults to `true`
-    // (hidden) rather than computing this during render -- and sync it once
-    // on mount with an empty dependency array, not to derive state from
-    // React props/state that could just be computed during render. That's a
-    // one-time external-system read, not the repeated-derived-state pattern
-    // this rule is meant to catch, and there's no risk of a render loop here.
+  // Lazy-init (not an effect): read once, on first render, never re-derived. Safe against
+  // SSR/hydration mismatches despite reading a browser-only API — this component always
+  // renders null until Clerk's own isLoaded flips true (well after hydration completes),
+  // so `snoozed`'s value can never differ between what the server and the client painted.
+  const [snoozed, setSnoozed] = useState(() => {
     try {
       const dismissedAt = Number(localStorage.getItem(DISMISSED_AT_KEY) ?? 0);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSnoozed(Date.now() - dismissedAt < SNOOZE_MS);
+      return Date.now() - dismissedAt < SNOOZE_MS;
     } catch {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSnoozed(false);
+      return false;
     }
-  }, []);
+  });
+  const [modalOpen, setModalOpen] = useState(false);
 
   if (!isLoaded || !isSignedIn || !user) return null;
   if (pathname?.startsWith('/auth')) return null;
@@ -69,7 +62,7 @@ export function PendingPhoneReminder() {
   return (
     <>
       {hasPendingPhone && !alreadyVerified && !snoozed && (
-        <div className="flex flex-wrap items-center justify-center gap-3 bg-dash-info-box-bg px-4 py-3 text-center font-outfit text-sm text-white">
+        <div className="flex flex-wrap items-center justify-center gap-3 bg-auth-btn px-4 py-3 text-center font-outfit text-sm text-white">
           <span>
             You started adding <span className="font-medium">{pendingPhone}</span> — verify it to enable phone sign-in.
           </span>
