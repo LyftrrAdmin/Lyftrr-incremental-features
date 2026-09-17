@@ -25,8 +25,8 @@ describe('migration 0075 (details + gain on trajectory_activities)', () => {
 
   it('adds both columns and nothing else', () => {
     const sql = readFileSync(join(MIGRATIONS, `${TAG}.sql`), 'utf-8');
-    expect(sql).toMatch(/ADD COLUMN "details" jsonb DEFAULT '\[\]'::jsonb NOT NULL/);
-    expect(sql).toMatch(/ADD COLUMN "gain" text/);
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS "details" jsonb DEFAULT '\[\]'::jsonb NOT NULL/);
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS "gain" text/);
     // Additive only: a rewrite or a destructive statement here would lock a
     // table that already holds every Riser's checklist progress.
     expect(sql).not.toMatch(/\bDROP\b/i);

@@ -54,4 +54,9 @@ resource "google_artifact_registry_repository" "lyftrr" {
   format        = "DOCKER"
   description   = "Lyftrr production images (pushed by GitHub Actions via WIF)"
   depends_on    = [google_project_service.apis]
+
+  # Holds every deployed image for prod and staging. Tripwire.
+  lifecycle {
+    prevent_destroy = true
+  }
 }

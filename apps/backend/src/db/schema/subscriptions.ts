@@ -9,11 +9,36 @@ export const subscriptionStatusEnum = pgEnum('subscription_status', [
   'superseded',
 ]);
 
+// RevenueCat mobile IAP (Google Play Billing / Apple IAP) — the second
+// billing rail alongside Razorpay (web). See
+// _command-center/docs/mobile-subscription-billing-backend-plan.md for the
+// full design. Deliberately NOT a parallel status vocabulary (option (b) in
+// that doc, simplified further): RevenueCat rows reuse subscriptionStatusEnum
+// above, mapped onto the closest existing Razorpay-flavored value in
+// routes/webhooks/revenuecat.ts (e.g. RC's BILLING_ISSUE grace period ->
+// 'halted', the same term Razorpay uses for its own retry state) — every
+// existing status/period_end read path (my-plan-status, billing-history)
+// keeps working unmodified for RevenueCat rows too, no parallel enum to keep
+// in sync.
+export const subscriptionProviderEnum = pgEnum('subscription_provider', ['razorpay', 'revenuecat']);
+export const subscriptionStoreEnum = pgEnum('subscription_store', ['app_store', 'play_store']);
+// RevenueCat's event.environment — production entitlement must never be
+// granted from a sandbox/TestFlight purchase. Nullable: only ever set on
+// provider = 'revenuecat' rows: Razorpay orders are always real.
+export const subscriptionEnvironmentEnum = pgEnum('subscription_environment', ['production', 'sandbox']);
+
 export const subscriptionRecords = pgTable('subscription_records', {
   id:                       uuid('id').primaryKey().defaultRandom(),
   user_id:                  uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   plan_slug:                text('plan_slug').notNull().references(() => plans.slug),
   razorpay_subscription_id: text('razorpay_subscription_id').unique(),
+  provider:                 subscriptionProviderEnum('provider').notNull().default('razorpay'),
+  // RevenueCat's own subscriber-scoped transaction/entitlement identifier —
+  // not globally unique across subscribers the way a Razorpay subscription ID
+  // is, but unique per row we write (one row per activation/renewal we sync).
+  revenuecat_subscription_id: text('revenuecat_subscription_id').unique(),
+  store:                    subscriptionStoreEnum('store'),
+  environment:              subscriptionEnvironmentEnum('environment'),
   status:                   subscriptionStatusEnum('status').notNull().default('created'),
   promo_code:               text('promo_code'),
   discount_applied_inr:     integer('discount_applied_inr'),

@@ -10,7 +10,7 @@
 |---|--------|-----------------|
 | 1 | Raise API headroom (SSE slots 400 → 800) | `gcloud run services update lyftrr-api --max-instances=10 --region=asia-south1` |
 | 2 | Raise worker throughput for trajectory drain | `gcloud run services update lyftrr-worker --max-instances=2 --region=asia-south1` (BullMQ concurrency rides inside each instance) |
-| 3 | Verify Vertex quota ≥ 10 concurrent `gemini-2.5-flash` requests in **asia-south1** | Console → IAM & Admin → Quotas → Vertex AI online prediction |
+| 3 | Verify Vertex quota ≥ 10 concurrent `gemini-3.8-flash` requests on the **global** endpoint (plus `gemini-3.5-flash`, the rate-limit fallback) | Console → IAM & Admin → Quotas → Vertex AI online prediction |
 | 4 | Confirm Clerk plan supports the OTP burst (~2× expected signups/hour) | Clerk dashboard → plan limits |
 | 5 | Check budget headroom for the month | Billing → Budgets (₹26,500 guard) |
 | 6 | If possible, stagger invites (codes valid 24–48h) — cuts the peak 5–10× | GTM team |

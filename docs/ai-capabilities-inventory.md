@@ -81,7 +81,7 @@ flowchart TB
   end
 
   subgraph llm [LLM Providers]
-    V25["Vertex gemini-2.5-flash"]
+    V25["Vertex gemini-3.8-flash (3.5-flash fallback)"]
     V20["Vertex gemini-2.0-flash-001"]
     EMB["text-embedding-004"]
     OLL["Ollama / vLLM / mock"]
@@ -163,7 +163,7 @@ Factory: `apps/AI/app/llm/factory.py`
 
 | Role | Providers | Default model |
 |------|-----------|---------------|
-| **Chat** | `mock`, `ollama`, `openai_compatible` / `vllm`, `vertex` / `gemini` | `gemini-2.5-flash` (Vertex) |
+| **Chat** | `mock`, `ollama`, `openai_compatible` / `vllm`, `vertex` / `gemini` | `gemini-3.8-flash` (Vertex, `global` endpoint) with `gemini-3.5-flash` as rate-limit fallback |
 | **Embeddings** | `mock`, `vertex` | `text-embedding-004` (768 dimensions) |
 
 **Configuration defaults:** `apps/AI/app/config.py`
@@ -172,7 +172,9 @@ Factory: `apps/AI/app/llm/factory.py`
 |---------|---------|-------|
 | `LLM_CHAT_PROVIDER` | `mock` | RAG fails closed; trajectory worker uses stubs if AI URL unset |
 | `LLM_EMBEDDING_PROVIDER` | `vertex` | Must match pgvector column dimension |
-| `GEMINI_CHAT_MODEL` | `gemini-2.5-flash` | Used for trajectory + RAG |
+| `GEMINI_CHAT_MODEL` | `gemini-3.8-flash` | Primary model for trajectory + RAG |
+| `GEMINI_FALLBACK_CHAT_MODEL` | `gemini-3.5-flash` | Used only after the primary's 429 retry budget is exhausted (`FallbackChatProvider`) |
+| `GOOGLE_CLOUD_LOCATION` | `global` | Vertex global endpoint — 3.8 Flash is served only from it (404 on regional endpoints) |
 | `OLLAMA_CHAT_MODEL` | `llama3.2` | Local dev alternative |
 | LLM HTTP timeout | 120s | Vertex, Ollama, OpenAI-compatible |
 
@@ -528,7 +530,7 @@ The **match % on trajectory path cards** measures **profile fit against catalog 
 | Use case | Model | Service |
 |----------|-------|---------|
 | Resume parsing | `gemini-2.0-flash-001` | Node backend (`resume-parser.service.ts`) |
-| Trajectory + RAG | `gemini-2.5-flash` (configurable) | Python AI service |
+| Trajectory + RAG | `gemini-3.8-flash` primary, `gemini-3.5-flash` fallback (configurable) | Python AI service |
 
 ### 6.4 Dev vs Production Defaults
 
@@ -552,8 +554,9 @@ LYFTRR_INTERNAL_API_KEY=...          # Must match backend AI_INTERNAL_API_KEY
 LLM_CHAT_PROVIDER=vertex|vllm|ollama|mock
 LLM_EMBEDDING_PROVIDER=vertex
 GOOGLE_CLOUD_PROJECT=...
-GOOGLE_CLOUD_LOCATION=us-central1
-GEMINI_CHAT_MODEL=gemini-2.5-flash
+GOOGLE_CLOUD_LOCATION=global                 # 3.8 Flash is served only from the global endpoint
+GEMINI_CHAT_MODEL=gemini-3.8-flash
+GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash  # used after the primary's 429 retries are exhausted
 REDIS_URL=redis://...                # For RAG background jobs
 ```
 

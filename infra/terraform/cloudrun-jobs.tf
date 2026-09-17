@@ -1,129 +1,6 @@
-# Cloud Run Jobs: migrations run from CI before every deploy; the nightly
-# cleanup is triggered by Cloud Scheduler (replaces the in-process timer).
-
-resource "google_cloud_run_v2_job" "migrate" {
-  name     = "lyftrr-migrate"
-  location = var.region
-
-  template {
-    template {
-      service_account = google_service_account.worker.email
-      max_retries     = 0 # a failed migration must fail the deploy, not retry blindly
-
-      vpc_access {
-        network_interfaces {
-          network    = google_compute_network.vpc.id
-          subnetwork = google_compute_subnetwork.serverless.id
-        }
-        egress = "PRIVATE_RANGES_ONLY"
-      }
-
-      containers {
-        image   = var.bootstrap_image
-        command = ["node", "dist/migrate.js"]
-
-        env {
-          name = "DATABASE_URL"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["lyftrr-database-url"].secret_id
-              version = "latest"
-            }
-          }
-        }
-        env {
-          name = "REDIS_URL"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["lyftrr-redis-url"].secret_id
-              version = "latest"
-            }
-          }
-        }
-        # config.ts requires Clerk keys at load time; migration job gets them too.
-        env {
-          name = "CLERK_SECRET_KEY"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["clerk-secret-key"].secret_id
-              version = "latest"
-            }
-          }
-        }
-        env {
-          name  = "CLERK_PUBLISHABLE_KEY"
-          value = "pk_live_set_via_pipeline" # non-secret; real value set by deploy pipeline
-        }
-        # Owner bootstrap (db/bootstrap/ensure-owner-account.ts) — idempotent
-        # and self-healing; a failure here is caught and logged, never fails
-        # this job or the deploy (see db/bootstrap/index.ts).
-        env {
-          name  = "OWNER_EMAIL"
-          value = "owner@lyftrr.com" # confirmed prod owner email (27-Aug)
-        }
-        env {
-          name = "OWNER_DEFAULT_PASSWORD"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["owner-default-password"].secret_id
-              version = "latest"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  lifecycle {
-    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
-  }
-
-  depends_on = [google_secret_manager_secret_version.database_url]
-}
-
-resource "google_cloud_run_v2_job" "ai_migrate" {
-  name     = "lyftrr-ai-migrate"
-  location = var.region
-
-  template {
-    template {
-      service_account = google_service_account.ai.email
-      max_retries     = 0
-
-      vpc_access {
-        network_interfaces {
-          network    = google_compute_network.vpc.id
-          subnetwork = google_compute_subnetwork.serverless.id
-        }
-        egress = "PRIVATE_RANGES_ONLY"
-      }
-
-      containers {
-        image = var.bootstrap_image
-        # Entrypoint runs the infra/sql migration loop then execs CMD; `true`
-        # makes the job exit after migrations instead of starting uvicorn.
-        command = ["/docker-entrypoint.sh"]
-        args    = ["true"]
-
-        env {
-          name = "DATABASE_URL"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["lyftrr-database-url"].secret_id
-              version = "latest"
-            }
-          }
-        }
-      }
-    }
-  }
-
-  lifecycle {
-    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
-  }
-
-  depends_on = [google_secret_manager_secret_version.database_url]
-}
+# Prod-only scheduled work. The migration jobs (lyftrr-migrate, lyftrr-ai-migrate)
+# live in modules/environment; the nightly cleanup only matters with real users,
+# so it stays a production root resource (staging data is disposable).
 
 resource "google_cloud_run_v2_job" "cleanup" {
   name     = "lyftrr-plan-selections-cleanup"
@@ -131,7 +8,7 @@ resource "google_cloud_run_v2_job" "cleanup" {
 
   template {
     template {
-      service_account = google_service_account.worker.email
+      service_account = module.prod.sa_emails.worker
       max_retries     = 1
 
       vpc_access {
@@ -150,7 +27,7 @@ resource "google_cloud_run_v2_job" "cleanup" {
           name = "DATABASE_URL"
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["lyftrr-database-url"].secret_id
+              secret  = module.prod.secret_ids["lyftrr-database-url"]
               version = "latest"
             }
           }
@@ -159,7 +36,7 @@ resource "google_cloud_run_v2_job" "cleanup" {
           name = "REDIS_URL"
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["lyftrr-redis-url"].secret_id
+              secret  = module.prod.secret_ids["lyftrr-redis-url"]
               version = "latest"
             }
           }
@@ -168,7 +45,7 @@ resource "google_cloud_run_v2_job" "cleanup" {
           name = "CLERK_SECRET_KEY"
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.secrets["clerk-secret-key"].secret_id
+              secret  = module.prod.secret_ids["clerk-secret-key"]
               version = "latest"
             }
           }
@@ -184,8 +61,6 @@ resource "google_cloud_run_v2_job" "cleanup" {
   lifecycle {
     ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
   }
-
-  depends_on = [google_secret_manager_secret_version.database_url]
 }
 
 # Scheduler may execute the cleanup job.
