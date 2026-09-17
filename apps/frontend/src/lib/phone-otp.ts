@@ -33,6 +33,27 @@ export class OtpApiError extends Error {
   }
 }
 
+/**
+ * Shared copy for a rate-limited send-otp (used by both OtpPanel and
+ * VerifyPhonePanel's auto-send-on-mount and Resend handlers) — must contain
+ * "Too many" so each panel's own `isLocked = error.includes("Too many")`
+ * check picks it up. `retryAfterSeconds` distinguishes the 30s cooldown from
+ * the 24h daily cap so the message doesn't understate a day-long wait as a
+ * minute.
+ */
+export function formatOtpRateLimitMessage(retryAfterSeconds: number | undefined): string {
+  const seconds = retryAfterSeconds ?? 30;
+  if (seconds > 3600) {
+    const hours = Math.ceil(seconds / 3600);
+    return `Too many codes requested for this number — try again in ${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  if (seconds > 60) {
+    const minutes = Math.ceil(seconds / 60);
+    return `Too many attempts — try again in ${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  return `Too many attempts — try again in ${seconds}s`;
+}
+
 async function postJson<T>(path: string, body: unknown, opts: { authed?: boolean } = {}): Promise<T> {
   let res: Response;
   try {

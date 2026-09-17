@@ -11,7 +11,7 @@
  *  - cooldown: 1 send per 30s per phone — matches the existing OtpPanel/
  *    VerifyPhonePanel UI's own RESEND_SECONDS=30 countdown, so the backend
  *    enforces exactly what the UI already promises, not a mismatched number.
- *  - daily cap: 5 sends per phone per 24h — the actual abuse guard.
+ *  - daily cap: 25 sends per phone per 24h — the actual abuse guard.
  */
 import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible';
 import type { RateLimiterAbstract } from 'rate-limiter-flexible';
@@ -40,7 +40,7 @@ function getCooldownLimiter(): RateLimiterAbstract {
 
 function getDailyLimiter(): RateLimiterAbstract {
   if (dailyLimiter) return dailyLimiter;
-  const opts = { points: 5, duration: 24 * 60 * 60 };
+  const opts = { points: 25, duration: 24 * 60 * 60 };
   dailyLimiter = useMemory()
     ? new RateLimiterMemory(opts)
     : new RateLimiterRedis({
