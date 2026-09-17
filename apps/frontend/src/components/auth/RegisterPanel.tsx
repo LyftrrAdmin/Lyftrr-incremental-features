@@ -7,6 +7,7 @@ import { SubmitButton } from "./SubmitButton";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { useSignUp } from "@/lib/clerk-react";
 import { LANGUAGE_OPTIONS } from "@/lib/user-profile";
+import { checkPhoneAvailable } from "@/lib/phone-otp";
 import { config } from "@/config";
 import type { PlanTier } from "@lyftrr/types";
 import { passwordMaskStyle } from "./password-mask-style";
@@ -80,6 +81,7 @@ export function RegisterPanel() {
   const [gender, setGender] = useState("");
   const [languages, setLanguages] = useState<string[]>(["English"]);
   const [error, setError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [touched, setTouched] = useState({ firstName: false, lastName: false, dob: false, gender: false });
 
@@ -107,7 +109,7 @@ export function RegisterPanel() {
   const phoneLoginEnabled = config.NEXT_PUBLIC_ENABLE_PHONE_LOGIN;
   const cleanPhone = phone.replace(/\D/g, "");
   // Phone stays optional; once entered under the feature flag it must be a real
-  // 10-digit number since it gets attached to signUp.create() and OTP-verified.
+  // 10-digit number, since it will be MSG91-OTP-verified right after registration.
   const isPhoneIncomplete = phoneLoginEnabled && cleanPhone.length > 0 && cleanPhone.length !== 10;
   const willVerifyPhone = phoneLoginEnabled && cleanPhone.length === 10;
 
@@ -133,57 +135,87 @@ export function RegisterPanel() {
     if (!isReady || isPhoneIncomplete || !isLoaded || !signUp) return;
     setIsSubmitting(true);
     setError("");
+    setPhoneError("");
     try {
+      // Phone can't rely on Clerk's own inline duplicate check (form_identifier_exists
+      // below) the way email does, since it's deliberately never attached to
+      // signUp.create() — Clerk has no visibility into it at signup time at all (see
+      // the comment further down for why). Check availability explicitly, up front,
+      // so a taken phone number is caught right here — same step, same moment as the
+      // email check — instead of surfacing deep in the flow after email verification,
+      // where the user has no easy way back to fix it.
+      if (willVerifyPhone) {
+        const { available } = await checkPhoneAvailable(`+91${cleanPhone}`);
+        if (!available) {
+          setPhoneError("An account with this phone number already exists");
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       // Profile fields Clerk has no first-class schema for travel in unsafeMetadata;
       // the backend Clerk webhook (user.created) validates and syncs them into profiles.
-      // Phone is the one exception once it's being Clerk-verified (willVerifyPhone):
-      // it's attached as a real signUp phoneNumber instead, and the backend prefers
-      // that verified identity over any unsafeMetadata string (see getVerifiedPhone
-      // in user-provisioning.service.ts) — so it's deliberately left out here to
-      // avoid two divergent representations of the same fact.
+      // Phone is the one exception once it's being MSG91-verified (willVerifyPhone): it's
+      // deliberately NEVER attached to signUp.create() at all (see below for why), so
+      // there's nothing verified to represent here yet — /api/auth/verify-phone writes
+      // the real, verified phone straight to the profile once MSG91 confirms it.
       const unsafeMetadata: Record<string, unknown> = {};
       if (phone.trim() && !willVerifyPhone) unsafeMetadata['phone'] = `+91${phone.trim()}`;
+      // Records intent to verify this phone, so it survives even if the user closes the
+      // tab between email verification and the phone step — otherwise that intent only
+      // ever lived in a URL query param and was lost the moment they navigated away.
+      // PendingPhoneReminder (mounted app-wide) reads this to nudge them to finish later,
+      // and /api/auth/verify-phone clears it the moment the phone actually gets verified.
+      if (willVerifyPhone) unsafeMetadata['pending_phone'] = `+91${cleanPhone}`;
       if (dob) unsafeMetadata['date_of_birth'] = dob;
       if (gender) unsafeMetadata['gender'] = gender;
       if (languages.length > 0) unsafeMetadata['languages'] = languages;
       const refCode = readReferralCode();
       if (refCode) unsafeMetadata['ref'] = refCode;
 
+      // Deliberately NOT passing `phoneNumber` here even when willVerifyPhone: this
+      // Clerk instance has "Verify at sign-up" ON for phone, so any phone number
+      // attached to the signUp attempt must be verified by CLERK'S OWN SMS strategy
+      // before the attempt can ever reach status "complete" — confirmed live
+      // (2026-09-17): email verified, phone still attached-but-unverified, and the
+      // attempt stayed "missing_requirements" with createdUserId still null. Since we
+      // verify the phone ourselves via MSG91 instead, the only way to let the sign-up
+      // complete on email alone is to never give Clerk a phone number to track in the
+      // first place — MSG91 verification + attachment happens entirely afterward,
+      // against the real authenticated user (see msg91-clerk-mobile-otp-auth-spec.md §7).
       const result = await signUp.create({
         emailAddress: email,
         password,
         firstName: firstName || undefined,
         lastName: lastName || undefined,
-        ...(willVerifyPhone ? { phoneNumber: `+91${cleanPhone}` } : {}),
         ...(Object.keys(unsafeMetadata).length > 0 ? { unsafeMetadata } : {}),
       });
+      const phoneQuery = willVerifyPhone ? `&phone=${encodeURIComponent(`+91${cleanPhone}`)}` : "";
       if (result.status === "complete" && setActive) {
         await setActive({ session: result.createdSessionId });
+        if (willVerifyPhone) {
+          router.push(`/auth/verify-phone?phone=${encodeURIComponent(`+91${cleanPhone}`)}`);
+          return;
+        }
         // Brand-new user is never onboarded — skip the /dashboard→proxy→/onboarding bounce
         router.push("/onboarding");
         return;
       }
-      if (willVerifyPhone) {
-        // Verify phone first, while the signUp is unambiguously still in progress;
-        // VerifyPhonePanel chains on to the existing /auth/verify-email step next.
-        await signUp.preparePhoneNumberVerification({ strategy: "phone_code" });
-        router.push(
-          `/auth/verify-phone?phone=${encodeURIComponent(`+91${cleanPhone}`)}&email=${encodeURIComponent(email)}`
-        );
-        return;
-      }
+      // Email verification always runs first — it's what actually completes
+      // the sign-up and creates the real Clerk User (phone is an optional
+      // field on this instance, so it never gates that). Phone verification
+      // (MSG91, via VerifyPhonePanel) runs after, against the now-real,
+      // authenticated user — see msg91-clerk-mobile-otp-auth-spec.md.
       await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
-      router.push(`/auth/verify-email?email=${encodeURIComponent(email)}`);
+      router.push(`/auth/verify-email?email=${encodeURIComponent(email)}${phoneQuery}`);
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: { code: string; meta?: { paramName?: string } }[] };
+      const clerkErr = err as { errors?: { code: string }[] };
       const code = clerkErr?.errors?.[0]?.code;
+      // Only ever email_address here — phone is never attached to signUp.create(),
+      // so Clerk can't raise this for a phone number; that case is caught earlier by
+      // the checkPhoneAvailable() call above instead.
       if (code === "form_identifier_exists") {
-        const paramName = clerkErr?.errors?.[0]?.meta?.paramName;
-        setError(
-          paramName === "phone_number"
-            ? "An account with this phone number already exists"
-            : "An account with this email already exists"
-        );
+        setError("An account with this email already exists");
       } else if (code === "form_password_pwned" || code === "form_password_not_strong_enough" || code === "form_password_length_too_short") {
         setError("Please choose a stronger password");
       } else {
@@ -275,13 +307,16 @@ export function RegisterPanel() {
               type="tel"
               placeholder="Phone number"
               value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-              className={`${INPUT_CLASS} ${isPhoneIncomplete ? "border-red-500" : ""}`}
+              onChange={(e) => { setPhone(e.target.value.replace(/\D/g, "").slice(0, 10)); setPhoneError(""); }}
+              className={`${INPUT_CLASS} ${isPhoneIncomplete || phoneError ? "border-red-500" : ""}`}
               style={{ background: C.inputBg }}
             />
           </div>
           {isPhoneIncomplete && (
             <p className="font-outfit text-xs text-red-500 m-0">Enter a valid 10-digit phone number, or leave blank</p>
+          )}
+          {!isPhoneIncomplete && phoneError && (
+            <p className="font-outfit text-xs text-red-500 m-0">{phoneError}</p>
           )}
 
           {/* Email */}
@@ -335,13 +370,15 @@ export function RegisterPanel() {
           {!error && password.length > 0 && password.length < 8 && (
             <p className="font-outfit text-xs m-0" style={{ color: C.link }}>Password must be at least 8 characters</p>
           )}
-          <p
-            className={`font-outfit text-xs text-red-500 m-0 ${
-              !error && confirmPassword.length > 0 && password !== confirmPassword ? "visible" : "invisible"
-            }`}
-          >
-            Passwords don&apos;t match
-          </p>
+          {confirmPassword.length > 0 && (
+            <p
+              className={`font-outfit text-xs text-red-500 m-0 ${
+                !error && password !== confirmPassword ? "visible" : "invisible"
+              }`}
+            >
+              Passwords don&apos;t match
+            </p>
+          )}
 
           {/* DOB / Gender — placeholder-style fields, no separate label above (per Figma) */}
           <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-5">

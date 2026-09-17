@@ -20,10 +20,14 @@ const FrontendConfigSchema = z.object({
   // already does on the backend.
   NEXT_PUBLIC_APP_URL:                z.string().url().default('http://localhost:3000'),
   NEXT_PUBLIC_RAZORPAY_KEY_ID:        z.string().optional(),
-  // Single switch for the entire phone-based login/verification feature (tab,
-  // 2FA fallback, registration-time verification) — off until Clerk's Phone
-  // attribute + India SMS allowlist are enabled in the Clerk Dashboard.
-  NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // Single switch for the phone-based login/verification feature (tab,
+  // registration-time verification). Default true as of the MSG91 OTP
+  // integration — phone sign-in/verification now runs on MSG91 send/verify +
+  // a Clerk sign-in-ticket exchange, not Clerk's own SMS (see
+  // _command-center/docs/msg91-clerk-mobile-otp-auth-spec.md). Phone-based
+  // 2FA (TwoFactorPanel) is unaffected by this flag's meaning changing — it
+  // still runs on Clerk's own second-factor SMS regardless.
+  NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   NODE_ENV:                           z.enum(['development', 'test', 'production']).default('development'),
   // Server-side only — never exposed to the client bundle (no NEXT_PUBLIC_ prefix).
   // Optional so client-side imports of config.ts don't fail validation.
