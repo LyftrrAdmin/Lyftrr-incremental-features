@@ -1,0 +1,1 @@
+ALTER TABLE "subscription_records" ADD COLUMN "billing_state" text;

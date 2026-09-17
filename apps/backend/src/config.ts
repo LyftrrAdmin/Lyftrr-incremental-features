@@ -52,6 +52,43 @@ const BackendConfigSchema = z.object({
   // see lib/msg91.ts's header comment for exactly what it does and why.
   // Never set this in the production GCP Cloud Run config.
   MSG91_DEV_STATIC_OTP: z.string().optional(),
+  // Zoho Books — centralizes GST invoices for Razorpay (real invoice, tax
+  // computed by Zoho from ZOHO_BOOKS_COMPANY_STATE vs. the buyer's state) and
+  // RevenueCat (a no-tax revenue record only — see lib/zoho-books.ts's header
+  // comment for why). All optional: omit any of them to leave Zoho invoicing
+  // disabled entirely (logged, not fatal) — safe to deploy before real
+  // credentials exist.
+  // Self Client (server-to-server, no user-facing OAuth) from Zoho API
+  // Console: https://api-console.zoho.in (or .com/.eu per your Zoho DC) ->
+  // create a Self Client -> scope ZohoBooks.fullaccess.all -> generate a
+  // grant token -> exchange it once for a refresh token (see
+  // lib/zoho-books.ts's header comment for the exact exchange steps).
+  ZOHO_BOOKS_CLIENT_ID: z.string().optional(),
+  ZOHO_BOOKS_CLIENT_SECRET: z.string().optional(),
+  ZOHO_BOOKS_REFRESH_TOKEN: z.string().optional(),
+  // Books -> Settings -> Organization Profile
+  ZOHO_BOOKS_ORGANIZATION_ID: z.string().optional(),
+  // Match your Zoho account's actual data center — most Zoho India accounts
+  // are on .in; change if Lyftrr's Books org is on .com/.eu/.au instead.
+  ZOHO_BOOKS_API_DOMAIN: z.string().default('https://www.zohoapis.in'),
+  ZOHO_BOOKS_ACCOUNTS_DOMAIN: z.string().default('https://accounts.zoho.in'),
+  // Lyftrr's own registered GST state — the "from" side of every GST split
+  // Zoho computes (CGST+SGST if this matches the buyer's billing_state,
+  // IGST otherwise). PLACEHOLDER — confirm with Lyftrr's accountant before
+  // any real invoice is created.
+  ZOHO_BOOKS_COMPANY_STATE: z.string().default('Karnataka'),
+  // The Books line-item name every invoice is posted against — PLACEHOLDER,
+  // ask Lyftrr's bookkeeper which existing item/account they want used so
+  // this lands in the same place as the rest of their books.
+  ZOHO_BOOKS_ITEM_NAME: z.string().default('Lyftrr Subscription Revenue'),
+  // The tax_id of a GST tax GROUP pre-configured in Zoho Books (Settings ->
+  // Taxes) that auto-switches between CGST+SGST and IGST based on
+  // place_of_supply vs. the org's own registered state — Zoho does this
+  // switching itself, but only for a tax group set up for it; our API call
+  // can't create that grouping on the fly. Omit to post Razorpay invoices
+  // with no tax line (safe placeholder default; not correct for a real
+  // invoice — set this before treating any invoice this produces as final).
+  ZOHO_BOOKS_GST_TAX_ID: z.string().optional(),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z
