@@ -7,6 +7,7 @@ variable "alert_emails" {
     "ameen.hussaini@lyftrr.ai",
     "santosh.pal@lyftrr.com",
     "jiten.sharma@lyftrr.com",
+    "infra@lyftrr.com",
   ]
 }
 
