@@ -26,6 +26,11 @@ export const trajectoryGenerationJobs = pgTable(
     kind: trajectoryJobKindEnum('kind').notNull(),
     status: trajectoryJobStatusEnum('status').notNull().default('queued'),
     consecutive_failures: integer('consecutive_failures').notNull().default(0),
+    /** Set on failure — classifies what actually went wrong so a later retry
+     * can tell "AI was slow/unavailable, safe to retry" apart from "a real
+     * bug (e.g. a bad DB write), retrying won't help." See
+     * trajectory-job-processor.ts's classifyJobError/isRetryableErrorCode. */
+    error_code: text('error_code'),
     profile_snapshot:
       jsonb('profile_snapshot').$type<Record<string, unknown>>(),
     correlation_id: text('correlation_id'),

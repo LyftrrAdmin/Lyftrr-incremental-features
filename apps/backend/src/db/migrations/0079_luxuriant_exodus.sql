@@ -1,0 +1,1 @@
+ALTER TABLE "trajectory_generation_jobs" ADD COLUMN "error_code" text;
