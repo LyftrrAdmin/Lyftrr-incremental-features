@@ -154,3 +154,34 @@ variable "ai_vertex_location" {
   type        = string
   default     = "global"
 }
+
+# Feature flags (Sep-2026). Runtime env is deploy-owned; these record the
+# intended values so a recreate comes up with the features on. The AI flags
+# must be identical on ai + ai_celery; the backend pair must be raised together
+# with them (authoring makes trajectory generation slower — 60 s times out).
+variable "ai_action_authoring_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_target_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_timeout_seconds" {
+  description = "Must stay below 20: the backend aborts its role-resolution call to the AI service at 20 s"
+  type        = number
+  default     = 18
+}
+variable "backend_target_role_readiness_enabled" {
+  type    = bool
+  default = true
+}
+variable "backend_trajectory_job_deadline_ms" {
+  description = "Trajectory job deadline; 150000 once action authoring is on (default in code is 60000)"
+  type        = number
+  default     = 150000
+}
