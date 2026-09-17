@@ -57,6 +57,12 @@ export const plans = pgTable('plans', {
   refinement_cooldown_days: integer('refinement_cooldown_days').notNull().default(0),
   pulse_insights_per_week: integer('pulse_insights_per_week'),
   razorpay_plan_id: text('razorpay_plan_id'),         // Razorpay plan ID for subscription creation
+  // RevenueCat normalizes Apple's/Google's separate store product IDs into
+  // one "entitlement" concept on their side, so a single column is enough
+  // here — no separate Apple/Google product-ID pair needed in our schema;
+  // that mapping lives in the RevenueCat dashboard. Null until mobile IAP
+  // is wired up for a given plan (e.g. 'rise' for rise-monthly/rise-yearly).
+  revenuecat_entitlement_id: text('revenuecat_entitlement_id'),
   is_active:     boolean('is_active').notNull().default(true),
   created_at:    timestamp('created_at').notNull().defaultNow(),
 });
