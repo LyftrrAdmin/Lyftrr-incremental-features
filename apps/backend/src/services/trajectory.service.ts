@@ -621,6 +621,18 @@ export async function regenerateTrajectoryForNewGoal(
 
   await patchUserProfile(ctx.userId, { targetRole });
 
+  // patchUserProfile has no movement_type field — set it directly.
+  // "Change Career Goal" is inherently a pivot (unlike Refine, which
+  // adjusts the CURRENT goal) — leaving movement_type at whatever it was
+  // before silently keeps path generation retrieving trajectories for the
+  // OLD goal's track. Confirmed live: switching target_role to "Data
+  // Scientist" without this still returned Engineering Manager paths,
+  // because movement_type was still 'grow_in_track' from the prior goal.
+  await db
+    .update(profiles)
+    .set({ movement_type: 'switch_careers' })
+    .where(eq(profiles.user_id, ctx.userId));
+
   if (existing && !isUncommittedTrajectory(existing)) {
     const snapshot = await captureTrajectorySnapshotV1(existing);
     await db
