@@ -28,10 +28,19 @@ export function PendingPhoneReminder() {
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
+    // This effect exists specifically to read localStorage -- unavailable
+    // during SSR, which is why the initial state above defaults to `true`
+    // (hidden) rather than computing this during render -- and sync it once
+    // on mount with an empty dependency array, not to derive state from
+    // React props/state that could just be computed during render. That's a
+    // one-time external-system read, not the repeated-derived-state pattern
+    // this rule is meant to catch, and there's no risk of a render loop here.
     try {
       const dismissedAt = Number(localStorage.getItem(DISMISSED_AT_KEY) ?? 0);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSnoozed(Date.now() - dismissedAt < SNOOZE_MS);
     } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSnoozed(false);
     }
   }, []);
@@ -60,7 +69,7 @@ export function PendingPhoneReminder() {
   return (
     <>
       {hasPendingPhone && !alreadyVerified && !snoozed && (
-        <div className="flex flex-wrap items-center justify-center gap-3 bg-[#0B3A45] px-4 py-3 text-center font-outfit text-sm text-white">
+        <div className="flex flex-wrap items-center justify-center gap-3 bg-dash-info-box-bg px-4 py-3 text-center font-outfit text-sm text-white">
           <span>
             You started adding <span className="font-medium">{pendingPhone}</span> — verify it to enable phone sign-in.
           </span>
