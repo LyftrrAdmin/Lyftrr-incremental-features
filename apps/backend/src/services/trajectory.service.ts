@@ -639,10 +639,27 @@ export async function resolveRealityCheck(
   } else if (choice === 'nearer_goal') {
     const suggestion = nearerGoalSuggestion(row.payload);
     if (!suggestion) throw new RealityCheckNoSuggestionError();
-    await patchUserProfile(userId, {
+    // Preserve the long-term aspiration this suggestion was adopted FROM,
+    // before target_role is overwritten with the nearer-term goal --
+    // otherwise it's gone from the profile entirely. Confirmed live: "SDE ->
+    // Marine Biologist", downgraded to "Research Assistant", still surfaced
+    // an "SDE to Machine Learning Engineer" catalog card as a "similar
+    // path" -- the AI service's reflexion domain checks only ever see the
+    // CURRENT target_role/industry, and "Research Assistant" alone is
+    // genuinely ambiguous (it's just as often a CS/ML role), so the judge
+    // had no signal this one was specifically a life-sciences track. Only
+    // backfills `career_ambition` when the Riser hasn't already set their
+    // own career goal in Settings, so this never overwrites an explicit
+    // value with an inferred one.
+    const priorSnapshot = await loadProfileSnapshot(userId);
+    const patch: Parameters<typeof patchUserProfile>[1] = {
       targetRole: suggestion.title,
       targetTimeline: suggestion.timelineLabel,
-    });
+    };
+    if (!priorSnapshot.career_ambition && priorSnapshot.target_role) {
+      patch.careerAmbition = priorSnapshot.target_role;
+    }
+    await patchUserProfile(userId, patch);
   }
 
   await db

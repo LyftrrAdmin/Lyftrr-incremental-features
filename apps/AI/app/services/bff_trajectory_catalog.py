@@ -997,11 +997,20 @@ def compose_requested_and_catalog_cards(
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
         out.append(card)
         used_ids.add(str(item.trajectory_id))
+    accepted_catalog_items: List[TrajectorySearchItem] = []
     for item, score in catalog:
         tid = str(item.trajectory_id)
         if tid in used_ids:
             continue
         if any(_is_near_duplicate(item, req) for req, _ in requested):
+            continue
+        # Also check against catalog items already accepted THIS call, not
+        # just the AI-generated "requested" card above -- without this, two
+        # distinct catalog rows with the same (or near-identical) title, e.g.
+        # two separately-sourced "SDE to DevOps Engineer" entries, both slip
+        # through since neither is a duplicate of `requested`, and the
+        # Riser sees the same path twice as if they were different options.
+        if any(_is_near_duplicate(item, accepted) for accepted in accepted_catalog_items):
             continue
         if _is_no_forward_progress(item, profile):
             continue
@@ -1013,6 +1022,7 @@ def compose_requested_and_catalog_cards(
                 profile=profile,
             )
         )
+        accepted_catalog_items.append(item)
         used_ids.add(tid)
         if len(out) >= MAX_PATH_CARDS:
             break

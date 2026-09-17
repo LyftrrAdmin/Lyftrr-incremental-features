@@ -133,4 +133,30 @@ the change, and a one-line justification.
   the same block was affected.
 - Status: **kept** — direct fix for the CI build failure.
 
+### 2026-09-17 — preserve long-term aspiration when adopting "Nearer Goal, Faster"
+
+- Files: `apps/backend/src/services/trajectory.service.ts`
+- Feature: supports the `apps/AI` reflexion domain-relatedness work this
+  session (`trajectory_reflexion.py`'s `enforce_similar_options_related_to_target`
+  / `enforce_single_target_domain_nearest_goal`, both now judged by an LLM
+  rather than a hardcoded keyword list) -- that judge is only as good as the
+  context it's given, and this was a gap in what the backend hands it.
+- Why: confirmed live -- "SDE -> Marine Biologist", downgraded via "Nearer
+  Goal, Faster" to "Research Assistant", still showed an "SDE to Machine
+  Learning Engineer" catalog card as a "similar path". `resolveRealityCheck`'s
+  `nearer_goal` branch overwrote `target_role` with the adopted suggestion
+  but never recorded what it was adopted FROM, so by the time the AI
+  service's reflexion domain judge ran, all it had was the bare string
+  "Research Assistant" -- genuinely ambiguous on its own (a CS/ML research
+  assistant is just as plausible a reading), so it reasonably let the ML
+  Engineer card through. Fixed by backfilling `career_ambition` with the
+  pre-patch `target_role` (the original long-term aspiration) whenever the
+  Riser hasn't already set their own career goal in Settings, so it's never
+  overwriting an explicit value. `apps/AI`'s domain-judge prompts
+  (`_llm_domain_match`, `_llm_batch_domain_match` in `trajectory_reflexion.py`)
+  were updated in the same pass to actually read `profile.career_ambition`
+  as "the longer-term aspiration this target role was adopted toward" when
+  judging a candidate's relatedness.
+- Status: **kept** — direct fix for the reported issue.
+
 <!-- New entries go above this line -->

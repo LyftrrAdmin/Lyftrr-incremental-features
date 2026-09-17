@@ -163,7 +163,12 @@ async def enforce_single_target_domain_nearest_goal(
         if _title_in_domain_groups(title, target_groups):
             return True
         if allow_llm_domain_fallback:
-            return await _llm_domain_match(title, profile.target_role, profile.industry)
+            return await _llm_domain_match(
+                title,
+                profile.target_role,
+                profile.industry,
+                long_term_goal=profile.career_ambition or "",
+            )
         return False
 
     suggestions = list(rc.get("suggestedNearTermTargets") or [])
@@ -206,32 +211,90 @@ async def enforce_single_target_domain_nearest_goal(
     return rc, violations
 
 
-def enforce_similar_options_related_to_target(
+async def enforce_similar_options_related_to_target(
     paths: List[Dict[str, Any]],
     profile: ProfileFields,
+    *,
+    allow_llm_verification: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Mechanically drop any non-best path card outside the target's domain.
+    """Drop any non-best "similar path" card that isn't actually related to
+    the stated target role.
 
-    ``compose_requested_and_catalog_cards`` already calls
-    ``filter_catalog_by_stated_domain`` upstream, so this is a defensive
-    second pass (e.g. for cards assembled by other callers) rather than the
-    primary filter.
+    When ``allow_llm_verification`` is True (wired to
+    ``settings.trajectory_reflexion_enabled``), every candidate card is
+    independently judged against the target role by the LLM (the same
+    ``_llm_domain_match`` judge used for the nearest-goal rule), rather than
+    looked up against the hardcoded ``_DOMAIN_GROUPS`` keyword lists. Those
+    lists only cover a handful of fields (fashion, healthcare, finance,
+    software, product, sales) -- for any target role outside them, the
+    mechanical check's target-group set comes back empty, which
+    ``_title_in_domain_groups`` treats as "no restriction" and passes
+    everything through unfiltered.
+
+    Confirmed live: an "SDE -> Neuro Scientist" aspiration, downgraded to
+    "Lab Technician" via "Nearer Goal, Faster", filled the "Trajectory
+    Matches" page with DevOps/SDE catalog cards -- life sciences has no
+    domain group, so upstream's ``filter_catalog_by_stated_domain`` fell back
+    to matching on the Riser's pooled current+target tokens (still
+    containing "software"/"engineer" from the current role) and let them
+    all through. Rather than adding yet another hardcoded field to the
+    keyword lists (which will always be missing the next one), each
+    candidate is now actually verified against the target role by the judge
+    -- this generalizes to any field without needing its own entry.
+
+    Falls back to the mechanical ``_DOMAIN_GROUPS`` check when reflexion is
+    disabled (no LLM call available), so this rule still does something with
+    the feature off, just with the older, narrower coverage.
+
+    All candidates are judged in ONE batched LLM call (``_llm_batch_domain_match``)
+    rather than N independent per-card calls fired concurrently. Confirmed
+    live: firing one ``_llm_domain_match`` call per card via ``asyncio.gather``
+    let 2 of 3 off-target "SDE to DevOps Engineer" cards survive alongside a
+    correctly-dropped 3rd, off an otherwise-identical target ("Lab
+    Technician") -- independent concurrent calls don't share a standard, and
+    each one fails open on its own transient error, so a batch of N calls has
+    up to N independent chances to silently keep an off-target card. A single
+    batched call judges every candidate against the same target with the same
+    context in one pass, and gets its own bounded retry before falling open.
     """
     violations: List[str] = []
-    target_groups = _target_domain_groups(profile)
-    if not target_groups or not paths:
+    if not paths:
         return paths, violations
 
-    kept: List[Dict[str, Any]] = []
-    for card in paths:
-        if card.get("isBestMatch") or card.get("source") == "ai":
-            kept.append(card)
-            continue
-        title = str(card.get("pathName") or "")
-        if _title_in_domain_groups(title, target_groups):
-            kept.append(card)
-        else:
-            violations.append(f"unrelated_similar_option({title!r})")
+    candidates = [
+        (idx, card)
+        for idx, card in enumerate(paths)
+        if not card.get("isBestMatch") and card.get("source") != "ai"
+    ]
+    if not candidates:
+        return paths, violations
+
+    drop_indexes: set[int] = set()
+
+    if allow_llm_verification:
+        titled = [(idx, card, str(card.get("pathName") or "")) for idx, card in candidates]
+        judged = [(idx, title) for idx, _card, title in titled if title]
+        if judged:
+            verdicts = await _llm_batch_domain_match(
+                [title for _idx, title in judged],
+                profile.target_role,
+                profile.industry,
+                long_term_goal=profile.career_ambition or "",
+            )
+            for (idx, title), ok in zip(judged, verdicts):
+                if not ok:
+                    drop_indexes.add(idx)
+                    violations.append(f"unrelated_similar_option({title!r})")
+    else:
+        target_groups = _target_domain_groups(profile)
+        if target_groups:
+            for idx, card in candidates:
+                title = str(card.get("pathName") or "")
+                if not _title_in_domain_groups(title, target_groups):
+                    drop_indexes.add(idx)
+                    violations.append(f"unrelated_similar_option({title!r})")
+
+    kept = [card for idx, card in enumerate(paths) if idx not in drop_indexes]
     for index, card in enumerate(kept):
         card["isBestMatch"] = index == 0
     return kept, violations
@@ -243,10 +306,19 @@ field/domain as a target job title. Return ONLY JSON:
 Two titles are the same domain if a person in the candidate role works in the same industry or
 functional area as someone in the target role (e.g. "Sales Representative" and "Sales Manager" are
 the same domain; "Fashion Designer" and "Sales Manager" are not). An entry-level or junior version
-of the target's field still counts as the same domain."""
+of the target's field still counts as the same domain. When a longer-term career aspiration is
+given alongside the target role, the target role may be a short-term/intermediate step adopted
+specifically on the way to that aspiration -- judge the candidate against the FIELD implied by
+BOTH together, not the target title in isolation. This matters most for a generic-sounding target
+title (e.g. "Research Assistant", "Coordinator", "Analyst") that reads as a different, unrelated
+field on its own but is actually anchored to the aspiration's field (e.g. a "Research Assistant"
+adopted toward "Marine Biologist" is a life-sciences role, not a generic/CS research role -- a
+"Machine Learning Engineer" candidate would NOT be the same domain there)."""
 
 
-async def _llm_domain_match(title: str, target_role: str, industry: str) -> bool:
+async def _llm_domain_match(
+    title: str, target_role: str, industry: str, *, long_term_goal: str = ""
+) -> bool:
     """LLM fallback for the target-domain check (Rule 3).
 
     The hardcoded ``_DOMAIN_GROUPS`` keyword lists in ``bff_trajectory_catalog.py``
@@ -258,28 +330,131 @@ async def _llm_domain_match(title: str, target_role: str, industry: str) -> bool
     mechanical check is a fast allowlist, not a general domain classifier).
     This is called ONLY when the mechanical check already failed, so it adds
     latency/cost only on the rare candidate the fast path can't classify.
-    Fails open (treats as same-domain) if the judge itself is unavailable --
-    an LLM outage should never be the reason a valid nearer-goal is dropped.
+    Gets one bounded retry on a failed/malformed response before falling
+    open (treats as same-domain) -- a single transient error should not be
+    the reason a valid nearer-goal is dropped, but neither should it be
+    trusted on the very first hiccup without at least one more attempt.
+
+    ``long_term_goal`` (wired to ``profile.career_ambition``) gives the judge
+    the original aspiration a "Nearer Goal, Faster" target_role was adopted
+    from, when the backend has recorded one -- see the matching note on
+    ``resolveRealityCheck``'s ``nearer_goal`` branch in
+    ``trajectory.service.ts``. Without it, a generic-sounding adopted target
+    (e.g. "Research Assistant") is ambiguous on its own.
     """
     chat = get_chat_provider()
     user = (
         f"Candidate title: {title}\n"
         f"Target role: {target_role}\n"
         f"Industry: {industry or 'unspecified'}"
-    )
-    try:
-        text = await chat.complete(
-            [
-                {"role": "system", "content": _DOMAIN_MATCH_SYSTEM},
-                {"role": "user", "content": user},
-            ],
-            temperature=0.0,
+        + (
+            f"\nLonger-term career aspiration this target role was adopted toward: {long_term_goal}"
+            if long_term_goal
+            else ""
         )
-        raw = extract_json_object(text)
-        return bool(raw.get("same_domain", True))
-    except Exception as exc:
-        emit_json(log, logging.WARNING, "reflexion.domain_judge_failed", error=str(exc))
-        return True
+    )
+    for attempt in range(2):
+        try:
+            text = await chat.complete(
+                [
+                    {"role": "system", "content": _DOMAIN_MATCH_SYSTEM},
+                    {"role": "user", "content": user},
+                ],
+                temperature=0.0,
+            )
+            raw = extract_json_object(text)
+            return bool(raw.get("same_domain", True))
+        except Exception as exc:
+            emit_json(
+                log, logging.WARNING, "reflexion.domain_judge_failed", attempt=attempt, error=str(exc)
+            )
+    return True
+
+
+_SIMILAR_OPTIONS_BATCH_JUDGE_SYSTEM = """You judge, for a list of candidate career-path titles,
+whether EACH ONE is genuinely in the same professional field/domain as a stated target role. Judge
+every candidate independently but with the same standard. Return ONLY JSON:
+{"related": [true|false, true|false, ...]}
+The array must have exactly one entry per candidate, in the same order they were given. A
+candidate is related if someone in that role works in the same industry or functional area as
+someone in the target role (e.g. "Sales Representative" and "Sales Manager" are related;
+"Fashion Designer" and "Sales Manager" are not). An entry-level or junior version of the target's
+field still counts as related. When a longer-term career aspiration is given alongside the target
+role, the target role may be a short-term/intermediate step adopted specifically on the way to
+that aspiration -- judge every candidate against the FIELD implied by BOTH together, not the
+target title in isolation. This matters most for a generic-sounding target title (e.g. "Research
+Assistant", "Coordinator", "Analyst") that reads as a different, unrelated field on its own but is
+actually anchored to the aspiration's field (e.g. a "Research Assistant" adopted toward "Marine
+Biologist" is a life-sciences role, not a generic/CS research role -- a "Machine Learning Engineer"
+candidate would NOT be related there)."""
+
+
+async def _llm_batch_domain_match(
+    titles: List[str], target_role: str, industry: str, *, long_term_goal: str = ""
+) -> List[bool]:
+    """Judge every "similar path" candidate title against the target role in
+    ONE LLM call, with a bounded retry on a failed/malformed response before
+    falling open.
+
+    Deliberately a single batched call rather than N independent per-card
+    calls -- see ``enforce_similar_options_related_to_target``'s docstring
+    for the live repro this replaced (N concurrent calls let some off-target
+    cards silently survive via fail-open on transient errors, inconsistently
+    with sibling cards that happened to succeed).
+
+    ``long_term_goal`` (wired to ``profile.career_ambition``) is the same
+    signal ``_llm_domain_match`` takes -- see its docstring. Confirmed live:
+    without it, "SDE -> Marine Biologist" downgraded to "Research Assistant"
+    still let an "SDE to Machine Learning Engineer" catalog card through as
+    "similar", because "Research Assistant" alone reads as a plausible
+    CS/ML role.
+    """
+    if not titles:
+        return []
+    chat = get_chat_provider()
+    numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(titles))
+    user = (
+        f"Target role: {target_role}\n"
+        f"Industry: {industry or 'unspecified'}"
+        + (
+            f"\nLonger-term career aspiration this target role was adopted toward: {long_term_goal}"
+            if long_term_goal
+            else ""
+        )
+        + f"\n\nCandidate titles:\n{numbered}"
+    )
+    for attempt in range(2):
+        try:
+            text = await chat.complete(
+                [
+                    {"role": "system", "content": _SIMILAR_OPTIONS_BATCH_JUDGE_SYSTEM},
+                    {"role": "user", "content": user},
+                ],
+                temperature=0.0,
+            )
+            raw = extract_json_object(text)
+            results = raw.get("related")
+            if isinstance(results, list) and len(results) == len(titles):
+                return [bool(r) for r in results]
+            emit_json(
+                log,
+                logging.WARNING,
+                "reflexion.similar_options_judge_bad_shape",
+                attempt=attempt,
+                expected=len(titles),
+                got=(len(results) if isinstance(results, list) else type(results).__name__),
+            )
+        except Exception as exc:
+            emit_json(
+                log,
+                logging.WARNING,
+                "reflexion.similar_options_judge_failed",
+                attempt=attempt,
+                error=str(exc),
+            )
+    # Fail open after exhausting the retry -- an unavailable/misbehaving
+    # judge should never be the reason every similar-option card disappears.
+    return [True] * len(titles)
 
 
 def _titles_effectively_equal(a: str, b: str) -> bool:
@@ -442,7 +617,9 @@ async def _search_and_extract_nearer_goal(
     target_groups = _target_domain_groups(profile)
     domain_ok = _title_in_domain_groups(title, target_groups)
     if not domain_ok:
-        domain_ok = await _llm_domain_match(title, target, profile.industry)
+        domain_ok = await _llm_domain_match(
+            title, target, profile.industry, long_term_goal=profile.career_ambition or ""
+        )
     if not domain_ok:
         emit_json(
             log,
@@ -628,7 +805,9 @@ async def apply_reflexion(
     reality_check, rc_violations = await enforce_single_target_domain_nearest_goal(
         reality_check, profile, allow_llm_domain_fallback=settings.trajectory_reflexion_enabled
     )
-    paths, path_violations = enforce_similar_options_related_to_target(paths, profile)
+    paths, path_violations = await enforce_similar_options_related_to_target(
+        paths, profile, allow_llm_verification=settings.trajectory_reflexion_enabled
+    )
     all_violations.extend(rc_violations)
     all_violations.extend(path_violations)
 
@@ -652,7 +831,9 @@ async def apply_reflexion(
                 reality_check, rc_violations2 = await enforce_single_target_domain_nearest_goal(
                     reality_check, profile, allow_llm_domain_fallback=True
                 )
-                paths, path_violations2 = enforce_similar_options_related_to_target(paths, profile)
+                paths, path_violations2 = await enforce_similar_options_related_to_target(
+                    paths, profile, allow_llm_verification=True
+                )
                 all_violations.extend(rc_violations2)
                 all_violations.extend(path_violations2)
                 related_after, reason_after = await check_target_relatedness(paths, profile)
