@@ -24,6 +24,7 @@ import { clerkWebhookRouter } from './routes/webhooks/clerk';
 import { razorpayWebhookRouter } from './routes/webhooks/razorpay';
 import { hmsWebhookRouter } from './routes/webhooks/hms';
 import { razorpayx_webhookRouter } from './routes/webhooks/razorpayx';
+import { revenuecatWebhookRouter } from './routes/webhooks/revenuecat';
 import { sessionsRouter } from './routes/sessions';
 import { lifterRouter } from './routes/lifter';
 import { adminDisputesRouter } from './routes/admin/disputes';
@@ -117,6 +118,11 @@ app.use(
   '/api/webhooks/razorpayx',
   express.raw({ type: 'application/json' }),
   razorpayx_webhookRouter,
+);
+app.use(
+  '/api/webhooks/revenuecat',
+  express.raw({ type: 'application/json' }),
+  revenuecatWebhookRouter,
 );
 app.use(
   '/api/webhooks/100ms',

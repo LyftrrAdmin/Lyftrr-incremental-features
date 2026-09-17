@@ -26,6 +26,7 @@ interface FormValues {
   refinement_cooldown_days: number;
   unlimited_pulse_insights: boolean;
   pulse_insights_per_week: number;
+  revenuecat_entitlement_id: string;
 }
 
 const INPUT_CLASS =
@@ -75,6 +76,7 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
         refinement_cooldown_days: plan.refinement_cooldown_days,
         unlimited_pulse_insights: plan.pulse_insights_per_week === null,
         pulse_insights_per_week: plan.pulse_insights_per_week ?? 1,
+        revenuecat_entitlement_id: plan.revenuecat_entitlement_id ?? '',
       });
       setSubmitError(null);
     }
@@ -94,6 +96,7 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
         refinement_limit: data.unlimited_refinements ? null : data.refinement_limit,
         refinement_cooldown_days: data.refinement_cooldown_days,
         pulse_insights_per_week: data.unlimited_pulse_insights ? null : data.pulse_insights_per_week,
+        revenuecat_entitlement_id: data.revenuecat_entitlement_id.trim() || null,
       };
 
       const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/admin/plans/${plan.slug}`, {
@@ -291,6 +294,27 @@ export function EditPlanModal({ plan, onClose, onSuccess }: Props) {
                             </div>
                           ))}
                         </div>
+                      </div>
+
+                      {/* Mobile IAP mapping — see
+                          _command-center/docs/mobile-subscription-billing-backend-plan.md.
+                          Purely our own DB field (unlike razorpay_plan_id above, RC has no
+                          creation-time API call tied to this), so it's editable here directly. */}
+                      <div>
+                        <label htmlFor="revenuecat_entitlement_id" className={LABEL_CLASS}>
+                          RevenueCat Entitlement ID (mobile IAP)
+                        </label>
+                        <input
+                          id="revenuecat_entitlement_id"
+                          type="text"
+                          placeholder="e.g. rise"
+                          className={INPUT_CLASS}
+                          {...register('revenuecat_entitlement_id')}
+                        />
+                        <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
+                          Must match an Entitlement configured in the RevenueCat dashboard. Leave blank
+                          if this plan isn&apos;t purchasable via mobile yet.
+                        </p>
                       </div>
 
                       {/* Marketing extras — the only hand-typed pricing-page copy left;

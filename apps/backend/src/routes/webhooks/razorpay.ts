@@ -5,6 +5,7 @@ import { getDb } from '../../db';
 import { subscriptionRecords, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { handlePaymentCaptured, handlePaymentFailed } from '../../services/session-payment';
+import { resolveEffectivePlan } from '../../services/subscription-reconciliation.service';
 
 export const razorpayWebhookRouter = Router();
 
@@ -104,13 +105,6 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
   const razorpaySubscriptionId = subscriptionData['id'] as string;
   const db = getDb();
 
-  // Strip billing-period suffix so users.plan always stores the base tier
-  // ('rise-monthly' → 'rise', 'accelerate-yearly' → 'accelerate', 'discover' → 'discover').
-  // subscription_records.plan_slug retains the full slug for billing context.
-  function toBaseTier(slug: string): string {
-    return slug.replace(/-monthly$|-yearly$/, '');
-  }
-
   try {
     switch (eventType) {
       case 'subscription.activated':
@@ -134,10 +128,15 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
             })
             .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
 
-          // Sync plan to users table — store base tier only
+          // Sync plan to users table — resolved across every rail (this row
+          // plus any other currently-active one, e.g. a mobile RevenueCat
+          // subscription), never just this event's own tier. See
+          // subscription-reconciliation.service.ts's policy note: highest
+          // active tier wins.
+          const effectiveTier = await resolveEffectivePlan(existing[0].user_id);
           await db
             .update(users)
-            .set({ plan: toBaseTier(planSlug), updated_at: new Date() })
+            .set({ plan: effectiveTier, updated_at: new Date() })
             .where(eq(users.id, existing[0].user_id));
         }
         break;
@@ -165,10 +164,14 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
             })
             .where(eq(subscriptionRecords.razorpay_subscription_id, razorpaySubscriptionId));
 
-          // Downgrade to discover plan
+          // Downgrade — but only after checking no *other* currently-active
+          // subscription (any provider) still grants a tier. This row is
+          // already flipped out of 'active' above, so it's correctly
+          // excluded from this recomputation.
+          const effectiveTier = await resolveEffectivePlan(existing[0].user_id);
           await db
             .update(users)
-            .set({ plan: 'discover', updated_at: new Date() })
+            .set({ plan: effectiveTier, updated_at: new Date() })
             .where(eq(users.id, existing[0].user_id));
         }
         break;

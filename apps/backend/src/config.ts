@@ -23,6 +23,23 @@ const BackendConfigSchema = z.object({
   // RazorPayX — same key pair as Razorpay; account number is the source balance for payouts
   RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
   RAZORPAYX_WEBHOOK_SECRET: z.string().optional(),
+  // RevenueCat — mobile IAP (Google Play Billing / Apple IAP) billing rail,
+  // alongside Razorpay for web. See
+  // _command-center/docs/mobile-subscription-billing-backend-plan.md.
+  // Static bearer secret RC sends on every webhook call (dashboard-configured,
+  // not HMAC-derived like Razorpay's).
+  REVENUECAT_WEBHOOK_SECRET: z.string().optional(),
+  // Secret API key (starts with "sk_") for server-side REST calls to
+  // independently verify a subscriber's entitlement — never the public key,
+  // which is client-SDK-only and cannot read subscriber state.
+  REVENUECAT_SECRET_API_KEY: z.string().optional(),
+  // Fail-closed by default: a sandbox/TestFlight purchase must never grant
+  // real production entitlement. Only dev/staging .env files should set this
+  // true, so local/dev testing against RC's sandbox mode actually works.
+  // Deliberately NOT z.coerce.boolean() — see LOCAL_AUTO_PROVISION_USERS's
+  // comment below: that coerces the string "false" to `true`, the wrong way
+  // round for a switch that must stay off (fail closed) unless explicitly on.
+  REVENUECAT_ALLOW_SANDBOX: z.string().optional().transform((v) => v === 'true'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z

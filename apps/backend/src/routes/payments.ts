@@ -18,6 +18,14 @@ import { requireAdmin } from '../lib/require-admin';
 import { findPendingReferralCredit, markReferralCreditApplied } from '../services/referral.service';
 import { baseTier, deriveFeatureBullets, deriveMissingCapabilities, nextTierUp } from '../lib/plan-feature-copy';
 import { planTierRank, type PlanTier } from '@lyftrr/constants';
+import {
+  fetchRevenueCatSubscriber,
+  isEntitlementActive,
+  subscriptionFor,
+  RevenueCatApiError,
+  RevenueCatNotConfiguredError,
+} from '../lib/revenuecat';
+import { activateRevenueCatSubscription, resolvePlanSlugForEntitlement } from '../services/revenuecat-entitlement.service';
 
 // Smallest positive charge we'll ever collect for a paid plan order. A genuine
 // upgrade's prorated credit can cover most or nearly all of the new plan's
@@ -788,12 +796,115 @@ paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
       planSlug:    activeRecord.plan_slug,
       periodStart: activeRecord.current_period_start,
       periodEnd:   activeRecord.current_period_end,
+      provider:    activeRecord.provider,
+      billingSource: activeRecord.store,
     } : null,
     queued: queuedRecord ? {
       planSlug:    queuedRecord.plan_slug,
       periodStart: queuedRecord.current_period_start,
       periodEnd:   queuedRecord.current_period_end,
+      provider:    queuedRecord.provider,
+      billingSource: queuedRecord.store,
     } : null,
+  });
+}));
+
+// POST /api/payments/verify-revenuecat
+// App-triggered sync after a mobile purchase/restore completes — the same
+// endpoint covers both, since RevenueCat's CustomerInfo reports current
+// entitlement state either way. Complements (does not replace) the
+// /api/webhooks/revenuecat server-to-server webhook, which stays the source
+// of truth for renewals/cancellations/expirations that happen when the app
+// isn't open. See mobile-subscription-billing-backend-plan.md §3.
+//
+// Body: { entitlementId: string, appUserId?: string }
+// `appUserId` is accepted only as an optional sanity check against the
+// authenticated caller — never as the lookup key. Every other field a naive
+// client-trust implementation might read from the request (isActive,
+// planSlug, productId, transactionId-as-proof) is NOT trusted here: this
+// handler independently calls RevenueCat's own API to fetch the caller's
+// real, RC-verified entitlement state and activates based on that response
+// only. See lib/revenuecat.ts's header comment for why.
+paymentsRouter.post('/verify-revenuecat', asyncRoute(async (req, res) => {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+
+  const { entitlementId, appUserId } = req.body as { entitlementId?: string; appUserId?: string };
+  if (!entitlementId || typeof entitlementId !== 'string') {
+    res.status(400).json({ error: 'validation_error', message: 'entitlementId is required' });
+    return;
+  }
+  if (appUserId && appUserId !== ctx.userId) {
+    res.status(400).json({ error: 'app_user_id_mismatch' });
+    return;
+  }
+
+  let subscriber;
+  try {
+    subscriber = await fetchRevenueCatSubscriber(ctx.userId);
+  } catch (err) {
+    if (err instanceof RevenueCatNotConfiguredError) {
+      console.error('[verify-revenuecat] REVENUECAT_SECRET_API_KEY not set');
+      res.status(500).json({ error: 'revenuecat_not_configured' });
+      return;
+    }
+    if (err instanceof RevenueCatApiError) {
+      console.error('[verify-revenuecat] RevenueCat API error', err);
+      res.status(502).json({ error: 'revenuecat_api_error' });
+      return;
+    }
+    throw err;
+  }
+
+  const entitlement = subscriber?.entitlements[entitlementId];
+  if (!subscriber || !entitlement || !isEntitlementActive(subscriber, entitlementId)) {
+    // Genuinely not active per RC (nothing purchased yet, already expired, or
+    // a restore with no real entitlement) — not an error. Never treat this
+    // as a downgrade signal; that's the webhook's EXPIRATION event's job.
+    const [current] = await getDb().select({ plan: users.plan }).from(users).where(eq(users.id, ctx.userId)).limit(1);
+    res.json({ activated: false, plan: current?.plan ?? 'discover' });
+    return;
+  }
+  const planSlug = await resolvePlanSlugForEntitlement(entitlementId);
+  if (!planSlug) {
+    console.error('[verify-revenuecat] no plan configured for entitlement', { entitlementId });
+    res.status(500).json({ error: 'plan_not_configured' });
+    return;
+  }
+
+  const subscription = subscriptionFor(subscriber, entitlement.product_identifier);
+  const store = subscription?.store === 'app_store' ? 'app_store' as const
+    : subscription?.store === 'play_store' ? 'play_store' as const
+    : null;
+  const environment: 'production' | 'sandbox' = subscription?.is_sandbox ? 'sandbox' : 'production';
+
+  // Best-effort stable key: prefer RC's own subscription purchase date +
+  // product as a natural key when the client doesn't send a transactionId
+  // (it should, but this endpoint must not fail the whole verification over
+  // a missing bookkeeping field the security decision doesn't depend on).
+  const clientTransactionId = (req.body as { transactionId?: string }).transactionId;
+  const subscriptionKey = clientTransactionId && typeof clientTransactionId === 'string'
+    ? clientTransactionId
+    : `${ctx.userId}:${entitlement.product_identifier}`;
+
+  const { skippedSandbox } = await activateRevenueCatSubscription({
+    userId: ctx.userId,
+    planSlug,
+    subscriptionKey,
+    store,
+    environment,
+    periodStart: subscription?.purchase_date ? new Date(subscription.purchase_date) : null,
+    periodEnd: entitlement.expires_date ? new Date(entitlement.expires_date) : null,
+  });
+
+  const [freshUser] = await getDb().select({ plan: users.plan }).from(users).where(eq(users.id, ctx.userId)).limit(1);
+  res.json({
+    activated: !skippedSandbox,
+    plan: freshUser?.plan ?? 'discover',
+    ...(skippedSandbox ? { reason: 'sandbox_not_allowed' } : {}),
   });
 }));
 

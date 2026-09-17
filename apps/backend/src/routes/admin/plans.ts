@@ -79,6 +79,7 @@ adminPlansRouter.post('/', async (req, res) => {
     refinement_limit,
     refinement_cooldown_days,
     pulse_insights_per_week,
+    revenuecat_entitlement_id,
   } = req.body as {
     slug?: string;
     name?: string;
@@ -92,6 +93,7 @@ adminPlansRouter.post('/', async (req, res) => {
     refinement_limit?: number | null;
     refinement_cooldown_days?: number;
     pulse_insights_per_week?: number | null;
+    revenuecat_entitlement_id?: string | null;
   };
 
   if (!slug || !name || amount_inr === undefined || !period) {
@@ -147,6 +149,7 @@ adminPlansRouter.post('/', async (req, res) => {
         refinement_cooldown_days: refinement_cooldown_days ?? 0,
         pulse_insights_per_week: pulse_insights_per_week ?? null,
         razorpay_plan_id: razorpayPlanId,
+        revenuecat_entitlement_id: revenuecat_entitlement_id ?? null,
         is_active: true,
       })
       .onConflictDoUpdate({
@@ -162,6 +165,7 @@ adminPlansRouter.post('/', async (req, res) => {
           refinement_cooldown_days: refinement_cooldown_days ?? 0,
           pulse_insights_per_week: pulse_insights_per_week ?? null,
           razorpay_plan_id: razorpayPlanId,
+          ...(revenuecat_entitlement_id !== undefined ? { revenuecat_entitlement_id } : {}),
           is_active: true,
         },
       })
@@ -193,6 +197,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
     refinement_cooldown_days,
     pulse_insights_per_week,
     is_active,
+    revenuecat_entitlement_id,
   } = req.body as {
     display_name?: string;
     session_limit?: number | null;
@@ -202,6 +207,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
     refinement_cooldown_days?: number;
     pulse_insights_per_week?: number | null;
     is_active?: boolean;
+    revenuecat_entitlement_id?: string | null;
   };
 
   try {
@@ -225,6 +231,7 @@ adminPlansRouter.patch('/:slug', async (req, res) => {
         ...(refinement_cooldown_days !== undefined ? { refinement_cooldown_days } : {}),
         ...(pulse_insights_per_week !== undefined ? { pulse_insights_per_week } : {}),
         ...(is_active !== undefined ? { is_active } : {}),
+        ...(revenuecat_entitlement_id !== undefined ? { revenuecat_entitlement_id } : {}),
       })
       .where(eq(plans.slug, slug))
       .returning();
