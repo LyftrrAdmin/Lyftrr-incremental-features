@@ -142,6 +142,17 @@ class Settings(BaseSettings):
     web_search_enabled: bool = True
     web_search_provider: str = "duckduckgo"
     searxng_base_url: Optional[str] = Field(default=None, validation_alias="SEARXNG_BASE_URL")
+    exa_api_key: Optional[str] = Field(default=None, validation_alias="EXA_API_KEY")
+    # Trajectory reflexion agent (Actor -> Evaluator -> bounded retry): checks
+    # a generated trajectory against explicit rules (target relatedness,
+    # single target-domain nearest goal, related "similar" options) before
+    # it's returned, using a parallel web-search tool to ground the check.
+    # Defaults OFF, same caution as trajectory_bff_grounded_salary_enabled
+    # above -- the interactive generate-paths path is latency-sensitive
+    # (see that flag's comment), so this only turns on once verified.
+    trajectory_reflexion_enabled: bool = False
+    trajectory_reflexion_search_provider: str = "exa"
+    trajectory_reflexion_max_retries: int = 1
     # BARS baseline anchor cache (Redis)
     bars_anchor_cache_ttl_seconds: int = 2_592_000
     bars_taxonomy_version: str = "v1"
@@ -193,6 +204,12 @@ class Settings(BaseSettings):
     # Role synthesis (LLM-generated role levels for unresolved titles) — off
     # by default pending explicit product config; caps apply once enabled.
     role_synthesis_enabled: bool = Field(default=False, validation_alias="ROLE_SYNTHESIS_ENABLED")
+    # Separate gate for synthesizing the TARGET-role leg specifically (see
+    # internal_taxonomy.py's resolve_profile_roles_route) — off by default,
+    # same as role_synthesis_enabled, pending explicit product config.
+    role_synthesis_target_enabled: bool = Field(
+        default=False, validation_alias="ROLE_SYNTHESIS_TARGET_ENABLED"
+    )
     role_synthesis_max_per_day: int = Field(default=50, validation_alias="ROLE_SYNTHESIS_MAX_PER_DAY")
     role_synthesis_max_per_user_per_day: int = Field(
         default=3, validation_alias="ROLE_SYNTHESIS_MAX_PER_USER_PER_DAY"

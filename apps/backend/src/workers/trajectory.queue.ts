@@ -35,6 +35,14 @@ export interface TrajectoryJobPayload {
   /** Present for ``kind: 'refine_preview'`` — id of the row this job writes
    * its result into (same value as `publicJobId`, generated once at enqueue). */
   previewId?: string;
+  /** ``kind: 'generate_paths'`` only. When true, the worker doesn't stop at
+   * "paths ready" — it pre-acknowledges this generation's reality check (so
+   * it never displays) and immediately selects the best path, chaining
+   * straight into a `generate_milestones` job. Used when a user just adopted
+   * a Reality Check's "Nearer Goal, Faster" suggestion: that goal was ALREADY
+   * vetted by the reality check they just acted on, so re-showing one for it
+   * (or making them pick again from path cards) would be redundant/looping. */
+  autoSelectBestPath?: boolean;
   profileSnapshot: {
     current_role: string;
     target_role: string;

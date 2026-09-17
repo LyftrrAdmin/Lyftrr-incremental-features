@@ -39,6 +39,30 @@ _CONFLICT_NONPROFIT = re.compile(
 
 _HIGH_AI_RISK = frozenset({"high", "critical", "very_high", "severe"})
 
+_SENIOR_LEADERSHIP_TITLE_RE = re.compile(
+    r"\b(ceo|cto|cfo|coo|cio|chief\s+\w+\s+officer|chief|president|founder|"
+    r"co-?founder|vp\b|vice\s+president|managing\s+director|"
+    r"(?:^|\s)director(?:\s|$)|head\s+of\b)",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_senior_leadership_title(title: Optional[str]) -> bool:
+    """True only for titles that are genuinely multi-level executive leaps
+    (CEO, CTO, VP, Director, Founder, ...) with no narrower signal available.
+
+    The flat multi-year assumption this gates is meant for exactly that case.
+    Applying it to ANY unresolved target — including a modest, near-term
+    title such as an LLM-generated stepping stone ("CA Student
+    (Foundation/Intermediate)") — produces a nonsensical result: a step
+    explicitly offered as "nearer, faster" ending up with a longer typical
+    timeline than the original long-term goal.
+    """
+    text = (title or "").strip()
+    if not text:
+        return False
+    return bool(_SENIOR_LEADERSHIP_TITLE_RE.search(text))
+
 MAX_NEAR_TERM_TARGETS = 3
 _MONTHS_PER_LEVEL_ESTIMATE = 24
 _PLACEHOLDER_NEAREST = frozenset(
@@ -359,11 +383,56 @@ def _pick_edge_scenario(
     return None
 
 
+def _near_term_entry_points_on_target_track(
+    target: LevelRecord,
+    stated_months: Optional[int],
+) -> List[Dict[str, Any]]:
+    """Earlier, more attainable rungs within the TARGET's own field.
+
+    Used when start and target are on different tracks (a domain switch):
+    the realistic "nearer goal" has to live in the target's field, not the
+    current one, since a promotion in an unrelated track brings someone no
+    closer to the stated aspiration.
+    """
+    target_levels = [lv for lv in _levels_on_track(target.track_id) if lv.ordinal < target.ordinal]
+    if not target_levels:
+        return []
+    target_levels.sort(key=lambda lv: lv.ordinal)
+    budget_levels = 1
+    if stated_months is not None:
+        budget_levels = max(1, int(stated_months / 12.0 * 1.0 + 0.5))
+    picks = target_levels[: max(1, min(len(target_levels), budget_levels))]
+    out: List[Dict[str, Any]] = []
+    for lv in picks[:MAX_NEAR_TERM_TARGETS]:
+        gap = max(1, lv.ordinal)
+        months = gap * _MONTHS_PER_LEVEL_ESTIMATE
+        label = format_months_as_timeline_label(months, int(months * 1.25))
+        out.append(
+            {
+                "title": lv.canonical_title,
+                "timelineLabel": label,
+                "catalogTrajectoryId": None,
+                "rationale": (
+                    f"Entry point into {target.canonical_title}'s field, "
+                    "achievable before the full goal"
+                ),
+            }
+        )
+    return out
+
+
 def _near_term_from_taxonomy(
     start: LevelRecord,
     target: LevelRecord | None,
     stated_months: Optional[int],
 ) -> List[Dict[str, Any]]:
+    # Cross-domain switch: a same-track promotion in the CURRENT field is not
+    # a step toward the target at all (e.g. "Senior Software Engineer" is not
+    # nearer to "General Surgeon"). Offer an earlier, attainable rung on the
+    # TARGET's own track instead — an entry point into that field.
+    if target is not None and target.track_id != start.track_id:
+        return _near_term_entry_points_on_target_track(target, stated_months)
+
     levels = _levels_on_track(start.track_id)
     candidates = [lv for lv in levels if lv.ordinal > start.ordinal]
     if target is not None and target.track_id == start.track_id:
@@ -459,12 +528,108 @@ def _near_term_from_catalog(
     return out
 
 
+def _normalize_title_for_comparison(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def _titles_effectively_equal(a: str, b: str) -> bool:
+    """Loose equality check used to stop a "nearer goal" suggestion from being
+    the same role the profile is already targeting.
+
+    This matters specifically for the case where the user already accepted a
+    previous "Nearer Goal, Faster" suggestion (so ``profile.target_role`` is
+    now that suggestion's own title, e.g. "Aspiring Fashion Designer / Design
+    Student") and re-ran the reality check. Without this guard, asking the
+    LLM to plan a trajectory FOR that same title tends to hand back that same
+    title as its own first stage, and the UI ends up suggesting the user's
+    current goal as a "nearer" step toward itself — an infinite loop.
+    """
+    na, nb = _normalize_title_for_comparison(a), _normalize_title_for_comparison(b)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    shorter, longer = (na, nb) if len(na) <= len(nb) else (nb, na)
+    return len(shorter) >= 6 and shorter in longer
+
+
+def _near_term_from_generated_trajectory(
+    items: Sequence[TrajectorySearchItem],
+    target_role_text: str = "",
+) -> List[Dict[str, Any]]:
+    """Reuse stage 1 of the LLM-generated trajectory as a real nearer goal.
+
+    When the target role has no taxonomy coverage, ``trajectory_catalog_fallback``
+    already asked the LLM to draft a full stage-by-stage plan for this exact
+    profile earlier in the same request (see ``bff_trajectory_catalog.py``'s
+    ``_try_llm_catalog_fallback`` — its item flows into ``items`` here). Reuse
+    that instead of firing a second LLM call or fabricating a same-field
+    promotion with no connection to the actual goal.
+    """
+    for item in items:
+        if not str(item.trajectory_id or "").startswith("traj_gen_"):
+            continue
+        doc = dict(item.document or {})
+        stages = doc.get("stages") or []
+        first = stages[0] if stages and isinstance(stages[0], dict) else None
+        if not first:
+            continue
+        role = str(first.get("role_during_stage") or "").strip()
+        if not role:
+            continue
+        if _titles_effectively_equal(role, target_role_text):
+            # The stated target already IS this near-term entry point (see
+            # docstring) -- there is nothing nearer to offer, so say so
+            # honestly rather than suggesting the goal as a step toward
+            # itself.
+            continue
+        milestones = first.get("milestones") or []
+        months_candidates = [
+            int(m["typical_timeline_months"])
+            for m in milestones
+            if isinstance(m, dict) and isinstance(m.get("typical_timeline_months"), (int, float))
+        ]
+        months = max(months_candidates) if months_candidates else _MONTHS_PER_LEVEL_ESTIMATE
+        label = format_months_as_timeline_label(months, int(months * 1.25))
+        return [
+            {
+                "title": role,
+                "timelineLabel": label,
+                "catalogTrajectoryId": str(item.trajectory_id),
+                "rationale": "Early stage of an AI-generated trajectory grounded to your profile",
+            }
+        ]
+    return []
+
+
 def _build_suggested_near_term(
     profile: ProfileFields,
     roles: ResolvedRoles,
     items: Sequence[TrajectorySearchItem],
     stated_months: Optional[int],
 ) -> List[Dict[str, Any]]:
+    if roles.target is None:
+        # Target role doesn't resolve to any taxonomy track at all (e.g. an
+        # unmodeled field). Both the catalog match (`_near_term_from_catalog`
+        # only checks whether a retrieved item's target sits on the CURRENT
+        # track — it has no way to confirm that item is actually related to
+        # the real, unresolved target) and the same-track taxonomy fallback
+        # would produce a same-field promotion with no real connection to
+        # the stated goal. Prefer the LLM-generated trajectory's own first
+        # stage instead — it's grounded to the actual target field.
+        #
+        # NOTE: this used to also require profile.movement_type ==
+        # "switch_careers", but that field isn't reliably populated by the
+        # frontend for every profile -- an unresolved target (e.g. "fashion
+        # designer" from a Software Development Engineer) with movement_type
+        # left unset/other fell through to the same-track catalog/taxonomy
+        # logic below and suggested a same-field promotion (e.g. "Software
+        # Development Engineer (Self-learner)") as the "nearer goal" for a
+        # completely different field. Whether the target resolves to a
+        # taxonomy track at all is the reliable signal here, not the
+        # movement_type string.
+        return _near_term_from_generated_trajectory(items, profile.target_role or "")
+
     catalog = _near_term_from_catalog(items, roles.start, stated_months)
     if roles.start is not None:
         tax = _near_term_from_taxonomy(roles.start, roles.target, stated_months)
@@ -490,20 +655,36 @@ def _build_suggested_near_term(
         if len(out) >= MAX_NEAR_TERM_TARGETS:
             break
     if not out and roles.start is not None:
-        levels = _levels_on_track(roles.start.track_id)
-        nxt = next((lv for lv in levels if lv.ordinal > roles.start.ordinal), None)
-        if nxt is not None:
-            out.append(
-                {
-                    "title": nxt.canonical_title,
-                    "timelineLabel": format_months_as_timeline_label(
-                        _MONTHS_PER_LEVEL_ESTIMATE,
-                        int(_MONTHS_PER_LEVEL_ESTIMATE * 1.5),
-                    ),
-                    "catalogTrajectoryId": None,
-                    "rationale": "Next taxonomy level on your current track",
-                }
-            )
+        if roles.target is not None and roles.target.track_id != roles.start.track_id:
+            # Domain switch, target resolved: fall back to an entry point on
+            # the target's own track, not a promotion in the unrelated
+            # current track.
+            out.extend(_near_term_entry_points_on_target_track(roles.target, stated_months)[:1])
+        elif roles.target is None:
+            # Domain switch, but the target role doesn't resolve to any
+            # taxonomy track at all (e.g. an unmodeled field like a medical
+            # specialty). A promotion in the current, unrelated field is not
+            # "nearer" to that goal, so don't fabricate one here — leave
+            # `out` empty; the caller falls back to an honest generic label
+            # instead of a same-field promotion. (In practice the early
+            # return above already handles this case, but this branch is
+            # kept as a defensive fallback.)
+            pass
+        else:
+            levels = _levels_on_track(roles.start.track_id)
+            nxt = next((lv for lv in levels if lv.ordinal > roles.start.ordinal), None)
+            if nxt is not None:
+                out.append(
+                    {
+                        "title": nxt.canonical_title,
+                        "timelineLabel": format_months_as_timeline_label(
+                            _MONTHS_PER_LEVEL_ESTIMATE,
+                            int(_MONTHS_PER_LEVEL_ESTIMATE * 1.5),
+                        ),
+                        "catalogTrajectoryId": None,
+                        "rationale": "Next taxonomy level on your current track",
+                    }
+                )
     return out
 
 
@@ -567,8 +748,13 @@ def assess_aspiration_realism(
     target_unresolved = bool((profile.target_role or "").strip()) and roles.target is None
 
     if catalog_min is None:
-        if target_unresolved:
+        if target_unresolved and _looks_like_senior_leadership_title(profile.target_role):
             # Unresolved long-horizon titles (e.g. CEO) — assume multi-level span.
+            # Gated to titles that actually read as executive/leadership leaps;
+            # an unresolved but modest title (e.g. an LLM-generated near-term
+            # stepping stone like "CA Student (Foundation/Intermediate)")
+            # should NOT get this same flat multi-year assumption — see
+            # _looks_like_senior_leadership_title's docstring.
             catalog_min, catalog_max = 120, 180
         else:
             est_lo, est_hi = _estimate_months_from_levels(
@@ -662,16 +848,22 @@ def assess_aspiration_realism(
 
     suggestions = _build_suggested_near_term(profile, roles, items, stated_months)
     nearest = suggestions[0] if suggestions else None
-    nearest_title = (
-        str(nearest["title"])
-        if nearest
-        else heuristic_next_role_title(
+    unresolved_domain_switch = roles.target is None
+    if nearest:
+        nearest_title = str(nearest["title"])
+    elif unresolved_domain_switch:
+        # Target role doesn't resolve to any taxonomy track (e.g. an
+        # unmodeled field). A "Senior <current role>" promotion is not a
+        # step toward it, so don't claim one — be explicit that no
+        # catalog-grounded stepping stone is available yet.
+        nearest_title = (profile.target_role or "your target role").strip()
+    else:
+        nearest_title = heuristic_next_role_title(
             profile.current_role
             or (roles.start.canonical_title if roles.start else ""),
             profile.target_role
             or (roles.target.canonical_title if roles.target else ""),
         )
-    )
     nearest_timeline = (
         str(nearest["timelineLabel"])
         if nearest
@@ -682,7 +874,23 @@ def assess_aspiration_realism(
         or (roles.target.canonical_title if roles.target else "")
         or ""
     )
-    if not suggestions and _is_usable_nearer_step(nearest_title, long_term_target):
+    # Deliberately no duration claim here: `nearest_timeline` is a generic
+    # ordinal-gap heuristic (`gap * _MONTHS_PER_LEVEL_ESTIMATE`) that has no
+    # idea a step involves years of schooling/licensing rather than an
+    # ordinary promotion -- it produced "achievable in 1 year" for a
+    # "fashion designer -> Intern in General Surgery" nearest step, which is
+    # actively misleading. Still compute/keep `nearest_timeline` for the
+    # `suggestions[].timelineLabel` field (used internally when a "Nearer
+    # Goal, Faster" suggestion is adopted), just don't assert a specific
+    # duration in the copy shown to the user.
+    nearest_step_caption = "a more attainable next step from your current level"
+    if not nearest and unresolved_domain_switch:
+        # Neither the generated trajectory nor anything else yielded a real
+        # stepping stone for this field — say so plainly rather than
+        # repeating the long-term target as if it were "nearer", or
+        # fabricating an unrelated promotion in the current field.
+        nearest_step_caption = "no grounded stepping stone identified yet for this field"
+    elif not suggestions and _is_usable_nearer_step(nearest_title, long_term_target):
         suggestions = [
             {
                 "title": nearest_title,
@@ -715,9 +923,7 @@ def assess_aspiration_realism(
         "achievedInTimelinePctLabel": pct_label,
         "achievedInTimelineCaption": "grounded estimate from comparable catalog timelines",
         "realisticNearestStep": nearest_title,
-        "realisticNearestStepCaption": (
-            f"achievable in {nearest_timeline} from your current level"
-        ),
+        "realisticNearestStepCaption": nearest_step_caption,
         "suggestedNearTermTargets": suggestions,
         "signals": {
             "levelDistance": int(level_distance),

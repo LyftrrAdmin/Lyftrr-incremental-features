@@ -29,6 +29,35 @@ class RateLimitExceeded(RuntimeError):
     any other, non-retryable failure."""
 
 
+class ModelUnavailableError(RuntimeError):
+    """Raised when the configured model itself is unreachable — a 404
+    "publisher model not found" (wrong name, not yet released, or the
+    project/region lacks access), not a transient capacity problem. Not
+    retryable against the same model, but — unlike a genuine bad request —
+    a different model may well work, so callers (e.g. FallbackChatProvider)
+    can catch this to switch to a secondary model too."""
+
+
+def is_model_unavailable_error(exc: BaseException) -> bool:
+    """Best-effort detection of a "model not found / no access" error, e.g.
+    Vertex's 404 NOT_FOUND for an unrecognized or not-yet-accessible
+    publisher model name. Distinct from a rate limit or a transient 5xx —
+    retrying the SAME model will never succeed, but a different model can."""
+    code = getattr(exc, "code", None)
+    if code in (404, "404", "NOT_FOUND"):
+        return True
+    status_code = getattr(exc, "status_code", None)
+    if status_code == 404:
+        return True
+    response = getattr(exc, "response", None)
+    if response is not None and getattr(response, "status_code", None) == 404:
+        return True
+    text = str(exc).lower()
+    if "not_found" not in text and "404" not in text:
+        return False
+    return "model" in text or "publisher" in text
+
+
 def is_rate_limit_error(exc: BaseException) -> bool:
     """Best-effort detection of a 429 / RESOURCE_EXHAUSTED rate-limit error
     across the SDKs this codebase talks to (google-genai's Vertex client,

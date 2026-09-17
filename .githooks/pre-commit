@@ -1,0 +1,35 @@
+#!/bin/sh
+# Blocks commits that touch apps/backend or apps/frontend without a matching
+# entry in CHANGE_AUDIT.md staged in the same commit.
+#
+# Install once with:
+#   git config core.hooksPath .githooks
+#
+# This repo's AI-agent editing scope is apps/AI only. This hook exists so
+# any exception (a backend/frontend change genuinely required by an AI-folder
+# feature) is visible and justified, not silently slipped in.
+
+staged_files=$(git diff --cached --name-only)
+
+touches_guarded=$(echo "$staged_files" | grep -E '^apps/(backend|frontend)/' || true)
+
+if [ -z "$touches_guarded" ]; then
+  exit 0
+fi
+
+audit_staged=$(echo "$staged_files" | grep -E '^CHANGE_AUDIT\.md$' || true)
+
+if [ -z "$audit_staged" ]; then
+  echo ""
+  echo "COMMIT BLOCKED: this commit touches apps/backend or apps/frontend:"
+  echo "$touches_guarded" | sed 's/^/  - /'
+  echo ""
+  echo "This project's AI-agent editing scope is apps/AI only. If this"
+  echo "backend/frontend change is genuinely required by an AI-folder"
+  echo "feature, add an entry to CHANGE_AUDIT.md explaining why, stage it"
+  echo "(git add CHANGE_AUDIT.md), and commit again."
+  echo ""
+  exit 1
+fi
+
+exit 0

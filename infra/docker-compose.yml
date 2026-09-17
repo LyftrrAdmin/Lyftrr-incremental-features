@@ -39,6 +39,25 @@ services:
       - PORT=4000
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      # Same reasoning as REDIS_URL above: apps/backend/.env's DATABASE_URL is set up for
+      # running the backend directly on the host (localhost:${POSTGRES_PORT:-5433}, the
+      # HOST-mapped port), which is unreachable from inside this container -- "localhost"
+      # there means the container itself. Confirmed live: the backend container failed at
+      # startup with ECONNREFUSED trying to run drizzle migrations against localhost, even
+      # though the `postgres` service was already up and healthy. Point the containerized
+      # backend at the `postgres` Compose service on its internal port (always 5432,
+      # regardless of what POSTGRES_PORT maps it to on the host) -- same pattern
+      # apps/AI/.env already uses successfully for the `ai` service's own DATABASE_URL.
+      # If you override POSTGRES_PASSWORD/POSTGRES_DB in infra/.env, override this too.
+      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/lyftrr}
+      # Same reasoning again: apps/backend/.env's AI_SERVICE_URL is localhost:8000, which
+      # only works when the backend runs directly on the host. Confirmed live: "Generate
+      # Trajectory" failed with trajectory.job.error err="Error: ai_service_unreachable"
+      # (TypeError: fetch failed) even though the `ai` container was up and healthy --
+      # the backend container was calling itself on port 8000, not the `ai` service.
+      # AI_PORT only changes the HOST-mapped port; the container-to-container port is
+      # always 8000 regardless.
+      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai:8000}
       # Vertex / resume parser: JSON key is bind-mounted from the host (set GOOGLE_CREDENTIALS_HOST_FILE_BACKEND in infra/.env).
       - GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/lyftrr-vertex-sa.json
       # Public GCS bucket for user uploads (profile pictures); auth via the SA above. Override per-env in infra/.env.
