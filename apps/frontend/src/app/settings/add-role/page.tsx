@@ -47,6 +47,15 @@ export default function AddRolePage() {
   const [error, setError] = useState<string | null>(null);
 
   const userType = user?.publicMetadata?.userType as 'riser' | 'lifter' | 'both' | undefined;
+  const onboardingPhase = user?.publicMetadata?.onboarding_phase as string | undefined;
+  // user_type only merges to 'both' once the added role's onboarding actually
+  // completes (see onboarding.service.ts) — while it's mid-flight, userType
+  // is still the account's original single role and onboarding_phase is the
+  // only signal that an add-role attempt is already underway. Resumable
+  // indefinitely: no expiry on this state, ever.
+  const isResumingAddRole =
+    (userType === 'riser' && onboardingPhase === 'adding_lifter_role') ||
+    (userType === 'lifter' && onboardingPhase === 'adding_riser_role');
 
   async function handleAddRole() {
     if (!userType || userType === 'both' || !store || !userId || submitting) return;
@@ -136,12 +145,14 @@ export default function AddRolePage() {
               ) : userType === 'riser' || userType === 'lifter' ? (
                 <section className="rounded-[24px] border-[0.5px] border-dash-card-border bg-dash-card-bg p-6 sm:p-8 lg:rounded-[40px]">
                   <p className="font-outfit text-[18px] font-semibold text-white">
-                    {ROLE_INFO[userType].addLabel}
+                    {isResumingAddRole
+                      ? `Resume becoming a ${ROLE_INFO[userType].addingRole === 'lifter' ? 'Lifter' : 'Riser'}`
+                      : ROLE_INFO[userType].addLabel}
                   </p>
                   <p className="mt-2 font-outfit text-sm text-dash-text-faint">
-                    {ROLE_INFO[userType].description} Your existing {ROLE_INFO[userType].label} profile and
-                    history stay exactly as they are — this only adds the {ROLE_INFO[userType].addingRole}{' '}
-                    side, it never replaces what you already have.
+                    {isResumingAddRole
+                      ? `You started setting this up earlier and didn't finish — pick up right where you left off. Your existing ${ROLE_INFO[userType].label} profile and history are untouched.`
+                      : `${ROLE_INFO[userType].description} Your existing ${ROLE_INFO[userType].label} profile and history stay exactly as they are — this only adds the ${ROLE_INFO[userType].addingRole} side, it never replaces what you already have.`}
                   </p>
 
                   {error && <p className="mt-4 font-outfit text-sm text-dash-badge-red">{error}</p>}
@@ -152,7 +163,7 @@ export default function AddRolePage() {
                     disabled={submitting}
                     className="brand-gradient-bg mt-5 rounded-[10px] px-5 py-2.5 font-outfit text-sm font-semibold text-black transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
-                    {submitting ? 'Setting up…' : ROLE_INFO[userType].addLabel}
+                    {submitting ? 'Setting up…' : isResumingAddRole ? 'Resume Setup' : ROLE_INFO[userType].addLabel}
                   </button>
                 </section>
               ) : (

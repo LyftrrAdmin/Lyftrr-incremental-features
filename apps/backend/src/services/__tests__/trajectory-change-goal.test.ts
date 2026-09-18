@@ -87,6 +87,11 @@ describe('regenerateTrajectoryForNewGoal', () => {
 
     expect(cancelPendingTrajectoryJobsForUser).toHaveBeenCalledWith('user-1');
     expect(patchUserProfile).toHaveBeenCalledWith('user-1', { targetRole: 'Tech Lead' });
+    // patchUserProfile has no movement_type field, so a goal change must set it
+    // directly — otherwise regeneration keeps retrieving paths for the OLD
+    // goal's track (confirmed live: switching goals without this still
+    // returned paths in the prior career track).
+    expect(db._updateSet).toHaveBeenCalledWith({ movement_type: 'switch_careers' });
     expect(result.jobId).toMatch(/^job_/);
     expect(result.estimatedSeconds).toBe(60);
   });

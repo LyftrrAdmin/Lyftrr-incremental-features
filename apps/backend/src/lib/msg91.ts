@@ -79,6 +79,9 @@ export async function sendOtp(mobile: string): Promise<{ requestId: string }> {
   url.searchParams.set('template_id', templateId);
   url.searchParams.set('mobile', mobile);
   url.searchParams.set('authkey', authKey);
+  // MSG91 defaults to a 4-digit OTP; every OTP entry screen in this app
+  // (OtpPanel, VerifyPhonePanel) is built for CODE_LENGTH = 6 digits.
+  url.searchParams.set('otp_length', '6');
 
   const res = await fetch(url, {
     method: 'POST',

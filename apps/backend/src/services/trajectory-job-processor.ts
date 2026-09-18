@@ -5,6 +5,7 @@ import { getDb } from '../db';
 import { getRedisClient } from '../lib/redis';
 import {
   careerTrajectories,
+  skills,
   trajectoryGenerationJobs,
   trajectoryMilestones,
   trajectoryPathOptions,
@@ -15,6 +16,12 @@ import {
   trajectoryStages,
 } from '../db/schema';
 import { dispatchNotification } from './notification-dispatch.service';
+import {
+  buildSkillLookupFromCatalog,
+  getCatalogFromRedis,
+  normalizeLookupToken,
+} from './skills-catalog.service';
+import { slugifySkillKey } from './skills-validation.service';
 import {
   bullMqJobIdFromPublicJobId,
   formatGenerationId,
@@ -70,6 +77,7 @@ import {
 } from './trajectory-stats';
 import { enqueueTrajectoryJob, type TrajectoryJobPayload } from '../workers/trajectory.queue';
 import { withHydratedNearerGoal } from './reality-check-targets';
+import { classifyJobError, isRetryableErrorCode } from './trajectory-error-codes';
 import type { z } from 'zod';
 
 const log = pino({
@@ -508,21 +516,159 @@ export function stageAlreadyResolved(stage: AiMilestonesPayload['stages'][number
   });
 }
 
+/** True when at least one milestone has a real recommendedActions checklist
+ * but no taggedActivities to back it — i.e. it would render as a
+ * "Preview only" checkbox list the Riser can see but never check off. */
+function payloadNeedsEnrichment(payload: AiMilestonesPayload): boolean {
+  return payload.stages.some((st) =>
+    st.milestones.some((m) => {
+      const row = m as AiMilestoneRow & { tagged_activities?: AiTaggedActivity[] };
+      const tagged = row.taggedActivities ?? row.tagged_activities ?? [];
+      const actions = m.recommendedActions ?? [];
+      return actions.length > 0 && tagged.length === 0;
+    }),
+  );
+}
+
+/** Calls the AI service's derivation pipeline (the same one a fresh
+ * generate-milestones LLM call already gets) to backfill taggedActivities
+ * onto a payload that only has free-text recommendedActions — e.g. one
+ * mapped from an existing catalog document, which has no derivation step of
+ * its own (bff_trajectory_catalog.py never calls enrich_milestones_payload).
+ * Best-effort: on any failure, returns the payload unchanged rather than
+ * blocking the generation/refine it's part of — an un-enriched milestone
+ * now correctly stays not_started/0% (see the removed auto-review_pending
+ * shortcut above), which is an honest, acceptable degraded state. */
+async function enrichMilestonesPayloadWithAi(
+  payload: AiMilestonesPayload,
+  catalogTrajectoryId: string | null,
+  correlationId?: string,
+): Promise<AiMilestonesPayload> {
+  if (!catalogTrajectoryId || !payloadNeedsEnrichment(payload)) return payload;
+  const base = config.AI_SERVICE_URL?.replace(/\/$/, '');
+  const key = config.AI_INTERNAL_API_KEY;
+  if (!base || !key) return payload;
+
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), aiInternalFetchTimeoutMs());
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Internal-Api-Key': key,
+    };
+    if (correlationId) headers['X-Correlation-Id'] = correlationId;
+    const res = await fetch(`${base}/internal/trajectory/enrich-derivations`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        catalogTrajectoryId,
+        stages: payload.stages,
+        detailsCache: payload.detailsCache,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      log.warn({ event: 'trajectory.ai.enrich_derivations_http_error', status: res.status });
+      return payload;
+    }
+    const json = (await res.json()) as {
+      stages?: AiStageRow[];
+      detailsCache?: Record<string, unknown>;
+    };
+    if (!json.stages?.length) return payload;
+    return { stages: json.stages, detailsCache: json.detailsCache ?? payload.detailsCache };
+  } catch (e) {
+    log.warn({ event: 'trajectory.ai.enrich_derivations_fetch_error', err: String(e) });
+    return payload;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * Fallback for when the AI's own derivation pipeline declines to tag a
+ * milestone's actions at all (e.g. it queues them for editorial review
+ * instead of guessing — see enrich-derivations' `derivation.editorial_queue`
+ * log event). Rather than leave a real, AI-authored recommendedActions
+ * checklist permanently un-checkable, tag each action with one of the
+ * stage's own already-declared skills, resolved against our own skills
+ * catalog (the same one onboarding's skill search uses). If a stage skill
+ * genuinely isn't in the catalog under any alias, it's accepted as a new
+ * unverified skill (verified=false) — the exact same acceptance pattern as
+ * free-text skill entry at onboarding (resolveOrCreateProfileSkills in
+ * skills-validation.service.ts): excluded from search/recommendations until
+ * an admin promotes it, but real enough to tag and track an activity
+ * against. Only truly un-sluggable text (symbols only, empty) still
+ * resolves to nothing.
+ */
+// Below this length an alias is too generic to trust as a substring match
+// (e.g. the 2-letter 'ts'/'js'/'ml' aliases in GLOBAL_SKILL_ALIASES would
+// false-positive inside unrelated words).
+const MIN_ALIAS_SUBSTRING_LEN = 4;
+
+async function resolveSkillKeyForStageSkillName(
+  db: ReturnType<typeof getDb>,
+  name: string,
+  lookup: Map<string, string>,
+): Promise<string | null> {
+  const normalizedName = normalizeLookupToken(name);
+  if (!normalizedName) return null;
+  const exact = lookup.get(normalizedName);
+  if (exact) return exact;
+  // AI-authored stage skill names are often compound/descriptive (e.g.
+  // "Figma & Interaction Prototyping"), so an exact alias match rarely
+  // hits — check whether a real catalog alias/key/label appears as a
+  // substring of it instead (e.g. "figma" inside the compound name above).
+  for (const [alias, key] of lookup) {
+    if (alias.length >= MIN_ALIAS_SUBSTRING_LEN && normalizedName.includes(alias)) {
+      return key;
+    }
+  }
+  const label = name.trim();
+  const slug = slugifySkillKey(label);
+  if (!slug) return null;
+  await db
+    .insert(skills)
+    .values({ key: slug, label, category: 'other', verified: false })
+    .onConflictDoNothing();
+  return slug;
+}
+
+async function synthesizeTaggedActivitiesFromRecommendedActions(
+  db: ReturnType<typeof getDb>,
+  stageSkills: { name: string; skillKey?: string }[],
+  recommendedActions: string[],
+): Promise<AiTaggedActivity[]> {
+  if (recommendedActions.length === 0) return [];
+  const redis = getRedisClient();
+  const loaded = await getCatalogFromRedis(redis).catch(() => null);
+  const lookup = loaded ? buildSkillLookupFromCatalog(loaded.catalog) : new Map<string, string>();
+  const resolvedSkillKeys: string[] = [];
+  for (const s of stageSkills) {
+    const key = s.skillKey?.trim() || (await resolveSkillKeyForStageSkillName(db, s.name, lookup));
+    if (key) resolvedSkillKeys.push(key);
+  }
+  if (resolvedSkillKeys.length === 0) return [];
+  return recommendedActions.map((action, idx) => ({
+    action,
+    skillKey: resolvedSkillKeys[idx % resolvedSkillKeys.length]!,
+  }));
+}
+
 export async function persistMilestonesPayload(
   db: ReturnType<typeof getDb>,
   trajectoryRowId: string,
   payload: AiMilestonesPayload,
+  catalogTrajectoryId: string | null = null,
+  correlationId?: string,
 ): Promise<void> {
+  const enriched = await enrichMilestonesPayloadWithAi(payload, catalogTrajectoryId, correlationId);
   await db
     .delete(trajectoryStages)
     .where(eq(trajectoryStages.trajectory_id, trajectoryRowId));
 
-  for (let stageIdx = 0; stageIdx < payload.stages.length; stageIdx++) {
-    const st = payload.stages[stageIdx]!;
-    // Stage 0 is always reached (nothing precedes it); a later stage is only
-    // "reached" if the stage immediately before it was already fully
-    // resolved prior to this pass — see stageAlreadyResolved() above.
-    const stageReached = stageIdx === 0 || stageAlreadyResolved(payload.stages[stageIdx - 1]!);
+  for (let stageIdx = 0; stageIdx < enriched.stages.length; stageIdx++) {
+    const st = enriched.stages[stageIdx]!;
     const milestoneCount = st.milestones.length;
     const [stageRow] = await db
       .insert(trajectoryStages)
@@ -560,7 +706,7 @@ export async function persistMilestonesPayload(
         mRow.tagged_activities ??
         (m as AiMilestoneRow).taggedActivities ??
         [];
-      const tagged = (Array.isArray(taggedRaw) ? taggedRaw : [])
+      let tagged = (Array.isArray(taggedRaw) ? taggedRaw : [])
         .map((t) => {
           const row = t as AiTaggedActivity & {
             skill_key?: string;
@@ -577,17 +723,37 @@ export async function persistMilestonesPayload(
         })
         .filter((t) => t.action && t.skillKey);
 
-      // A milestone with no activities has nothing to check off — activity
-      // toggles (the only other path to 'review_pending', see
-      // trajectory-activity-rollup.ts) can never fire for it, so it would
-      // otherwise sit at 'not_started' forever with no way to become
-      // reviewable. Preserved terminal statuses ('done' etc., from a prior
-      // generation) still take precedence. Gated by stageReached so this
-      // never force-completes a stage the Riser hasn't reached yet (D117).
-      if (stageReached && tagged.length === 0 && !TERMINAL_MILESTONE_STATUSES.has(msStatus)) {
-        msStatus = 'review_pending';
-        completion = 100;
+      // The AI's own derivation (via enrichMilestonesPayloadWithAi above)
+      // can still legitimately decline to tag a milestone at all (its own
+      // confidence gate, not a failure) — see
+      // synthesizeTaggedActivitiesFromRecommendedActions's docstring. When
+      // that happens but there's a real recommendedActions checklist, tag it
+      // ourselves against the stage's own declared skills rather than leave
+      // it permanently un-checkable.
+      if (tagged.length === 0 && (m.recommendedActions ?? []).length > 0) {
+        const synthesized = await synthesizeTaggedActivitiesFromRecommendedActions(
+          db,
+          st.skills,
+          m.recommendedActions,
+        );
+        tagged = synthesized.map((t) => ({
+          action: t.action,
+          skillKey: t.skillKey,
+          details: coerceActionDetails(t.details),
+          gain: coerceActionGain(t.gain),
+        }));
       }
+
+      // Deliberately no "zero tagged activities -> auto review_pending"
+      // shortcut here anymore (removed 2026-09-18). It force-completed any
+      // milestone the AI returned with only recommendedActions (free-text
+      // preview, no real trackable activities) — e.g. every catalog-sourced
+      // milestone, which has never carried tagged activities (catalog
+      // mapping has no derivation step) — silently marking it 100%/ready to
+      // review despite an unchecked-and-uncheckable action list still
+      // showing on screen. A milestone with nothing trackable now honestly
+      // stays 'not_started'/0% until it genuinely gets real activities,
+      // rather than lying about completion.
 
       const [msInserted] = await db
         .insert(trajectoryMilestones)
@@ -653,7 +819,7 @@ export async function persistMilestonesPayload(
     }
   }
 
-  const twRaw = payload.detailsCache['thisWeekActions'];
+  const twRaw = enriched.detailsCache['thisWeekActions'];
   const trajectoryUpdate: {
     status: 'ready';
     generated_at: Date;
@@ -668,7 +834,7 @@ export async function persistMilestonesPayload(
   } = {
     status: 'ready',
     generated_at: new Date(),
-    details_cache: payload.detailsCache as Record<string, unknown>,
+    details_cache: enriched.detailsCache as Record<string, unknown>,
     this_week_actions_refresh_on: new Date(),
     updated_at: new Date(),
   };
@@ -899,7 +1065,13 @@ export async function processTrajectoryJob(
       }
       assertWithinDeadline(jobStarted);
       attachProgressFromSnapshotToAiPayload(aiPayload, data.preRefineSnapshot);
-      await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
+      await persistMilestonesPayload(
+        db,
+        data.trajectoryId,
+        aiPayload,
+        current.catalogTrajectoryId,
+        data.correlationId,
+      );
 
       // A refine that changed the stage structure leaves This Week's
       // Missions referencing the old structure — persistMilestonesPayload
@@ -1081,7 +1253,13 @@ export async function processTrajectoryJob(
         // frontend's existing error/"Try Again" states handle it correctly.
         throw new Error('milestones_ai_unavailable');
       }
-      await persistMilestonesPayload(db, data.trajectoryId, aiPayload);
+      await persistMilestonesPayload(
+        db,
+        data.trajectoryId,
+        aiPayload,
+        catalogId,
+        data.correlationId,
+      );
 
       await publishTrajectoryGen(data.userId, {
         type: 'complete',
@@ -1120,11 +1298,7 @@ export async function processTrajectoryJob(
       .returning({ c: trajectoryGenerationJobs.consecutive_failures });
 
     const fails = row?.c ?? 1;
-    const errCode =
-      String(err).includes('trajectory_job_deadline_exceeded') ||
-      String(err).includes('abort')
-        ? 'GEMINI_TIMEOUT'
-        : 'PROCESSING_ERROR';
+    const errCode = classifyJobError(err);
     if (fails >= 3) {
       log.warn({
         event: 'trajectory.job.escalated',
@@ -1134,7 +1308,7 @@ export async function processTrajectoryJob(
       });
       await db2
         .update(trajectoryGenerationJobs)
-        .set({ status: 'escalated', updated_at: new Date() })
+        .set({ status: 'escalated', error_code: errCode, updated_at: new Date() })
         .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
       await publishTrajectoryGen(data.userId, {
         type: 'escalated',
@@ -1147,14 +1321,14 @@ export async function processTrajectoryJob(
     }
     await db2
       .update(trajectoryGenerationJobs)
-      .set({ status: 'failed', updated_at: new Date() })
+      .set({ status: 'failed', error_code: errCode, updated_at: new Date() })
       .where(eq(trajectoryGenerationJobs.public_job_id, data.publicJobId));
     await publishTrajectoryGen(data.userId, {
       type: 'failed',
       jobId: data.publicJobId,
       generationId: genIdStr,
       errorCode: errCode,
-      retryable: true,
+      retryable: isRetryableErrorCode(errCode),
     });
     await markCareerTrajectoryFailed(data.trajectoryId);
     throw err;
@@ -1169,6 +1343,56 @@ async function markCareerTrajectoryFailed(
     .update(careerTrajectories)
     .set({ status: 'failed', updated_at: new Date() })
     .where(eq(careerTrajectories.id, trajectoryRowId));
+}
+
+/**
+ * Called from the BullMQ Worker's own 'failed' event (trajectory.worker.ts) —
+ * distinct from the try/catch above, which only runs when `processTrajectoryJob`
+ * itself throws. This instead covers the worker PROCESS dying mid-job (crash,
+ * OOM, redeploy) before that catch block ever gets a chance to run. Without
+ * this, such a job's row stays at 'processing' and the user's trajectory stays
+ * at 'generating' forever — no failure ever recorded, so nothing (not even a
+ * retry) can ever get them unstuck. Guarded on the row still being
+ * 'processing' so it's a no-op for the normal case, where the in-process catch
+ * already moved it to 'failed'/'escalated'.
+ */
+export async function recoverStalledTrajectoryJob(
+  data: TrajectoryJobPayload,
+  err: unknown,
+): Promise<void> {
+  const db = getDb();
+  const [row] = await db
+    .update(trajectoryGenerationJobs)
+    .set({
+      status: 'failed',
+      error_code: 'WORKER_CRASHED',
+      consecutive_failures: sql`${trajectoryGenerationJobs.consecutive_failures} + 1`,
+      updated_at: new Date(),
+    })
+    .where(
+      and(
+        eq(trajectoryGenerationJobs.public_job_id, data.publicJobId),
+        eq(trajectoryGenerationJobs.status, 'processing'),
+      ),
+    )
+    .returning({ id: trajectoryGenerationJobs.id });
+
+  if (!row) return;
+
+  log.error({
+    event: 'trajectory.job.recovered_after_crash',
+    jobId: data.publicJobId,
+    userId: data.userId,
+    err: String(err),
+  });
+  await markCareerTrajectoryFailed(data.trajectoryId);
+  await publishTrajectoryGen(data.userId, {
+    type: 'failed',
+    jobId: data.publicJobId,
+    generationId: formatGenerationId(data.generationUuid),
+    errorCode: 'WORKER_CRASHED',
+    retryable: true,
+  });
 }
 
 type ThisWeekAction = {
@@ -1919,6 +2143,16 @@ export async function commitTrajectoryRefinementPreview(
   const aiPayload = row.payload as unknown as AiMilestonesPayload;
   const request = row.request as { weeklyHours?: number };
 
+  let catalogTrajectoryId: string | null = null;
+  if (rt.selected_path_id) {
+    const [opt] = await db
+      .select({ catalog_trajectory_id: trajectoryPathOptions.catalog_trajectory_id })
+      .from(trajectoryPathOptions)
+      .where(eq(trajectoryPathOptions.id, rt.selected_path_id))
+      .limit(1);
+    catalogTrajectoryId = opt?.catalog_trajectory_id?.trim() || null;
+  }
+
   await db.insert(trajectoryRefinementLog).values({
     user_id: ctx.userId,
     trajectory_id: rt.id,
@@ -1938,7 +2172,7 @@ export async function commitTrajectoryRefinementPreview(
     })
     .where(eq(careerTrajectories.id, rt.id));
 
-  await persistMilestonesPayload(db, rt.id, aiPayload);
+  await persistMilestonesPayload(db, rt.id, aiPayload, catalogTrajectoryId);
   void refreshThisWeekActions(ctx.userId).catch(() => undefined);
 
   const { significant, changes } = classifyRefinementAgainstSnapshot(

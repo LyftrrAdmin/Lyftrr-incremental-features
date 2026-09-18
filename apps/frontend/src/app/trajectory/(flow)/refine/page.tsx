@@ -340,7 +340,9 @@ export default function TrajectoryRefinePage() {
             {!canRefine && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
                 <p className="text-sm text-amber-400">
-                  No refinements remaining.
+                  {refRemaining === 0
+                    ? 'No refinements remaining.'
+                    : "You're in the cooldown period after your last refinement."}
                   {nextRefineAt && ` Resets on ${new Date(nextRefineAt).toLocaleDateString()}.`}
                 </p>
               </div>

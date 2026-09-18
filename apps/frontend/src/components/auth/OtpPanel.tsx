@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@/lib/clerk-react";
 import { getPostAuthRedirectForUser } from "@/lib/auth-redirect";
-import { sendPhoneOtp, verifyOtpForSignIn, OtpApiError } from "@/lib/phone-otp";
+import { sendPhoneOtp, verifyOtpForSignIn, OtpApiError, formatOtpRateLimitMessage } from "@/lib/phone-otp";
 import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
@@ -52,7 +52,15 @@ export function OtpPanel() {
     if (!identifier || hasSent.current) return;
     if (phone) {
       hasSent.current = true;
-      sendPhoneOtp(phone).catch(() => {/* ignore — stale attempt or network; user can resend */});
+      sendPhoneOtp(phone).catch((err: unknown) => {
+        // Rate limits are the one send failure worth surfacing immediately —
+        // silently landing on an OTP screen with no code ever sent otherwise
+        // reads as a broken page, not a blocked one. Other failures (network
+        // blips) stay silent here; the user finds out via Resend instead.
+        if (err instanceof OtpApiError && err.code === "rate_limited") {
+          setError(formatOtpRateLimitMessage(err.retryAfterSeconds));
+        }
+      });
       return;
     }
     if (!isLoaded || !signIn) return;
@@ -76,7 +84,11 @@ export function OtpPanel() {
       setResendSeconds(RESEND_SECONDS);
       setDigits(Array(CODE_LENGTH).fill(""));
       setError("");
-      await sendPhoneOtp(phone).catch(() => {/* surfaced to the user on next submit attempt instead */});
+      await sendPhoneOtp(phone).catch((err: unknown) => {
+        if (err instanceof OtpApiError && err.code === "rate_limited") {
+          setError(formatOtpRateLimitMessage(err.retryAfterSeconds));
+        }
+      });
       inputRefs.current[0]?.focus();
       return;
     }

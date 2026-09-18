@@ -14,7 +14,6 @@ import {
   reconcileSkillProgress,
   resolveCurrentStageIndex,
   stageCompletionPct,
-  trajectoryProgressPct,
 } from './trajectory-stats';
 import { computeSkillActivityPctMap } from './skills-catalog.service';
 import {
@@ -125,12 +124,14 @@ async function loadTrajectoryCards(
   );
   const current = stagePcts[currentStageIdx];
 
-  // Only average stages up to the current one — a future stage the Riser
-  // hasn't reached yet must never inflate the headline number, even if its
-  // data is wrong upstream (defensive second layer; see D117).
-  const progressPct = trajectoryProgressPct(
-    stagePcts.slice(0, currentStageIdx + 1).map((s) => ({ milestoneCompletion: s.pct })),
-  );
+  // A genuine whole-trajectory percentage — milestones actually marked 'done'
+  // over every milestone across every stage, not just the reached ones. See
+  // roadmap.service.ts's buildRoadmapPayload for why this replaced the old
+  // stage-gated average (same fix, same reasoning, same response field).
+  const progressPct =
+    milestones.length > 0
+      ? Math.round((milestones.filter((m) => m.status === 'done').length / milestones.length) * 100)
+      : 0;
 
   // Next milestone = first outstanding milestone walking stages in order.
   let nextMilestone: { name: string; etaLabel: string } | null = null;

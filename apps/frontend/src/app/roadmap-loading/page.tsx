@@ -13,7 +13,7 @@ import { config } from '@/config';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
-import { fetchTrajectory, postTrajectoryPacing } from '@/lib/rise-api';
+import { fetchTrajectory, postTrajectoryPacing, postTrajectoryRetry } from '@/lib/rise-api';
 
 const WEEKLY_HOURS = [2, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20] as const;
 const BUDGET_BANDS = ['2-5K', '5-10K', '10-20K', 'flexible'] as const;
@@ -40,6 +40,16 @@ export default function RoadmapLoadingPage() {
   // Both purely cosmetic — change what's shown, never whether the wait ends.
   const [isSlow, setIsSlow] = useState(false);
   const [isStale, setIsStale] = useState(false);
+  // Also cosmetic (not a truth signal) — set on the 'queued' SSE event, cleared
+  // on 'progress'. Under concurrent load a job can sit queued for a while
+  // before a worker slot frees up; without this the wait looked identical to
+  // active generation, with no indication the Riser was just waiting in line.
+  const [isQueued, setIsQueued] = useState(false);
+  // Bumped to restart the SSE/poll subscription effect below after a retry —
+  // an actual reconnect, not a page reload.
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [salaryLpa, setSalaryLpa] = useState<string | null>(null);
   const [phase, setPhase] = useState<'loading' | 'pacing' | 'building'>('loading');
   const [weeklyHours, setWeeklyHours] = useState<(typeof WEEKLY_HOURS)[number]>(5);
@@ -128,6 +138,8 @@ export default function RoadmapLoadingPage() {
       } catch {
         return;
       }
+      if (msg['type'] === 'queued') setIsQueued(true);
+      if (msg['type'] === 'progress') setIsQueued(false);
       if (msg['type'] === 'complete') finish('complete');
       if (msg['type'] === 'failed' || msg['type'] === 'escalated') finish('failed');
     }
@@ -171,7 +183,33 @@ export default function RoadmapLoadingPage() {
       ctrl.abort();
       pollCtrl.abort();
     };
-  }, [userId, getToken, router, phase]);
+  }, [userId, getToken, router, phase, retryNonce]);
+
+  async function handleRetry() {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await postTrajectoryRetry();
+      // Restart the SSE/poll subscription effect for the new job, instead of
+      // window.location.reload() — same page, same loading UI, no full reload.
+      setFailed(false);
+      setIsSlow(false);
+      setIsStale(false);
+      setIsQueued(false);
+      setRetryNonce((n) => n + 1);
+    } catch (err) {
+      setRetryError(
+        err instanceof Error && err.message === 'not_retryable'
+          ? "This couldn't be automatically retried — please contact support."
+          : err instanceof Error && err.message === 'generation_in_progress'
+            ? 'Already retrying — this should finish shortly.'
+            : 'Could not retry right now. Please try again in a moment.',
+      );
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   return (
     <div className="relative min-h-[calc(100vh-74px)] overflow-hidden bg-dash-header-bg">
@@ -305,19 +343,27 @@ export default function RoadmapLoadingPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
-                  className="mt-3 rounded-[10px] bg-dash-primary-btn-bg px-5 py-2.5 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90"
+                  onClick={() => void handleRetry()}
+                  disabled={retrying}
+                  className="mt-3 rounded-[10px] bg-dash-primary-btn-bg px-5 py-2.5 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  Try again
+                  {retrying ? 'Retrying…' : 'Try again'}
                 </button>
+                {retryError && (
+                  <p className="mt-2 text-center font-outfit text-[13px] text-dash-badge-red">
+                    {retryError}
+                  </p>
+                )}
               </>
             ) : (
               <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-filter-label">
-                {isStale
-                  ? "This is taking unusually long — still on it, feel free to check back"
-                  : isSlow
-                    ? 'Taking a little longer than usual — still working on it'
-                    : statusMessages[statusIndex]}
+                {isQueued
+                  ? 'Waiting for your turn — this can take a few minutes right now'
+                  : isStale
+                    ? "This is taking unusually long — still on it, feel free to check back"
+                    : isSlow
+                      ? 'Taking a little longer than usual — still working on it'
+                      : statusMessages[statusIndex]}
               </p>
             )}
           </div>

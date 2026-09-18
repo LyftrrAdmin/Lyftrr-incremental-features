@@ -1,10 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import type { SessionDetail } from '@/lib/sessions';
+import { useEffect, useState } from 'react';
+import type { SessionDetail, SessionView } from '@/lib/sessions';
+import { rescheduleSession } from '@/lib/sessions';
+import { RescheduleSlotPicker } from './RescheduleSlotPicker';
 
-const RESCHEDULE_TIME_SLOTS = ['10:00 AM', '2:00 PM', '4:00 PM', '6:00 PM'] as const;
-type RescheduleTimeSlot = (typeof RESCHEDULE_TIME_SLOTS)[number];
+const RESCHEDULE_ERROR_MESSAGES: Record<string, string> = {
+  slot_unavailable: 'That time was just taken — pick another slot.',
+  forbidden: "You can't reschedule this session.",
+};
 
 function ModalOverlay({
   onClose,
@@ -174,98 +178,131 @@ export function CancelBookingConfirmationModal({
 }
 
 /**
- * ⚠️ Display-only, per DRIFT-020: the real `POST /:id/reschedule` endpoint is
- * lifter-initiated ("Lifter proposes a new time"), not a Riser self-service action —
- * wiring this button to that endpoint as-is would misrepresent what it does. This
- * modal fakes a success screen client-side, same as before this file existed; it does
- * not call any API. Needs a product decision before it can do more than that.
+ * Real reschedule flow: fetches the Lifter's actual open slots (via
+ * RescheduleSlotPicker) and proposes the chosen time through the real
+ * `POST /:id/reschedule` endpoint. Either party can open this from their own
+ * upcoming-session card — the backend now accepts a proposal from whichever
+ * side calls it, and the *other* side must accept/reject (see
+ * MySessionsPage.tsx's UpcomingSessionCard, which already renders that
+ * accept/reject/waiting state once the session comes back as
+ * PENDING_RESCHEDULE_CONFIRMATION).
  */
 export function RescheduleDateTimeModal({
+  session,
   open,
   onClose,
+  onRescheduled,
 }: {
+  session: SessionDetail | null;
   open: boolean;
   onClose: () => void;
+  onRescheduled: (session: SessionView) => void;
 }) {
-  const [selectedTime, setSelectedTime] = useState<RescheduleTimeSlot>('2:00 PM');
-  const [showSuccess, setShowSuccess] = useState(false);
+  const [selectedStart, setSelectedStart] = useState<Date | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [proposed, setProposed] = useState<SessionView | null>(null);
 
-  if (!open) return null;
+  // Reset local state whenever a different session is opened.
+  useEffect(() => {
+    setSelectedStart(null);
+    setSubmitting(false);
+    setError(null);
+    setProposed(null);
+  }, [session?.id]);
+
+  if (!open || !session) return null;
 
   const handleClose = () => {
-    setShowSuccess(false);
     onClose();
+  };
+
+  const handleSubmit = async () => {
+    if (!selectedStart || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await rescheduleSession(session.id, selectedStart.toISOString());
+      setProposed(result);
+      onRescheduled(result);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setError(RESCHEDULE_ERROR_MESSAGES[code] ?? 'Could not propose that time. Try again.');
+      if (code === 'slot_unavailable') setSelectedStart(null);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <ModalOverlay
       onClose={handleClose}
-      labelledBy={showSuccess ? 'reschedule-success-title' : 'reschedule-datetime-modal-title'}
+      labelledBy={proposed ? 'reschedule-success-title' : 'reschedule-datetime-modal-title'}
     >
       <div
-        className="relative w-full max-w-[438px] rounded-[28px] border border-dash-panel-border bg-dash-panel-bg p-8 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
+        className="relative w-full max-w-[480px] rounded-[28px] border border-dash-panel-border bg-dash-panel-bg p-8 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)]"
         onClick={(event) => event.stopPropagation()}
       >
-        {showSuccess ? (
+        {proposed ? (
           <div className="flex flex-col items-center gap-2 text-center">
             <h2 id="reschedule-success-title" className="font-outfit text-lg font-semibold text-auth-text">
-              Session Rescheduled
+              Reschedule Proposed
             </h2>
             <p className="font-outfit text-sm font-light text-dash-filter-label">
-              Session has been rescheduled. The updated time is {selectedTime}.
+              We&apos;ve sent {session.other_party.name} your proposed new time —{' '}
+              {proposed.proposed_alternative_at
+                ? new Date(proposed.proposed_alternative_at).toLocaleString('en-IN', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })
+                : ''}
+              . The session stays on its current time until they confirm.
             </p>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="mt-4 flex h-[44px] w-full items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+            >
+              Done
+            </button>
           </div>
         ) : (
           <>
             <h2 id="reschedule-datetime-modal-title" className="font-outfit text-xl font-semibold text-auth-text">
               Reschedule Date &amp; Time
             </h2>
-
-            <div className="mt-6">
-              <p className="mb-2 font-outfit text-[13px] font-semibold text-dash-label-text">Date</p>
-              <button
-                type="button"
-                className="flex h-[50px] w-full items-center justify-between rounded-[12px] bg-auth-input px-4 font-outfit text-[16px] text-dash-view-profile-text"
-              >
-                12/02/26
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden className="h-4 w-4 text-dash-filter-label">
-                  <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            </div>
+            <p className="mt-1 font-outfit text-sm text-dash-text-quiet">
+              Showing {session.other_party.name}&apos;s real open slots.
+            </p>
 
             <div className="mt-5">
-              <p className="mb-2 font-outfit text-[13px] font-semibold text-dash-label-text">Time</p>
-              <div className="flex flex-wrap gap-3">
-                {RESCHEDULE_TIME_SLOTS.map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setSelectedTime(slot)}
-                    className={`flex h-8 w-[94px] items-center justify-center rounded-[8px] bg-dash-insight-tag-bg transition-colors ${
-                      selectedTime === slot ? 'border-[0.5px] border-brand-cyan' : 'border-0 hover:opacity-90'
-                    }`}
-                  >
-                    <span className="brand-gradient-text font-outfit text-sm">{slot}</span>
-                  </button>
-                ))}
-              </div>
+              <RescheduleSlotPicker
+                lifterId={session.lifter_id}
+                durationMinutes={session.duration_minutes ?? 60}
+                excludeSessionId={session.id}
+                selectedStart={selectedStart}
+                onSelectStart={setSelectedStart}
+              />
             </div>
+
+            {error && <p className="mt-3 font-outfit text-sm text-dash-badge-red">{error}</p>}
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <button
                 type="button"
                 onClick={handleClose}
-                className="dash-cancel-btn-gradient-border flex h-[44px] flex-1 items-center justify-center rounded-[10px] font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
+                disabled={submitting}
+                className="dash-cancel-btn-gradient-border flex h-[44px] flex-1 items-center justify-center rounded-[10px] font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => setShowSuccess(true)}
-                className="flex h-[44px] flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
+                onClick={() => void handleSubmit()}
+                disabled={!selectedStart || submitting}
+                className="flex h-[44px] flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                Reschedule
+                {submitting ? 'Sending…' : 'Reschedule'}
               </button>
             </div>
           </>

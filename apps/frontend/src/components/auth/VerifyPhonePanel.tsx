@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/clerk-react";
-import { sendPhoneOtp, verifyOtpForRegistration, OtpApiError } from "@/lib/phone-otp";
+import { sendPhoneOtp, verifyOtpForRegistration, OtpApiError, formatOtpRateLimitMessage } from "@/lib/phone-otp";
 import { SubmitButton } from "./SubmitButton";
 
 const CODE_LENGTH = 6;
@@ -46,7 +46,15 @@ export function VerifyPhonePanel() {
   useEffect(() => {
     if (!phone || hasSent.current) return;
     hasSent.current = true;
-    sendPhoneOtp(phone).catch(() => {/* ignore — stale attempt or network; user can resend */});
+    sendPhoneOtp(phone).catch((err: unknown) => {
+      // Rate limits are the one send failure worth surfacing immediately —
+      // silently landing on an OTP screen with no code ever sent otherwise
+      // reads as a broken page, not a blocked one. Other failures (network
+      // blips) stay silent here; the user finds out via Resend instead.
+      if (err instanceof OtpApiError && err.code === "rate_limited") {
+        setError(formatOtpRateLimitMessage(err.retryAfterSeconds));
+      }
+    });
   }, [phone]);
 
   // Countdown timer
@@ -62,7 +70,11 @@ export function VerifyPhonePanel() {
     setResendSeconds(RESEND_SECONDS);
     setDigits(Array(CODE_LENGTH).fill(""));
     setError("");
-    await sendPhoneOtp(phone).catch(() => {/* surfaced to the user on next submit attempt instead */});
+    await sendPhoneOtp(phone).catch((err: unknown) => {
+      if (err instanceof OtpApiError && err.code === "rate_limited") {
+        setError(formatOtpRateLimitMessage(err.retryAfterSeconds));
+      }
+    });
     inputRefs.current[0]?.focus();
   }
 

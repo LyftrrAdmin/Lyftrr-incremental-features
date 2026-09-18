@@ -36,7 +36,7 @@ import {
   patchUserSettings,
   UserSettingsNotFoundError,
 } from '../services/user-settings.service';
-import { ensureUserFromClerk } from '../services/user-provisioning.service';
+import { ensureUserFromClerk, EmailAlreadyRegisteredError } from '../services/user-provisioning.service';
 import {
   requireAdminUserReset,
   requireSelfUserReset,
@@ -528,19 +528,24 @@ usersRouter.get('/:id/badges', asyncRoute(async (req, res) => {
   res.status(200).json(result);
 }));
 
-// Merges a requested role onto the user's current one — additive only, never
-// drops an existing role (a Riser adding Lifter becomes 'both', not 'lifter').
-function mergeRole(current: 'riser' | 'lifter' | 'both', requested: 'riser' | 'lifter' | 'both'): 'riser' | 'lifter' | 'both' {
-  if (requested === 'both' || current === 'both' || current === requested) {
-    return requested === 'both' ? 'both' : current;
-  }
-  return 'both';
-}
-
-// POST /api/users/:id/role — add a role to the caller's existing account
-// (Dual Role: "add second role", not "replace my role"). Onboarding's initial
-// role selection uses POST /api/users/role instead, where overwrite semantics
-// are correct (a brand-new user has no prior role to preserve).
+// POST /api/users/:id/role — record that the caller has *started* adding a
+// second role to their existing account (Dual Role), not that they've
+// finished. Onboarding's initial role selection uses POST /api/users/role
+// instead, where overwrite semantics are correct (a brand-new user has no
+// prior role to preserve).
+//
+// Deliberately does NOT touch users.user_type or Clerk's userType metadata —
+// only onboarding_phase, so proxy.ts can let the caller into the new role's
+// /onboarding/** subtree. Merging user_type happens exactly once, in
+// onboarding.service.ts's completeRiserOnboarding/completeLifterOnboarding,
+// at the moment the added role's application is actually submitted (real
+// profile + verification/offerings data committed in the same transaction).
+// Flipping it here at click time — the previous behavior — made the
+// Riser/Lifter dashboard toggle (and every isLifterOnlyRoute/isRiserOnlyRoute
+// page) appear "done" the instant this endpoint returned, with zero real
+// data behind it, for as long as the user took to finish (or never finished)
+// the wizard. See the "Add a Role leaves a premature both" investigation for
+// the full writeup.
 usersRouter.post('/:id/role', async (req, res): Promise<void> => {
   try {
     const clerkUserId = await verifiedClerkUserId(req);
@@ -561,6 +566,13 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
     }
 
     const requestedRole = ROLE_MAP[rawRole as RoleInput];
+    // This endpoint adds one role to an existing account — 'both' isn't a
+    // single role to start adding, it's the end state 'riser'/'lifter' merge
+    // into once their own onboarding actually completes.
+    if (requestedRole === 'both') {
+      res.status(400).json({ success: false, error: 'invalid_role' });
+      return;
+    }
 
     const db = getDb();
     const [existing] = await db
@@ -574,9 +586,8 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
-    const newRole = mergeRole(existing.user_type, requestedRole);
-
-    if (newRole === existing.user_type) {
+    // Already has (or is already adding) this role — nothing to start.
+    if (existing.user_type === 'both' || existing.user_type === requestedRole) {
       res.status(200).json({
         success: true,
         userId: existing.id,
@@ -585,42 +596,20 @@ usersRouter.post('/:id/role', async (req, res): Promise<void> => {
       return;
     }
 
-    const updated = await db
-      .update(schema.users)
-      .set({
-        user_type: newRole,
-        updated_at: new Date(),
-      })
-      .where(eq(schema.users.id, existing.id))
-      .returning({
-        id: schema.users.id,
-        user_type: schema.users.user_type,
-      });
-
-    // Push the merged role to Clerk immediately — otherwise userType-gated
-    // client UI (the Riser/Lifter dashboard toggle, proxy.ts's route guards)
-    // stays wrong for the entire duration of the new role's onboarding, which
-    // is still pending at this point. onboarding_phase is what actually lets
-    // proxy.ts allow the caller back into that role's /onboarding/** subtree —
-    // see proxy.ts's isOnboardingRoute handling — and gets cleared once that
-    // onboarding completes (setOnboardingComplete does this unconditionally).
     try {
-      await clerkAdapter.setUserType(clerkUserId, newRole);
-      if (requestedRole === 'lifter' || requestedRole === 'riser') {
-        await clerkAdapter.setOnboardingPhase(
-          clerkUserId,
-          requestedRole === 'lifter' ? 'adding_lifter_role' : 'adding_riser_role',
-        );
-      }
+      await clerkAdapter.setOnboardingPhase(
+        clerkUserId,
+        requestedRole === 'lifter' ? 'adding_lifter_role' : 'adding_riser_role',
+      );
       signalSessionRefresh(res);
     } catch (err) {
-      console.warn('[users] failed to sync merged role to Clerk metadata', err);
+      console.warn('[users] failed to record onboarding_phase in Clerk metadata', err);
     }
 
     res.status(200).json({
       success: true,
-      userId: updated[0].id,
-      userType: updated[0].user_type,
+      userId: existing.id,
+      userType: existing.user_type,
     });
   } catch (err) {
     console.error(err);
@@ -683,6 +672,13 @@ usersRouter.post('/role', async (req: Request, res: Response): Promise<void> => 
       userType: updated[0].user_type,
     });
   } catch (err) {
+    if (err instanceof EmailAlreadyRegisteredError) {
+      // A previous account with this email was deleted in Clerk but its
+      // local users row wasn't cleaned up — not the caller's fault and not
+      // "account doesn't exist", so don't report it as user_not_found.
+      res.status(409).json({ success: false, error: 'email_already_registered' });
+      return;
+    }
     console.error(err);
     res.status(500).json({ success: false, error: 'internal_error' });
   }

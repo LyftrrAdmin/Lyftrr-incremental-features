@@ -30,10 +30,13 @@ import {
   postGenerate,
   refineTrajectory,
   regenerateTrajectoryForNewGoal,
+  retryTrajectoryGeneration,
   selectPath,
   GenerationInProgressError,
   MilestoneActivitiesIncompleteError,
+  NoTrajectoryToRetryError,
   PulseInsightsNotAvailableError,
+  TrajectoryNotRetryableError,
   saveTrajectoryPacing,
 } from '../services/trajectory.service';
 import {
@@ -163,6 +166,47 @@ trajectoryRouter.post('/change-goal', async (req, res) => {
   } catch (err) {
     if (err instanceof GenerationInProgressError) {
       res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    throw err;
+  }
+});
+
+// POST /api/trajectory/retry — re-runs whichever phase most recently failed
+// instead of the frontend's old "Try again" -> window.location.reload(). See
+// retryTrajectoryGeneration's own comment for the retryable/not-retryable
+// distinction and the race-safety guard.
+trajectoryRouter.post('/retry', async (req, res) => {
+  const ctx = await authOr401(req, res);
+  if (!ctx || !requireRiserOrBoth(ctx)) {
+    if (ctx) res.status(403).json({ error: 'riser_only' });
+    return;
+  }
+  const correlationId =
+    (req.headers['x-correlation-id'] as string | undefined) ?? undefined;
+  try {
+    const result = await retryTrajectoryGeneration(ctx.userId, correlationId);
+    businessLogger(req)?.info({
+      event: 'trajectory.retry_enqueued',
+      userId: ctx.userId,
+      jobId: result.publicJobId,
+    });
+    res.status(202).json({
+      jobId: result.publicJobId,
+      generationId: result.generationId,
+      estimatedSeconds: result.estimatedSeconds,
+    });
+  } catch (err) {
+    if (err instanceof GenerationInProgressError) {
+      res.status(409).json({ error: 'generation_in_progress' });
+      return;
+    }
+    if (err instanceof TrajectoryNotRetryableError) {
+      res.status(409).json({ error: 'not_retryable' });
+      return;
+    }
+    if (err instanceof NoTrajectoryToRetryError) {
+      res.status(404).json({ error: 'no_trajectory' });
       return;
     }
     throw err;
