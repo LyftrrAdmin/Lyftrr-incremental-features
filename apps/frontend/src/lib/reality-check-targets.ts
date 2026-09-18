@@ -3,6 +3,12 @@ import type { RealityCheck, RealityCheckSuggestedTarget } from '@/lib/trajectory
 const PLACEHOLDER_NEAREST = new Set([
   'your next role',
   'a nearer role on this track',
+  // Backend fallback (trajectory_reflexion.py's apply_reflexion) when no
+  // nearer-term step survives taxonomy/catalog checks nor 3 web-search
+  // retries. Must stay listed here so this reads as "no suggestion" rather
+  // than a literal role title -- otherwise "Nearer Goal, Faster" would
+  // incorrectly re-enable with title "N/A".
+  'n/a',
 ]);
 
 function targetRoleFromGoalSummary(goalSummary: string): string {

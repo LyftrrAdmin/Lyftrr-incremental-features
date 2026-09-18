@@ -3,6 +3,19 @@ import type { RealityCheck } from '../contracts/trajectory';
 const PLACEHOLDER_NEAREST = new Set([
   'your next role',
   'a nearer role on this track',
+  // Backend fallback (AI service's aspiration_realism.py) when no nearer-term
+  // step survives taxonomy/catalog checks. Must stay listed here -- this is
+  // a SEPARATE copy of this same guard from
+  // apps/frontend/src/lib/reality-check-targets.ts's PLACEHOLDER_NEAREST,
+  // and this one runs first (withHydratedNearerGoal below hydrates
+  // suggestedNearTermTargets server-side before the payload ever reaches the
+  // frontend). Without "n/a" here too, this function returns a suggestion
+  // object with title "N/A", and the frontend's own nearerGoalSuggestion()
+  // then short-circuits on `suggestedNearTermTargets[0]` being non-empty
+  // before it ever reaches its own (already-correct) "n/a" check -- "Nearer
+  // Goal, Faster" stayed enabled with "Target N/A" even after that frontend
+  // fix. Confirmed live on "data scientist -> ai engineer in 6 months".
+  'n/a',
 ]);
 
 export type NearerGoalSuggestion = RealityCheck['suggestedNearTermTargets'][number];

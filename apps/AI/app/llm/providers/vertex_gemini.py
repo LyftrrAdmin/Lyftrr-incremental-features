@@ -78,6 +78,27 @@ class VertexGeminiChatProvider(ChatProvider):
         if isinstance(temperature, (int, float)):
             config_kwargs["temperature"] = float(temperature)
 
+        # Gemini 3-family reasoning-depth control. "low" is for cheap,
+        # single-answer judgment/classification calls (e.g. the reflexion
+        # domain-match checks) that don't need multi-step reasoning; "high"
+        # (or leaving this unset, the default) is for calls that actually
+        # need to reason through a search result or compose a real answer.
+        # Unset means "let the model decide" -- exactly today's behavior for
+        # every call site that doesn't pass this.
+        thinking_level = kwargs.get("thinking_level")
+        if isinstance(thinking_level, str) and thinking_level:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=thinking_level
+            )
+
+        # Hard cap on response length. Mainly for terse classification/judge
+        # calls that only ever need to emit a small JSON object -- without a
+        # cap, nothing stops the model from padding its answer with extra
+        # tokens, which is pure added latency for those call sites.
+        max_output_tokens = kwargs.get("max_output_tokens")
+        if isinstance(max_output_tokens, int) and max_output_tokens > 0:
+            config_kwargs["max_output_tokens"] = max_output_tokens
+
         config = (
             types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
         )

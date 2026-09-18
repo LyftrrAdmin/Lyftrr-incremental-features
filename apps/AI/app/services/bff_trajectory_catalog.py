@@ -10,6 +10,7 @@ import ast
 import asyncio
 import copy
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -1654,12 +1655,38 @@ def _inr_median_to_career_value(salary_block: Any) -> int:
     return 400_000
 
 
+def _stage_weight(stage: Dict[str, Any]) -> float:
+    """How much of the trajectory's total duration this stage should get,
+    relative to the other stages -- referenced (as a to-be-written helper)
+    by ``trajectory_milestone_fallback._dedupe_identical_stage_timelines``,
+    which already applies this same weighting to the LLM-generated fallback
+    path; this is the matching implementation for the deterministic
+    catalog-mapping path below.
+
+    Weight is milestone count + skill count, since a stage with more
+    milestones/skills to work through genuinely takes proportionally
+    longer -- a stage with 5 milestones and 4 skills is not the same size
+    as one with 2 milestones and 1 skill. Floored at 1 so an empty stage
+    still gets a nonzero (if small) share rather than zero months.
+    """
+    milestones = stage.get("milestones")
+    skills = stage.get("skills_to_acquire")
+    count = 0
+    if isinstance(milestones, list):
+        count += len(milestones)
+    if isinstance(skills, list):
+        count += len(skills)
+    return float(max(1, count))
+
+
 def _stage_timeline(
     stage: Dict[str, Any],
     *,
     total_lo: Optional[int] = None,
     total_hi: Optional[int] = None,
     stage_count: int = 1,
+    weight: Optional[float] = None,
+    total_weight: Optional[float] = None,
 ) -> str:
     dur = stage.get("duration_months")
     if isinstance(dur, Mapping):
@@ -1679,12 +1706,22 @@ def _stage_timeline(
             pass
     if isinstance(dur, (int, float)):
         return f"{int(dur)} months"
-    count = max(1, stage_count)
     if total_lo or total_hi:
+        # Weighted allocation when a per-stage weight is available (e.g.
+        # from _stage_weight, based on that stage's own milestone/skill
+        # count) -- this is what makes stages with more work get a
+        # proportionally longer window instead of every stage showing the
+        # identical "total / stage_count" range (confirmed live: a 4-stage
+        # roadmap where every single stage showed "24-33 months").
+        # Falls back to an even split only when no weight was given at all.
         try:
-            lo = int((total_lo or total_hi or 0) / count)
-            hi = int((total_hi or total_lo or 0) / count)
-        except (TypeError, ValueError):
+            if weight is not None and total_weight:
+                share = weight / total_weight
+            else:
+                share = 1.0 / max(1, stage_count)
+            lo = int((total_lo or total_hi or 0) * share)
+            hi = int((total_hi or total_lo or 0) * share)
+        except (TypeError, ValueError, ZeroDivisionError):
             return "—"
         lo = max(1, lo)
         hi = max(lo, hi)
@@ -1794,6 +1831,8 @@ def map_catalog_document_to_milestones_payload(
     except (TypeError, ValueError):
         total_lo_i, total_hi_i = None, None
     usable_stages = [st for st in stages_in[:6] if isinstance(st, dict)]
+    stage_weights = [_stage_weight(st) for st in usable_stages]
+    total_stage_weight = sum(stage_weights) or float(len(usable_stages) or 1)
 
     for sn, st in enumerate(usable_stages):
         title = str(st.get("title") or f"Stage {sn + 1}")[:120]
@@ -1802,6 +1841,8 @@ def map_catalog_document_to_milestones_payload(
             total_lo=total_lo_i,
             total_hi=total_hi_i,
             stage_count=len(usable_stages),
+            weight=stage_weights[sn],
+            total_weight=total_stage_weight,
         )
         milestones_raw = st.get("milestones") or []
         mrows: List[Dict[str, Any]] = []
@@ -1879,6 +1920,95 @@ def map_catalog_document_to_milestones_payload(
                 "blockers": blockers_out,
             }
         )
+
+    # Final invariant check, independent of WHY any stages ended up sharing a
+    # label. _stage_timeline's weighting above only fires when a stage has no
+    # per-stage duration_months of its own -- but a catalog document can also
+    # just have the SAME duration_months entered on some of its stages (bad
+    # source data, not a code path this function controls).
+    # Confirmed live: "QA -> Marine Biologist" showed "9-13 months" on all 4
+    # stages even after the weighting fix, because each stage already had its
+    # own (identical) duration_months straight from the stored document.
+    # Confirmed again on "Financial Analyst -> FP&A Manager": only stages 1
+    # and 2 (not all 3) had matching stored duration_months, so the original
+    # `len(out_labels) == 1` guard -- which only caught every stage sharing
+    # one label -- silently let that partial collision through unfixed.
+    # This re-derives a weighted split whenever ANY label is reused by more
+    # than one stage, regardless of which branch produced it and regardless
+    # of how many stages are affected.
+    if len(stages_out) > 1:
+        label_counts: Dict[str, int] = {}
+        for s in stages_out:
+            label_counts[s["timelineLabel"]] = label_counts.get(s["timelineLabel"], 0) + 1
+        has_collision = any(count > 1 for count in label_counts.values())
+        if has_collision:
+            shared_total_lo, shared_total_hi = total_lo_i, total_hi_i
+            if not shared_total_lo and not shared_total_hi:
+                # The document itself has no total_duration_months_min/max --
+                # reconstruct a total by summing each stage's OWN currently-set
+                # label (not just one shared label times the stage count,
+                # since a partial collision means the labels aren't all the
+                # same), so there's still a total to redistribute.
+                total_lo_sum = 0
+                total_hi_sum = 0
+                reconstructable = True
+                for s in stages_out:
+                    label = s["timelineLabel"]
+                    m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                    if m:
+                        total_lo_sum += int(m.group(1))
+                        total_hi_sum += int(m.group(2))
+                        continue
+                    m = re.match(r"^\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                    if m:
+                        v = int(m.group(1))
+                        total_lo_sum += v
+                        total_hi_sum += v
+                        continue
+                    reconstructable = False
+                    break
+                if reconstructable:
+                    shared_total_lo, shared_total_hi = total_lo_sum, total_hi_sum
+            if shared_total_lo or shared_total_hi:
+                for sn, s in enumerate(stages_out):
+                    share = stage_weights[sn] / total_stage_weight
+                    lo = max(1, int((shared_total_lo or shared_total_hi or 0) * share))
+                    hi = max(lo, int((shared_total_hi or shared_total_lo or 0) * share))
+                    s["timelineLabel"] = f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+
+        # Tie-break pass: the weighted redistribution above still lands two
+        # or more stages on the identical label whenever their stage_weights
+        # are equal (e.g. every stage has the same milestone/skill count --
+        # confirmed live on a same-current-and-target-role stub roadmap,
+        # "data scientist -> Data Scientist", where a trivial 2-stage
+        # fallback gave both stages "2-3 months"). `share` is the same float
+        # for those stages, so int()-rounding it can never separate them.
+        # This only nudges stages that are STILL tied after the weighted
+        # pass, staggering each group by whole months around its original
+        # value so labels stop colliding without materially changing the
+        # total.
+        label_groups: Dict[str, List[int]] = {}
+        for idx, s in enumerate(stages_out):
+            label_groups.setdefault(s["timelineLabel"], []).append(idx)
+        for label, idxs in label_groups.items():
+            if len(idxs) < 2:
+                continue
+            m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+            if m:
+                lo0, hi0 = int(m.group(1)), int(m.group(2))
+            else:
+                m = re.match(r"^\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                if not m:
+                    continue
+                lo0 = hi0 = int(m.group(1))
+            n = len(idxs)
+            for rank, idx in enumerate(idxs):
+                offset = math.floor((rank - (n - 1) / 2) + 0.5)
+                lo = max(1, lo0 + offset)
+                hi = max(lo, hi0 + offset)
+                stages_out[idx]["timelineLabel"] = (
+                    f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+                )
 
     skill_gaps = _target_role_skill_gaps(doc, profile)
     core_gaps: List[str] = []
