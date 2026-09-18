@@ -101,6 +101,12 @@ const BackendConfigSchema = z.object({
   LINKEDIN_CLIENT_ID: z.string().optional(),
   LINKEDIN_CLIENT_SECRET: z.string().optional(),
   LINKEDIN_REDIRECT_URI: z.string().optional(),
+  // Comma-separated allowlist of native app redirect_uri values /api/auth/linkedin-connect/start
+  // may hand back to /callback (custom URL schemes only — web origins go through
+  // ALLOWED_ORIGINS/Origin-header resolution instead). A request with a redirect_uri not on
+  // this list is rejected outright rather than silently falling back to the web redirect,
+  // so a misconfigured mobile build fails loudly instead of quietly landing on the website.
+  MOBILE_APP_REDIRECT_ALLOWLIST: z.string().default('lyftrr://sso-callback'),
   /** Whether a brand-new or edited service offering needs admin review before
    * Risers can see it. Default true (real review, starts 'pending') — set
    * REQUIRE_OFFERING_APPROVAL=false to auto-approve instead, kept
