@@ -5,6 +5,7 @@ import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useEffect, useState } from 'react';
 import { useAuth, useClerk, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { RoleAwareLink } from '@/components/ui/RoleAwareLink';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -233,14 +234,14 @@ export default function SettingsProfilePage() {
                   )}
 
                   <div className="relative w-full flex-1 overflow-hidden rounded-[24px] bg-black/10 p-5 sm:p-6 lg:rounded-[40px] lg:p-8">
-                    <Link
+                    <RoleAwareLink
                       href="/settings/profile/edit"
                       className="absolute right-5 top-5 z-10 flex items-center gap-2 rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-sm text-white sm:right-6 sm:top-6 lg:right-8 lg:top-8"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src="/images/edit-icon.png" alt="" className="h-4 w-4 object-contain" aria-hidden />
                       Edit
-                    </Link>
+                    </RoleAwareLink>
 
                     <div className="flex max-w-[calc(100%-96px)] flex-wrap items-center gap-3">
                       <h2 className="font-outfit text-xl font-medium text-white lg:text-[30px]">{profile.name}</h2>

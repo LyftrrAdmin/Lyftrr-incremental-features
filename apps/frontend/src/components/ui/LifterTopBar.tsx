@@ -98,7 +98,9 @@ export function LifterTopBar() {
           {isBoth && <DashboardRoleSwitch active="lifter" />}
           <NotificationBell />
           {isLoaded ? (
-            <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
+            // ?role=lifter carries current-role context into the shared
+            // settings-* pages, same reason as the Connect link above.
+            <AccountMenu displayName={displayName} settingsHref={`${SETTINGS_HOME_URL}?role=lifter`} />
           ) : (
             <AccountMenuSkeleton />
           )}
