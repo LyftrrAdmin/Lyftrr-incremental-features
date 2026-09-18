@@ -58,6 +58,8 @@ export interface UserProfile {
   roiPublicInr: number | null;
   // Platform-wide kill switch — hide the Delete Account control entirely when false.
   isDeleteEnabled: boolean;
+  // Platform-wide kill switch — hide the Reset Account control entirely when false.
+  isResetEnabled: boolean;
 }
 
 export type PatchUserProfile = {

@@ -151,6 +151,7 @@ describe('getUserProfile', () => {
       roiPublicInr: null,
       roleResolution: undefined,
       isDeleteEnabled: true,
+      isResetEnabled: false,
     });
   });
 
