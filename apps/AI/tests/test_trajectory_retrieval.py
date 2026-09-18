@@ -19,6 +19,23 @@ def test_industry_ilike_pattern_trims_and_wraps() -> None:
     assert _industry_ilike_pattern("  Technology  ") == "%Technology%"
 
 
+def test_item_prefers_level_id_column_over_document() -> None:
+    """The column is authoritative; the document copy can be stale."""
+    from tests.conftest import make_trajectory_item
+
+    item = make_trajectory_item(
+        trajectory_id="t1",
+        title="A to B",
+        start_title="A",
+        target_title="B",
+        start_level_id="track.a",
+        target_level_id="track.b",
+        document={"target_level_id": "track.STALE"},
+    )
+    assert item.target_level_id == "track.b"
+    assert item.start_level_id == "track.a"
+
+
 def test_augment_query_uses_taxonomy_aliases_not_hardcoded_lists() -> None:
     fts_query, patterns = augment_query_for_retrieval("SDE-1 to Staff Engineer")
     assert "SDE-1" in fts_query
@@ -41,6 +58,9 @@ async def test_fetch_trajectory_search_without_extra_patterns() -> None:
     conn = FakeAsyncConn()
     with patch(
         "app.services.trajectory_retrieval.career_trajectories_has_is_generated",
+        new=AsyncMock(return_value=False),
+    ), patch(
+        "app.services.trajectory_retrieval.career_trajectories_has_level_ids",
         new=AsyncMock(return_value=False),
     ):
         await fetch_trajectory_search(
@@ -69,6 +89,9 @@ async def test_fetch_trajectory_search_merges_extra_like_patterns() -> None:
     with patch(
         "app.services.trajectory_retrieval.career_trajectories_has_is_generated",
         new=AsyncMock(return_value=False),
+    ), patch(
+        "app.services.trajectory_retrieval.career_trajectories_has_level_ids",
+        new=AsyncMock(return_value=False),
     ):
         await fetch_trajectory_search(
             conn,
@@ -94,6 +117,9 @@ async def test_fetch_trajectory_search_filter_only_industry_ilike() -> None:
     conn = FakeAsyncConn()
     with patch(
         "app.services.trajectory_retrieval.career_trajectories_has_is_generated",
+        new=AsyncMock(return_value=False),
+    ), patch(
+        "app.services.trajectory_retrieval.career_trajectories_has_level_ids",
         new=AsyncMock(return_value=False),
     ):
         await fetch_trajectory_search(

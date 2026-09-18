@@ -35,6 +35,8 @@ def make_trajectory_item(
     target_aliases: Optional[List[str]] = None,
     industry: Optional[str] = "Information Technology",
     rank: float = 50.0,
+    start_level_id: Optional[str] = None,
+    target_level_id: Optional[str] = None,
     document: Optional[dict[str, Any]] = None,
 ) -> TrajectorySearchItem:
     doc = dict(document or {})
@@ -45,6 +47,8 @@ def make_trajectory_item(
         subtitle=doc.get("subtitle"),
         start_title=start_title,
         target_title=target_title,
+        start_level_id=start_level_id,
+        target_level_id=target_level_id,
         alternate_titles=AlternateTitles(
             start=list(start_aliases or []),
             target=list(target_aliases or []),

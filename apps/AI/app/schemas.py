@@ -18,6 +18,8 @@ class TrajectorySearchItem(BaseModel):
     subtitle: Optional[str] = None
     start_title: Optional[str] = None
     target_title: Optional[str] = None
+    start_level_id: Optional[str] = None
+    target_level_id: Optional[str] = None
     alternate_titles: AlternateTitles = Field(
         default_factory=AlternateTitles,
         description="Known aliases for start and target roles",

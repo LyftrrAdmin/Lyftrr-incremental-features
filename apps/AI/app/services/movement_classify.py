@@ -88,23 +88,27 @@ def movement_to_transition_type(movement: Movement, roles: ResolvedRoles) -> Opt
 
 
 def _catalog_start_seniority(item: TrajectorySearchItem) -> Optional[int]:
-    doc = item.document or {}
-    lid = doc.get("start_level_id")
+    lid = item.start_level_id or (item.document or {}).get("start_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
             return level_seniority(lv)
-    return level_seniority(lookup_level_from_item_start(item))
+    fuzzy = lookup_level_from_item_start(item)
+    if fuzzy is not None:
+        emit_json(log, logging.DEBUG, "movement.level_from_fuzzy_title", leg="start")
+    return level_seniority(fuzzy)
 
 
 def _catalog_target_seniority(item: TrajectorySearchItem) -> Optional[int]:
-    doc = item.document or {}
-    lid = doc.get("target_level_id")
+    lid = item.target_level_id or (item.document or {}).get("target_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
             return level_seniority(lv)
-    return level_seniority(lookup_level_from_item_target(item))
+    fuzzy = lookup_level_from_item_target(item)
+    if fuzzy is not None:
+        emit_json(log, logging.DEBUG, "movement.level_from_fuzzy_title", leg="target")
+    return level_seniority(fuzzy)
 
 
 def lookup_level_from_item_start(item: TrajectorySearchItem) -> LevelRecord | None:
@@ -120,8 +124,7 @@ def lookup_level_from_item_target(item: TrajectorySearchItem) -> LevelRecord | N
 
 
 def _catalog_target_track(item: TrajectorySearchItem) -> Optional[str]:
-    doc = item.document or {}
-    lid = doc.get("target_level_id")
+    lid = item.target_level_id or (item.document or {}).get("target_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
@@ -190,7 +193,8 @@ def filter_vertical(
             # Unknown seniority degrades to exact-target-identity only:
             # strictly narrower, never wrong. Never fall back to `ordinal`.
             doc = item.document or {}
-            if str(doc.get("target_level_id") or "") != target.level_id:
+            lid = item.target_level_id or doc.get("target_level_id")
+            if str(lid or "") != target.level_id:
                 continue
             out.append(item)
             continue
