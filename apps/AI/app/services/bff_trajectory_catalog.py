@@ -38,6 +38,7 @@ from .movement_classify import (
     classify_movement,
     filter_catalog_by_movement,
     movement_to_transition_type,
+    overshoot_penalty,
     transition_type_boost,
     vertical_exact_target_boost,
 )
@@ -389,8 +390,12 @@ def score_trajectory_for_profile(
 
     boost += transition_type_boost(item, expected_transition)
     boost += vertical_exact_target_boost(item, target_level)
+    # Aiming above the ask is a worse answer, not a better one. Subtracted from
+    # the role leg (not applied post-hoc to the sort key) so the number shown
+    # on the card and the number it was ranked by stay the same.
+    boost -= overshoot_penalty(item, target_level)
 
-    return min(100.0, base + boost)
+    return max(0.0, min(100.0, base + boost))
 
 
 def score_trajectory_dual_fit(
@@ -1128,9 +1133,34 @@ async def _dense_id_scores(conn: Any, query_text: str) -> Dict[str, float]:
     return await _dense_id_scores_from_vec(conn, vec)
 
 
+@dataclass(frozen=True)
+class MergedRetrieval:
+    """Retrieval result plus what the movement filter rejected.
+
+    ``near_miss_titles`` carries titles of candidates that were retrieved but
+    dropped (wrong level / wrong track). They are NOT few-shot exemplars: the
+    generation prompt labels them "Near-miss catalog paths (for
+    differentiation)" and passes titles only, no document content
+    (``trajectory_generation.py``). Keeping them alive matters precisely
+    because ``filter_vertical`` no longer returns the unfiltered pool -- the
+    LLM would otherwise lose the "don't just rebuild these" signal on exactly
+    the requests where the filter emptied.
+    """
+
+    items: List[Tuple[TrajectorySearchItem, float]]
+    near_miss_titles: List[str]
+
+
 async def retrieve_merged_paths(
     profile: ProfileFields,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
+    """Back-compat wrapper — items only (see ``retrieve_merged_paths_with_context``)."""
+    return (await retrieve_merged_paths_with_context(profile)).items
+
+
+async def retrieve_merged_paths_with_context(
+    profile: ProfileFields,
+) -> MergedRetrieval:
     t0 = time.perf_counter()
     settings = get_settings()
     q = build_profile_search_query(profile)
@@ -1204,17 +1234,28 @@ async def retrieve_merged_paths(
             retrieval_by_id[tid] = max(retrieval_by_id.get(tid, 0.0), score)
         missing = [tid for tid in fused_order if tid not in by_id]
         if missing:
-            extra = await fetch_trajectories_by_ids(conn, missing, rank=40.0)
+            extra = await fetch_trajectories_by_ids(conn, missing, rank=0.0)
             for tid in missing:
                 it = extra.get(tid)
                 if it is None:
                     continue
                 by_id[tid] = it
+                # Was ``dense.get(tid, 40.0)``. Both that default and the
+                # ``rank=40.0`` above were nominal placeholders that happened to
+                # equal ``trajectory_bff_min_rank`` (40.0), so every item the
+                # lexical leg never saw cleared the retrieval-confidence gate on
+                # a constant -- ``40.0 < 40.0`` is False. Items found by dense
+                # ANN have a real score in ``dense``; anything reachable only
+                # through RRF gets its (small) fused score and no free pass.
                 retrieval_by_id[tid] = max(
                     retrieval_by_id.get(tid, 0.0),
-                    dense.get(tid, 40.0),
+                    dense.get(tid, 0.0),
                     rrf_scores.get(tid, 0.0) * 100.0,
                 )
+                # The gate and _find_existing_catalog_match_for_request both
+                # read item.rank directly; keep it truthful rather than leaving
+                # the placeholder the row was loaded with.
+                it.rank = retrieval_by_id[tid]
 
         candidates: List[TrajectorySearchItem] = []
         for tid in fused_order:
@@ -1228,6 +1269,12 @@ async def retrieve_merged_paths(
 
         filtered = filter_catalog_by_movement(candidates, movement, roles)
         filtered = filter_catalog_by_salary_dip(filtered, profile.salary_dip_comfort)
+        kept_ids = {str(it.trajectory_id) for it in filtered}
+        near_miss_titles = [
+            (it.title or "").strip()
+            for it in candidates
+            if str(it.trajectory_id) not in kept_ids and (it.title or "").strip()
+        ]
         merged_items = sorted(
             filtered,
             key=lambda it: _merged_sort_key(
@@ -1263,8 +1310,9 @@ async def retrieve_merged_paths(
             merged_unique_count=len(by_id),
             movement=movement.value,
             returned_count=len(out),
+            rejected_by_filters=len(near_miss_titles),
         )
-        return out
+        return MergedRetrieval(items=out, near_miss_titles=near_miss_titles)
 
 
 def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
@@ -1457,8 +1505,11 @@ async def _build_path_cards_with_merged(
     """Build path cards and return the catalog items used for grounding."""
     settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
+    rejected_titles: List[str] = []
     try:
-        merged = await retrieve_merged_paths(profile)
+        retrieved = await retrieve_merged_paths_with_context(profile)
+        merged = retrieved.items
+        rejected_titles = retrieved.near_miss_titles
     except Exception:
         log.exception("bff_trajectory.retrieve_failed")
         emit_json(
@@ -1522,9 +1573,13 @@ async def _build_path_cards_with_merged(
                 merged_count=len(merged),
             )
     if want_requested:
+        # When the movement filter emptied, `merged` is [] and
+        # collect_near_miss_titles has nothing to read -- fall back to the
+        # titles it rejected so the prompt keeps its differentiation hint.
+        near_misses = collect_near_miss_titles(merged) or rejected_titles[:3]
         requested = await _try_llm_catalog_fallback(
             profile,
-            near_miss_titles=collect_near_miss_titles(merged),
+            near_miss_titles=near_misses,
             gate_reason=assessment.reason.value if assessment.reason else "stated_target",
         )
 

@@ -6,6 +6,7 @@ import logging
 from enum import Enum
 from typing import List, Literal, Optional
 
+from ..config import get_settings
 from ..observability import emit_json
 from ..schemas import TrajectorySearchItem
 from .taxonomy.loader import get_level_by_id, lookup_level
@@ -105,11 +106,54 @@ def _catalog_target_track(item: TrajectorySearchItem) -> Optional[str]:
     return t.track_id if t else None
 
 
+def target_overshoot_levels(
+    item: TrajectorySearchItem,
+    target: LevelRecord | None,
+) -> int:
+    """How many ordinals the item's target sits ABOVE the Riser's stated target.
+
+    0 when at/below the ask, or when either side's ordinal is unknown (an
+    unresolved title must not be punished as if it were an overshoot).
+    """
+    if target is None:
+        return 0
+    cat_target = _catalog_target_ordinal(item)
+    if cat_target is None:
+        return 0
+    return max(0, cat_target - target.ordinal)
+
+
+def overshoot_penalty(
+    item: TrajectorySearchItem,
+    target: LevelRecord | None,
+) -> float:
+    """Graded penalty for aiming above the ask, inside the allowed window.
+
+    The hard ceiling lives in ``filter_vertical``; this only orders what
+    survives it, so "Marketing Manager" outranks "Senior Marketing Manager"
+    for someone who asked for Marketing Manager.
+    """
+    levels = target_overshoot_levels(item, target)
+    if levels <= 0:
+        return 0.0
+    return levels * float(get_settings().trajectory_overshoot_penalty_per_level)
+
+
 def filter_vertical(
     candidates: List[TrajectorySearchItem],
     start: LevelRecord,
     target: LevelRecord,
 ) -> List[TrajectorySearchItem]:
+    """Keep same-track paths that land AT the Riser's stated target.
+
+    Returns ``[]`` when nothing qualifies. It used to ``return out or
+    candidates``, which handed back the whole unfiltered pool the moment the
+    catalog had no row for the ask -- indistinguishable from running no filter
+    at all, and the reason a "Marketing Analyst -> Marketing Manager in 2
+    years" request could come back as three CMO paths. An empty result is the
+    honest answer; the caller's confidence gate turns it into LLM generation.
+    """
+    max_overshoot = int(get_settings().trajectory_max_target_overshoot_levels)
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_start = _catalog_start_ordinal(item)
@@ -121,14 +165,21 @@ def filter_vertical(
             continue
         if cat_target is not None and cat_target < target.ordinal:
             continue
+        # Ceiling. Without this the check above is a floor only: every level
+        # senior to the ask qualifies, so a CMO path is a "valid" answer to a
+        # Marketing Manager question and wins on the skill leg (its longer
+        # document mentions more of the Riser's skills).
+        if target_overshoot_levels(item, target) > max_overshoot:
+            continue
         out.append(item)
-    return out or candidates
+    return out
 
 
 def filter_horizontal(
     candidates: List[TrajectorySearchItem],
     target: LevelRecord,
 ) -> List[TrajectorySearchItem]:
+    """Keep paths landing in the target's track. ``[]`` when none do."""
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_track = _catalog_target_track(item)
@@ -139,13 +190,14 @@ def filter_horizontal(
             continue
         if cat_track == target.track_id:
             out.append(item)
-    return out or candidates
+    return out
 
 
 def filter_lateral(
     candidates: List[TrajectorySearchItem],
     start: LevelRecord,
 ) -> List[TrajectorySearchItem]:
+    """Keep same-track, same-ordinal paths. ``[]`` when none do."""
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_track = _catalog_target_track(item)
@@ -154,7 +206,7 @@ def filter_lateral(
         cat_target_ord = _catalog_target_ordinal(item)
         if cat_target_ord is None or cat_target_ord == start.ordinal:
             out.append(item)
-    return out or candidates
+    return out
 
 
 def filter_catalog_by_movement(
@@ -180,6 +232,9 @@ def filter_catalog_by_movement(
         movement=movement.value,
         in_count=len(candidates),
         out_count=len(filtered),
+        # True => the catalog has no row for this ask at this level. The caller
+        # routes to LLM generation instead of showing the unfiltered pool.
+        emptied_by_filter=bool(candidates) and not filtered,
         start_level=start.level_id if start else None,
         target_level=target.level_id if target else None,
     )

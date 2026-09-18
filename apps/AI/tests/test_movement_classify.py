@@ -7,6 +7,7 @@ from app.services.movement_classify import (
     classify_movement,
     filter_catalog_by_movement,
     movement_to_transition_type,
+    overshoot_penalty,
 )
 from app.services.taxonomy.loader import load_taxonomy_from_json, resolve_profile_roles
 from tests.conftest import make_trajectory_item
@@ -69,3 +70,69 @@ def test_filter_vertical_keeps_superset() -> None:
     ids = [c.trajectory_id for c in out]
     assert "t1" in ids
     assert "t2" not in ids
+
+
+def _ask_one_rung_up():
+    """SDE-1 -> Senior SWE: the structural twin of 'Marketing Analyst ->
+    Marketing Manager', i.e. a one-level vertical ask on a ladder that also
+    contains far more senior levels."""
+    load_taxonomy_from_json()
+    roles = resolve_profile_roles("SDE-1", "Senior Software Engineer")
+    return roles, classify_movement(roles.start, roles.target)
+
+
+def _item(tid: str, target_level_id: str, target_title: str):
+    return make_trajectory_item(
+        trajectory_id=tid,
+        title=f"SDE-1 to {target_title}",
+        start_title="Software Engineer I",
+        target_title=target_title,
+        document={
+            "start_level_id": "product_ic_eng.sde_1",
+            "target_level_id": target_level_id,
+        },
+    )
+
+
+def test_filter_vertical_rejects_target_overshoot() -> None:
+    """A path aiming far above the ask is not an answer to the ask.
+
+    Regression for the live bug where "Marketing Analyst -> Marketing Manager
+    in 2 years" returned two "Marketing Analyst -> Chief Marketing Officer"
+    cards (4-7 and 8-12 years): filter_vertical had a floor but no ceiling, so
+    every level senior to the target qualified.
+    """
+    roles, mov = _ask_one_rung_up()
+    candidates = [
+        _item("t_exact", "product_ic_eng.sde_2", "Senior Software Engineer"),
+        _item("t_one_up", "product_ic_eng.sde_3", "Staff Engineer"),
+        _item("t_way_up", "product_ic_eng.sde_4", "Principal Engineer"),
+    ]
+    ids = [c.trajectory_id for c in filter_catalog_by_movement(candidates, mov, roles)]
+    assert "t_exact" in ids
+    # Default trajectory_max_target_overshoot_levels=1 keeps the next rung...
+    assert "t_one_up" in ids
+    # ...and drops the two-rung overshoot (the "CMO" of this ladder).
+    assert "t_way_up" not in ids
+
+
+def test_filter_vertical_returns_empty_rather_than_unfiltered_pool() -> None:
+    """No qualifying row must mean no rows -- not "here is everything".
+
+    filter_vertical used to end in ``return out or candidates``, so when the
+    catalog had nothing at the asked-for level the Riser was shown the entire
+    unfiltered candidate pool as if it had been matched. Empty is the honest
+    answer and routes the caller to LLM generation.
+    """
+    roles, mov = _ask_one_rung_up()
+    candidates = [_item("t_way_up", "product_ic_eng.sde_4", "Principal Engineer")]
+    assert filter_catalog_by_movement(candidates, mov, roles) == []
+
+
+def test_overshoot_penalty_orders_exact_target_above_one_rung_up() -> None:
+    """Within the allowed window, closer to the ask must score higher."""
+    roles, _mov = _ask_one_rung_up()
+    exact = _item("t_exact", "product_ic_eng.sde_2", "Senior Software Engineer")
+    one_up = _item("t_one_up", "product_ic_eng.sde_3", "Staff Engineer")
+    assert overshoot_penalty(exact, roles.target) == 0.0
+    assert overshoot_penalty(one_up, roles.target) > 0.0

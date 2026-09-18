@@ -118,6 +118,21 @@ class Settings(BaseSettings):
     trajectory_bff_fallback_on_unknown_target: bool = True
     # BFF: call LLM to generate catalog row when retrieval is empty/weak.
     trajectory_bff_llm_fallback: bool = True
+    # Movement filter: how many taxonomy ordinals a catalog trajectory's target
+    # may sit ABOVE the Riser's stated target before it stops being the same
+    # ask. 1 allows the "one rung further" neighbour (Marketing Manager ->
+    # Senior Marketing Manager); it rejects Marketing Manager -> CMO.
+    trajectory_max_target_overshoot_levels: int = Field(
+        default=1,
+        validation_alias="TRAJECTORY_MAX_TARGET_OVERSHOOT_LEVELS",
+    )
+    # Ranking penalty per ordinal of overshoot inside the allowed window. Steep
+    # on purpose: score_trajectory_dual_fit takes min(role_fit, skill_fit), so a
+    # shallow penalty gets absorbed by the skill leg and changes no ordering.
+    trajectory_overshoot_penalty_per_level: float = Field(
+        default=12.0,
+        validation_alias="TRAJECTORY_OVERSHOOT_PENALTY_PER_LEVEL",
+    )
     # Aspiration realism (Gap 4/13) — product-configurable thresholds for generate-paths.
     aspiration_realism_trigger_score: float = Field(
         default=40.0,

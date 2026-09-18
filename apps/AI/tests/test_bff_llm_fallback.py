@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.services.bff_trajectory_catalog import ProfileFields, generate_path_cards_for_profile
+from app.services.bff_trajectory_catalog import (
+    MergedRetrieval,
+    ProfileFields,
+    generate_path_cards_for_profile,
+)
 from tests.conftest import FakeAsyncConn, FakePool, make_trajectory_item
 
 
@@ -17,7 +21,14 @@ def _default_settings() -> SimpleNamespace:
         trajectory_bff_min_rank=40.0,
         trajectory_bff_min_profile_fit=60.0,
         trajectory_bff_fallback_on_unknown_target=True,
+        trajectory_max_target_overshoot_levels=1,
+        trajectory_overshoot_penalty_per_level=12.0,
     )
+
+
+def _merged(items: list) -> MergedRetrieval:
+    """Retrieval result with no rejected near misses (the common test case)."""
+    return MergedRetrieval(items=items, near_miss_titles=[])
 
 
 @pytest.mark.asyncio
@@ -36,8 +47,8 @@ async def test_empty_retrieval_triggers_llm_fallback() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([])),
     ), patch(
         "app.services.bff_trajectory_catalog.get_pool",
         new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
@@ -77,8 +88,8 @@ async def test_low_profile_fit_triggers_llm_fallback() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(weak_hit, 45.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(weak_hit, 45.0)])),
     ), patch(
         "app.services.bff_trajectory_catalog.get_pool",
         new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
@@ -116,8 +127,8 @@ async def test_unknown_target_triggers_llm_fallback_with_retrieval_hits() -> Non
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(hit, 90.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(hit, 90.0)])),
     ), patch(
         "app.services.bff_retrieval_gate.resolve_profile_roles",
     ) as mock_roles, patch(
@@ -157,8 +168,8 @@ async def test_low_rank_triggers_llm_fallback() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(weak_rank, 85.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(weak_rank, 85.0)])),
     ), patch(
         "app.services.bff_trajectory_catalog.get_pool",
         new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
@@ -189,8 +200,8 @@ async def test_unknown_target_llm_failure_uses_profile_stub_not_catalog_slice() 
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(hit, 90.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(hit, 90.0)])),
     ), patch(
         "app.services.bff_retrieval_gate.resolve_profile_roles",
     ) as mock_roles, patch(
@@ -229,8 +240,8 @@ async def test_sufficient_retrieval_returns_catalog_without_llm() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(good, 85.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(good, 85.0)])),
     ), patch(
         "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
         new=AsyncMock(),
@@ -271,8 +282,8 @@ async def test_existing_catalog_match_is_actually_reused_not_dropped() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(existing, 95.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(existing, 95.0)])),
     ), patch(
         "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
         new=AsyncMock(),
@@ -329,8 +340,8 @@ async def test_switch_careers_mixes_requested_ai_path_with_catalog() -> None:
     )
 
     with patch(
-        "app.services.bff_trajectory_catalog.retrieve_merged_paths",
-        new=AsyncMock(return_value=[(curated, 85.0)]),
+        "app.services.bff_trajectory_catalog.retrieve_merged_paths_with_context",
+        new=AsyncMock(return_value=_merged([(curated, 85.0)])),
     ), patch(
         "app.services.bff_trajectory_catalog.get_pool",
         new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
