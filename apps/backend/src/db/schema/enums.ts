@@ -217,6 +217,9 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SESSION_PAYMENT_REFUNDED',
   // Immediate, prorated tier upgrade (mid-cycle) — see subscription_records.supersedes_record_id
   'SUBSCRIPTION_UPGRADED',
+  // Admin confirmed a lifter payout was paid outside RazorPayX (e.g. direct
+  // bank transfer) while RAZORPAYX_PAYOUTS_PAUSED is on — see markManualPayout.
+  'PAYOUT_MARKED_MANUAL',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
@@ -241,6 +244,9 @@ export const lifterPayoutStatusEnum = pgEnum('lifter_payout_status', [
   'processed',
   'failed',
   'reversed',
+  // Admin-confirmed payout made outside RazorPayX (e.g. a direct bank
+  // transfer) while automated payouts are paused — terminal, like 'processed'.
+  'manual',
 ]);
 
 export const sessionDisputeStatusEnum = pgEnum('session_dispute_status', [

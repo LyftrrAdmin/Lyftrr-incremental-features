@@ -130,7 +130,7 @@ export const SESSION_PAYMENT_STATUSES = [
 // Mirrors lifterPayoutStatusEnum (db/schema/enums.ts) — kept as a plain string
 // union here rather than importing the DB enum, matching SESSION_PAYMENT_STATUSES.
 export const LIFTER_PAYOUT_STATUSES = [
-  'queued', 'processing', 'processed', 'failed', 'reversed',
+  'queued', 'processing', 'processed', 'failed', 'reversed', 'manual',
 ] as const;
 
 // Read-endpoint view: a session enriched with the caller-relative other party.

@@ -17,6 +17,12 @@ export const sessionPayments = pgTable('session_payments', {
   amount_paise:          integer('amount_paise').notNull(),
   platform_fee_paise:    integer('platform_fee_paise').notNull(),
   lifter_payout_paise:   integer('lifter_payout_paise').notNull(),
+  // GST(18%) backed out of platform_fee_paise (Lyftrr's own commission, not
+  // the Riser's charge or the Lifter's payout — see releaseEscrow's comment).
+  // Null until escrow actually releases: computed then, not at order-creation
+  // time, so a refunded/cancelled booking (commission never earned) never
+  // gets a GST figure recorded for money that was never actually kept.
+  platform_fee_gst_paise: integer('platform_fee_gst_paise'),
   status:                sessionPaymentStatusEnum('status').notNull().default('created'),
   escrow_release_at:     timestamp('escrow_release_at', { withTimezone: true }),
   bullmq_job_id:         text('bullmq_job_id'),
@@ -25,12 +31,14 @@ export const sessionPayments = pgTable('session_payments', {
 });
 
 // No FK to a local fund_accounts table — fund account data lives in RazorPayX.
-// razorpayx_fund_account_id is the RazorPayX FA ID stored as an opaque reference.
+// razorpayx_fund_account_id is the RazorPayX FA ID stored as an opaque
+// reference. Nullable: a 'manual' payout (paid outside RazorPayX, e.g. a
+// direct bank transfer while payouts are paused) genuinely has none.
 export const lifterPayouts = pgTable('lifter_payouts', {
   id:                          uuid('id').primaryKey().defaultRandom(),
   user_id:                     uuid('user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   session_payment_id:          uuid('session_payment_id').notNull().unique().references(() => sessionPayments.id, { onDelete: 'restrict' }),
-  razorpayx_fund_account_id:   text('razorpayx_fund_account_id').notNull(),
+  razorpayx_fund_account_id:   text('razorpayx_fund_account_id'),
   razorpayx_payout_id:         text('razorpayx_payout_id').unique(),
   amount_paise:                integer('amount_paise').notNull(),
   mode:                        text('mode').notNull(),

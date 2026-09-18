@@ -30,6 +30,10 @@ export const NOTIFICATION_TYPES = {
     category: 'systemAlerts' as NotificationCategory,
     title:    'Payout reversed',
   },
+  payout_paid_manually: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Your payout was sent',
+  },
   peer_connect_request_received: {
     category: 'communityActivity' as NotificationCategory,
     title:    'New connect request',

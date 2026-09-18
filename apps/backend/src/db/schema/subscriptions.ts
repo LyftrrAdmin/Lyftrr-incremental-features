@@ -50,6 +50,13 @@ export const subscriptionRecords = pgTable('subscription_records', {
   // referenced record's remaining term early (see subscriptionStatusEnum's
   // 'superseded' value, which is written onto that referenced record).
   supersedes_record_id:     uuid('supersedes_record_id').references((): AnyPgColumn => subscriptionRecords.id),
+  // Buyer's state at time of purchase — needed to compute GST correctly
+  // (CGST+SGST if same state as Lyftrr's own registered GST state, IGST
+  // otherwise) when this charge is invoiced in Zoho Books. Collected once at
+  // checkout, not part of the user's profile. Null on rows created before
+  // Zoho invoicing existed, or on RevenueCat rows (see zoho-books.ts's
+  // header comment for why those don't carry a GST line at all).
+  billing_state:            text('billing_state'),
   guarantee_start_at:       timestamp('guarantee_start_at'),   // 30-day guarantee window
   current_period_start:     timestamp('current_period_start'),
   current_period_end:       timestamp('current_period_end'),
