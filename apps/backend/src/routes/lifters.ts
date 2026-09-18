@@ -45,7 +45,11 @@ liftersRouter.get('/:id/availability', async (req, res) => {
     return;
   }
 
-  const result = await getAvailability(idParse.data, queryParse.data);
+  const result = await getAvailability(idParse.data, {
+    from: queryParse.data.from,
+    to: queryParse.data.to,
+    excludeSessionId: queryParse.data.exclude_session_id,
+  });
   if (!result) {
     res.status(404).json({ error: 'lifter_not_found' });
     return;

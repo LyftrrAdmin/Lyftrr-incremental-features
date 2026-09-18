@@ -74,9 +74,10 @@ export const sessionStatusEnum = pgEnum('session_status', [
   'CANCELLED',
   'EXPIRED',
   'NO_SHOW',
-  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
-  // accept/reject of that specific new time before it becomes ACCEPTED.
-  'PENDING_RISER_CONFIRMATION',
+  // Either party proposed an alternative time (reschedule); awaiting the
+  // *other* party's accept/reject of that specific new time (see
+  // sessions.reschedule_proposed_by) before it becomes ACCEPTED.
+  'PENDING_RESCHEDULE_CONFIRMATION',
 ]);
 
 export const consentPurposeEnum = pgEnum('consent_purpose', [

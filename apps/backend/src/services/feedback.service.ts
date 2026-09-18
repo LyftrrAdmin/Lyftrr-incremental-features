@@ -95,7 +95,7 @@ function sessionDate(session: typeof sessions.$inferSelect): string {
 // A session that never actually ran has nothing to review, regardless of who
 // asks — distinct from IN_PROGRESS/COMPLETED, where a real call happened.
 const FEEDBACK_INELIGIBLE_STATUSES: ReadonlySet<string> = new Set([
-  'PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RISER_CONFIRMATION',
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RESCHEDULE_CONFIRMATION',
   'CANCELLED', 'EXPIRED', 'NO_SHOW',
 ]);
 

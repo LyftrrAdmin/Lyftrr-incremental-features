@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
+import { RescheduleSlotPicker } from '@/components/ui/RescheduleSlotPicker';
 import { useUser } from '@/lib/clerk-react';
 import { getPostAuthRedirectForUser } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
+import { fetchLifterMe } from '@/lib/lifter-me';
 import {
   acceptSession,
   declineSession,
@@ -42,8 +44,12 @@ export default function SessionRequestsPage() {
   const [actionErrors, setActionErrors] = useState<Record<string, ActionError>>({});
   const [confirmTarget, setConfirmTarget] = useState<{ request: LifterSessionRequest; action: ActionKind } | null>(null);
   const [altTimeOpenId, setAltTimeOpenId] = useState<string | null>(null);
-  const [altTimeValue, setAltTimeValue] = useState('');
+  const [altTimeStart, setAltTimeStart] = useState<Date | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // The picker needs the caller's own DB user id (== lifter_id on these
+  // sessions) to fetch their real availability — Clerk's `user.id` is a
+  // different id space, so this is fetched once rather than derived from it.
+  const [lifterId, setLifterId] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -65,6 +71,19 @@ export default function SessionRequestsPage() {
     void load(ac.signal);
     return () => ac.abort();
   }, [load]);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchLifterMe(ac.signal)
+      .then((me) => {
+        if (!ac.signal.aborted) setLifterId(me.user_id);
+      })
+      .catch(() => {
+        /* Suggest Alternative just stays disabled without a lifterId — the
+         * rest of the page (accept/decline) doesn't depend on it. */
+      });
+    return () => ac.abort();
+  }, []);
 
   // Keeps the per-card deadline countdown fresh without a per-second re-render.
   useEffect(() => {
@@ -125,21 +144,26 @@ export default function SessionRequestsPage() {
   }
 
   async function handleSuggestAlternative(id: string) {
-    if (!altTimeValue) return;
+    if (!altTimeStart) return;
     setActioningId(id);
     setActionErrors((prev) => ({ ...prev, [id]: { text: '' } }));
     try {
-      const iso = new Date(altTimeValue).toISOString();
-      await rescheduleSession(id, iso);
-      // Moves to PENDING_RISER_CONFIRMATION — no longer belongs in this Lifter's
+      await rescheduleSession(id, altTimeStart.toISOString());
+      // Moves to PENDING_RESCHEDULE_CONFIRMATION — no longer belongs in this Lifter's
       // pending-requests view until/unless the Riser rejects it.
       setRequests((prev) => prev.filter((r) => r.session_id !== id));
       setAltTimeOpenId(null);
-      setAltTimeValue('');
-    } catch {
+      setAltTimeStart(null);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
       setActionErrors((prev) => ({
         ...prev,
-        [id]: { text: 'Could not send that time. Try again.' },
+        [id]: {
+          text:
+            code === 'slot_unavailable'
+              ? 'That time was just taken — pick another slot.'
+              : 'Could not send that time. Try again.',
+        },
       }));
     } finally {
       setActioningId(null);
@@ -251,9 +275,10 @@ export default function SessionRequestsPage() {
                       type="button"
                       onClick={() => {
                         setAltTimeOpenId(altTimeOpenId === r.session_id ? null : r.session_id);
-                        setAltTimeValue('');
+                        setAltTimeStart(null);
                       }}
-                      disabled={isActioning}
+                      disabled={isActioning || !lifterId}
+                      title={!lifterId ? 'Loading your availability…' : undefined}
                       className="rounded-[10px] border-[0.5px] border-dash-card-border px-4 py-2 font-outfit text-sm font-semibold text-dash-text-body transition-colors hover:bg-white/5 disabled:opacity-50"
                     >
                       Suggest Alternative
@@ -268,26 +293,23 @@ export default function SessionRequestsPage() {
                     </button>
                   </div>
 
-                  {altTimeOpenId === r.session_id && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg px-4 py-3.5">
-                      <label
-                        className="font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet"
-                        htmlFor={`alt-time-${r.session_id}`}
-                      >
-                        Propose a new time
-                      </label>
-                      <input
-                        id={`alt-time-${r.session_id}`}
-                        type="datetime-local"
-                        value={altTimeValue}
-                        onChange={(e) => setAltTimeValue(e.target.value)}
-                        className="rounded-[10px] border-[0.5px] border-dash-card-border bg-dash-card-bg px-3 py-1.5 font-urbanist text-sm text-dash-text-body"
+                  {altTimeOpenId === r.session_id && lifterId && (
+                    <div className="mt-3 rounded-[16px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg p-4">
+                      <p className="mb-3 font-outfit text-xs font-semibold uppercase tracking-wide text-dash-text-quiet">
+                        Propose a new time — your real open slots
+                      </p>
+                      <RescheduleSlotPicker
+                        lifterId={lifterId}
+                        durationMinutes={r.duration_minutes ?? 60}
+                        excludeSessionId={r.session_id}
+                        selectedStart={altTimeStart}
+                        onSelectStart={setAltTimeStart}
                       />
                       <button
                         type="button"
                         onClick={() => void handleSuggestAlternative(r.session_id)}
-                        disabled={!altTimeValue || isActioning}
-                        className="brand-gradient-bg rounded-[10px] px-4 py-1.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        disabled={!altTimeStart || isActioning}
+                        className="brand-gradient-bg mt-3 rounded-[10px] px-4 py-1.5 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                       >
                         {isActioning ? 'Sending…' : 'Send'}
                       </button>
