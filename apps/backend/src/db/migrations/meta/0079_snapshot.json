@@ -1,5 +1,5 @@
 {
-  "id": "fa87f18b-0d57-4926-a1d8-8e3e44173ab9",
+  "id": "93f37cb1-cf33-4357-bfaf-d469dd36c942",
   "prevId": "7ff7893c-3f09-41a7-9b77-aa010418dac8",
   "version": "7",
   "dialect": "postgresql",
@@ -2283,12 +2283,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "billing_state": {
-          "name": "billing_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "guarantee_start_at": {
           "name": "guarantee_start_at",
           "type": "timestamp",
@@ -3673,6 +3667,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "profile_snapshot": {
           "name": "profile_snapshot",

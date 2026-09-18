@@ -56,10 +56,13 @@ describe('POST /api/users/:id/role', () => {
     vi.clearAllMocks();
   });
 
-  it('adds a second role additively — riser + LIFTER becomes both', async () => {
+  // user_type is deliberately NOT merged to 'both' here anymore — only once the
+  // added role's onboarding actually completes (onboarding.service.ts). This
+  // endpoint just records the attempt (onboarding_phase, best-effort via Clerk)
+  // so proxy.ts lets the caller into that role's /onboarding/** subtree.
+  it('starting to add Lifter leaves user_type unchanged — never calls update', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u1' });
     mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-1', user_type: 'riser' }]));
-    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-1', user_type: 'both' }]));
 
     const app = buildApp();
     const res = await supertest(app)
@@ -68,14 +71,13 @@ describe('POST /api/users/:id/role', () => {
       .send({ role: 'LIFTER' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, userId: 'uuid-1', userType: 'both' });
-    expect(mockDb.update).toHaveBeenCalledTimes(1);
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-1', userType: 'riser' });
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
-  it('adds a second role additively — lifter + RISER becomes both', async () => {
+  it('starting to add Riser leaves user_type unchanged — never calls update', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u2' });
     mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-2', user_type: 'lifter' }]));
-    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-2', user_type: 'both' }]));
 
     const app = buildApp();
     const res = await supertest(app)
@@ -84,14 +86,12 @@ describe('POST /api/users/:id/role', () => {
       .send({ role: 'RISER' });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, userId: 'uuid-2', userType: 'both' });
-    expect(mockDb.update).toHaveBeenCalledTimes(1);
+    expect(res.body).toMatchObject({ success: true, userId: 'uuid-2', userType: 'lifter' });
+    expect(mockDb.update).not.toHaveBeenCalled();
   });
 
-  it('requesting BOTH directly sets both regardless of current role', async () => {
+  it('rejects BOTH — this endpoint starts a single role, not the merged end state', async () => {
     mockVerifyToken.mockResolvedValue({ sub: 'clerk_u3' });
-    mockDb.select.mockReturnValueOnce(selectReturning([{ id: 'uuid-3', user_type: 'riser' }]));
-    mockDb.update.mockReturnValueOnce(updateReturning([{ id: 'uuid-3', user_type: 'both' }]));
 
     const app = buildApp();
     const res = await supertest(app)
@@ -99,8 +99,9 @@ describe('POST /api/users/:id/role', () => {
       .set('authorization', 'Bearer test-token')
       .send({ role: 'BOTH' });
 
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, userId: 'uuid-3', userType: 'both' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ success: false, error: 'invalid_role' });
+    expect(mockDb.select).not.toHaveBeenCalled();
   });
 
   it('is a no-op when the caller already has the requested role — does not call update', async () => {

@@ -28,9 +28,39 @@ import type {
 } from '@lyftrr/types';
 import type { AuthAdapter } from '@lyftrr/auth';
 import { resolveAndPersistProfileRoles } from './role-resolution.service';
+import { mergeRole } from '../lib/role-merge';
 
 export { ConsentRequiredError };
 export { requireConsent };
+
+/**
+ * The one place users.user_type is ever merged toward 'both' and actually
+ * persisted to the DB — called at the end of a completion function, after
+ * its transaction has committed real profile/verification/offering data.
+ * Add-a-Role's /api/users/:id/role only records onboarding_phase (see its
+ * own comment); it never touches user_type itself, so a Riser who starts but
+ * abandons "Become a Lifter" stays exactly 'riser' — no premature
+ * Riser/Lifter toggle, no early access to Lifter-only pages — until this
+ * actually runs. Callers still separately push the result to Clerk via
+ * adapter.setOnboardingComplete — that call only ever touches Clerk
+ * metadata, never this DB column.
+ */
+async function mergeRoleOnCompletion(
+  db: DrizzleDB,
+  userId: string,
+  justCompletedRole: 'riser' | 'lifter',
+): Promise<'riser' | 'lifter' | 'both'> {
+  const [row] = await db
+    .select({ userType: users.user_type })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  const merged = mergeRole(row?.userType ?? justCompletedRole, justCompletedRole);
+  if (merged !== row?.userType) {
+    await db.update(users).set({ user_type: merged, updated_at: new Date() }).where(eq(users.id, userId));
+  }
+  return merged;
+}
 
 type RiserPersistenceInput = RiserStepData & {
   years_experience?: ExperienceBand;
@@ -202,7 +232,11 @@ export async function completeRiserOnboarding(
     }
   });
 
-  await adapter.setOnboardingComplete(userId);
+  // Only user_type merges here — resolveAndPersistProfileRoles keeps its
+  // existing 'riser' argument unchanged (out of scope for this fix; role
+  // resolution's own handling of an already-'both' account is untouched).
+  const mergedUserType = await mergeRoleOnCompletion(db, userId, 'riser');
+  await adapter.setOnboardingComplete(userId, mergedUserType);
   await resolveAndPersistProfileRoles(userId, 'riser');
 }
 
@@ -482,6 +516,7 @@ export async function completeLifterOnboarding(
     });
   }
 
-  await adapter.setOnboardingComplete(userId);
+  const mergedUserType = await mergeRoleOnCompletion(db, userId, 'lifter');
+  await adapter.setOnboardingComplete(userId, mergedUserType);
   await resolveAndPersistProfileRoles(userId, 'lifter');
 }

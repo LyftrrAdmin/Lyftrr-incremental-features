@@ -1,6 +1,6 @@
 {
-  "id": "5374dcd9-fccd-405e-b406-c7bd35d98c60",
-  "prevId": "fa87f18b-0d57-4926-a1d8-8e3e44173ab9",
+  "id": "3d15a31e-ff23-42ef-af8d-d91f6e27bdef",
+  "prevId": "93f37cb1-cf33-4357-bfaf-d469dd36c942",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1590,21 +1590,7 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "audit_logs_actor_user_id_users_id_fk": {
-          "name": "audit_logs_actor_user_id_users_id_fk",
-          "tableFrom": "audit_logs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -2280,12 +2266,6 @@
         "supersedes_record_id": {
           "name": "supersedes_record_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "billing_state": {
-          "name": "billing_state",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -3674,6 +3654,12 @@
           "notNull": true,
           "default": 0
         },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "profile_snapshot": {
           "name": "profile_snapshot",
           "type": "jsonb",
@@ -4341,13 +4327,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "is_verified": {
-          "name": "is_verified",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "created_at": {
           "name": "created_at",

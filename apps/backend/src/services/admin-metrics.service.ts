@@ -14,7 +14,7 @@ export interface PlatformMetrics {
 // Exported: also used by sessions.service.ts's monthly-quota count (a session
 // that never actually happened — CANCELLED/EXPIRED/NO_SHOW — shouldn't
 // permanently consume a Riser's monthly booking allowance).
-export const NON_TERMINAL_SESSION_STATUSES = ['PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RISER_CONFIRMATION', 'IN_PROGRESS', 'COMPLETED'] as const;
+export const NON_TERMINAL_SESSION_STATUSES = ['PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RESCHEDULE_CONFIRMATION', 'IN_PROGRESS', 'COMPLETED'] as const;
 
 /**
  * Basic platform-health snapshot for the admin metrics dashboard — deliberately

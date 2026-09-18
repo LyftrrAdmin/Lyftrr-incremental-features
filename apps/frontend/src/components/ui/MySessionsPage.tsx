@@ -21,6 +21,7 @@ import {
   type SessionDetail,
   type SessionPaymentStatus,
   type SessionStatus,
+  type SessionView,
 } from '@/lib/sessions';
 import { fetchLifterProfile, initialsFromName, type LifterProfile } from '@/lib/connect';
 
@@ -66,7 +67,7 @@ const ROLE_CONFIG: Record<SessionsViewerRole, {
 
 // Tab → backend status filter (GET /api/sessions?status=A,B)
 const TAB_STATUSES: Record<SessionTab, SessionStatus[]> = {
-  Upcoming: ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'],
+  Upcoming: ['PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION'],
   Completed: ['COMPLETED', 'NO_SHOW'],
   Cancelled: ['CANCELLED', 'EXPIRED'],
 };
@@ -82,7 +83,7 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   NO_SHOW: 'No show',
   // Shown to both roles (this component renders for role="riser" and role="lifter")
   // so kept direction-neutral rather than asserting who owes the next action.
-  PENDING_RISER_CONFIRMATION: 'Awaiting confirmation',
+  PENDING_RESCHEDULE_CONFIRMATION: 'Awaiting confirmation',
 };
 
 // Not every session_payment_status is worth surfacing to the Riser — `payout_reversed`
@@ -295,12 +296,16 @@ function UpcomingSessionCard({
   const canJoin = session.status === 'IN_PROGRESS' || (session.status === 'SCHEDULED' && withinJoinWindow);
   const isResponding = respondingRescheduleId === session.id;
 
-  // Only the Riser can accept/reject a Lifter's proposed reschedule (backend-enforced) —
-  // the Lifter who proposed it sees a waiting state instead, same as PENDING below.
-  if (session.status === 'PENDING_RISER_CONFIRMATION') {
+  // Whichever party did NOT propose the pending reschedule can accept/reject it
+  // (backend-enforced) — the proposer sees a waiting state instead, same as
+  // PENDING below. Either side can be the proposer now, so this is derived
+  // from reschedule_proposed_by rather than assumed to always be the Lifter.
+  const myIdInThisSession = role === 'riser' ? session.riser_id : session.lifter_id;
+  const iAmReschedulingProposer = session.reschedule_proposed_by === myIdInThisSession;
+  if (session.status === 'PENDING_RESCHEDULE_CONFIRMATION') {
     return (
       <SessionCardShell session={session} lifterProfile={lifterProfile}>
-        {role === 'riser' ? (
+        {!iAmReschedulingProposer ? (
           <>
             <div className="flex h-11 flex-1 flex-col items-start justify-center gap-0.5 rounded-[10px] bg-dash-disabled-bg px-3">
               <span className="font-outfit text-xs text-dash-view-profile-text">New time proposed</span>
@@ -595,7 +600,7 @@ export function MySessionsPage({
 
   const [cancelFlowSession, setCancelFlowSession] = useState<SessionDetail | null>(null);
   const [cancelBookingOpen, setCancelBookingOpen] = useState(false);
-  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleSessionTarget, setRescheduleSessionTarget] = useState<SessionDetail | null>(null);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
 
   const [feedbackFlowSession, setFeedbackFlowSession] = useState<SessionDetail | null>(null);
@@ -620,7 +625,7 @@ export function MySessionsPage({
   useEffect(() => {
     if (searchParams.get('overlay') !== 'reschedule') return;
     if (sessions.length === 0) return;
-    setRescheduleOpen(true);
+    setRescheduleSessionTarget(sessions[0]!);
   }, [searchParams, sessions]);
 
   useEffect(() => {
@@ -700,8 +705,15 @@ export function MySessionsPage({
   };
 
   const handleChooseReschedule = () => {
+    setRescheduleSessionTarget(cancelFlowSession);
     setCancelFlowSession(null);
-    setRescheduleOpen(true);
+  };
+
+  // The propose call only returns SessionView fields — spread over the
+  // existing SessionDetail, same pattern as handleRespondToReschedule's
+  // accept branch, so other_party/payment_status/etc are preserved.
+  const handleRescheduled = (updated: SessionView) => {
+    setSessions((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
   };
 
   const handleConfirmCancel = async (reason: string) => {
@@ -896,7 +908,12 @@ export function MySessionsPage({
         onConfirm={handleConfirmCancel}
         submitting={cancelSubmitting}
       />
-      <RescheduleDateTimeModal open={rescheduleOpen} onClose={() => setRescheduleOpen(false)} />
+      <RescheduleDateTimeModal
+        session={rescheduleSessionTarget}
+        open={rescheduleSessionTarget !== null}
+        onClose={() => setRescheduleSessionTarget(null)}
+        onRescheduled={handleRescheduled}
+      />
       {feedbackFlowSession && (
         <SessionFeedbackModal
           open={feedbackFlowSession !== null}

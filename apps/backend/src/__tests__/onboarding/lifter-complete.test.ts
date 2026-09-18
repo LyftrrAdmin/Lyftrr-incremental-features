@@ -101,6 +101,10 @@ function makeMockDb(hasConsent = true) {
     transaction: vi.fn().mockImplementation(async (fn: (arg: typeof tx) => Promise<void>) => {
       await fn(tx);
     }),
+    // mergeRoleOnCompletion's post-transaction user_type update.
+    update: vi.fn(() => ({
+      set: vi.fn(() => ({ where: vi.fn(() => thenable(undefined)) })),
+    })),
     _tx: tx,
     _profileOnConflictDoUpdate: onConflictDoUpdate,
   };
@@ -131,11 +135,14 @@ describe('completeLifterOnboarding()', () => {
     expect(db.transaction).toHaveBeenCalledOnce();
   });
 
-  it('calls setOnboardingComplete after successful write', async () => {
+  it('calls setOnboardingComplete after successful write, with the merged user_type', async () => {
     const db = makeMockDb(true);
     const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
     await completeLifterOnboarding(db as never, 'user-1', lifterData, adapter as never);
-    expect(adapter.setOnboardingComplete).toHaveBeenCalledWith('user-1');
+    // The mock's generic select() has no userType field to read, so
+    // mergeRoleOnCompletion falls back to the role just completed ('lifter')
+    // as its "current" — merging with itself is a no-op, same end result.
+    expect(adapter.setOnboardingComplete).toHaveBeenCalledWith('user-1', 'lifter');
   });
 
   it('inserts multiple service offerings rows (one per offering)', async () => {

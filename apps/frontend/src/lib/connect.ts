@@ -256,12 +256,15 @@ export async function fetchLifterReviews(
 
 export async function fetchLifterAvailability(
   id: string,
-  range: { from?: string; to?: string } = {},
+  range: { from?: string; to?: string; excludeSessionId?: string } = {},
   signal?: AbortSignal,
 ): Promise<LifterAvailability> {
   const params = new URLSearchParams();
   if (range.from) params.set('from', range.from);
   if (range.to) params.set('to', range.to);
+  // Set by the reschedule picker so the session being moved doesn't shadow
+  // its own currently-booked slot as unavailable.
+  if (range.excludeSessionId) params.set('exclude_session_id', range.excludeSessionId);
   const qs = params.toString();
   const res = await authedFetch(
     `${config.NEXT_PUBLIC_API_URL}/api/lifters/${encodeURIComponent(id)}/availability${qs ? `?${qs}` : ''}`,

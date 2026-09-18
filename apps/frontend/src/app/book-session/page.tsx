@@ -18,6 +18,7 @@ import {
 import { bookSession, cancelSession, saveBookingHandoff, verifySessionPayment } from '@/lib/sessions';
 import { openOrderCheckout } from '@/lib/razorpay-checkout';
 import { buildCalendarCells } from '@/lib/calendar-grid';
+import { localDateKey, formatTimeLabel, chipsForDay } from '@/lib/slot-picker';
 
 // Offering category chips cycle through the four Figma tag palettes (same as the lifter profile).
 const TAG_STYLES = [
@@ -35,46 +36,12 @@ const DELIVERY_LABEL: Record<string, string> = {
 
 const WEEKDAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 
-const SLOT_STEP_MINUTES = 30;
-
 function humanize(key: string): string {
   return key
     .split('_')
     .map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w))
     .join(' ');
 }
-
-/** Local calendar date key, e.g. "2026-07-06". */
-function localDateKey(d: Date): string {
-  return d.toLocaleDateString('en-CA');
-}
-
-function formatTimeLabel(d: Date): string {
-  return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
-}
-
-/**
- * Discrete bookable start times for one calendar day: every 30 min inside an
- * open slot where start + duration still fits, and not in the past.
- */
-function chipsForDay(
-  slots: { start: Date; end: Date }[],
-  durationMinutes: number,
-): Date[] {
-  const now = Date.now();
-  const starts: Date[] = [];
-  for (const slot of slots) {
-    for (
-      let t = slot.start.getTime();
-      t + durationMinutes * 60_000 <= slot.end.getTime();
-      t += SLOT_STEP_MINUTES * 60_000
-    ) {
-      if (t > now && !starts.some((s) => s.getTime() === t)) starts.push(new Date(t));
-    }
-  }
-  return starts.sort((a, b) => a.getTime() - b.getTime());
-}
-
 
 function CalendarNavChevron({ direction }: { direction: 'left' | 'right' }) {
   return (

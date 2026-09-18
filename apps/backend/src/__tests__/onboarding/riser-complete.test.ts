@@ -44,7 +44,7 @@ const riserData: RiserStepData = {
   frequency: 'once_a_week',
 };
 
-function makeMockDb(hasConsent = true) {
+function makeMockDb(hasConsent = true, currentUserType: 'riser' | 'lifter' | 'both' = 'riser') {
   const profileInsertValues = vi.fn().mockResolvedValue(undefined);
   const learningInsertValues = vi.fn().mockResolvedValue(undefined);
   const profileOnConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
@@ -62,14 +62,36 @@ function makeMockDb(hasConsent = true) {
     }),
   };
 
+  // Two distinct db.select() shapes are used: requireConsent's plain
+  // select().from().where() (awaited directly, called first) and
+  // mergeRoleOnCompletion's select().from().where().limit(1) (called last,
+  // after the transaction, to read the account's current user_type).
+  let selectCallCount = 0;
   return {
-    select: vi.fn().mockReturnValue({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : []),
-      }),
+    select: vi.fn().mockImplementation(() => {
+      selectCallCount++;
+      if (selectCallCount === 1) {
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(hasConsent ? [{ id: 'c1', consent_given: true, withdrawn_at: null }] : []),
+          }),
+        };
+      }
+      return {
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ userType: currentUserType }]),
+          }),
+        }),
+      };
     }),
     transaction: vi.fn().mockImplementation(async (fn: (arg: typeof tx) => Promise<void>) => {
       await fn(tx);
+    }),
+    // mergeRoleOnCompletion's post-transaction user_type update (only called
+    // when the merge actually changes the role).
+    update: vi.fn().mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
     }),
     _tx: tx,
     _profileInsertValues: profileInsertValues,
@@ -90,11 +112,18 @@ describe('completeRiserOnboarding()', () => {
     ).rejects.toThrow();
   });
 
-  it('calls setOnboardingComplete after successful write', async () => {
-    const db = makeMockDb(true);
+  it('calls setOnboardingComplete after successful write, with the merged user_type', async () => {
+    const db = makeMockDb(true, 'riser');
     const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
     await completeRiserOnboarding(db as never, 'user-1', riserData, adapter as never);
-    expect(adapter.setOnboardingComplete).toHaveBeenCalledWith('user-1');
+    expect(adapter.setOnboardingComplete).toHaveBeenCalledWith('user-1', 'riser');
+  });
+
+  it('merges to both when completing Riser onboarding on an existing Lifter account', async () => {
+    const db = makeMockDb(true, 'lifter');
+    const adapter = { setOnboardingComplete: vi.fn().mockResolvedValue(undefined), logAuthEvent: vi.fn() };
+    await completeRiserOnboarding(db as never, 'user-1', riserData, adapter as never);
+    expect(adapter.setOnboardingComplete).toHaveBeenCalledWith('user-1', 'both');
   });
 
   it('runs a DB transaction', async () => {

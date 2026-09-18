@@ -1,6 +1,6 @@
 {
-  "id": "2f6bf3d4-7bad-4da3-9a86-be8def535061",
-  "prevId": "5374dcd9-fccd-405e-b406-c7bd35d98c60",
+  "id": "c429161f-ca16-43a4-88e7-17e2a0fe5470",
+  "prevId": "3d15a31e-ff23-42ef-af8d-d91f6e27bdef",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -774,6 +774,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reschedule_proposed_by": {
+          "name": "reschedule_proposed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "video_room_id": {
           "name": "video_room_id",
           "type": "text",
@@ -830,7 +836,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -858,7 +864,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -910,6 +916,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "cancelled_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "sessions_reschedule_proposed_by_users_id_fk": {
+          "name": "sessions_reschedule_proposed_by_users_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reschedule_proposed_by"
           ],
           "columnsTo": [
             "id"
@@ -1590,21 +1609,7 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "audit_logs_actor_user_id_users_id_fk": {
-          "name": "audit_logs_actor_user_id_users_id_fk",
-          "tableFrom": "audit_logs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -2280,12 +2285,6 @@
         "supersedes_record_id": {
           "name": "supersedes_record_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "billing_state": {
-          "name": "billing_state",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -3674,6 +3673,12 @@
           "notNull": true,
           "default": 0
         },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "profile_snapshot": {
           "name": "profile_snapshot",
           "type": "jsonb",
@@ -4342,13 +4347,6 @@
           "notNull": true,
           "default": false
         },
-        "is_verified": {
-          "name": "is_verified",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4886,12 +4884,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "platform_fee_gst_paise": {
-          "name": "platform_fee_gst_paise",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -7004,7 +6996,7 @@
         "CANCELLED",
         "EXPIRED",
         "NO_SHOW",
-        "PENDING_RISER_CONFIRMATION"
+        "PENDING_RESCHEDULE_CONFIRMATION"
       ]
     },
     "public.skill_status": {

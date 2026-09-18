@@ -13,7 +13,6 @@ import type { RoadmapResponse } from '../contracts/roadmap';
 import {
   resolveCurrentStageIndex,
   stageCompletionPct,
-  trajectoryProgressPct,
 } from './trajectory-stats';
 import {
   completedMilestoneValueInr,
@@ -135,12 +134,19 @@ export function buildRoadmapPayload(input: {
 
   const milestonesComplete = milestones.filter((m) => m.status === 'done').length;
   const totalValueUnlockedInr = completedMilestoneValueInr(milestones);
-  // Only average stages up to the current one — a future stage the Riser
-  // hasn't reached yet must never inflate the headline number, even if its
-  // data is wrong upstream (defensive second layer; see D117).
-  const progressPct = trajectoryProgressPct(
-    stagePcts.slice(0, currentStageIdx + 1).map((s) => ({ milestoneCompletion: s.pct })),
-  );
+  // A genuine whole-trajectory percentage — milestones actually marked 'done'
+  // over every milestone across every stage, not just the reached ones.
+  // Previously this averaged only stages up to the current one (D117's
+  // defensive gate against a future stage's bad data inflating the number),
+  // which meant the "overall progress" headline was really just "progress
+  // within the current stage" until the Riser advanced past it. Safe to
+  // switch: this only counts status === 'done' (never a raw completionPercent
+  // or the removed review_pending auto-promotion), so an untouched future
+  // milestone can only dilute this percentage, never inflate it.
+  const progressPct =
+    milestones.length > 0
+      ? Math.round((milestonesComplete / milestones.length) * 100)
+      : 0;
 
   const roadmapStages: RoadmapResponse['stages'] = stageEntries.map(
     ({ stage, pct, status }) => ({

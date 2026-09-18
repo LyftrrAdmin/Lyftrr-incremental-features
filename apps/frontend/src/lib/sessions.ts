@@ -10,9 +10,10 @@ export type SessionStatus =
   | 'CANCELLED'
   | 'EXPIRED'
   | 'NO_SHOW'
-  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
-  // accept/reject of that specific new time before it becomes ACCEPTED.
-  | 'PENDING_RISER_CONFIRMATION';
+  // Either party proposed an alternative time (reschedule); awaiting the
+  // *other* party's accept/reject of that specific new time before it becomes
+  // ACCEPTED.
+  | 'PENDING_RESCHEDULE_CONFIRMATION';
 
 export interface SessionView {
   id: string;
@@ -26,9 +27,13 @@ export interface SessionView {
   /** Set while status is PENDING; the Lifter must respond before this instant
    * or the session auto-expires. Null once the Lifter has responded. */
   response_deadline: string | null;
-  /** The Lifter's proposed new time while status is PENDING_RISER_CONFIRMATION —
+  /** The proposing party's new time while status is PENDING_RESCHEDULE_CONFIRMATION —
    * distinct from scheduled_at (the original requested time). */
   proposed_alternative_at: string | null;
+  /** Who proposed the pending reschedule (riser_id or lifter_id) — null outside
+   * PENDING_RESCHEDULE_CONFIRMATION. Compare to the viewer's own id to decide
+   * "respond" vs "waiting for the other party" UI. */
+  reschedule_proposed_by: string | null;
   video_room_id: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -343,9 +348,9 @@ export async function downloadSessionInvoice(id: string, signal?: AbortSignal): 
   URL.revokeObjectURL(url);
 }
 
-/** Lifter proposes an alternative time for a pending/accepted request. Moves the
- * session to PENDING_RISER_CONFIRMATION — it does NOT confirm until the Riser
- * accepts via respond-to-reschedule. */
+/** Either party proposes an alternative time for a pending/accepted request.
+ * Moves the session to PENDING_RESCHEDULE_CONFIRMATION — it does NOT confirm
+ * until the other party accepts via respond-to-reschedule. */
 export async function rescheduleSession(
   id: string,
   proposedTime: string,
@@ -364,7 +369,7 @@ export async function rescheduleSession(
   return res.json() as Promise<SessionView>;
 }
 
-/** Riser accepts or rejects the Lifter's proposed alternative time. */
+/** Whichever party did NOT propose it accepts or rejects the alternative time. */
 export async function respondToReschedule(
   id: string,
   action: 'accept' | 'reject',
@@ -408,6 +413,9 @@ export interface LifterSessionRequest {
    * 'paid'. A 'failed' payment never reaches this list (the session is
    * cancelled immediately instead), so it's never actually seen here. */
   payment_status: SessionPaymentStatus | null;
+  /** Null only for a legacy session whose offering has since been deleted —
+   * the reschedule slot picker falls back to a sane default in that case. */
+  duration_minutes: number | null;
 }
 
 /** The caller's (Lifter's) own pending session requests, with a Riser snapshot
