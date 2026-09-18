@@ -43,7 +43,6 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Iterable, Sequence
 
 log = logging.getLogger("app.role_domain")
 
@@ -292,26 +291,4 @@ def compare_domains(a: DomainRef, b: DomainRef) -> DomainVerdict:
     if ga and gb:
         return DomainVerdict.SAME if (ga & gb) else DomainVerdict.DIFFERENT
 
-    return DomainVerdict.UNKNOWN
-
-
-def is_determinate(ref: DomainRef) -> bool:
-    """True when at least one mechanism can classify this side on its own."""
-    return bool(taxonomy_function(ref)) or bool(text_group_indexes(ref))
-
-
-def compare_domain_sets(a: DomainRef, candidates: Sequence[DomainRef]) -> list[DomainVerdict]:
-    return [compare_domains(a, c) for c in candidates]
-
-
-def any_same(a: DomainRef, others: Iterable[DomainRef]) -> DomainVerdict:
-    """SAME if any other ref matches ``a``; DIFFERENT if all are determinate
-    and none match; UNKNOWN otherwise."""
-    verdicts = [compare_domains(a, o) for o in others]
-    if not verdicts:
-        return DomainVerdict.UNKNOWN
-    if DomainVerdict.SAME in verdicts:
-        return DomainVerdict.SAME
-    if all(v is DomainVerdict.DIFFERENT for v in verdicts):
-        return DomainVerdict.DIFFERENT
     return DomainVerdict.UNKNOWN
