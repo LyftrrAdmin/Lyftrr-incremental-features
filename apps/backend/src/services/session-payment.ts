@@ -31,6 +31,17 @@ export class DisputeError extends Error {
   }
 }
 
+/** Thrown by releaseEscrow when RAZORPAYX_PAYOUTS_PAUSED is on — distinct from
+ * a real payout failure so callers (admin retry, dispute resolution) can
+ * surface a clear "payouts are paused" message instead of a generic error,
+ * and so BullMQ's retry/backoff still applies the same as any other deferral. */
+export class RazorpayXPayoutsPausedError extends Error {
+  constructor() {
+    super('RazorPayX payouts are currently paused (RAZORPAYX_PAYOUTS_PAUSED) — escrow release deferred');
+    this.name = 'RazorpayXPayoutsPausedError';
+  }
+}
+
 // Matches the Raise Dispute Figma's stated set exactly ("JPG, PNG, PDF") — no
 // webp, unlike support-tickets' broader attachment set.
 const DISPUTE_EVIDENCE_MIME_EXT: Record<string, string> = {
@@ -50,6 +61,19 @@ const PLATFORM_FEE_PCT = 0.15;
 function splitAmount(amountPaise: number): { platformFeePaise: number; lifterPayoutPaise: number } {
   const platformFeePaise = Math.round(amountPaise * PLATFORM_FEE_PCT);
   return { platformFeePaise, lifterPayoutPaise: amountPaise - platformFeePaise };
+}
+
+/**
+ * GST(18%) on Lyftrr's own platform_fee_paise commission — never on the
+ * Riser's full charge or the Lifter's payout, both of which are untouched by
+ * this. platform_fee_paise is GST-inclusive (Lyftrr's commission is a fixed
+ * cut of a fixed session price, same reasoning as the Zoho subscription
+ * fix), so this backs the tax out of it rather than adding it on top: the
+ * same Price*rate/(100+rate) formula Zoho itself uses for is_inclusive_tax.
+ */
+function platformFeeGst(platformFeePaise: number): number {
+  const rate = config.GST_RATE_PERCENT;
+  return Math.round((platformFeePaise * rate) / (100 + rate));
 }
 
 // ── Audit helper ────────────────────────────────────────────────────────────
@@ -323,6 +347,85 @@ async function startEscrow(sessionPaymentId: string, actorId: string | null): Pr
   });
 }
 
+type SessionPaymentRow = typeof sessionPayments.$inferSelect;
+
+interface FinalizeReleaseInput {
+  razorpayx_fund_account_id: string | null;
+  razorpayx_payout_id: string | null;
+  mode: string;
+  status: 'processing' | 'manual';
+  utr?: string | null;
+}
+
+/**
+ * Shared tail end of "a lifter payout is settled" — upserts lifter_payouts,
+ * flips session_payments to 'released' with its GST figure, and audit-logs
+ * both. Used by both the real RazorPayX path (releaseEscrow) and the manual
+ * path (markManualPayout) so the two channels can never compute GST/amounts
+ * differently, or one write the DB state the other forgets.
+ */
+async function finalizeRelease(
+  sp: SessionPaymentRow,
+  input: FinalizeReleaseInput,
+  actorId: string | null,
+  payoutAuditAction: 'PAYOUT_QUEUED' | 'PAYOUT_MARKED_MANUAL',
+): Promise<void> {
+  const db = getDb();
+  const platformFeeGstPaise = platformFeeGst(sp.platform_fee_paise);
+
+  // Upsert on session_payment_id (unique): a first release inserts; a re-release
+  // after a reversal overwrites the stale reversed row with the new attempt. The
+  // reversed attempt is preserved in the append-only audit log, not this table.
+  const [lp] = await db
+    .insert(lifterPayouts)
+    .values({
+      user_id: sp.lifter_id,
+      session_payment_id: sp.id,
+      razorpayx_fund_account_id: input.razorpayx_fund_account_id,
+      razorpayx_payout_id: input.razorpayx_payout_id,
+      amount_paise: sp.lifter_payout_paise,
+      mode: input.mode,
+      status: input.status,
+      utr: input.utr ?? null,
+    })
+    .onConflictDoUpdate({
+      target: lifterPayouts.session_payment_id,
+      set: {
+        razorpayx_fund_account_id: input.razorpayx_fund_account_id,
+        razorpayx_payout_id: input.razorpayx_payout_id,
+        amount_paise: sp.lifter_payout_paise,
+        mode: input.mode,
+        status: input.status,
+        utr: input.utr ?? null,
+        failure_reason: null,
+        updated_at: new Date(),
+      },
+    })
+    .returning();
+
+  await db
+    .update(sessionPayments)
+    .set({ status: 'released', platform_fee_gst_paise: platformFeeGstPaise, updated_at: new Date() })
+    .where(eq(sessionPayments.id, sp.id));
+
+  await audit('ESCROW_RELEASED', 'session_payment', sp.id, actorId, {
+    from_status: sp.status,
+    to_status: 'released',
+    lifter_payout_paise: sp.lifter_payout_paise,
+    platform_fee_paise: sp.platform_fee_paise,
+    platform_fee_gst_paise: platformFeeGstPaise,
+    channel: input.mode,
+  });
+
+  await audit(payoutAuditAction, 'lifter_payout', lp.id, actorId, {
+    razorpayx_payout_id: input.razorpayx_payout_id,
+    fund_account_id: input.razorpayx_fund_account_id,
+    amount_paise: sp.lifter_payout_paise,
+    mode: input.mode,
+    utr: input.utr ?? undefined,
+  });
+}
+
 // ── 4. Release escrow → fire RazorPayX payout ───────────────────────────────
 // Called by the BullMQ worker after the 48h delay.
 
@@ -344,6 +447,18 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
     (sp.status !== 'in_escrow' && sp.status !== 'disputed' && sp.status !== 'payout_reversed')
   ) {
     return;
+  }
+
+  // DRIFT-071: real RazorPayX payouts are paused by default (account was never
+  // actually live-provisioned). Checked here, before any fund-account lookup or
+  // createPayout call, because every entry path — the BullMQ worker, admin
+  // retry-release, dispute-resolve, and reversed-payout re-release — all call
+  // this one function, not each other. Money that's still owed stays visible
+  // as 'in_escrow'/'disputed'/'payout_reversed' on the admin reconciliation
+  // page until either RazorPayX is fixed or an admin marks it paid manually
+  // (see markManualPayout) — it is never silently dropped.
+  if (config.RAZORPAYX_PAYOUTS_PAUSED) {
+    throw new RazorpayXPayoutsPausedError();
   }
 
   // Resolve lifter's RazorPayX fund account
@@ -432,51 +547,71 @@ export async function releaseEscrow(sessionPaymentId: string): Promise<void> {
     idempotencyKey,
   );
 
-  // Upsert on session_payment_id (unique): a first release inserts; a re-release
-  // after a reversal overwrites the stale reversed row with the new attempt. The
-  // reversed attempt is preserved in the append-only audit log, not this table.
-  const [lp] = await db
-    .insert(lifterPayouts)
-    .values({
-      user_id: sp.lifter_id,
-      session_payment_id: sp.id,
+  await finalizeRelease(
+    sp,
+    {
       razorpayx_fund_account_id: activeFa.id,
       razorpayx_payout_id: payout.id,
-      amount_paise: sp.lifter_payout_paise,
       mode,
       status: 'processing',
-    })
-    .onConflictDoUpdate({
-      target: lifterPayouts.session_payment_id,
-      set: {
-        razorpayx_fund_account_id: activeFa.id,
-        razorpayx_payout_id: payout.id,
-        amount_paise: sp.lifter_payout_paise,
-        mode,
-        status: 'processing',
-        utr: null,
-        failure_reason: null,
-        updated_at: new Date(),
-      },
-    })
-    .returning();
+    },
+    null,
+    'PAYOUT_QUEUED',
+  );
+}
 
-  await db
-    .update(sessionPayments)
-    .set({ status: 'released', updated_at: new Date() })
-    .where(eq(sessionPayments.id, sessionPaymentId));
+// ── 4b. Admin: mark a payout as paid manually (outside RazorPayX) ───────────
+// Used while RAZORPAYX_PAYOUTS_PAUSED is on (DRIFT-071) so a Lifter isn't left
+// unpaid indefinitely — finance settles it directly (e.g. a bank transfer) and
+// an admin records that here. Deliberately mirrors releaseEscrow's own guard:
+// once this flips a session_payment to 'released', releaseEscrow's guard
+// means the automated rail can never pick it up again and double-pay it once
+// RazorPayX is fixed. A mistaken entry has no undo in this version — fix it
+// directly in the DB (escalate to engineering), same as any other admin typo.
+export async function markManualPayout(
+  sessionPaymentId: string,
+  adminUserId: string,
+  utr: string,
+  note?: string,
+): Promise<void> {
+  const db = getDb();
 
-  await audit('ESCROW_RELEASED', 'session_payment', sessionPaymentId, null, {
-    from_status: sp.status,
-    to_status: 'released',
-    lifter_payout_paise: sp.lifter_payout_paise,
-  });
+  const [sp] = await db
+    .select()
+    .from(sessionPayments)
+    .where(eq(sessionPayments.id, sessionPaymentId))
+    .limit(1);
 
-  await audit('PAYOUT_QUEUED', 'lifter_payout', lp.id, null, {
-    razorpayx_payout_id: payout.id,
-    fund_account_id: activeFa.id,
-    amount_paise: sp.lifter_payout_paise,
-    mode,
+  if (!sp) throw new Error('session_payment_not_found');
+  if (sp.status !== 'in_escrow' && sp.status !== 'disputed' && sp.status !== 'payout_reversed') {
+    throw new Error('payment_not_payable');
+  }
+
+  await finalizeRelease(
+    sp,
+    {
+      razorpayx_fund_account_id: null,
+      razorpayx_payout_id: null,
+      mode: 'manual',
+      status: 'manual',
+      utr,
+    },
+    adminUserId,
+    'PAYOUT_MARKED_MANUAL',
+  );
+
+  if (note) {
+    await audit('PAYOUT_MARKED_MANUAL', 'session_payment', sp.id, adminUserId, { note });
+  }
+
+  await dispatchNotification({
+    userId: sp.lifter_id,
+    type: 'payout_paid_manually',
+    payload: {
+      session_payment_id: sp.id,
+      amount_paise: sp.lifter_payout_paise,
+      message: `Your payout of ₹${sp.lifter_payout_paise / 100} was sent directly to your bank account (ref: ${utr}).`,
+    },
   });
 }
 

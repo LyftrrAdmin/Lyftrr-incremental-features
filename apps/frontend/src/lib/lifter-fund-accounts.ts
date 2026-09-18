@@ -7,6 +7,13 @@ export interface FundAccount {
   id: string;
   account_type: FundAccountType;
   active: boolean;
+  /**
+   * False only when this was saved while RazorPayX couldn't run Fund Account
+   * Validation (currently: RazorPayX Payouts/Banking isn't activated yet) — not
+   * a signal that the details themselves are bad. Always paired with
+   * `active: false`; it can never be made primary until it's re-verified.
+   */
+  verified: boolean;
   /** UPI handle, or a masked bank account (`xxxx1234`) — never the full number. */
   display: string;
   /** Resolved from IFSC at registration time; null for VPA accounts. */
@@ -29,6 +36,7 @@ export interface RegisterFundAccountResponse {
   fund_account_id: string;
   account_type: FundAccountType;
   active: boolean;
+  verified: boolean;
   registered_name: string | null;
 }
 

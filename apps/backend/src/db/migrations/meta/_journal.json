@@ -575,6 +575,13 @@
       "when": 1789695703693,
       "tag": "0081_reschedule_bidirectional",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1789730196113,
+      "tag": "0082_payout_reconciliation_manual_payouts",
+      "breakpoints": true
     }
   ]
 }

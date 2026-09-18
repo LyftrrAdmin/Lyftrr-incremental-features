@@ -23,6 +23,14 @@ const BackendConfigSchema = z.object({
   // RazorPayX — same key pair as Razorpay; account number is the source balance for payouts
   RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
   RAZORPAYX_WEBHOOK_SECRET: z.string().optional(),
+  // Kill switch for real RazorPayX payouts (see DRIFT-071 — the account was
+  // never actually live-provisioned, so every attempt fails). Defaults to
+  // PAUSED (true) — fail-safe, same reasoning as REVENUECAT_ALLOW_SANDBOX's
+  // comment below: only the literal string "false" turns it off, so a typo'd
+  // or missing value can never accidentally un-pause real payouts. Enforced
+  // centrally in releaseEscrow(), which every entry path (scheduled release,
+  // admin retry, dispute-resolve, reversed re-release) already funnels through.
+  RAZORPAYX_PAYOUTS_PAUSED: z.string().optional().transform((v) => v !== 'false'),
   // RevenueCat — mobile IAP (Google Play Billing / Apple IAP) billing rail,
   // alongside Razorpay for web. See
   // _command-center/docs/mobile-subscription-billing-backend-plan.md.
@@ -52,6 +60,60 @@ const BackendConfigSchema = z.object({
   // see lib/msg91.ts's header comment for exactly what it does and why.
   // Never set this in the production GCP Cloud Run config.
   MSG91_DEV_STATIC_OTP: z.string().optional(),
+  // Zoho Books — centralizes GST invoices for Razorpay (real invoice, tax
+  // computed by Zoho from ZOHO_BOOKS_COMPANY_STATE vs. the buyer's state) and
+  // RevenueCat (a no-tax revenue record only — see lib/zoho-books.ts's header
+  // comment for why). All optional: omit any of them to leave Zoho invoicing
+  // disabled entirely (logged, not fatal) — safe to deploy before real
+  // credentials exist.
+  // Self Client (server-to-server, no user-facing OAuth) from Zoho API
+  // Console: https://api-console.zoho.in (or .com/.eu per your Zoho DC) ->
+  // create a Self Client -> scope ZohoBooks.fullaccess.all -> generate a
+  // grant token -> exchange it once for a refresh token (see
+  // lib/zoho-books.ts's header comment for the exact exchange steps).
+  ZOHO_BOOKS_CLIENT_ID: z.string().optional(),
+  ZOHO_BOOKS_CLIENT_SECRET: z.string().optional(),
+  ZOHO_BOOKS_REFRESH_TOKEN: z.string().optional(),
+  // Books -> Settings -> Organization Profile
+  ZOHO_BOOKS_ORGANIZATION_ID: z.string().optional(),
+  // Match your Zoho account's actual data center — most Zoho India accounts
+  // are on .in; change if Lyftrr's Books org is on .com/.eu/.au instead.
+  ZOHO_BOOKS_API_DOMAIN: z.string().default('https://www.zohoapis.in'),
+  ZOHO_BOOKS_ACCOUNTS_DOMAIN: z.string().default('https://accounts.zoho.in'),
+  // Lyftrr's own registered GST state, as a 2-letter Zoho state CODE (e.g.
+  // "UP", not "Uttar Pradesh") — Zoho's invoice API rejects a full state
+  // name outright ("Please provide a valid state code"). This is the "from"
+  // side of every GST place-of-supply comparison lib/zoho-books.ts makes to
+  // pick a tax_id (see ZOHO_BOOKS_GST_TAX_ID / ZOHO_BOOKS_IGST_TAX_ID below)
+  // — confirmed against Lyftrr's real GSTIN 2026-09-18.
+  ZOHO_BOOKS_COMPANY_STATE: z.string().default('UP'),
+  // The Books line-item name every invoice is posted against — PLACEHOLDER,
+  // ask Lyftrr's bookkeeper which existing item/account they want used so
+  // this lands in the same place as the rest of their books.
+  ZOHO_BOOKS_ITEM_NAME: z.string().default('Lyftrr Subscription Revenue'),
+  // Zoho does NOT auto-switch a single tax_id between CGST+SGST and IGST by
+  // place_of_supply — confirmed empirically 2026-09-18: submitting the
+  // CGST+SGST tax GROUP's id for an interstate invoice is rejected ("IGST
+  // has to be applied as this is an interstate transaction"). The caller
+  // must pick the right one itself, which is why there are two ids:
+  //   ZOHO_BOOKS_GST_TAX_ID  — the CGST+SGST tax GROUP (Books -> Settings ->
+  //                            Taxes), used when place_of_supply === this
+  //                            company's own state (an intra-state sale).
+  //   ZOHO_BOOKS_IGST_TAX_ID — the plain IGST tax at the same rate, used for
+  //                            every other state (an interstate sale).
+  // Both omitted (or the applicable one for a given sale) posts with no tax
+  // line — not correct for a real invoice; set both before treating any
+  // invoice this produces as final.
+  ZOHO_BOOKS_GST_TAX_ID: z.string().optional(),
+  ZOHO_BOOKS_IGST_TAX_ID: z.string().optional(),
+  // Single source of truth for Lyftrr's GST rate, so it's never a literal
+  // "18" copy-pasted anywhere it needs to be reasoned about in app code
+  // (e.g. splitting/backing out GST from a GST-inclusive amount before it
+  // reaches Zoho). This does NOT drive the actual Zoho invoice math for
+  // subscriptions — that's ZOHO_BOOKS_GST_TAX_ID/IGST_TAX_ID + is_inclusive_tax
+  // above, which Zoho itself computes from. Keep this in sync with the real
+  // rate configured on those tax IDs in Zoho if the government revises it.
+  GST_RATE_PERCENT: z.coerce.number().positive().default(18),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   PORT: z.coerce.number().int().positive().default(3001),
   NODE_ENV: z
