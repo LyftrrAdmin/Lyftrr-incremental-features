@@ -8,6 +8,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 // session_payments row (status effectively absent), which the real function
 // already treats as "nothing to refund", but stubbing keeps these tests
 // independent of that internal detail and Razorpay-credential-free.
+// handleSessionCompleted (escrow start on manual completion, transitionSession's
+// COMPLETED branch) is stubbed for the same reason — no session_payments row
+// exists here, so there's nothing real for it to act on.
 vi.mock('../../services/session-payment', () => ({
   createSessionOrder: vi.fn(async (sessionId: string) => ({
     orderId: `order_test_${sessionId}`,
@@ -16,6 +19,16 @@ vi.mock('../../services/session-payment', () => ({
     sessionPaymentId: '00000000-0000-0000-0000-000000000000',
   })),
   refundSessionPayment: vi.fn(async () => undefined),
+  handleSessionCompleted: vi.fn(async () => undefined),
+}));
+// respondToReschedule's accept path creates a real 100ms video room
+// (video.service.ts's ensureVideoRoom -> createHmsRoom, a real fetch() call) —
+// stub it so these tests don't need live HMS credentials. terminateSessionRoomIfActive
+// is a no-op here too, matching the real function's own behavior when a session
+// has no video_room_id (every other path in this file never sets one).
+vi.mock('../../services/video.service', () => ({
+  ensureVideoRoom: vi.fn(async (row: { id: string }) => `room_test_${row.id}`),
+  terminateSessionRoomIfActive: vi.fn(async () => undefined),
 }));
 // hasFeature/canBookAnotherSession (lib/plan-features.ts) read gates from the
 // `plans` DB table, populated only by seed-plans.ts (a manual script hitting
