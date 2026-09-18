@@ -36,6 +36,7 @@ from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
 from .movement_classify import (
     Movement,
     classify_movement,
+    classify_catalog_by_movement,
     filter_catalog_by_movement,
     movement_to_transition_type,
     overshoot_penalty,
@@ -1146,10 +1147,16 @@ class MergedRetrieval:
     because ``filter_vertical`` no longer returns the unfiltered pool -- the
     LLM would otherwise lose the "don't just rebuild these" signal on exactly
     the requests where the filter emptied.
+
+    ``unfiltered_passthrough`` is True when the movement filter could not run
+    at all and ``items`` is the raw pool. The confidence gate treats that as
+    insufficient, because an unfiltered pool served as a match is the original
+    bug (see ``movement_classify.MovementFilterResult``).
     """
 
     items: List[Tuple[TrajectorySearchItem, float]]
     near_miss_titles: List[str]
+    unfiltered_passthrough: bool = False
 
 
 async def retrieve_merged_paths(
@@ -1268,8 +1275,8 @@ async def retrieve_merged_paths_with_context(
             if tid not in fused_order:
                 candidates.append(it)
 
-        filtered = filter_catalog_by_movement(candidates, movement, roles)
-        filtered = filter_catalog_by_salary_dip(filtered, profile.salary_dip_comfort)
+        classified = classify_catalog_by_movement(candidates, movement, roles)
+        filtered = filter_catalog_by_salary_dip(classified.items, profile.salary_dip_comfort)
         kept_ids = {str(it.trajectory_id) for it in filtered}
         near_miss_titles = [
             (it.title or "").strip()
@@ -1312,8 +1319,13 @@ async def retrieve_merged_paths_with_context(
             movement=movement.value,
             returned_count=len(out),
             rejected_by_filters=len(near_miss_titles),
+            unfiltered_passthrough=classified.unfiltered_passthrough,
         )
-        return MergedRetrieval(items=out, near_miss_titles=near_miss_titles)
+        return MergedRetrieval(
+            items=out,
+            near_miss_titles=near_miss_titles,
+            unfiltered_passthrough=classified.unfiltered_passthrough,
+        )
 
 
 def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
@@ -1507,10 +1519,12 @@ async def _build_path_cards_with_merged(
     settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
     rejected_titles: List[str] = []
+    unfiltered_passthrough = False
     try:
         retrieved = await retrieve_merged_paths_with_context(profile)
         merged = retrieved.items
         rejected_titles = retrieved.near_miss_titles
+        unfiltered_passthrough = retrieved.unfiltered_passthrough
     except Exception:
         log.exception("bff_trajectory.retrieve_failed")
         emit_json(
@@ -1520,7 +1534,9 @@ async def _build_path_cards_with_merged(
             fallback="catalog_slice_or_stub",
         )
 
-    assessment = assess_bff_retrieval_sufficiency(profile, merged, settings)
+    assessment = assess_bff_retrieval_sufficiency(
+        profile, merged, settings, unfiltered_passthrough=unfiltered_passthrough
+    )
     gate_dual: DualFitScore | None = None
     if merged:
         roles = resolve_roles_for_profile(profile)

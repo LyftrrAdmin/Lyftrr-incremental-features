@@ -318,3 +318,76 @@ def test_vertical_exact_target_boost_reads_target_level_id_from_the_column() -> 
     load_taxonomy_from_json()
     target = _column_only_target_level()
     assert vertical_exact_target_boost(_backfilled_item(), target) == 5.0
+
+
+# ---------------------------------------------------------------------------
+# Unfilterable movement: never hand back the unfiltered pool
+# ---------------------------------------------------------------------------
+
+
+def test_classify_catalog_by_movement_flags_unknown_movement_as_passthrough() -> None:
+    """Movement.UNKNOWN cannot filter, and that must be recorded, not hidden.
+
+    The function returned ``candidates`` untouched -- the exact failure mode
+    this branch exists to remove (an unfiltered pool presented as a match),
+    reachable through a different door.
+    """
+    from app.services.movement_classify import classify_catalog_by_movement
+
+    load_taxonomy_from_json()
+    roles = resolve_profile_roles("Chief Banana", "Other Banana")
+    candidates = [_item("t1", "product_ic_eng.sde_2", "Senior Software Engineer")]
+    result = classify_catalog_by_movement(candidates, Movement.UNKNOWN, roles)
+    assert result.items == candidates
+    assert result.unfiltered_passthrough is True
+
+
+def test_classify_catalog_by_movement_flags_unresolved_start_as_passthrough() -> None:
+    """Start unresolved, target resolved: LATERAL/VERTICAL branches need start.
+
+    ``classify_movement`` returns UNKNOWN when either leg is unresolved, so an
+    unresolved start leg falls straight through with no filter applied.
+    """
+    from app.services.movement_classify import classify_catalog_by_movement
+    from app.services.taxonomy.types import LevelRecord, ResolvedRoles, TrackRecord
+
+    track = TrackRecord(track_id="product_ic_eng", display_name="Engineering")
+    target = LevelRecord(
+        level_id="product_ic_eng.sde_2",
+        track_id="product_ic_eng",
+        ordinal=2,
+        canonical_title="Senior Software Engineer",
+        track=track,
+        seniority_rank=2,
+    )
+    roles = ResolvedRoles(start=None, target=target)
+    mov = classify_movement(None, target)
+    assert mov == Movement.UNKNOWN
+    candidates = [_item("t1", "product_ic_eng.sde_2", "Senior Software Engineer")]
+    result = classify_catalog_by_movement(candidates, mov, roles)
+    assert result.unfiltered_passthrough is True
+
+
+def test_classify_catalog_by_movement_does_not_flag_a_resolved_request() -> None:
+    """The normal both-legs-resolved request must NOT be flagged.
+
+    Guards against the fix routing every request to LLM generation.
+    """
+    from app.services.movement_classify import classify_catalog_by_movement
+
+    roles, mov = _ask_one_rung_up()
+    candidates = [_item("t_exact", "product_ic_eng.sde_2", "Senior Software Engineer")]
+    result = classify_catalog_by_movement(candidates, mov, roles)
+    assert result.unfiltered_passthrough is False
+    assert [c.trajectory_id for c in result.items] == ["t_exact"]
+
+
+def test_classify_catalog_by_movement_empty_input_is_not_a_passthrough() -> None:
+    """No candidates means nothing was leaked; EMPTY_RETRIEVAL already covers it."""
+    from app.services.movement_classify import classify_catalog_by_movement
+
+    load_taxonomy_from_json()
+    roles = resolve_profile_roles("Chief Banana", "Other Banana")
+    result = classify_catalog_by_movement([], Movement.UNKNOWN, roles)
+    assert result.items == []
+    assert result.unfiltered_passthrough is False

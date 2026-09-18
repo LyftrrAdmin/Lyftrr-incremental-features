@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from enum import Enum
 from typing import List, Literal, Optional
 
@@ -251,22 +252,43 @@ def filter_lateral(
     return out
 
 
-def filter_catalog_by_movement(
+@dataclass(frozen=True)
+class MovementFilterResult:
+    """Filtered candidates, plus whether any filter actually ran.
+
+    ``unfiltered_passthrough`` is True when the movement could not be resolved
+    well enough to filter at all and non-empty candidates were handed back
+    untouched. That is indistinguishable from "these all matched", and serving
+    it is precisely the bug this module exists to remove -- so the caller's
+    confidence gate treats it as insufficient and routes to LLM generation.
+    """
+
+    items: List[TrajectorySearchItem]
+    unfiltered_passthrough: bool
+
+
+def classify_catalog_by_movement(
     candidates: List[TrajectorySearchItem],
     movement: Movement,
     roles: ResolvedRoles,
-) -> List[TrajectorySearchItem]:
-    if movement == Movement.UNKNOWN or not candidates:
-        return candidates
+) -> MovementFilterResult:
     start, target = roles.start, roles.target
-    if movement == Movement.VERTICAL and start and target:
+    passthrough = False
+    if movement == Movement.UNKNOWN or not candidates:
+        # Nothing was filtered. With no candidates that is harmless (the gate's
+        # EMPTY_RETRIEVAL already covers it); with candidates it is a leak.
+        filtered = candidates
+        passthrough = bool(candidates)
+    elif movement == Movement.VERTICAL and start and target:
         filtered = filter_vertical(candidates, start, target)
     elif movement == Movement.HORIZONTAL and target:
         filtered = filter_horizontal(candidates, target)
     elif movement == Movement.LATERAL and start:
         filtered = filter_lateral(candidates, start)
     else:
+        # Movement known but the leg the branch needs is unresolved.
         filtered = candidates
+        passthrough = True
     emit_json(
         log,
         logging.INFO,
@@ -277,10 +299,22 @@ def filter_catalog_by_movement(
         # True => the catalog has no row for this ask at this level. The caller
         # routes to LLM generation instead of showing the unfiltered pool.
         emptied_by_filter=bool(candidates) and not filtered,
+        # True => no filter ran and the whole pool came back. Also routed to
+        # LLM generation; see MovementFilterResult.
+        unfiltered_passthrough=passthrough,
         start_level=start.level_id if start else None,
         target_level=target.level_id if target else None,
     )
-    return filtered
+    return MovementFilterResult(items=filtered, unfiltered_passthrough=passthrough)
+
+
+def filter_catalog_by_movement(
+    candidates: List[TrajectorySearchItem],
+    movement: Movement,
+    roles: ResolvedRoles,
+) -> List[TrajectorySearchItem]:
+    """Back-compat wrapper — items only (see ``classify_catalog_by_movement``)."""
+    return classify_catalog_by_movement(candidates, movement, roles).items
 
 
 def transition_type_boost(
