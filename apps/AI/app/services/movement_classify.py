@@ -88,28 +88,43 @@ def movement_to_transition_type(movement: Movement, roles: ResolvedRoles) -> Opt
     return None
 
 
-def _catalog_start_seniority(item: TrajectorySearchItem) -> Optional[int]:
+def catalog_start_level(item: TrajectorySearchItem) -> LevelRecord | None:
+    """The taxonomy level a catalog row STARTS from, or None.
+
+    Column first, then the document JSONB, then a fuzzy title lookup -- the
+    backfill writes ``career_trajectories.start_level_id``, not the document,
+    so a document-only read loses the level on every backfilled row.
+    """
     lid = item.start_level_id or (item.document or {}).get("start_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
-            return level_seniority(lv)
+            return lv
     fuzzy = lookup_level_from_item_start(item)
     if fuzzy is not None:
         emit_json(log, logging.DEBUG, "movement.level_from_fuzzy_title", leg="start")
-    return level_seniority(fuzzy)
+    return fuzzy
 
 
-def _catalog_target_seniority(item: TrajectorySearchItem) -> Optional[int]:
+def catalog_target_level(item: TrajectorySearchItem) -> LevelRecord | None:
+    """The taxonomy level a catalog row LANDS on, or None. See above."""
     lid = item.target_level_id or (item.document or {}).get("target_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
-            return level_seniority(lv)
+            return lv
     fuzzy = lookup_level_from_item_target(item)
     if fuzzy is not None:
         emit_json(log, logging.DEBUG, "movement.level_from_fuzzy_title", leg="target")
-    return level_seniority(fuzzy)
+    return fuzzy
+
+
+def _catalog_start_seniority(item: TrajectorySearchItem) -> Optional[int]:
+    return level_seniority(catalog_start_level(item))
+
+
+def _catalog_target_seniority(item: TrajectorySearchItem) -> Optional[int]:
+    return level_seniority(catalog_target_level(item))
 
 
 def lookup_level_from_item_start(item: TrajectorySearchItem) -> LevelRecord | None:
@@ -125,13 +140,8 @@ def lookup_level_from_item_target(item: TrajectorySearchItem) -> LevelRecord | N
 
 
 def _catalog_target_track(item: TrajectorySearchItem) -> Optional[str]:
-    lid = item.target_level_id or (item.document or {}).get("target_level_id")
-    if lid:
-        lv = get_level_by_id(str(lid))
-        if lv:
-            return lv.track_id
-    t = lookup_level_from_item_target(item)
-    return t.track_id if t else None
+    lv = catalog_target_level(item)
+    return lv.track_id if lv else None
 
 
 def target_overshoot_levels(
@@ -161,6 +171,15 @@ def overshoot_penalty(
     The hard ceiling lives in ``filter_vertical``; this only orders what
     survives it, so "Marketing Manager" outranks "Senior Marketing Manager"
     for someone who asked for Marketing Manager.
+
+    SCOPE: this is now the *fallback* overshoot charge only. The identity leg
+    in ``bff_trajectory_catalog.score_trajectory_identity`` subsumes it
+    whenever both the Riser's target and the candidate's target resolve to
+    taxonomy levels -- and in that case the identity leg REPLACES the WRatio
+    role base this penalty is subtracted from, so the two never both charge
+    for the same overshoot. It survives because the WRatio fallback still
+    needs an overshoot signal in the mixed case where the candidate's target
+    resolves but the Riser's start does not.
     """
     levels = target_overshoot_levels(item, target)
     if levels <= 0:
@@ -219,7 +238,40 @@ def filter_horizontal(
     candidates: List[TrajectorySearchItem],
     target: LevelRecord,
 ) -> List[TrajectorySearchItem]:
-    """Keep paths landing in the target's track. ``[]`` when none do."""
+    """Keep paths landing in the target's track, bounded by the overshoot window.
+
+    A seniority check inside a *horizontal* filter reads as a contradiction.
+    It is not. ``classify_movement`` returns HORIZONTAL for ANY
+    ``start.track_id != target.track_id`` regardless of the seniority delta, so
+    "Analyst -> Manager" (one rung, sideways) and "Analyst -> CMO" (three
+    rungs, sideways) are the same value to it. The enum collapses two
+    orthogonal dimensions -- track-changed and seniority-delta -- and keeps
+    only the first. That is exactly why this filter had no bound to apply: the
+    classification never handed it one. The bound below restores the discarded
+    dimension at the point where it matters, without reworking the enum.
+
+    The bound is RELATIVE to the stated target, never absolute: a Riser who
+    asks for CMO still gets CMO paths. "CMO is filtered" is never a fact about
+    the row, only about the row relative to the ask.
+
+    The bound itself is the one ``filter_vertical`` applies, and it belongs
+    here for the same reason. Without it this filter kept ANY row in
+    the target's track at ANY seniority -- so on a horizontal move (which is
+    how every IC->management transition classifies, the two ladders being
+    different tracks) a "Marketing Analyst -> Chief Marketing Officer" row was
+    a valid answer to a "Marketing Manager" ask. That it does not reproduce on
+    the synthetic marketing fixture is luck: ``synthetic_track_id`` puts every
+    role of a function on ONE track, so the move classifies VERTICAL there and
+    the vertical ceiling catches it instead.
+
+    Unknown seniority on either side skips the bound rather than rejecting --
+    the same degradation rule ``filter_vertical`` uses; an unresolved level
+    must not be punished as if it were an overshoot. The exact
+    ``target_level_id`` match stays an unconditional fast path: a row landing
+    exactly on the ask cannot be an overshoot of it.
+    """
+    max_overshoot = int(get_settings().trajectory_max_target_overshoot_levels)
+    target_rank = level_seniority(target)
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_track = _catalog_target_track(item)
@@ -230,8 +282,11 @@ def filter_horizontal(
         if tid and str(tid) == target.level_id:
             out.append(item)
             continue
-        if cat_track == target.track_id:
-            out.append(item)
+        if cat_track != target.track_id:
+            continue
+        if target_rank is not None and target_overshoot_levels(item, target) > max_overshoot:
+            continue
+        out.append(item)
     return out
 
 
