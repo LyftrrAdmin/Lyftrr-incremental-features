@@ -280,6 +280,7 @@ def resolve_roles_for_profile(profile: ProfileFields):
         skill_keys=profile.skills,
         years_experience=years,
         resolve_target=True,
+        skill_proficiency=profile.skill_proficiency,
     )
 
 

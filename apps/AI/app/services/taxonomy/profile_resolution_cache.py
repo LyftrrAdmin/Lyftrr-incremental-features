@@ -20,19 +20,35 @@ def compute_profile_input_hash(
     resolve_target: bool,
     industry: str = "",
     professional_function: str = "",
+    skill_proficiency: Mapping[str, int] | None = None,
 ) -> str:
-    """Mirror Node ``computeRoleResolutionInputHash`` for cache validation."""
-    payload = {
-        "currentRole": (current_role or "").strip().lower(),
-        "targetRole": (target_role or "").strip().lower(),
-        "skillKeys": sorted(skill_keys),
-        "skillProficiency": {},
-        "yearsExperience": years_experience,
-        "resolveTarget": resolve_target,
-        "industry": (industry or "").strip().lower(),
-        "professionalFunction": (professional_function or "").strip().lower(),
-    }
-    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    """Mirror Node ``computeRoleResolutionInputHash`` for cache validation.
+
+    Node builds the payload with ``JSON.stringify`` over an object literal,
+    which serialises in **insertion order** and does not sort keys. Python's
+    ``sort_keys=True`` produced a different byte string, so the two digests
+    never matched and the cache never hit. The key order below is therefore part
+    of the cross-service contract -- changing it invalidates every cached
+    resolution, and must be changed on both sides together.
+    """
+    ordered = [
+        ("currentRole", (current_role or "").strip().lower()),
+        ("targetRole", (target_role or "").strip().lower()),
+        ("skillKeys", sorted(skill_keys)),
+        ("skillProficiency", dict(skill_proficiency or {})),
+        ("yearsExperience", years_experience),
+        ("resolveTarget", resolve_target),
+        ("industry", (industry or "").strip().lower()),
+        ("professionalFunction", (professional_function or "").strip().lower()),
+    ]
+    raw = (
+        "{"
+        + ",".join(
+            json.dumps(k) + ":" + json.dumps(v, separators=(",", ":"))
+            for k, v in ordered
+        )
+        + "}"
+    )
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
@@ -46,6 +62,7 @@ def resolve_roles_for_cached_profile(
     skill_keys: tuple[str, ...],
     years_experience: int | None,
     resolve_target: bool = True,
+    skill_proficiency: Mapping[str, int] | None = None,
 ) -> ResolvedRoles | None:
     """Return hydrated roles when cached level IDs match the input hash."""
     cached_current = profile.get("resolved_current_level_id")
@@ -67,6 +84,7 @@ def resolve_roles_for_cached_profile(
         resolve_target=resolve_target,
         industry=industry,
         professional_function=prof_fn,
+        skill_proficiency=skill_proficiency,
     )
     if expected_hash != cached_hash:
         return None
@@ -112,12 +130,14 @@ def resolve_roles_with_cache(
     skill_keys: tuple[str, ...],
     years_experience: int | None,
     resolve_target: bool = True,
+    skill_proficiency: Mapping[str, int] | None = None,
 ) -> ResolvedRoles:
     cached = resolve_roles_for_cached_profile(
         profile,
         skill_keys=skill_keys,
         years_experience=years_experience,
         resolve_target=resolve_target,
+        skill_proficiency=skill_proficiency,
     )
     if cached is not None:
         return cached
@@ -126,6 +146,7 @@ def resolve_roles_with_cache(
         str(profile.get("target_role") or "") if resolve_target else "",
         skill_keys=skill_keys,
         years_experience=years_experience,
+        skill_proficiency=skill_proficiency,
         industry=str(profile.get("industry") or "") or None,
         professional_function=str(
             profile.get("professional_function") or profile.get("function") or ""
