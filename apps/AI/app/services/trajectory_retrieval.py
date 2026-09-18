@@ -59,7 +59,10 @@ def trajectory_item_from_row(
         merged["is_generated"] = bool(r.get("is_generated", False))
     else:
         merged["is_generated"] = bool(merged.get("is_generated", False))
-    keys = r.keys()
+    # asyncpg.Record.keys() returns a single-pass iterator, not a set/dict view.
+    # Materialise it so each "in keys" membership test below is independent of
+    # column order and doesn't consume the iterator for later checks.
+    keys = set(r.keys())
     return TrajectorySearchItem(
         trajectory_id=r["trajectory_id"],
         title=r["title"],
@@ -468,7 +471,10 @@ async def fetch_trajectory_search(
     items: List[TrajectorySearchItem] = []
     chunks: List[str] = []
     for r in rows:
-        keys = r.keys()
+        # asyncpg.Record.keys() returns a single-pass iterator, not a set/dict view.
+        # Materialise it so each "in keys" membership test below is independent of
+        # column order and doesn't consume the iterator for later checks.
+        keys = set(r.keys())
         rk_sql = float(r["rank"] or 0.0)
         fz = fuzzy_rank_by_id.get(r["trajectory_id"])
         if fz is not None:
