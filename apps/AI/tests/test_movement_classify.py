@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from app.services.movement_classify import (
     Movement,
     classify_movement,
@@ -174,3 +176,80 @@ def test_overshoot_penalty_orders_exact_target_above_one_rung_up() -> None:
     one_up = _item("t_one_up", "product_ic_eng.sde_3", "Staff Engineer")
     assert overshoot_penalty(exact, roles.target) == 0.0
     assert overshoot_penalty(one_up, roles.target) > 0.0
+
+
+def test_synthetic_ladder_uses_seniority_not_insertion_order() -> None:
+    """Regression for the live marketing bug.
+
+    On a synthetic track, `ordinal` records synthesis order. CMO synthesized
+    first holds ordinal 1 while Marketing Manager holds ordinal 2 -- so reading
+    ordinal as seniority classifies Analyst -> Manager as a *downward* move and
+    lets the CMO row through the overshoot ceiling.
+    """
+    from app.services.taxonomy.types import LevelRecord, ResolvedRoles, TrackRecord
+
+    track = TrackRecord(
+        track_id="marketing_mgmt",
+        display_name="Marketing Management",
+        function="Marketing",
+        is_synthetic=True,
+        ladder_kind="management",
+    )
+
+    def lvl(level_id: str, ordinal: int, rank: int, title: str) -> LevelRecord:
+        return LevelRecord(
+            level_id=level_id,
+            track_id="marketing_mgmt",
+            ordinal=ordinal,
+            canonical_title=title,
+            track=track,
+            is_synthetic=True,
+            seniority_rank=rank,
+        )
+
+    # Insertion order (ordinal) deliberately contradicts seniority.
+    cmo = lvl("marketing_mgmt.cmo", 1, 5, "Chief Marketing Officer")
+    analyst = lvl("marketing_mgmt.analyst", 2, 2, "Marketing Analyst")
+    manager = lvl("marketing_mgmt.manager", 3, 3, "Marketing Manager")
+
+    roles = ResolvedRoles(start=analyst, target=manager)
+    assert classify_movement(analyst, manager) == Movement.VERTICAL
+
+    candidates = [
+        make_trajectory_item(
+            trajectory_id="t_manager",
+            title="Marketing Analyst to Marketing Manager",
+            start_title="Marketing Analyst",
+            target_title="Marketing Manager",
+            document={
+                "start_level_id": "marketing_mgmt.analyst",
+                "target_level_id": "marketing_mgmt.manager",
+            },
+        ),
+        make_trajectory_item(
+            trajectory_id="t_cmo",
+            title="Marketing Analyst to Chief Marketing Officer",
+            start_title="Marketing Analyst",
+            target_title="Chief Marketing Officer",
+            document={
+                "start_level_id": "marketing_mgmt.analyst",
+                "target_level_id": "marketing_mgmt.cmo",
+            },
+        ),
+    ]
+
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: {
+            "marketing_mgmt.cmo": cmo,
+            "marketing_mgmt.analyst": analyst,
+            "marketing_mgmt.manager": manager,
+        }.get(lid),
+    ):
+        ids = [
+            c.trajectory_id
+            for c in filter_catalog_by_movement(candidates, Movement.VERTICAL, roles)
+        ]
+
+    assert "t_manager" in ids
+    assert "t_cmo" not in ids

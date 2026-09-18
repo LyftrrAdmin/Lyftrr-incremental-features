@@ -322,8 +322,10 @@ def _is_reverse_transition(start: LevelRecord | None, target: LevelRecord | None
         return False
     if start.ladder_kind == "management" and target.ladder_kind != "management":
         return True
-    if start.track_id == target.track_id and target.ordinal < start.ordinal:
-        return True
+    if start.track_id == target.track_id:
+        s_rank, t_rank = start.seniority_rank, target.seniority_rank
+        if s_rank is not None and t_rank is not None and t_rank < s_rank:
+            return True
     return False
 
 

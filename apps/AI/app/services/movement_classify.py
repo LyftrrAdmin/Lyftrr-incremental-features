@@ -14,6 +14,20 @@ from .taxonomy.types import LevelRecord, ResolvedRoles
 
 log = logging.getLogger("app.movement")
 
+
+def level_seniority(level: LevelRecord | None) -> int | None:
+    """Seniority for comparison, or None when unknown.
+
+    The single accessor for seniority. Never read ``LevelRecord.ordinal`` for
+    this: for synthetic levels it is an allocation counter assigned in synthesis
+    insertion order (synthetic_level_writer._allocate_ordinal), so comparing it
+    misorders every LLM-synthesized ladder.
+    """
+    if level is None:
+        return None
+    return level.seniority_rank
+
+
 TransitionType = Literal[
     "vertical_growth",
     "horizontal_pivot",
@@ -40,9 +54,16 @@ def classify_movement(
         # HORIZONTAL. The ladder-shape distinction that branch was reaching for
         # lives in movement_to_transition_type, which is where it is used.
         return Movement.HORIZONTAL
-    if target.ordinal > start.ordinal:
+    s_rank = level_seniority(start)
+    t_rank = level_seniority(target)
+    if s_rank is None or t_rank is None:
+        # Same ladder, unknown seniority: treat as forward movement so the
+        # identity checks in filter_vertical still run. Returning UNKNOWN would
+        # switch off every filter (filter_catalog_by_movement short-circuits).
         return Movement.VERTICAL
-    if target.ordinal == start.ordinal:
+    if t_rank > s_rank:
+        return Movement.VERTICAL
+    if t_rank == s_rank:
         return Movement.LATERAL
     return Movement.UNKNOWN
 
@@ -66,27 +87,24 @@ def movement_to_transition_type(movement: Movement, roles: ResolvedRoles) -> Opt
     return None
 
 
-def _catalog_start_ordinal(item: TrajectorySearchItem) -> Optional[int]:
-    lid = None
+def _catalog_start_seniority(item: TrajectorySearchItem) -> Optional[int]:
     doc = item.document or {}
-    lid = doc.get("start_level_id") or getattr(item, "start_level_id", None)
+    lid = doc.get("start_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
-            return lv.ordinal
-    start = lookup_level_from_item_start(item)
-    return start.ordinal if start else None
+            return level_seniority(lv)
+    return level_seniority(lookup_level_from_item_start(item))
 
 
-def _catalog_target_ordinal(item: TrajectorySearchItem) -> Optional[int]:
+def _catalog_target_seniority(item: TrajectorySearchItem) -> Optional[int]:
     doc = item.document or {}
     lid = doc.get("target_level_id")
     if lid:
         lv = get_level_by_id(str(lid))
         if lv:
-            return lv.ordinal
-    target = lookup_level_from_item_target(item)
-    return target.ordinal if target else None
+            return level_seniority(lv)
+    return level_seniority(lookup_level_from_item_target(item))
 
 
 def lookup_level_from_item_start(item: TrajectorySearchItem) -> LevelRecord | None:
@@ -116,17 +134,18 @@ def target_overshoot_levels(
     item: TrajectorySearchItem,
     target: LevelRecord | None,
 ) -> int:
-    """How many ordinals the item's target sits ABOVE the Riser's stated target.
+    """How many seniority ranks the item's target sits ABOVE the stated target.
 
-    0 when at/below the ask, or when either side's ordinal is unknown (an
-    unresolved title must not be punished as if it were an overshoot).
+    0 when at/below the ask, or when either side's seniority is unknown -- an
+    unresolved level must not be punished as if it were an overshoot.
     """
-    if target is None:
+    target_rank = level_seniority(target)
+    if target_rank is None:
         return 0
-    cat_target = _catalog_target_ordinal(item)
-    if cat_target is None:
+    cat_rank = _catalog_target_seniority(item)
+    if cat_rank is None:
         return 0
-    return max(0, cat_target - target.ordinal)
+    return max(0, cat_rank - target_rank)
 
 
 def overshoot_penalty(
@@ -160,16 +179,26 @@ def filter_vertical(
     honest answer; the caller's confidence gate turns it into LLM generation.
     """
     max_overshoot = int(get_settings().trajectory_max_target_overshoot_levels)
+    target_rank = level_seniority(target)
+    start_rank = level_seniority(start)
     out: List[TrajectorySearchItem] = []
     for item in candidates:
-        cat_start = _catalog_start_ordinal(item)
-        cat_target = _catalog_target_ordinal(item)
         cat_track = _catalog_target_track(item)
         if cat_track and cat_track != start.track_id:
             continue
-        if cat_start is not None and cat_start > start.ordinal:
+        if target_rank is None:
+            # Unknown seniority degrades to exact-target-identity only:
+            # strictly narrower, never wrong. Never fall back to `ordinal`.
+            doc = item.document or {}
+            if str(doc.get("target_level_id") or "") != target.level_id:
+                continue
+            out.append(item)
             continue
-        if cat_target is not None and cat_target < target.ordinal:
+        cat_start = _catalog_start_seniority(item)
+        cat_target = _catalog_target_seniority(item)
+        if cat_start is not None and start_rank is not None and cat_start > start_rank:
+            continue
+        if cat_target is not None and cat_target < target_rank:
             continue
         # Ceiling. Without this the check above is a floor only: every level
         # senior to the ask qualifies, so a CMO path is a "valid" answer to a
@@ -203,14 +232,15 @@ def filter_lateral(
     candidates: List[TrajectorySearchItem],
     start: LevelRecord,
 ) -> List[TrajectorySearchItem]:
-    """Keep same-track, same-ordinal paths. ``[]`` when none do."""
+    """Keep same-track, same-seniority paths. ``[]`` when none do."""
+    start_rank = level_seniority(start)
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_track = _catalog_target_track(item)
         if cat_track != start.track_id:
             continue
-        cat_target_ord = _catalog_target_ordinal(item)
-        if cat_target_ord is None or cat_target_ord == start.ordinal:
+        cat_rank = _catalog_target_seniority(item)
+        if cat_rank is None or cat_rank == start_rank:
             out.append(item)
     return out
 
@@ -269,7 +299,8 @@ def vertical_exact_target_boost(
     tid = doc.get("target_level_id")
     if tid and str(tid) == target.level_id:
         return 5.0
-    cat_ord = _catalog_target_ordinal(item)
-    if cat_ord is not None and cat_ord == target.ordinal:
+    cat_rank = _catalog_target_seniority(item)
+    target_rank = level_seniority(target)
+    if cat_rank is not None and target_rank is not None and cat_rank == target_rank:
         return 3.0
     return 0.0
