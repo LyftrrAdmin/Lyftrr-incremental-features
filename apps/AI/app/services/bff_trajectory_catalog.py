@@ -35,9 +35,10 @@ from .embedding_retrieval import fetch_nearest_trajectory_ids_by_embedding
 from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
 from .movement_classify import (
     Movement,
-    classify_movement,
     classify_catalog_by_movement,
+    classify_movement,
     filter_catalog_by_movement,
+    level_seniority,
     movement_to_transition_type,
     overshoot_penalty,
     transition_type_boost,
@@ -1468,9 +1469,17 @@ async def _try_llm_catalog_fallback(
     q = build_profile_search_query(profile)
     if extra_query_context:
         q = f"{q}\n\n{extra_query_context.strip()}"
+    # Seniority, never `ordinal`. On a synthesized ladder `ordinal` is the
+    # synthesis-insertion allocation counter, so a distance derived from it is
+    # noise -- and this value goes straight into the generation prompt, where it
+    # sizes the card's stages and timeline. None when either rank is unknown:
+    # trajectory_generation omits the prompt line entirely for None, which is
+    # the honest outcome. Never substitute a fabricated number here.
+    start_rank = level_seniority(roles.start)
+    target_rank = level_seniority(roles.target)
     level_distance: int | None = None
-    if roles.start is not None and roles.target is not None:
-        level_distance = abs(roles.target.ordinal - roles.start.ordinal)
+    if start_rank is not None and target_rank is not None:
+        level_distance = abs(target_rank - start_rank)
     ctx = ProfileFallbackContext(
         current_role=profile.current_role,
         target_role=profile.target_role,

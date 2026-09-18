@@ -359,3 +359,118 @@ async def test_switch_careers_mixes_requested_ai_path_with_catalog() -> None:
     assert out[0]["matchScorePct"] == 100
     assert out[0]["source"] == "ai"
     assert any(card["catalogTrajectoryId"] == "traj_em" for card in out)
+
+
+# ---------------------------------------------------------------------------
+# level_distance must come from seniority, never from synthesis insertion order
+# ---------------------------------------------------------------------------
+
+
+def _synth_level(level_id: str, ordinal: int, seniority_rank, title: str):
+    from app.services.taxonomy.types import LevelRecord, TrackRecord
+
+    track = TrackRecord(
+        track_id="synth_marketing",
+        display_name="Marketing",
+        function="Marketing",
+        is_synthetic=True,
+    )
+    return LevelRecord(
+        level_id=level_id,
+        track_id="synth_marketing",
+        ordinal=ordinal,
+        canonical_title=title,
+        track=track,
+        is_synthetic=True,
+        seniority_rank=seniority_rank,
+    )
+
+
+async def _capture_fallback_ctx(start, target):
+    """Run _try_llm_catalog_fallback and return the ProfileFallbackContext built."""
+    from app.services.bff_trajectory_catalog import _try_llm_catalog_fallback
+    from app.services.taxonomy.types import ResolvedRoles
+
+    profile = ProfileFields(
+        current_role="Marketing Analyst",
+        target_role="Marketing Manager",
+        industry="Marketing",
+    )
+    generated = make_trajectory_item(
+        trajectory_id="traj_gen_md",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Marketing Analyst",
+        target_title="Marketing Manager",
+        document={"is_generated": True},
+    )
+    seen = {}
+
+    async def _ensure(_conn, _q, *, profile_ctx, force_regenerate=False):
+        seen["ctx"] = profile_ctx
+        return generated
+
+    with patch(
+        "app.services.bff_trajectory_catalog.resolve_roles_for_profile",
+        return_value=ResolvedRoles(start=start, target=target),
+    ), patch(
+        "app.services.bff_trajectory_catalog.get_pool",
+        new=AsyncMock(return_value=FakePool(FakeAsyncConn())),
+    ), patch(
+        "app.services.bff_trajectory_catalog.ensure_catalog_entry_for_query",
+        new=_ensure,
+    ), patch(
+        "app.services.bff_trajectory_catalog.get_settings",
+        return_value=_default_settings(),
+    ):
+        await _try_llm_catalog_fallback(profile, near_miss_titles=None)
+
+    return seen["ctx"]
+
+
+@pytest.mark.asyncio
+async def test_level_distance_uses_seniority_not_synthesis_ordinal() -> None:
+    """`ordinal` is an allocation counter on a synthesized ladder.
+
+    Here it deliberately contradicts seniority: analyst holds ordinal 3 and
+    manager ordinal 2, so an ordinal-based distance reads 1 -- but their true
+    seniority ranks are 2 and 5, a distance of 3. The distance goes straight
+    into the generation prompt and sizes the card's stages and timeline, so
+    reading ordinal fabricates both.
+    """
+    analyst = _synth_level("synth_marketing.analyst", 3, 2, "Marketing Analyst")
+    manager = _synth_level("synth_marketing.manager", 2, 5, "Marketing Manager")
+    ctx = await _capture_fallback_ctx(analyst, manager)
+    assert ctx.level_distance == 3
+
+
+@pytest.mark.asyncio
+async def test_level_distance_is_none_when_seniority_is_unknown() -> None:
+    """Unknown seniority must yield None, never a substituted number.
+
+    trajectory_generation omits the prompt line entirely for None, which is
+    the honest outcome -- a fabricated distance is worse than no distance.
+    """
+    analyst = _synth_level("synth_marketing.analyst", 3, None, "Marketing Analyst")
+    manager = _synth_level("synth_marketing.manager", 2, 5, "Marketing Manager")
+    assert await _capture_fallback_ctx(analyst, manager) is not None
+    ctx = await _capture_fallback_ctx(analyst, manager)
+    assert ctx.level_distance is None
+
+
+@pytest.mark.asyncio
+async def test_generation_prompt_omits_level_distance_when_none() -> None:
+    """None must not render a misleading prompt line."""
+    from app.services.trajectory_catalog_fallback import ProfileFallbackContext
+    from app.services.trajectory_generation import _profile_prompt
+
+    def _prompt(level_distance):
+        return _profile_prompt(
+            ProfileFallbackContext(
+                current_role="Marketing Analyst",
+                target_role="Marketing Manager",
+                level_distance=level_distance,
+            )
+        )
+
+    assert "Level distance" not in _prompt(None)
+    assert "Level distance between current and target role: 3" in _prompt(3)
