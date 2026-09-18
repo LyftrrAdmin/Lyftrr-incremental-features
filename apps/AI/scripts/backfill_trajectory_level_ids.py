@@ -13,26 +13,57 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
-from typing import Optional, Tuple
 
-from app.db import get_pool
+from app.db import close_pool, get_pool
 from app.services.taxonomy.loader import load_taxonomy, lookup_level
-
-log = logging.getLogger("scripts.backfill_trajectory_level_ids")
 
 
 def resolve_row_level_ids(
-    start_title: Optional[str],
-    target_title: Optional[str],
-) -> Tuple[Optional[str], Optional[str]]:
+    start_title: str | None,
+    target_title: str | None,
+) -> tuple[str | None, str | None]:
     """Resolve a catalog row's titles to level ids. None where unknown."""
-    start = lookup_level((start_title or "").strip()) if start_title else None
-    target = lookup_level((target_title or "").strip()) if target_title else None
+    start = lookup_level(start_title.strip()) if start_title else None
+    target = lookup_level(target_title.strip()) if target_title else None
     return (
         start.level_id if start is not None else None,
         target.level_id if target is not None else None,
     )
+
+
+def _document_title(document: dict | str | None, key: str) -> str | None:
+    """Pull `<key>.title` out of a trajectory's `document` JSONB payload.
+
+    `document` may arrive as a dict (already decoded) or as a JSON string
+    (asyncpg does not auto-decode jsonb columns unless a codec is set), so
+    both shapes are handled here.
+    """
+    if isinstance(document, str):
+        try:
+            document = json.loads(document)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(document, dict):
+        return None
+    return (document.get(key) or {}).get("title")
+
+
+def resolve_row_titles(
+    start_title: str | None,
+    target_title: str | None,
+    document: dict | str | None,
+) -> tuple[str | None, str | None]:
+    """Coalesce column titles with document-embedded titles.
+
+    Seeded rows (see `seed_trajectories.py`) only populate `document`, never
+    the `start_title` / `target_title` columns, so the column value must fall
+    back to `document.start_role.title` / `document.target_role.title`.
+    """
+    resolved_start = start_title or _document_title(document, "start_role")
+    resolved_target = target_title or _document_title(document, "target_role")
+    return resolved_start, resolved_target
 
 
 async def run(apply: bool) -> int:
@@ -42,7 +73,7 @@ async def run(apply: bool) -> int:
         rows = await conn.fetch(
             """
             SELECT trajectory_id, start_title, target_title,
-                   start_level_id, target_level_id
+                   start_level_id, target_level_id, document
               FROM career_trajectories
              WHERE start_level_id IS NULL OR target_level_id IS NULL
             """
@@ -51,17 +82,23 @@ async def run(apply: bool) -> int:
         partial = 0
         unresolved: list[str] = []
         for r in rows:
-            start_id, target_id = resolve_row_level_ids(
-                r["start_title"], r["target_title"]
+            start_title, target_title = resolve_row_titles(
+                r["start_title"], r["target_title"], r["document"]
             )
-            start_id = start_id or r["start_level_id"]
-            target_id = target_id or r["target_level_id"]
-            if start_id and target_id:
+            new_start_id, new_target_id = resolve_row_level_ids(
+                start_title, target_title
+            )
+            start_is_new = bool(new_start_id) and not r["start_level_id"]
+            target_is_new = bool(new_target_id) and not r["target_level_id"]
+            start_id = new_start_id or r["start_level_id"]
+            target_id = new_target_id or r["target_level_id"]
+            if start_is_new and target_is_new:
                 resolved += 1
-            elif start_id or target_id:
+            elif start_is_new or target_is_new:
                 partial += 1
             else:
-                unresolved.append(str(r["trajectory_id"]))
+                if not (start_id and target_id):
+                    unresolved.append(str(r["trajectory_id"]))
                 continue
             if apply:
                 await conn.execute(
@@ -92,7 +129,14 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="write changes")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    return asyncio.run(run(args.apply))
+    return asyncio.run(_run_and_close(args.apply))
+
+
+async def _run_and_close(apply: bool) -> int:
+    try:
+        return await run(apply)
+    finally:
+        await close_pool()
 
 
 if __name__ == "__main__":

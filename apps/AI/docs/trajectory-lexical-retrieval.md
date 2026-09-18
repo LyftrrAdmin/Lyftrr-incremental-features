@@ -41,7 +41,7 @@ RAG calls this module with `include_embedding_text=True` and may apply `trajecto
 - Tables: `infra/sql/006_role_taxonomy.sql` (`role_tracks`, `role_levels`, `role_aliases`)
 - Loader: `app/services/taxonomy/loader.py`
 - Seed script: `scripts/seed_role_taxonomy.py`
-- Backfill level IDs: `scripts/backfill_trajectory_level_ids.py`
+- Backfill level IDs: `python -m scripts.backfill_trajectory_level_ids` (dry run) / `python -m scripts.backfill_trajectory_level_ids --apply` (write)
 
 ## Planned / tiered enhancements
 
