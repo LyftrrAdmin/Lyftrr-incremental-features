@@ -1,6 +1,6 @@
 {
-  "id": "8b7badc7-9ebf-4ea7-a0eb-383daacf07d1",
-  "prevId": "2f6bf3d4-7bad-4da3-9a86-be8def535061",
+  "id": "d6a0d246-c104-4ef8-a896-bc073488f979",
+  "prevId": "c429161f-ca16-43a4-88e7-17e2a0fe5470",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -774,6 +774,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reschedule_proposed_by": {
+          "name": "reschedule_proposed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "video_room_id": {
           "name": "video_room_id",
           "type": "text",
@@ -830,7 +836,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -858,7 +864,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
+          "where": "\"sessions\".\"status\" IN ('PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION') AND \"sessions\".\"scheduled_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -910,6 +916,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "cancelled_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "sessions_reschedule_proposed_by_users_id_fk": {
+          "name": "sessions_reschedule_proposed_by_users_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reschedule_proposed_by"
           ],
           "columnsTo": [
             "id"
@@ -1590,21 +1609,7 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "audit_logs_actor_user_id_users_id_fk": {
-          "name": "audit_logs_actor_user_id_users_id_fk",
-          "tableFrom": "audit_logs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -3673,6 +3678,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "profile_snapshot": {
           "name": "profile_snapshot",
@@ -7006,7 +7017,7 @@
         "CANCELLED",
         "EXPIRED",
         "NO_SHOW",
-        "PENDING_RISER_CONFIRMATION"
+        "PENDING_RESCHEDULE_CONFIRMATION"
       ]
     },
     "public.skill_status": {

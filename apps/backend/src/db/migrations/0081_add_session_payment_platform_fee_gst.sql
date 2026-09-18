@@ -1,1 +1,0 @@
-ALTER TABLE "session_payments" ADD COLUMN "platform_fee_gst_paise" integer;

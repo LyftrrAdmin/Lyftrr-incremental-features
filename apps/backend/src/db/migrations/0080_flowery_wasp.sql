@@ -1,1 +1,0 @@
-ALTER TABLE "lifter_fund_accounts" ADD COLUMN "is_verified" boolean DEFAULT true NOT NULL;
