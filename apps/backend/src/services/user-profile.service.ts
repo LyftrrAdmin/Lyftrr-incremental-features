@@ -149,6 +149,7 @@ function mapToResponse(
     totalSessions,
     roiPublicInr,
     isDeleteEnabled: config.DELETE_ACCOUNT_ENABLED,
+    isResetEnabled: config.SELF_ACCOUNT_RESET_ENABLED,
     roleResolution: mapRoleResolution(meta),
   };
 }

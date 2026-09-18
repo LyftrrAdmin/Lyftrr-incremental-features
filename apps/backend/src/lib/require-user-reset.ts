@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { config } from '../config';
 import {
   authenticateTrajectoryRequest,
   type TrajectoryAuthContext,
@@ -10,8 +11,10 @@ export type ResetAuthContext = TrajectoryAuthContext & { isAdmin: boolean };
 /**
  * Authorizes ``DELETE /api/users/me/reset`` (caller resets their own account).
  *
- * - Non-production: any authenticated user may reset themselves.
- * - Production: admin only.
+ * Gated by config.SELF_ACCOUNT_RESET_ENABLED (default disabled) — set it
+ * only in environments where self-serve reset is actually wanted (e.g.
+ * dev/QA). Independent of the always-admin-gated
+ * ``DELETE /api/users/:userId/reset`` path used by the /reset-user QA tool.
  */
 export async function requireSelfUserReset(
   req: Request,
@@ -21,6 +24,11 @@ export async function requireSelfUserReset(
   const caller = await authenticateTrajectoryRequest(req);
   if (!caller) {
     res.status(401).json({ error: 'unauthorized' });
+    return null;
+  }
+
+  if (!config.SELF_ACCOUNT_RESET_ENABLED) {
+    res.status(403).json({ error: 'self_account_reset_disabled' });
     return null;
   }
 

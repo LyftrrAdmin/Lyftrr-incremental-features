@@ -257,6 +257,15 @@ const BackendConfigSchema = z.object({
    * profile.isDeleteEnabled. Flip to false to hide the control platform-wide
    * (e.g. mobile team's own review gate) without a deploy touching any UI code. */
   DELETE_ACCOUNT_ENABLED: z.coerce.boolean().default(true),
+  /** Self-serve "Reset Account" kill switch (wipes career data, keeps the
+   * identity row) — surfaced to clients as profile.isResetEnabled and
+   * enforced server-side in requireSelfUserReset. Defaults to disabled:
+   * DELETE /api/users/me/reset previously had no real gate at all (any
+   * authenticated user could wipe their own data in any environment). Flip
+   * to true only where self-serve reset is actually wanted (e.g. dev/QA) —
+   * the always-admin-gated DELETE /api/users/:userId/reset path used by the
+   * /reset-user QA tool is unaffected by this flag. */
+  SELF_ACCOUNT_RESET_ENABLED: z.coerce.boolean().default(false),
   /**
    * LOCAL DEV ONLY. Creates the `users` row for a verified Clerk token when
    * one is missing, without calling Clerk's Backend API.
