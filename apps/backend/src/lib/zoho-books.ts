@@ -42,14 +42,25 @@
  * Zoho has no sandbox/test mode of its own (confirmed empirically — a real
  * Zoho org has exactly one environment). Every ZOHO_BOOKS_* credential here
  * points at that one real org, on every environment we run in — dev/local
- * included. So syncRevenueToZoho refuses to run unless NODE_ENV is
- * "production": dev/local always run Razorpay in test mode (rzp_test_ keys,
- * per both-env.md) and can run RevenueCat with REVENUECAT_ALLOW_SANDBOX=true
- * for testing — neither is real money, and without this gate either would
- * silently create a real invoice in Lyftrr's real Zoho books for a payment
- * that never actually happened.
+ * included. So syncRevenueToZoho refuses to run unless RAZORPAY_KEY_ID is a
+ * live key (rzp_live_...).
+ *
+ * NOT gated on NODE_ENV — verified directly against both real deployments
+ * (2026-09-18): the dev VM sets NODE_ENV=production (unrelated to real
+ * money — just how that box is configured) while still using Razorpay TEST
+ * keys (rzp_test_...); real prod is the only place with an rzp_live_ key.
+ * An earlier version of this gate checked NODE_ENV and would have let a
+ * test-mode Razorpay webhook on the dev VM create a real Zoho invoice.
+ * dev/local can also run RevenueCat with REVENUECAT_ALLOW_SANDBOX=true for
+ * testing — neither that nor a test-mode Razorpay payment is real money,
+ * and without this gate either would silently create a real invoice in
+ * Lyftrr's real Zoho books for a payment that never actually happened.
  */
 import { config } from '../config';
+
+function isLiveRazorpay(): boolean {
+  return !!config.RAZORPAY_KEY_ID?.startsWith('rzp_live_');
+}
 
 const invoicingConfigured = !!(
   config.ZOHO_BOOKS_CLIENT_ID &&
@@ -168,8 +179,8 @@ function resolveGstTaxId(placeOfSupply: string): string | undefined {
 }
 
 export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ invoiceId: string; invoiceNumber: string } | null> {
-  if (config.NODE_ENV !== 'production') {
-    console.warn('[zoho-books] NODE_ENV is not "production" — skipping invoice sync (Zoho has no sandbox; a test/dev payment must never create a real invoice)', { customerEmail: params.customerEmail, nodeEnv: config.NODE_ENV });
+  if (!isLiveRazorpay()) {
+    console.warn('[zoho-books] RAZORPAY_KEY_ID is not a live key — skipping invoice sync (Zoho has no sandbox; a test/dev payment must never create a real invoice)', { customerEmail: params.customerEmail });
     return null;
   }
   if (!invoicingConfigured) {
