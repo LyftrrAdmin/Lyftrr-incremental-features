@@ -1107,3 +1107,110 @@ async def test_an_invented_importance_value_is_rejected_not_coerced() -> None:
 
     assert level is None
     assert provider.call_count == 3
+
+
+# ---------------------------------------------------------------------------
+# Un-migrated database: the role_levels write must degrade, not kill synthesis
+# ---------------------------------------------------------------------------
+
+
+class _UndefinedColumnError(Exception):
+    """Stands in for asyncpg.exceptions.UndefinedColumnError.
+
+    ``loader._is_undefined_column`` recognises it by class name, which is
+    exactly the detection the write path is required to reuse.
+    """
+
+
+_UndefinedColumnError.__name__ = "UndefinedColumnError"
+
+
+class _LevelInsertConn:
+    """Records executes; optionally rejects any statement naming seniority_rank.
+
+    ``transaction()`` is re-entrant here the way asyncpg's is: the nested use
+    inside ``_write_level`` is a SAVEPOINT, so a failed first attempt must not
+    leave the connection unusable for the retry.
+    """
+
+    def __init__(self, *, has_seniority_rank: bool, boom: Exception | None = None) -> None:
+        self.has_seniority_rank = has_seniority_rank
+        self.boom = boom
+        self.executed: List[str] = []
+        self.transaction_depth = 0
+        self.max_transaction_depth = 0
+
+    def transaction(self) -> Any:
+        conn = self
+
+        class _Ctx:
+            async def __aenter__(_self) -> None:
+                conn.transaction_depth += 1
+                conn.max_transaction_depth = max(
+                    conn.max_transaction_depth, conn.transaction_depth
+                )
+
+            async def __aexit__(_self, *_a: Any) -> bool:
+                conn.transaction_depth -= 1
+                return False
+
+        return _Ctx()
+
+    async def execute(self, sql: str, *args: Any) -> None:
+        self.executed.append(sql)
+        if "seniority_rank" in sql and not self.has_seniority_rank:
+            raise self.boom or _UndefinedColumnError(
+                'column "seniority_rank" of relation "role_levels" does not exist'
+            )
+
+
+async def _call_write_level(conn: Any) -> None:
+    from app.services.taxonomy.synthetic_level_writer import _write_level
+
+    await _write_level(
+        conn,
+        level_id="synth_legal.junior_legal_associate",
+        track_id="synth_legal",
+        ordinal=1,
+        canonical_title="Junior Legal Associate",
+        seniority_rank=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_write_level_uses_seniority_rank_when_the_column_exists() -> None:
+    conn = _LevelInsertConn(has_seniority_rank=True)
+    await _call_write_level(conn)
+    assert len(conn.executed) == 1
+    assert "seniority_rank" in conn.executed[0]
+
+
+@pytest.mark.asyncio
+async def test_write_level_degrades_when_seniority_rank_is_not_migrated() -> None:
+    """Against a database without migration 014, synthesis must still write.
+
+    _write_level named seniority_rank unconditionally, so the INSERT raised
+    UndefinedColumnError; internal_taxonomy logs and continues on that, which
+    made role synthesis stop working entirely with no user-visible error.
+    """
+    conn = _LevelInsertConn(has_seniority_rank=False)
+    await _call_write_level(conn)
+    assert len(conn.executed) == 2
+    assert "seniority_rank" in conn.executed[0]
+    assert "seniority_rank" not in conn.executed[1]
+    assert "INSERT INTO role_levels" in conn.executed[1]
+    # A SAVEPOINT of the caller's transaction, never a second transaction:
+    # the failed first attempt must not abort the other five writes.
+    assert conn.max_transaction_depth == 1
+    assert conn.transaction_depth == 0
+
+
+@pytest.mark.asyncio
+async def test_write_level_propagates_a_non_column_failure() -> None:
+    """A transient failure must abort synthesis, not write unknown seniority."""
+    conn = _LevelInsertConn(
+        has_seniority_rank=False, boom=RuntimeError("connection reset by peer")
+    )
+    with pytest.raises(RuntimeError):
+        await _call_write_level(conn)
+    assert len(conn.executed) == 1
