@@ -44,12 +44,18 @@ def compute_profile_input_hash(
     raw = (
         "{"
         + ",".join(
-            json.dumps(k) + ":" + json.dumps(v, separators=(",", ":"))
+            # ensure_ascii=False is load-bearing for Node parity: JSON.stringify
+            # emits raw non-ASCII characters, while Python's default escapes
+            # them as \uXXXX, which would silently break the cache for any
+            # non-ASCII role title, industry, function, or skill key.
+            json.dumps(k, ensure_ascii=False)
+            + ":"
+            + json.dumps(v, ensure_ascii=False, separators=(",", ":"))
             for k, v in ordered
         )
         + "}"
     )
-    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def _hydrate_from_level_id(level_id: str) -> LevelRecord | None:
