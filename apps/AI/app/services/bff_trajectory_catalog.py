@@ -47,6 +47,17 @@ from .movement_classify import (
 from .profile_skill_match import (
     profile_skill_overlap_score,
 )
+from .role_domain import (
+    DOMAIN_GROUPS,
+    GENERIC_DOMAIN_TOKENS,
+    ROLE_STOPWORDS,
+    DomainRef,
+    DomainVerdict,
+    compare_domains,
+    domain_group_indexes,
+    taxonomy_function,
+    tokenize_role_text,
+)
 from .skills.loader import (
     catalog_skill_keys,
     get_skill_by_key,
@@ -82,107 +93,16 @@ MAX_PATH_CARDS = 4
 LEXICAL_FETCH_LIMIT = 16
 DENSE_FETCH_LIMIT = 10
 MAX_SKILLS_YOU_WILL_BUILD = 20
-_ROLE_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "assistant",
-        "associate",
-        "career",
-        "chief",
-        "designer",
-        "director",
-        "executive",
-        "for",
-        "from",
-        "head",
-        "in",
-        "intern",
-        "into",
-        "junior",
-        "lead",
-        "manager",
-        "of",
-        "officer",
-        "on",
-        "path",
-        "president",
-        "principal",
-        "role",
-        "senior",
-        "specialist",
-        "the",
-        "to",
-        "track",
-        "trainee",
-        "vice",
-        "with",
-    }
-)
-_GENERIC_DOMAIN_TOKENS = frozenset(
-    {
-        "design",
-        "digital",
-        "focus",
-        "system",
-        "tech",
-        "technology",
-        "transformation",
-    }
-)
-_DOMAIN_GROUPS = (
-    frozenset({"fashion", "apparel", "textile", "garment", "couture", "stylist"}),
-    frozenset(
-        {
-            "nurse",
-            "nursing",
-            "surgeon",
-            "surgical",
-            "clinical",
-            "hospital",
-            "physician",
-            "doctor",
-            "healthcare",
-        }
-    ),
-    frozenset(
-        {
-            "finance",
-            "financial",
-            "accounting",
-            "accountant",
-            "accountancy",
-            "auditor",
-            "auditing",
-            "cfo",
-            "fp&a",
-            "treasury",
-            "audit",
-        }
-    ),
-    frozenset({"software", "sde", "swe", "engineer", "developer", "engineering"}),
-    frozenset({"product", "pm", "roadmap", "roadmapping"}),
-    # Sales/retail/business-development -- added after a live repro where a
-    # "Fashion Designer -> Sales Manager" target had NO domain-group coverage
-    # at all, which makes the reflexion Rule 3 domain check (see
-    # trajectory_reflexion.py) vacuously pass anything, since an empty
-    # target-group set is treated as "no restriction". A malformed web-search
-    # nearer-goal candidate ("Data Scientist (with sales-focused learning)")
-    # sailed straight through as a result and got adopted as the new target,
-    # triggering an endless Reality Check loop.
-    frozenset(
-        {
-            "sales",
-            "salesperson",
-            "selling",
-            "retail",
-            "merchandising",
-            "merchandiser",
-            "bd",
-        }
-    ),
-)
+# Domain classification lives in ``role_domain.py`` now. It used to be the
+# hand-maintained ``_DOMAIN_GROUPS`` keyword tuple defined right here, whose
+# per-function gaps were each discovered through a production incident
+# (fashion->sales, then marketing). The keyword lists survive as a *fallback*
+# for roles that do not resolve to a taxonomy level; the primary mechanism is
+# ``TrackRecord.function``. These aliases keep the old private names working
+# for existing callers/tests.
+_ROLE_STOPWORDS = ROLE_STOPWORDS
+_GENERIC_DOMAIN_TOKENS = GENERIC_DOMAIN_TOKENS
+_DOMAIN_GROUPS = DOMAIN_GROUPS
 
 
 @dataclass
@@ -605,18 +525,8 @@ def _display_role_title(value: Any, fallback: str = "") -> str:
     return text or fallback
 
 
-def _tokenize_role_text(*parts: str) -> set[str]:
-    tokens: set[str] = set()
-    for part in parts:
-        for raw in re.findall(r"[a-z0-9&]+", (part or "").lower()):
-            if len(raw) < 3 or raw in _ROLE_STOPWORDS:
-                continue
-            tokens.add(raw)
-    expanded = set(tokens)
-    for group in _DOMAIN_GROUPS:
-        if expanded & group:
-            expanded |= group
-    return expanded
+_tokenize_role_text = tokenize_role_text
+_domain_group_indexes = domain_group_indexes
 
 
 def _stated_domain_tokens(profile: ProfileFields) -> set[str]:
@@ -627,8 +537,36 @@ def _stated_domain_tokens(profile: ProfileFields) -> set[str]:
     )
 
 
-def _domain_group_indexes(tokens: set[str]) -> set[int]:
-    return {i for i, group in enumerate(_DOMAIN_GROUPS) if tokens & group}
+def _profile_current_ref(profile: ProfileFields) -> DomainRef:
+    return DomainRef.of(
+        profile.current_role or "",
+        level_id=profile.resolved_current_level_id,
+    )
+
+
+def _profile_target_ref(profile: ProfileFields) -> DomainRef:
+    return DomainRef.of(
+        profile.target_role or "",
+        profile.industry or "",
+        level_id=profile.resolved_target_level_id,
+    )
+
+
+def _item_domain_ref(item: TrajectorySearchItem) -> DomainRef:
+    """Domain evidence for a catalog row, anchored on its DESTINATION.
+
+    Same reasoning as ``_item_domain_tokens`` below: a generated row's
+    industry/function/start_title all echo the querying profile, so only the
+    target side is trustworthy. ``target_level_id`` is the strong signal when
+    the row was written against a resolved level.
+    """
+    doc = item.document or {}
+    texts = [item.target_title or ""]
+    if not bool(doc.get("is_generated")):
+        # Curated rows have trustworthy metadata; give the taxonomy lookup and
+        # the keyword fallback the broader signal.
+        texts.append(str(doc.get("function") or item.function or ""))
+    return DomainRef.of(*texts, level_id=item.target_level_id)
 
 
 def _item_domain_tokens(item: TrajectorySearchItem) -> set[str]:
@@ -681,9 +619,40 @@ def filter_catalog_by_stated_domain(
     headed, not where they're leaving from -- so when current and target
     resolve to different, non-overlapping domain groups, filter against the
     TARGET's group only.
+
+    Domain is now answered taxonomy-first (``TrackRecord.function`` via
+    ``role_domain``), with the old keyword groups demoted to a fallback for
+    rows/roles that do not resolve. The comparison is tri-state; this call
+    site resolves UNKNOWN as follows:
+
+      * UNKNOWN on the ITEM side while the Riser's domain IS determinate ->
+        **exclude**. That is the semantics that already shipped (an item whose
+        tokens matched no group was dropped whenever the stated group set was
+        non-empty), it keeps "positive evidence required" for a filter whose
+        output is shown to the Riser as "similar paths", and the
+        over-filtering risk is bounded: when this filter empties,
+        ``_build_path_cards_with_merged`` degrades to stub paths rather than
+        to nothing.
+      * UNKNOWN on the RISER side (neither the taxonomy nor the keyword groups
+        can classify the target) -> fall through to the distinctive-token
+        overlap check below rather than returning everything unfiltered. That
+        vacuous "an empty target set means no restriction" pass is exactly the
+        defect this work exists to remove.
     """
     stated = _stated_domain_tokens(profile)
-    if not stated:
+    target_ref = _profile_target_ref(profile)
+    current_ref = _profile_current_ref(profile)
+    target_fn = taxonomy_function(target_ref)
+    current_fn = taxonomy_function(current_ref)
+    # Taxonomy layer. Mirrors the domain-switch rule below: when the Riser is
+    # genuinely changing function, only the DESTINATION function is allowed.
+    taxonomy_allowed: set[str] = set()
+    if target_fn:
+        if current_fn and current_fn != target_fn:
+            taxonomy_allowed = {target_fn}
+        else:
+            taxonomy_allowed = {f for f in (current_fn, target_fn) if f}
+    if not stated and not taxonomy_allowed:
         return scored
     current_groups = _domain_group_indexes(_tokenize_role_text(profile.current_role))
     target_groups = _domain_group_indexes(_tokenize_role_text(profile.target_role, profile.industry))
@@ -693,6 +662,7 @@ def filter_catalog_by_stated_domain(
         _tokenize_role_text(profile.target_role, profile.industry) if is_domain_switch else stated
     )
     kept: List[Tuple[TrajectorySearchItem, float]] = []
+    undetermined = 0
     for item, score in scored:
         if _is_no_forward_progress(item, profile):
             # Same fix as ``compose_requested_and_catalog_cards`` -- a
@@ -707,14 +677,48 @@ def filter_catalog_by_stated_domain(
             # "product manager to Product Manager" bug could still reach a
             # Riser through either of them even after the first fix.
             continue
+
+        # 1. Taxonomy layer (primary). Only decides when BOTH sides resolve.
+        verdict = DomainVerdict.UNKNOWN
+        if taxonomy_allowed:
+            item_fn = taxonomy_function(_item_domain_ref(item))
+            if item_fn:
+                verdict = (
+                    DomainVerdict.SAME
+                    if item_fn in taxonomy_allowed
+                    else DomainVerdict.DIFFERENT
+                )
+        if verdict is DomainVerdict.SAME:
+            kept.append((item, score))
+            continue
+        if verdict is DomainVerdict.DIFFERENT:
+            continue
+
+        # 2. Demoted keyword heuristic, for rows/roles the taxonomy can't place.
         item_tokens = _item_domain_tokens(item)
         if stated_groups:
+            # UNKNOWN on the item side (nothing matched any group) is excluded
+            # alongside DIFFERENT here -- see the docstring: this filter
+            # requires positive evidence.
             if _domain_group_indexes(item_tokens) & stated_groups:
                 kept.append((item, score))
+            else:
+                undetermined += 1
             continue
         distinctive = distinctive_base - _GENERIC_DOMAIN_TOKENS
         if distinctive and item_tokens & distinctive:
             kept.append((item, score))
+        else:
+            undetermined += 1
+    if undetermined:
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.domain_filter_undetermined",
+            dropped=undetermined,
+            kept=len(kept),
+            taxonomy_target_function=target_fn or None,
+        )
     return kept
 
 
@@ -1819,7 +1823,15 @@ async def generate_paths_payload_for_profile(
     paths, merged_items = await _build_path_cards_with_merged(profile)
     reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
     try:
-        result = await apply_reflexion(profile, {"paths": paths, "realityCheck": reality_check})
+        result = await apply_reflexion(
+            profile,
+            {"paths": paths, "realityCheck": reality_check},
+            # The catalog rows behind the cards. Reflexion's Rule 1 judge reads
+            # each row's own start_title/target_title; the card's pathName and
+            # whyThisPath are presentation fields and must not decide
+            # correctness (see check_target_relatedness).
+            merged_items,
+        )
         paths, reality_check = result.paths, result.reality_check
     except Exception:
         log.exception("bff_trajectory.reflexion_failed")

@@ -16,12 +16,16 @@ def make_profile(
     target_role: str = "",
     industry: str = "",
     skills: Tuple[str, ...] = (),
+    resolved_current_level_id: Optional[str] = None,
+    resolved_target_level_id: Optional[str] = None,
 ) -> ProfileFields:
     return ProfileFields(
         current_role=current_role,
         target_role=target_role,
         industry=industry,
         skills=skills,
+        resolved_current_level_id=resolved_current_level_id,
+        resolved_target_level_id=resolved_target_level_id,
     )
 
 
