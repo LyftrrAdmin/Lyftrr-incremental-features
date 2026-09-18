@@ -33,7 +33,7 @@ function formatInr(paise: number): string {
 // IN_PROGRESS/etc — the reminder/escrow copy and Cancel/Start actions below
 // only make sense while the session hasn't happened yet.
 const UPCOMING_LIKE_STATUSES = new Set([
-  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION',
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION',
 ]);
 
 function PayoutDetails({ session }: { session: SessionDetail }) {

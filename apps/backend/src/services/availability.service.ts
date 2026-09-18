@@ -17,10 +17,10 @@ import type {
 import { DAYS_OF_WEEK } from '../contracts/availability';
 
 // Sessions whose scheduled time is reserved and must be subtracted from open slots.
-// PENDING_RISER_CONFIRMATION is included — the original scheduled_at slot stays
+// PENDING_RESCHEDULE_CONFIRMATION is included — the original scheduled_at slot stays
 // held while a proposed reschedule awaits the Riser's decision (matches the
 // sessions table's own partial unique index for the same reasoning).
-const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
+const ACTIVE_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION'] as const;
 const DEFAULT_RANGE_DAYS = 28;
 const MAX_RANGE_DAYS = 90;
 // sessions.duration_minutes is captured on the row at booking time — this

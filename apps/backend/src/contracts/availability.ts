@@ -61,6 +61,9 @@ export const getAvailabilityQuerySchema = z
   .object({
     from: dateStringSchema.optional(),
     to:   dateStringSchema.optional(),
+    // Set by the reschedule picker so the session being moved doesn't shadow
+    // its own currently-booked slot as unavailable.
+    exclude_session_id: z.string().uuid().optional(),
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, {
     message: 'from must be on or before to',

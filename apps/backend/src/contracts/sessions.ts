@@ -6,7 +6,7 @@ import { SESSION_TOPIC_NOTES_MAX_LENGTH } from '@lyftrr/constants';
 export const SESSION_STATUSES = [
   'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS',
   'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW',
-  'PENDING_RISER_CONFIRMATION',
+  'PENDING_RESCHEDULE_CONFIRMATION',
 ] as const;
 
 export const bookSessionRequestSchema = z
@@ -80,9 +80,13 @@ export const sessionViewSchema = z.object({
   // Set while status = PENDING; the Lifter must act before this instant or the
   // session-response-expiry sweep auto-expires the request. Null once responded.
   response_deadline: z.string().nullable(),
-  // The Lifter's proposed new time while status = PENDING_RISER_CONFIRMATION —
+  // The proposing party's new time while status = PENDING_RESCHEDULE_CONFIRMATION —
   // distinct from scheduled_at (the original time). Null outside that state.
   proposed_alternative_at: z.string().nullable(),
+  // Who proposed the pending reschedule (riser_id or lifter_id) — null outside
+  // PENDING_RESCHEDULE_CONFIRMATION. Tells the UI whether the current viewer
+  // should see "respond" or "waiting for the other party" controls.
+  reschedule_proposed_by: z.string().uuid().nullable(),
   video_room_id: z.string().nullable(),
   started_at:   z.string().nullable(),
   ended_at:     z.string().nullable(),
