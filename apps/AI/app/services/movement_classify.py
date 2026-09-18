@@ -36,8 +36,9 @@ def classify_movement(
     if start is None or target is None:
         return Movement.UNKNOWN
     if start.track_id != target.track_id:
-        if target.is_management_track and not start.is_management_track:
-            return Movement.HORIZONTAL
+        # Both arms of the old is_management_track branch here returned
+        # HORIZONTAL. The ladder-shape distinction that branch was reaching for
+        # lives in movement_to_transition_type, which is where it is used.
         return Movement.HORIZONTAL
     if target.ordinal > start.ordinal:
         return Movement.VERTICAL
@@ -51,7 +52,12 @@ def movement_to_transition_type(movement: Movement, roles: ResolvedRoles) -> Opt
         return None
     target = roles.target
     start = roles.start
-    if target and target.is_management_track and start and not start.is_management_track:
+    if (
+        target
+        and start
+        and target.ladder_kind == "management"
+        and start.ladder_kind != "management"
+    ):
         return "ic_to_management"
     if movement == Movement.VERTICAL:
         return "vertical_growth"

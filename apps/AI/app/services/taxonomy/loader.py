@@ -65,6 +65,7 @@ def _parse_taxonomy_payload(raw: dict[str, Any]) -> None:
             industry=str(tr.get("industry") or ""),
             function=str(tr.get("function") or ""),
             is_synthetic=bool(tr.get("is_synthetic")),
+            ladder_kind=str(tr.get("ladder_kind") or "ic"),
         )
         if not track.track_id:
             continue
@@ -262,6 +263,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
     try:
         track_rows = await _fetch_first_supported(
             conn,
+            "SELECT track_id, display_name, industry, function, is_synthetic, ladder_kind FROM role_tracks",
             "SELECT track_id, display_name, industry, function, is_synthetic FROM role_tracks",
             "SELECT track_id, display_name, industry, function FROM role_tracks",
         )
@@ -304,6 +306,11 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                 industry=str(tr["industry"] or ""),
                 function=str(tr["function"] or ""),
                 is_synthetic=_row_flag(tr, "is_synthetic"),
+                ladder_kind=(
+                    str(tr["ladder_kind"])
+                    if "ladder_kind" in tr.keys() and tr["ladder_kind"]
+                    else "ic"
+                ),
             )
             levels_by_track[tid] = []
         for lr in level_rows:
@@ -328,6 +335,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                     "industry": meta.industry,
                     "function": meta.function,
                     "is_synthetic": meta.is_synthetic,
+                    "ladder_kind": meta.ladder_kind,
                     "levels": sorted(levels_by_track.get(tid, []), key=lambda x: x["ordinal"]),
                 }
             )

@@ -10,6 +10,7 @@ from app.services.movement_classify import (
     overshoot_penalty,
 )
 from app.services.taxonomy.loader import load_taxonomy_from_json, resolve_profile_roles
+from app.services.taxonomy.types import ResolvedRoles
 from tests.conftest import make_trajectory_item
 
 
@@ -127,6 +128,43 @@ def test_filter_vertical_returns_empty_rather_than_unfiltered_pool() -> None:
     roles, mov = _ask_one_rung_up()
     candidates = [_item("t_way_up", "product_ic_eng.sde_4", "Principal Engineer")]
     assert filter_catalog_by_movement(candidates, mov, roles) == []
+
+
+def test_ladder_kind_drives_ic_to_management_for_any_track() -> None:
+    """A non-engineering management ladder must produce ic_to_management.
+
+    is_management_track was hardcoded to track_id == "engineering_management",
+    so a marketing (or any other) management ladder was invisible to it.
+    """
+    from app.services.taxonomy.types import LevelRecord, TrackRecord
+
+    ic_track = TrackRecord(
+        track_id="marketing_ic", display_name="Marketing IC", function="Marketing"
+    )
+    mgmt_track = TrackRecord(
+        track_id="marketing_mgmt",
+        display_name="Marketing Management",
+        function="Marketing",
+        ladder_kind="management",
+    )
+    start = LevelRecord(
+        level_id="marketing_ic.analyst",
+        track_id="marketing_ic",
+        ordinal=1,
+        canonical_title="Marketing Analyst",
+        track=ic_track,
+    )
+    target = LevelRecord(
+        level_id="marketing_mgmt.manager",
+        track_id="marketing_mgmt",
+        ordinal=1,
+        canonical_title="Marketing Manager",
+        track=mgmt_track,
+    )
+    roles = ResolvedRoles(start=start, target=target)
+    mov = classify_movement(start, target)
+    assert mov == Movement.HORIZONTAL
+    assert movement_to_transition_type(mov, roles) == "ic_to_management"
 
 
 def test_overshoot_penalty_orders_exact_target_above_one_rung_up() -> None:

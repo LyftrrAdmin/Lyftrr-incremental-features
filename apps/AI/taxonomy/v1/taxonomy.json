@@ -51,6 +51,7 @@
     },
     {
       "track_id": "engineering_management",
+      "ladder_kind": "management",
       "display_name": "Engineering Management",
       "industry": "Technology",
       "function": "engineering",

@@ -78,7 +78,9 @@ def rag_level_hints(raw_q: str) -> tuple[bool, bool]:
 
     if start_lv is not None and target_lv is not None:
         junior_ic = start_lv.ordinal <= 1
-        targets_management = target_lv.is_management_track and not start_lv.is_management_track
+        targets_management = (
+            target_lv.ladder_kind == "management" and start_lv.ladder_kind != "management"
+        )
         return junior_ic, targets_management
 
     junior_ic = bool(IC_LEVEL_ONE_RE.search(lower)) or bool(
