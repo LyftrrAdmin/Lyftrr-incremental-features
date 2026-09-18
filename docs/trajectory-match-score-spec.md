@@ -151,14 +151,39 @@ ProfileFields(current_role="Marketing Analyst", target_role="Marketing Manager",
 | # | Criterion |
 |---|-----------|
 | A1 | `traj_mk_analyst_to_manager` (exact) scores **≥ 85** |
-| A2 | `traj_mk_analyst_to_head` (one rung above) scores **≤ 60** |
+| A2a | `traj_mk_analyst_to_head` (one rung above) scores **≤ 70** |
+| A2b | …and **≥ `identity_min_carded`** (65). A carded candidate is a legitimate option and must not read as terrible. |
 | A3 | Spread between them **≥ 25 points** |
 | A4 | Manager ranks first |
 | A5 | Every leg is present in the observability payload, with its source |
 | A6 | Suite failure count stays at the 9 pre-existing; pass count rises |
 
-A2 is the criterion that matters: today it is 70.6, and a path that was not asked for must not read
-as a near-match.
+A2a/A2b together are the criteria that matter. Today the pair is 88.0 / 70.6 — a 17-point spread.
+The target is 100 / 65, a 35-point spread.
+
+**No filtering threshold changes.** `trajectory_max_target_overshoot_levels` stays at 1, so a one-rung
+overshoot continues to be shortlisted and carded exactly as it is today. The requirement is
+*display* discrimination, not different shortlisting.
+
+### 4.3 Filter/identity consistency invariant
+
+> Any candidate that survives filtering scores at or above `identity_min_carded`. Any candidate
+> scoring below it should have been rejected by the filter.
+
+With the defaults that floor is 65: the filter admits at most a one-rung overshoot, and one rung
+costs `identity_overshoot_step` (35). The lower bands — two-rung 30, wrong-track 20 — are therefore
+unreachable through the normal path, and exist for the unresolved-level fallback and diagnostics.
+
+This must be enforced by test, not by comment: for every overshoot level the filter admits,
+identity ≥ the floor; for the first level it rejects, identity < the floor. That test is what stops
+the buffer and the decay step drifting apart — raise the buffer to 2 without touching the step and
+it goes red.
+
+**Prerequisite — `filter_horizontal` is unbounded.** `filter_vertical` enforces the buffer and
+`filter_lateral` bounds by equal seniority, but `filter_horizontal` keeps any row whose target track
+matches, at any seniority. An IC→management move classifies HORIZONTAL, so a row several rungs above
+the ask survives and is carded — the original bug, still live. The invariant above cannot hold until
+that bound exists. Fix it first, as its own commit.
 
 ### 4.1 A constraint on validating the fit leg
 
