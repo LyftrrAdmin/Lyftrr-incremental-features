@@ -6,7 +6,6 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import {
   TRAJECTORY_SLOW_NOTICE_MS,
   TRAJECTORY_STALE_NOTICE_MS,
-  TRAJECTORY_POLL_MAX_ATTEMPTS,
 } from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
@@ -108,6 +107,14 @@ export default function RoadmapLoadingPage() {
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
     const doneRef = { current: false };
+    // Set the moment SSE delivers ANY message — a stream that's already
+    // receiving messages will also deliver the terminal event (see
+    // trajectory-polling.ts's pollAfterSseGrace doc comment), so once this is
+    // true the poll loop below stops starting new batches. Previously it
+    // polled unconditionally for the entire generation even with a perfectly
+    // healthy SSE stream — hundreds of redundant /status requests on a long
+    // (multi-minute/retried) generation, on top of the token bug below.
+    const sseAliveRef = { current: false };
 
     // Both timers below are purely cosmetic — they never end the wait.
     const slowNoticeTimer = setTimeout(() => {
@@ -132,6 +139,7 @@ export default function RoadmapLoadingPage() {
     }
 
     function handleData(raw: string) {
+      sseAliveRef.current = true;
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw) as Record<string, unknown>;
@@ -145,8 +153,9 @@ export default function RoadmapLoadingPage() {
     }
 
     void (async () => {
-      const token = await getToken();
-      if (!token) {
+      // Fail fast if there's no session at all — not reused below, where a
+      // fresh token is fetched per poll batch instead (see that loop's comment).
+      if (!(await getToken())) {
         finish('failed');
         return;
       }
@@ -161,15 +170,34 @@ export default function RoadmapLoadingPage() {
         },
       }).catch(() => {});
 
-      // A 'timeout' return means this batch (~75s) didn't hear a terminal
-      // state yet — not that anything failed — so it keeps polling rather
-      // than giving up; only 'complete' or an authoritative 'failed' ends
-      // the wait (DRIFT-061).
+      // Give SSE a moment to prove itself before polling at all — the common
+      // case (a healthy connection) then never polls a single time.
+      await new Promise((r) => setTimeout(r, 3000));
+
+      // A 'timeout' return means this batch didn't hear a terminal state
+      // yet — not that anything failed — so it keeps polling rather than
+      // giving up; only 'complete' or an authoritative 'failed' ends the
+      // wait (DRIFT-061). Each batch fetches its OWN fresh token right
+      // before use and deliberately uses pollTrajectoryStatus's default
+      // (~29s) attempt budget rather than a much longer one — a Clerk
+      // session token is only valid ~60s, and the previous code fetched one
+      // token ONCE for the entire loop (batches of ~145s each, repeated for
+      // as long as generation took), so every request went stale partway
+      // into the very first batch and kept hitting 401 unauthorized for the
+      // rest of the wait — harmless here only because SSE happened to still
+      // be healthy and delivered the real completion signal itself.
       while (!pollCtrl.signal.aborted && !doneRef.current) {
-        const outcome = await pollTrajectoryStatus(token, {
-          signal: pollCtrl.signal,
-          maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
-        });
+        if (sseAliveRef.current) {
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
+        }
+        const token = await getToken();
+        if (pollCtrl.signal.aborted) return;
+        if (!token) {
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
+        }
+        const outcome = await pollTrajectoryStatus(token, { signal: pollCtrl.signal });
         if (pollCtrl.signal.aborted) return;
         if (outcome === 'timeout') continue;
         finish(outcome);

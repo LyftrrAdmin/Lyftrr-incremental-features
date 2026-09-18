@@ -4,7 +4,8 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth, useUser } from '@/lib/clerk-react';
-import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
+import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
@@ -210,7 +211,6 @@ function pageWindow(current: number, totalPages: number): (number | 'gap')[] {
 function ConnectLifterContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
-  const isLifter = (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
   // `category` arrives via URL (e.g. a declined session's "Explore other
   // lifters" link) rather than a filter control on this page, so it's seeded
@@ -218,6 +218,19 @@ function ConnectLifterContent() {
   // Filters button below — not folded into `applied`.
   const searchParams = useSearchParams();
   const [category] = useState<string | undefined>(() => searchParams.get('category') ?? undefined);
+
+  // A dual-role (user_type='both') account has no "current role" in Clerk's
+  // publicMetadata.userType — it's just the literal string "both", with no
+  // notion of which dashboard the viewer was just on. Every role-specific
+  // topbar link to this shared page therefore carries ?role= to say which
+  // one they meant (LifterTopBar's Connect link sets ?role=lifter); a direct
+  // visit/bookmark with no param falls back to today's plain userType check
+  // (a 'both' user defaults to Riser, unchanged from before).
+  const roleParam = searchParams.get('role');
+  const isLifter =
+    roleParam === 'lifter' ? true :
+    roleParam === 'riser' ? false :
+    (user?.publicMetadata?.userType as string | undefined) === 'lifter';
 
   // `activeTab` is derived at render time rather than corrected after the fact —
   // a Lifter's role can resolve after this component has already rendered once,
@@ -369,7 +382,7 @@ function ConnectLifterContent() {
 
   return (
     <div className="min-h-screen bg-dash-header-bg">
-      <AccountTopBar />
+      {isLifter ? <LifterTopBar /> : <DashboardTopBar />}
 
       <main className="mx-auto max-w-[1600px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 2xl:px-10">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">

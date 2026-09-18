@@ -3,8 +3,8 @@
 import type { ComponentProps, KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
-import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
@@ -98,8 +98,12 @@ function EditableTag({ label, onRemove }: { label: string; onRemove: () => void 
   );
 }
 
-export default function SettingsProfileEditPage() {
+function SettingsProfileEditContent() {
   const router = useRouter();
+  // Carried back onto /settings/profile below so saving doesn't drop a
+  // dual-role Lifter back to the Riser topbar. See useTopBarRole in
+  // @/lib/topbar-role for how that page reads it.
+  const roleParam = useSearchParams().get('role');
   const { isLoaded, isSignedIn } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -990,10 +994,18 @@ export default function SettingsProfileEditPage() {
           message={toast.message}
           onDismiss={() => {
             setToast(null);
-            router.push('/settings/profile');
+            router.push(roleParam ? `/settings/profile?role=${roleParam}` : '/settings/profile');
           }}
         />
       )}
     </div>
+  );
+}
+
+export default function SettingsProfileEditPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-dash-header-bg" />}>
+      <SettingsProfileEditContent />
+    </Suspense>
   );
 }

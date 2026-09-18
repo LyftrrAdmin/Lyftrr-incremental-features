@@ -232,9 +232,6 @@ export function RegisterPanel() {
       {/* Logo */}
       <img src="/images/lyftrr-wordmark-tm.png" alt="Lyftrr" className="h-[29px] xl:h-[32px] w-auto self-start" />
 
-      {/* Required for Clerk's Smart CAPTCHA bot protection during password sign-up */}
-      <div id="clerk-captcha" />
-
       {/* Step progress — decorative only for now, this page isn't a multi-step flow yet */}
       <div className="flex gap-2 mt-4 mb-4 2xl:mt-6 2xl:mb-7">
         {[0, 1, 2, 3, 4].map((i) => (
@@ -462,6 +459,11 @@ export function RegisterPanel() {
             </div>
           )}
         </div>
+
+        {/* Required for Clerk's Smart CAPTCHA bot protection during password sign-up —
+            kept right above the submit button (not up near the logo) so it's still on
+            screen on mobile, where the button sits well below the fold. */}
+        <div id="clerk-captcha" className="mb-3" />
 
         <SubmitButton
           onClick={handleRegister}
