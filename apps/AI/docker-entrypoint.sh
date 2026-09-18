@@ -45,7 +45,9 @@ for f in \
   009_profile_role_resolution.sql \
   010_role_taxonomy_version.sql \
   011_synthetic_role_levels.sql \
-  012_questionnaire_target_level.sql
+  012_questionnaire_target_level.sql \
+  013_role_track_ladder_kind.sql \
+  014_role_level_seniority_rank.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then
