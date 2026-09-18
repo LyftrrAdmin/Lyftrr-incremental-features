@@ -31,11 +31,16 @@ from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
 from .career_intent import apply_stated_career_move, filter_catalog_by_salary_dip
-from .embedding_retrieval import fetch_nearest_trajectory_ids_by_embedding
+from .embedding_retrieval import (
+    fetch_nearest_trajectory_ids_by_embedding,
+    fetch_trajectory_similarity_by_ids,
+)
 from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
 from .movement_classify import (
     Movement,
     classify_catalog_by_movement,
+    catalog_start_level,
+    catalog_target_level,
     classify_movement,
     filter_catalog_by_movement,
     level_seniority,
@@ -127,6 +132,22 @@ class ProfileFields:
 
 @dataclass(frozen=True)
 class DualFitScore:
+    """The three legs of the match score, plus the blend.
+
+    Field names predate the third leg and are deliberately NOT renamed -- they
+    are read by six call sites including the observability payloads. Read them
+    as:
+
+    * ``role_fit``  -> the IDENTITY leg ("is this the transition I asked
+      for?"). Taxonomy-derived when both levels resolve; the title-free WRatio
+      base otherwise. ``role_fit_source`` says which.
+    * ``skill_fit`` -> the READINESS leg ("how close am I to being able to do
+      it?"), ``skill_fit_source`` says which metric produced it.
+    * ``fit`` -> the FIT leg ("of the valid paths, which suits me?"), cosine
+      similarity between a title-free profile query and the row's stored
+      ``embedding``. ``None`` whenever embeddings are unavailable.
+    """
+
     role_fit: float
     skill_fit: float | None
     combined_fit: float
@@ -136,6 +157,18 @@ class DualFitScore:
     # scale, so a result set mixing them is a ranking hazard -- carry the label
     # so a mixed-regime page is diagnosable from the logs.
     skill_fit_source: str | None = None
+    # "taxonomy" when the identity leg was computed from level relationships,
+    # "title_fallback" when a level did not resolve and the WRatio base stood
+    # in, "generated" when the row IS the stated transition by construction.
+    # The two are not on the same scale either -- WRatio floors near 47 for an
+    # unrelated role while taxonomy identity reaches 20 -- so a mixed page has
+    # to be diagnosable here too.
+    role_fit_source: str | None = None
+    fit: float | None = None
+    # "embedding" when a vector comparison produced ``fit``; None when the leg
+    # is absent (mock provider, unconfigured embeddings, row has no stored
+    # embedding, or the embed call failed).
+    fit_source: str | None = None
 
 
 def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
@@ -291,15 +324,24 @@ def score_trajectory_for_profile(
     expected_transition: Optional[str] = None,
     target_level=None,
 ) -> float:
-    """Profile-fit score (0–100) for BFF path ranking; separate start vs target role fit."""
+    """Title-free WRatio role fit (0–100) — the identity leg's fallback.
+
+    ``item.title`` used to appear in BOTH field lists. A row titled "A to B"
+    therefore scored ~100 on the CURRENT-role leg whenever A was the Riser's
+    role, no matter how wrong B was: half the base was free, and it was free
+    in exactly the same amount for every candidate sharing a start. Both legs
+    now read only the leg-specific title and its aliases.
+
+    This runs only when ``score_trajectory_identity`` cannot resolve levels.
+    ``overshoot_penalty`` is applied here and NOWHERE else, so the identity leg
+    and this fallback never both charge for the same overshoot.
+    """
     start_fields = [
         item.start_title or "",
-        item.title or "",
         *list(item.alternate_titles.start or []),
     ]
     target_fields = [
         item.target_title or "",
-        item.title or "",
         *list(item.alternate_titles.target or []),
     ]
 
@@ -328,6 +370,110 @@ def score_trajectory_for_profile(
     boost -= overshoot_penalty(item, target_level)
 
     return max(0.0, min(100.0, base + boost))
+
+
+def score_trajectory_identity(
+    item: TrajectorySearchItem,
+    *,
+    start_level=None,
+    target_level=None,
+) -> float | None:
+    """Identity leg (0–100): is this the transition the Riser asked for?
+
+    Computed from taxonomy level relationships, never from title strings.
+    That is the whole point: ``rapidfuzz.WRatio`` scores "marketing manager"
+    against "head of marketing" and against "chief marketing officer" at the
+    SAME 65.8, so it supplied most of the old score's magnitude and none of
+    its discrimination, and it could not go low (an unrelated role floors near
+    47). This can reach 20.
+
+    Returns ``None`` when either side is unresolved, or when the two levels
+    share a track but seniority is unknown on one of them -- the caller then
+    falls back to ``score_trajectory_for_profile``. An unresolved level is
+    missing evidence; scoring it as a wrong track would punish an
+    un-backfilled row for the backfill's incompleteness.
+    """
+    if target_level is None:
+        return None
+    cat_target = catalog_target_level(item)
+    if cat_target is None:
+        return None
+    s = get_settings()
+
+    if cat_target.level_id == target_level.level_id:
+        base = 100.0
+    elif cat_target.track_id == target_level.track_id:
+        cat_rank = level_seniority(cat_target)
+        ask_rank = level_seniority(target_level)
+        if cat_rank is None or ask_rank is None:
+            return None
+        if cat_rank > ask_rank:
+            base = 100.0 - (cat_rank - ask_rank) * float(
+                s.trajectory_identity_overshoot_step
+            )
+        elif cat_rank < ask_rank:
+            base = 100.0 - (ask_rank - cat_rank) * float(
+                s.trajectory_identity_undershoot_step
+            )
+        else:
+            # Same track, same rung, different level id -- a sibling of the
+            # ask, which IS the ask for scoring purposes.
+            base = 100.0
+    else:
+        base = float(s.trajectory_identity_wrong_track_score)
+
+    # Start relationship is a capped modifier, not a second verdict: where the
+    # path BEGINS changes how usable it is, but it cannot make a path to the
+    # right destination into the wrong path.
+    adjust = 0.0
+    cat_start = catalog_start_level(item)
+    if start_level is not None and cat_start is not None:
+        if cat_start.level_id == start_level.level_id:
+            adjust = 0.0
+        elif cat_start.track_id != start_level.track_id:
+            adjust = -float(s.trajectory_identity_start_offtrack_penalty)
+        else:
+            cat_rank = level_seniority(cat_start)
+            riser_rank = level_seniority(start_level)
+            if cat_rank is not None and riser_rank is not None and cat_rank > riser_rank:
+                # The path starts above the Riser: they cannot walk on at the
+                # beginning. Starting BELOW them is free -- they have already
+                # covered that ground.
+                adjust = -float(s.trajectory_identity_start_above_penalty)
+
+    return max(0.0, min(100.0, base + adjust))
+
+
+def build_profile_fit_query(p: ProfileFields) -> str:
+    """Title-free query text for the fit leg.
+
+    Deliberately excludes ``current_role`` and ``target_role``. Titles are
+    consumed by the identity leg, and including them here flattens cosine
+    similarity across every candidate for the same transition -- which is
+    precisely the set the fit leg exists to separate (design D7). What is left
+    is what actually distinguishes a performance-marketing route from a brand
+    route for a given person: ambition, stated preferences, industry, timeline
+    and skill character.
+
+    Returns "" when the profile carries none of that; the caller then skips the
+    leg rather than embedding a near-empty string.
+    """
+    parts: List[str] = []
+    if p.career_ambition and str(p.career_ambition).strip():
+        parts.append(str(p.career_ambition).strip())
+    if p.industry.strip():
+        parts.append(f"industry {p.industry.strip()}")
+    if p.professional_function.strip():
+        parts.append(f"function {p.professional_function.strip()}")
+    if p.target_timeline and str(p.target_timeline).strip():
+        parts.append(f"timeline {str(p.target_timeline).strip()}")
+    if p.years_experience > 0:
+        parts.append(f"{p.years_experience} years experience")
+    if p.skills:
+        parts.append("skills " + ", ".join(p.skills[:10]))
+    if p.salary_dip_comfort and str(p.salary_dip_comfort).strip():
+        parts.append(f"salary dip comfort {str(p.salary_dip_comfort).strip()}")
+    return " ".join(parts).strip()
 
 
 # Ceiling applied to the document-bag fallback skill leg.
@@ -386,33 +532,53 @@ def _trajectory_skill_fit(
     return min(float(bag_fit), DOCUMENT_SKILL_FIT_CAP), "document"
 
 
-def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
-    """Weighted blend of the two legs, clamped to 0–100.
+def blend_fit_legs(
+    identity: float | None,
+    readiness: float | None,
+    fit: float | None,
+) -> float:
+    """Weighted blend of the three legs, clamped to 0-100.
 
-    ``skill_fit is None`` returns ``role_fit`` unchanged -- a missing skill leg
-    is an absence of evidence, not evidence of a poor fit.
+    A leg that is ``None`` drops out and the remaining weights renormalise. An
+    absent leg is absence of evidence, never evidence of a poor fit -- the rule
+    the two-leg blend already applied to the skill leg, generalised.
 
-    The skill leg CAN overturn a level verdict, and earlier comments here
-    claiming otherwise were wrong. ``filter_vertical`` hard-rejects anything
-    beyond ``trajectory_max_target_overshoot_levels`` (default 1), so the
-    largest overshoot penalty that ever survives to reach this blend is
-    1 x ``trajectory_overshoot_penalty_per_level`` (default 12.0) on the role
-    leg -- 12 x 0.7 = 8.4 points of ``combined``. The skill leg spans the full
-    0–100 range, i.e. up to 30 points of ``combined`` at the 0.3 weight. A
-    skill-leg gap of only ~28 points is therefore enough to flip a one-rung
-    overshoot above an exact level match. That is why the two skill metrics
-    must be kept comparable (see ``DOCUMENT_SKILL_FIT_CAP``); the weights alone
-    do not protect the level verdict.
+    The identity leg is what protects the level verdict now. It spans a real
+    range (100 for the ask, 65 for a one-rung overshoot, 20 for a wrong track)
+    rather than the ~12 points the old overshoot penalty could move, so a
+    readiness gap no longer flips an overshoot above an exact match by
+    accident. The comparability of the two readiness metrics still matters
+    (see ``DOCUMENT_SKILL_FIT_CAP``), it is just no longer load-bearing on its
+    own.
+
+    All-``None`` returns 0.0: there is no evidence at all, and a candidate we
+    know nothing about must not be handed a score it did not earn.
     """
-    if skill_fit is None:
-        return role_fit
     s = get_settings()
-    rw = max(0.0, float(s.trajectory_dual_fit_role_weight))
-    sw = max(0.0, float(s.trajectory_dual_fit_skill_weight))
-    total = rw + sw
+    legs = (
+        (identity, max(0.0, float(s.trajectory_identity_weight))),
+        (readiness, max(0.0, float(s.trajectory_readiness_weight))),
+        (fit, max(0.0, float(s.trajectory_fit_weight))),
+    )
+    total = 0.0
+    acc = 0.0
+    for value, weight in legs:
+        if value is None or weight <= 0:
+            continue
+        total += weight
+        acc += float(value) * weight
     if total <= 0:
-        return role_fit
-    return max(0.0, min(100.0, (role_fit * rw + float(skill_fit) * sw) / total))
+        return 0.0
+    return max(0.0, min(100.0, acc / total))
+
+
+def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
+    """Back-compat two-leg entry point — identity + readiness, no fit leg.
+
+    Kept because callers and tests name it; it is now a thin alias so that the
+    two-leg and three-leg paths can never weight the same legs differently.
+    """
+    return blend_fit_legs(role_fit, skill_fit, None)
 
 
 def score_trajectory_dual_fit(
@@ -421,35 +587,98 @@ def score_trajectory_dual_fit(
     *,
     expected_transition: Optional[str] = None,
     target_level=None,
+    start_level=None,
+    fit: float | None = None,
 ) -> DualFitScore:
-    """Role leg + skill leg, blended by configurable weights.
+    """Identity + readiness + fit, blended by configurable weights.
 
-    The skill leg prefers the expectations attached to the trajectory's TARGET
+    IDENTITY replaces what used to be the role leg's string base. When both the
+    Riser's target and the candidate's target resolve to taxonomy levels it is
+    computed from the level relationship (``score_trajectory_identity``);
+    otherwise it falls back to the title-free WRatio base, which is the only
+    path on which ``overshoot_penalty`` still applies.
+
+    READINESS prefers the expectations attached to the trajectory's TARGET
     level, which differ per candidate and so can discriminate. It falls back to
     profile-vs-document skill-bag overlap only when the target level is unknown
     or carries no expectations (un-backfilled rows), because that bag is the
     same for any two documents describing the same transition and therefore
-    caps scores without separating them.
+    caps scores without separating them. The fallback is clamped to
+    ``DOCUMENT_SKILL_FIT_CAP`` so a partially backfilled result set -- where
+    both metrics appear in one ranked list -- cannot hand an un-backfilled row
+    a skill leg it did not earn. ``skill_fit_source`` records which was used.
 
-    The fallback is clamped to ``DOCUMENT_SKILL_FIT_CAP`` so that a partially
-    backfilled result set -- where both metrics appear in the same ranked list
-    -- cannot hand an un-backfilled row a skill leg it did not earn.
-    ``skill_fit_source`` records which metric was used.
+    FIT is passed in rather than computed here: it needs a query vector and a
+    database round trip, and this function is synchronous and called per
+    candidate. ``retrieve_merged_paths_with_context`` computes it once for the
+    whole candidate set and hands each row its own value.
     """
-    role_fit = score_trajectory_for_profile(
-        profile,
+    identity = score_trajectory_identity(
         item,
-        expected_transition=expected_transition,
+        start_level=start_level,
         target_level=target_level,
     )
+    if identity is not None:
+        role_fit = identity
+        role_fit_source = "taxonomy"
+    else:
+        role_fit = score_trajectory_for_profile(
+            profile,
+            item,
+            expected_transition=expected_transition,
+            target_level=target_level,
+        )
+        role_fit_source = "title_fallback"
     profile_keys = _profile_resolved_skill_keys(profile)
     skill_fit, skill_fit_source = _trajectory_skill_fit(profile, item, profile_keys)
-    combined = blend_dual_fit(role_fit, skill_fit)
+    fit_value = None if fit is None else max(0.0, min(100.0, float(fit)))
+    combined = blend_fit_legs(role_fit, skill_fit, fit_value)
     return DualFitScore(
         role_fit=role_fit,
         skill_fit=skill_fit,
         combined_fit=combined,
         skill_fit_source=skill_fit_source,
+        role_fit_source=role_fit_source,
+        fit=fit_value,
+        fit_source=None if fit_value is None else "embedding",
+    )
+
+
+def score_generated_path_fit(
+    profile: ProfileFields,
+    item: TrajectorySearchItem,
+    *,
+    fit: float | None = None,
+) -> DualFitScore:
+    """Three-leg score for an LLM-generated card, identity pinned to 100.
+
+    A generated path IS the stated transition by construction, so identity of
+    100 is EARNED, not asserted. Readiness and fit are whatever they measure.
+
+    The card used to be forced to 100 outright, twice. Only the identity leg is
+    legitimately 100; forcing the whole number asserts a readiness nobody
+    measured. That matters more now than it did, because three changes on this
+    branch route more traffic to generation (the movement filters returning []
+    instead of the pool, the unresolved-start gate, and identity-first
+    matching). If every generated card read 100%, 100% would become the modal
+    value and the number would carry no information in the common case -- and a
+    generated card would be unbeatable by a curated path that genuinely suits
+    the Riser better.
+
+    It still ranks first for the stated ask: identity 100 against ~65 for a
+    one-rung overshoot is decisive.
+    """
+    profile_keys = _profile_resolved_skill_keys(profile)
+    skill_fit, skill_fit_source = _trajectory_skill_fit(profile, item, profile_keys)
+    fit_value = None if fit is None else max(0.0, min(100.0, float(fit)))
+    return DualFitScore(
+        role_fit=100.0,
+        skill_fit=skill_fit,
+        combined_fit=blend_fit_legs(100.0, skill_fit, fit_value),
+        skill_fit_source=skill_fit_source,
+        role_fit_source="generated",
+        fit=fit_value,
+        fit_source=None if fit_value is None else "embedding",
     )
 
 
@@ -460,14 +689,18 @@ def _merged_sort_key(
     *,
     expected_transition: Optional[str] = None,
     target_level=None,
+    start_level=None,
+    fit: float | None = None,
 ) -> Tuple[float, float, str]:
-    fit = score_trajectory_dual_fit(
+    combined = score_trajectory_dual_fit(
         profile,
         item,
         expected_transition=expected_transition,
         target_level=target_level,
+        start_level=start_level,
+        fit=fit,
     ).combined_fit
-    return (-fit, -retrieval_score, item.title or "")
+    return (-combined, -retrieval_score, item.title or "")
 
 
 def _coerce_rank_to_score(rank: float) -> float:
@@ -1106,9 +1339,16 @@ def compose_requested_and_catalog_cards(
     catalog = filter_catalog_by_stated_domain(catalog, profile)
     out: List[Dict[str, Any]] = []
     used_ids: set[str] = set()
-    for item, _score in requested:
-        card = _catalog_item_to_path_dict(item, score=100.0, is_best=not out, profile=profile)
-        card["matchScorePct"] = 100
+    for item, score in requested:
+        # Was score=100.0 and then matchScorePct=100 again. Under the three-leg
+        # model only the IDENTITY leg is legitimately 100 for a generated card;
+        # forcing the whole number asserted a readiness nobody measured, made
+        # 100% the modal value now that more traffic routes to generation, and
+        # made a generated card unbeatable by a curated path that suits the
+        # Riser better. The score handed in here is already three-leg scored
+        # with identity pinned to 100 (see score_generated_path_fit), which is
+        # still decisive against a one-rung overshoot's ~65.
+        card = _catalog_item_to_path_dict(item, score=score, is_best=not out, profile=profile)
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
         out.append(card)
@@ -1196,24 +1436,64 @@ def _catalog_item_to_path_dict(
     }
 
 
-async def _embed_query_vector(query_text: str) -> List[float] | None:
+async def _embed_query_vectors(query_texts: List[str]) -> List[List[float] | None]:
+    """Embed several query texts in ONE provider round trip.
+
+    The retrieval query and the fit query are both needed on every request. A
+    batched call makes the fit leg cost an extra vector but not an extra
+    request. Empty texts are skipped rather than embedded, and the result is
+    positional: index i is the vector for query_texts[i], or None.
+
+    Any failure degrades the whole batch to None rather than raising. A missing
+    vector switches a leg off; it must never fail the page.
+    """
+    out: List[List[float] | None] = [None] * len(query_texts)
     settings = get_settings()
     if (settings.llm_embedding_provider or "mock").lower() == "mock":
-        return None
-    if not query_text.strip():
-        return None
+        return out
+    cleaned = [(q or "").strip()[:8000] for q in query_texts]
+    wanted = [i for i, q in enumerate(cleaned) if q]
+    if not wanted:
+        return out
     try:
         prov = get_embedding_provider()
-        return (await prov.embed([query_text.strip()[:8000]]))[0]
+        vectors = await prov.embed([cleaned[i] for i in wanted])
     except Exception:
         log.exception("bff_trajectory.dense_embed_failed")
         emit_json(
             log,
             logging.WARNING,
             "bff.paths.dense_embed_failed",
-            query_len=len(query_text.strip()),
+            query_count=len(wanted),
         )
-        return None
+        return out
+    for position, index in enumerate(wanted):
+        if position < len(vectors):
+            out[index] = vectors[position]
+    return out
+
+
+async def _embed_query_vector(query_text: str) -> List[float] | None:
+    return (await _embed_query_vectors([query_text]))[0]
+
+
+async def _fit_scores_by_id(
+    conn: Any,
+    vec: List[float] | None,
+    trajectory_ids: List[str],
+) -> Dict[str, float]:
+    """Fit leg per candidate: cosine similarity to the title-free fit query.
+
+    ``{}`` on any absence -- no vector, no candidates, or a query failure --
+    which leaves every fit leg None and drops the leg out of the blend.
+    """
+    if vec is None or not trajectory_ids:
+        return {}
+    try:
+        return await fetch_trajectory_similarity_by_ids(conn, vec, trajectory_ids)
+    except Exception:
+        log.exception("bff_trajectory.fit_similarity_failed")
+        return {}
 
 
 async def _dense_id_scores_from_vec(
@@ -1302,7 +1582,12 @@ async def retrieve_merged_paths_with_context(
         **shape,
     )
     pool = await get_pool()
-    embed_task = asyncio.create_task(_embed_query_vector(q_trim))
+    # ONE round trip for both vectors. The fit query is deliberately title-free
+    # (see build_profile_fit_query): titles are consumed by the identity leg,
+    # and including them here flattens similarity across every candidate for
+    # the same transition -- the exact set the fit leg exists to separate.
+    fit_q = build_profile_fit_query(profile)
+    embed_task = asyncio.create_task(_embed_query_vectors([q_trim, fit_q]))
     async with pool.acquire() as conn:
         _trim, lexical, _chunks = await fetch_trajectory_search(
             conn,
@@ -1315,7 +1600,8 @@ async def retrieve_merged_paths_with_context(
             include_embedding_text=False,
             extra_like_patterns=role_patterns or None,
         )
-        dense = await _dense_id_scores_from_vec(conn, await embed_task)
+        retrieval_vec, fit_vec = await embed_task
+        dense = await _dense_id_scores_from_vec(conn, retrieval_vec)
         sparse_ids: List[str] = []
         if settings.splade_enabled:
             try:
@@ -1391,6 +1677,12 @@ async def retrieve_merged_paths_with_context(
             for it in candidates
             if str(it.trajectory_id) not in kept_ids and (it.title or "").strip()
         ]
+        # Fit leg for exactly the rows that survived filtering -- not the ANN
+        # window, which would silently leave a surviving candidate with no fit
+        # leg rather than a low one.
+        fit_by_id = await _fit_scores_by_id(
+            conn, fit_vec, [str(it.trajectory_id) for it in filtered]
+        )
         merged_items = sorted(
             filtered,
             key=lambda it: _merged_sort_key(
@@ -1399,22 +1691,36 @@ async def retrieve_merged_paths_with_context(
                 retrieval_by_id.get(str(it.trajectory_id), 0.0),
                 expected_transition=expected_transition,
                 target_level=roles.target,
+                start_level=roles.start,
+                fit=fit_by_id.get(str(it.trajectory_id)),
             ),
         )
         top = merged_items[: max(MAX_PATH_CARDS, 2)]
 
-        out = [
-            (
+        out: List[Tuple[TrajectorySearchItem, float]] = []
+        for item in top:
+            dual = score_trajectory_dual_fit(
+                profile,
                 item,
-                score_trajectory_dual_fit(
-                    profile,
-                    item,
-                    expected_transition=expected_transition,
-                    target_level=roles.target,
-                ).combined_fit,
+                expected_transition=expected_transition,
+                target_level=roles.target,
+                start_level=roles.start,
+                fit=fit_by_id.get(str(item.trajectory_id)),
             )
-            for item in top
-        ]
+            out.append((item, dual.combined_fit))
+            emit_json(
+                log,
+                logging.INFO,
+                "bff.paths.match_score",
+                trajectory_id=str(item.trajectory_id),
+                combined_fit=round(dual.combined_fit, 2),
+                identity=round(dual.role_fit, 2),
+                identity_source=dual.role_fit_source,
+                readiness=round(dual.skill_fit, 2) if dual.skill_fit is not None else None,
+                readiness_source=dual.skill_fit_source,
+                fit=round(dual.fit, 2) if dual.fit is not None else None,
+                fit_source=dual.fit_source,
+            )
         emit_json(
             log,
             logging.INFO,
@@ -1437,13 +1743,22 @@ async def retrieve_merged_paths_with_context(
 
 
 def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
-    """Last resort when the catalog table is empty or unreadable — no ``catalogTrajectoryId``."""
+    """Last resort when the catalog table is empty or unreadable — no ``catalogTrajectoryId``.
+
+    These cards carry NO ``matchScorePct``. They used to claim 88 and 82, which
+    were fabricated: there is no catalog row here, so no identity relationship,
+    no destination expectations to measure readiness against and no embedding
+    to compare. Every one of the three legs is absent, and a match percentage
+    with no evidence behind it is worse than no percentage at all -- especially
+    on the path the Riser reaches only when everything else has already failed.
+    Callers must render the card without a percentage rather than defaulting
+    one in.
+    """
     role = profile.target_role.strip() or "Senior IC"
     cur = profile.current_role.strip() or "your field"
     return [
         {
             "pathName": f"{role} — leadership track",
-            "matchScorePct": 88,
             "isBestMatch": True,
             "roiIndicator": "2.8x",
             "salaryLpa": "35-50",
@@ -1456,7 +1771,6 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
         },
         {
             "pathName": f"{role} — IC depth track",
-            "matchScorePct": 82,
             "isBestMatch": False,
             "roiIndicator": "2.4x",
             "salaryLpa": "40-60",
@@ -1524,6 +1838,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
                     it,
                     expected_transition=expected_transition,
                     target_level=roles.target,
+                    start_level=roles.start,
                 ).combined_fit,
                 -(float(it.rank or 0.0)),
                 it.title or "",
@@ -1537,6 +1852,7 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
             item,
             expected_transition=expected_transition,
             target_level=roles.target,
+            start_level=roles.start,
         ).combined_fit
         out.append(
             _catalog_item_to_path_dict(
@@ -1608,12 +1924,10 @@ async def _try_llm_catalog_fallback(
             item = await ensure_catalog_entry_for_query(
                 conn, q, profile_ctx=ctx, force_regenerate=force_regenerate
             )
-        dual = score_trajectory_dual_fit(
-            profile,
-            item,
-            expected_transition=movement_to_transition_type(movement, roles),
-            target_level=roles.target,
-        )
+        # A generated path IS the stated transition by construction, so its
+        # identity leg is 100 -- earned, not asserted. Readiness and fit are
+        # measured like any other row; see score_generated_path_fit.
+        dual = score_generated_path_fit(profile, item)
         emit_json(
             log,
             logging.INFO,
@@ -1621,6 +1935,12 @@ async def _try_llm_catalog_fallback(
             trajectory_id=str(item.trajectory_id),
             gate_reason=gate_reason,
             combined_fit=round(dual.combined_fit, 2),
+            identity=round(dual.role_fit, 2),
+            identity_source=dual.role_fit_source,
+            readiness=round(dual.skill_fit, 2) if dual.skill_fit is not None else None,
+            readiness_source=dual.skill_fit_source,
+            fit=round(dual.fit, 2) if dual.fit is not None else None,
+            fit_source=dual.fit_source,
         )
         return [(item, dual.combined_fit)]
     except Exception:
@@ -1662,6 +1982,7 @@ async def _build_path_cards_with_merged(
             merged[0][0],
             expected_transition=movement_to_transition_type(movement, roles),
             target_level=roles.target,
+            start_level=roles.start,
         )
     want_requested = _should_include_requested_ai_path(profile) or not assessment.sufficient
     requested: List[Tuple[TrajectorySearchItem, float]] = []
@@ -1702,6 +2023,11 @@ async def _build_path_cards_with_merged(
                 if gate_dual and gate_dual.skill_fit is not None
                 else None,
                 top_skill_fit_source=gate_dual.skill_fit_source if gate_dual else None,
+                top_identity_source=gate_dual.role_fit_source if gate_dual else None,
+                top_fit=round(gate_dual.fit, 2)
+                if gate_dual and gate_dual.fit is not None
+                else None,
+                top_fit_source=gate_dual.fit_source if gate_dual else None,
                 profile_skill_key_count=len(_profile_resolved_skill_keys(profile)),
                 target_taxonomy_resolved=assessment.target_taxonomy_resolved,
                 merged_count=len(merged),

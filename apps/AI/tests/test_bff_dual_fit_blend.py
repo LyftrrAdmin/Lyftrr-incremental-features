@@ -54,14 +54,21 @@ def test_blend_no_longer_collapses_candidates_with_equal_skill_fit() -> None:
 
 
 def test_blend_is_weighted_average_of_the_two_legs() -> None:
-    assert blend_dual_fit(100.0, 60.0) == pytest.approx(88.0)
+    # 85.0, not the old 88.0: ``blend_dual_fit`` is now an alias for the
+    # three-leg blend with the fit leg absent, so the identity and readiness
+    # weights renormalise to 0.5/0.8 and 0.3/0.8 rather than the old 0.7/0.3.
+    # The two-leg and three-leg paths must not be able to weight the same legs
+    # differently, which is why there is only one blend left.
+    assert blend_dual_fit(100.0, 60.0) == pytest.approx(85.0)
     assert blend_dual_fit(80.0, 80.0) == pytest.approx(80.0)
 
 
 def test_blend_weights_are_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = bff.get_settings()
-    monkeypatch.setattr(settings, "trajectory_dual_fit_role_weight", 1.0, raising=False)
-    monkeypatch.setattr(settings, "trajectory_dual_fit_skill_weight", 1.0, raising=False)
+    # Renamed with the third leg: trajectory_dual_fit_{role,skill}_weight ->
+    # trajectory_{identity,readiness,fit}_weight.
+    monkeypatch.setattr(settings, "trajectory_identity_weight", 1.0, raising=False)
+    monkeypatch.setattr(settings, "trajectory_readiness_weight", 1.0, raising=False)
     assert blend_dual_fit(100.0, 60.0) == pytest.approx(80.0)
 
 

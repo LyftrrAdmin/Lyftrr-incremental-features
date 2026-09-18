@@ -1,0 +1,661 @@
+"""The three-leg match score: identity, readiness, fit.
+
+``matchScorePct`` is shown to the Riser as a percentage ("{n}% Profile Fit",
+"{n}% match"), but it was derived as a ranking key. Its dominant term was
+``rapidfuzz.WRatio`` over job titles, which scores
+
+    marketing manager vs head of marketing        65.8
+    marketing manager vs chief marketing officer  65.8
+
+identically -- a one-rung overshoot and a four-rung overshoot indistinguishable
+-- and floors near 47 for a completely unrelated role. It supplied most of the
+score's magnitude and none of its discrimination, so a path nobody asked for
+presented as a 70% match.
+
+These tests pin the replacement: an identity leg computed from taxonomy level
+relationships (which CAN reach 20), the existing readiness leg, and the vector
+similarity that was already being computed on every request and thrown away.
+"""
+
+from __future__ import annotations
+
+from typing import Any, List
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.services import bff_trajectory_catalog as bff
+from app.services.bff_trajectory_catalog import (
+    ProfileFields,
+    blend_fit_legs,
+    build_profile_fit_query,
+    build_profile_search_query,
+    score_generated_path_fit,
+    score_trajectory_dual_fit,
+    score_trajectory_identity,
+)
+from app.services.movement_classify import filter_vertical
+from app.services.taxonomy.types import LevelRecord, TrackRecord
+from tests.conftest import FakeAsyncConn, FakePool, make_trajectory_item
+
+# --- a marketing ladder, explicit ------------------------------------------
+#
+# Built rather than resolved: the curated taxonomy has no ladder deep enough to
+# express a two-rung overshoot on the management side, and the identity leg's
+# whole job is to distinguish rungs. ``ordinal`` is deliberately flat so that
+# anything reading it instead of ``seniority_rank`` fails here.
+
+_MARKETING = TrackRecord(
+    track_id="marketing", display_name="Marketing", function="Marketing"
+)
+_FINANCE = TrackRecord(track_id="finance", display_name="Finance", function="Finance")
+
+
+def _level(level_id: str, rank: int | None, title: str, track: TrackRecord = _MARKETING):
+    return LevelRecord(
+        level_id=level_id,
+        track_id=track.track_id,
+        ordinal=1,
+        canonical_title=title,
+        track=track,
+        seniority_rank=rank,
+    )
+
+
+ASSOCIATE = _level("marketing.associate", 1, "Marketing Associate")
+ANALYST = _level("marketing.analyst", 2, "Marketing Analyst")
+MANAGER = _level("marketing.manager", 3, "Marketing Manager")
+HEAD = _level("marketing.head", 4, "Head of Marketing")
+CMO = _level("marketing.cmo", 5, "Chief Marketing Officer")
+FIN_MANAGER = _level("finance.manager", 3, "Finance Manager", _FINANCE)
+FIN_ANALYST = _level("finance.analyst", 2, "Finance Analyst", _FINANCE)
+UNRANKED = _level("marketing.growth_lead", None, "Growth Lead")
+
+_LADDER = {
+    lv.level_id: lv
+    for lv in (
+        ASSOCIATE,
+        ANALYST,
+        MANAGER,
+        HEAD,
+        CMO,
+        FIN_MANAGER,
+        FIN_ANALYST,
+        UNRANKED,
+    )
+}
+
+
+def _row(tid: str, *, start: str | None, target: str | None, **kw):
+    return make_trajectory_item(
+        trajectory_id=tid,
+        title=kw.pop("title", f"{start} to {target}"),
+        start_title=kw.pop("start_title", None),
+        target_title=kw.pop("target_title", None),
+        start_level_id=start,
+        target_level_id=target,
+        **kw,
+    )
+
+
+def _identity(item, *, start=ANALYST, target=MANAGER) -> float | None:
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        return score_trajectory_identity(item, start_level=start, target_level=target)
+
+
+def _profile(**kw) -> ProfileFields:
+    base = dict(
+        current_role="Marketing Analyst",
+        target_role="Marketing Manager",
+        years_experience=3,
+        skills=("data_analysis", "excel", "communication"),
+        industry="Marketing",
+        target_timeline="2 years",
+    )
+    base.update(kw)
+    return ProfileFields(**base)
+
+
+# --- identity leg: the target relationship ----------------------------------
+
+
+def test_identity_is_100_for_the_exact_transition() -> None:
+    assert _identity(
+        _row("t", start="marketing.analyst", target="marketing.manager")
+    ) == pytest.approx(100.0)
+
+
+def test_identity_decays_per_rung_of_overshoot() -> None:
+    """The defect in one assertion: WRatio scored these two identically."""
+    one_up = _identity(_row("t", start="marketing.analyst", target="marketing.head"))
+    two_up = _identity(_row("t", start="marketing.analyst", target="marketing.cmo"))
+    step = float(bff.get_settings().trajectory_identity_overshoot_step)
+    assert one_up == pytest.approx(100.0 - step)
+    assert two_up == pytest.approx(100.0 - 2 * step)
+    assert one_up > two_up
+
+
+def test_identity_decays_per_rung_of_undershoot() -> None:
+    """Stopping short is a partial answer; it is not the same defect as
+    overshooting, and it is charged a smaller step."""
+    s = bff.get_settings()
+    short = _identity(_row("t", start="marketing.associate", target="marketing.analyst"))
+    assert short == pytest.approx(100.0 - float(s.trajectory_identity_undershoot_step))
+    assert float(s.trajectory_identity_undershoot_step) < float(
+        s.trajectory_identity_overshoot_step
+    )
+
+
+def test_identity_reaches_a_genuinely_low_value_off_track() -> None:
+    """The floor WRatio could never reach: an unrelated destination at ~47."""
+    wrong = _identity(_row("t", start="marketing.analyst", target="finance.manager"))
+    assert wrong == pytest.approx(
+        float(bff.get_settings().trajectory_identity_wrong_track_score)
+    )
+    assert wrong <= 25.0
+
+
+def test_identity_treats_a_same_rung_sibling_as_the_ask() -> None:
+    """Same track, same seniority, different level id -- still the ask."""
+    sibling = _level("marketing.brand_manager", 3, "Brand Manager")
+    ladder = dict(_LADDER, **{sibling.level_id: sibling})
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: ladder.get(lid),
+    ):
+        got = score_trajectory_identity(
+            _row("t", start="marketing.analyst", target="marketing.brand_manager"),
+            start_level=ANALYST,
+            target_level=MANAGER,
+        )
+    assert got == pytest.approx(100.0)
+
+
+# --- identity leg: the start relationship (a capped modifier) ----------------
+
+
+def test_identity_start_below_the_riser_is_free() -> None:
+    """They have already walked that stretch; the path is still walkable."""
+    assert _identity(
+        _row("t", start="marketing.associate", target="marketing.manager")
+    ) == pytest.approx(100.0)
+
+
+def test_identity_penalises_a_start_above_the_riser() -> None:
+    """A path that begins above them cannot be joined at the beginning."""
+    got = _identity(_row("t", start="marketing.head", target="marketing.manager"))
+    assert got == pytest.approx(
+        100.0 - float(bff.get_settings().trajectory_identity_start_above_penalty)
+    )
+
+
+def test_identity_penalises_an_off_track_start() -> None:
+    got = _identity(_row("t", start="finance.analyst", target="marketing.manager"))
+    assert got == pytest.approx(
+        100.0 - float(bff.get_settings().trajectory_identity_start_offtrack_penalty)
+    )
+
+
+def test_identity_start_modifier_cannot_drive_the_leg_negative() -> None:
+    off_track_both = _identity(
+        _row("t", start="finance.analyst", target="finance.manager")
+    )
+    assert off_track_both is not None and off_track_both >= 0.0
+
+
+# --- identity leg: when it must decline to answer ----------------------------
+
+
+def test_identity_is_none_when_the_row_has_no_resolvable_target() -> None:
+    """Missing evidence, not a wrong track -- an un-backfilled row must not be
+    punished for the backfill's incompleteness. The caller falls back to the
+    title-free WRatio base."""
+    row = make_trajectory_item(
+        trajectory_id="t",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Marketing Analyst",
+        target_title="Marketing Manager",
+    )
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: None,
+    ), patch(
+        "app.services.movement_classify.lookup_level",
+        side_effect=lambda title: None,
+    ):
+        assert (
+            score_trajectory_identity(row, start_level=ANALYST, target_level=MANAGER)
+            is None
+        )
+
+
+def test_identity_is_none_when_the_riser_target_is_unresolved() -> None:
+    assert (
+        _identity(
+            _row("t", start="marketing.analyst", target="marketing.manager"),
+            target=None,
+        )
+        is None
+    )
+
+
+def test_identity_is_none_when_same_track_seniority_is_unknown() -> None:
+    """Same ladder but no rung to compare: fall back rather than guess."""
+    assert (
+        _identity(_row("t", start="marketing.analyst", target="marketing.growth_lead"))
+        is None
+    )
+
+
+# --- the invariant that couples the filter bound to the identity decay -------
+
+
+def test_carded_candidates_never_fall_below_the_identity_floor() -> None:
+    """Every candidate the filter ADMITS scores at or above
+    ``identity_min_carded``; the first rung it REJECTS scores below it.
+
+    This is the coupling between ``trajectory_max_target_overshoot_levels`` and
+    ``trajectory_identity_overshoot_step``, asserted rather than assumed. Two
+    product rules meet here and neither may be broken silently:
+
+      * a legitimately shortlisted near-match (a "Senior Marketing Manager" row
+        for a "Marketing Manager" ask) must NOT read as terrible -- it is a
+        reasonable option;
+      * nothing that reads as a poor match should have been carded at all.
+
+    Raise the overshoot window without lowering the step and this goes red,
+    which is the point: the lower identity bands (two-rung, wrong-track) are
+    unreachable through the normal path by construction, and exist only for the
+    unresolved-level fallback and for diagnostics.
+    """
+    s = bff.get_settings()
+    floor = float(s.trajectory_identity_min_carded)
+    window = int(s.trajectory_max_target_overshoot_levels)
+    rungs = [MANAGER, HEAD, CMO]  # 0, 1 and 2 rungs above the ask
+
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        for overshoot, level in enumerate(rungs):
+            row = _row(f"t{overshoot}", start="marketing.analyst", target=level.level_id)
+            identity = score_trajectory_identity(
+                row, start_level=ANALYST, target_level=MANAGER
+            )
+            admitted = bool(filter_vertical([row], ANALYST, MANAGER))
+            assert identity is not None
+            if overshoot <= window:
+                assert admitted, f"{overshoot} rungs up should be carded"
+                assert identity >= floor, (
+                    f"{overshoot} rungs up is carded but scores {identity} "
+                    f"below the {floor} floor -- a shortlisted near-match "
+                    f"must not read as a bad match"
+                )
+            else:
+                assert not admitted, f"{overshoot} rungs up should be rejected"
+                assert identity < floor, (
+                    f"{overshoot} rungs up scores {identity}, at or above the "
+                    f"{floor} floor, yet the filter rejects it -- the bound and "
+                    f"the decay have drifted apart"
+                )
+
+
+# --- the blend ---------------------------------------------------------------
+
+
+def test_absent_legs_drop_out_and_the_rest_renormalise() -> None:
+    """An absent leg is absence of evidence, never evidence of a poor fit."""
+    assert blend_fit_legs(80.0, None, None) == pytest.approx(80.0)
+    assert blend_fit_legs(None, 40.0, None) == pytest.approx(40.0)
+    assert blend_fit_legs(None, None, None) == 0.0
+
+
+def test_blend_is_the_weighted_average_of_the_present_legs() -> None:
+    s = bff.get_settings()
+    wi = float(s.trajectory_identity_weight)
+    wr = float(s.trajectory_readiness_weight)
+    wf = float(s.trajectory_fit_weight)
+    assert blend_fit_legs(100.0, 60.0, 80.0) == pytest.approx(
+        (100.0 * wi + 60.0 * wr + 80.0 * wf) / (wi + wr + wf)
+    )
+    # Two legs present: the third's weight leaves the denominator entirely.
+    assert blend_fit_legs(100.0, 60.0, None) == pytest.approx(
+        (100.0 * wi + 60.0 * wr) / (wi + wr)
+    )
+
+
+def test_blend_weights_are_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = bff.get_settings()
+    monkeypatch.setattr(s, "trajectory_identity_weight", 1.0, raising=False)
+    monkeypatch.setattr(s, "trajectory_readiness_weight", 1.0, raising=False)
+    monkeypatch.setattr(s, "trajectory_fit_weight", 0.0, raising=False)
+    assert blend_fit_legs(100.0, 60.0, 0.0) == pytest.approx(80.0)
+
+
+def test_blend_clamped_to_unit_scale() -> None:
+    assert blend_fit_legs(200.0, 200.0, 200.0) == 100.0
+    assert blend_fit_legs(-50.0, -50.0, -50.0) == 0.0
+
+
+# --- the fit query is title-free ---------------------------------------------
+
+
+def test_fit_query_excludes_role_titles() -> None:
+    """Titles are the identity leg's business.
+
+    Including them here flattens cosine similarity across every candidate for
+    the same transition, which is precisely the set the fit leg exists to
+    separate (design D7).
+    """
+    profile = _profile(
+        career_ambition="lead a performance marketing team",
+        current_role="Marketing Analyst",
+        target_role="Marketing Manager",
+    )
+    q = build_profile_fit_query(profile).lower()
+    assert "analyst" not in q
+    assert "manager" not in q
+    assert "marketing analyst" not in q
+    # ...while the retrieval query, which is a different question, still has them.
+    assert "marketing analyst" in build_profile_search_query(profile).lower()
+    # What it keeps is what actually separates two routes to the same title.
+    assert "performance marketing" in q
+    assert "data_analysis" in q
+    assert "2 years" in q
+
+
+def test_fit_query_is_empty_when_there_is_nothing_but_titles() -> None:
+    """Nothing worth embedding: the caller skips the leg rather than embedding
+    a near-empty string and reading noise off it."""
+    bare = ProfileFields(current_role="Marketing Analyst", target_role="Marketing Manager")
+    assert build_profile_fit_query(bare) == ""
+
+
+# --- one round trip -----------------------------------------------------------
+
+
+class RecordingEmbeddingProvider:
+    """Deterministic, and counts round trips."""
+
+    def __init__(self, dimension: int = 8) -> None:
+        self.batches: List[List[str]] = []
+        self.dimension = dimension
+
+    async def embed(self, texts: List[str]) -> List[List[float]]:
+        self.batches.append(list(texts))
+        return [[float(len(t) % 7) / 7.0] * self.dimension for t in texts]
+
+
+@pytest.fixture
+def real_embeddings(monkeypatch: pytest.MonkeyPatch) -> RecordingEmbeddingProvider:
+    provider = RecordingEmbeddingProvider()
+    monkeypatch.setattr(
+        bff.get_settings(), "llm_embedding_provider", "vertex", raising=False
+    )
+    monkeypatch.setattr(bff, "get_embedding_provider", lambda: provider)
+    return provider
+
+
+@pytest.mark.asyncio
+async def test_both_queries_are_embedded_in_one_batched_call(
+    real_embeddings: RecordingEmbeddingProvider,
+) -> None:
+    """The fit leg adds a vector, not a request."""
+    vectors = await bff._embed_query_vectors(["retrieval query", "fit query"])
+    assert len(real_embeddings.batches) == 1
+    assert real_embeddings.batches[0] == ["retrieval query", "fit query"]
+    assert vectors[0] is not None and vectors[1] is not None
+
+
+@pytest.mark.asyncio
+async def test_batched_embed_is_positional_and_skips_empty_queries(
+    real_embeddings: RecordingEmbeddingProvider,
+) -> None:
+    """An empty fit query must not shift the retrieval vector's slot."""
+    vectors = await bff._embed_query_vectors(["retrieval query", ""])
+    assert real_embeddings.batches == [["retrieval query"]]
+    assert vectors[0] is not None
+    assert vectors[1] is None
+
+
+@pytest.mark.asyncio
+async def test_batched_embed_degrades_to_none_rather_than_raising(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing vector switches a leg off; it must never fail the page."""
+
+    class Exploding:
+        async def embed(self, texts: List[str]) -> List[List[float]]:
+            raise RuntimeError("provider down")
+
+    monkeypatch.setattr(
+        bff.get_settings(), "llm_embedding_provider", "vertex", raising=False
+    )
+    monkeypatch.setattr(bff, "get_embedding_provider", lambda: Exploding())
+    assert await bff._embed_query_vectors(["a", "b"]) == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_retrieval_embeds_retrieval_and_fit_queries_together(
+    real_embeddings: RecordingEmbeddingProvider,
+) -> None:
+    """End to end: exactly one embed call, carrying both queries, and the fit
+    query carries no role titles into it."""
+    profile = _profile(career_ambition="run performance marketing")
+    row = _row(
+        "traj_manager",
+        start="marketing.analyst",
+        target="marketing.manager",
+        rank=80.0,
+    )
+
+    async def fake_search(conn: Any, **kwargs: Any):
+        return kwargs.get("q", ""), [row], []
+
+    with patch(
+        "app.services.bff_trajectory_catalog.get_pool",
+        return_value=FakePool(FakeAsyncConn()),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_trajectory_search",
+        new=AsyncMock(side_effect=fake_search),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_nearest_trajectory_ids_by_embedding",
+        new=AsyncMock(return_value=[]),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_trajectory_similarity_by_ids",
+        new=AsyncMock(return_value={"traj_manager": 90.0}),
+    ):
+        await bff.retrieve_merged_paths_with_context(profile)
+
+    assert len(real_embeddings.batches) == 1, "the fit leg must not cost a request"
+    retrieval_q, fit_q = real_embeddings.batches[0]
+    assert "Marketing Analyst" in retrieval_q
+    assert "analyst" not in fit_q.lower()
+    assert "manager" not in fit_q.lower()
+
+
+@pytest.mark.asyncio
+async def test_fit_leg_reaches_the_score_and_moves_it(
+    real_embeddings: RecordingEmbeddingProvider,
+) -> None:
+    """The vector was computed on every request and never scored. Now it is.
+
+    Two rows describing the SAME transition -- identical identity leg, identical
+    readiness leg -- separated only by their stored embedding. Nothing else in
+    the score can tell them apart, which is the whole reason the leg exists.
+    """
+    profile = _profile()
+    rows = [
+        _row("traj_brand", start="marketing.analyst", target="marketing.manager", rank=80.0),
+        _row("traj_perf", start="marketing.analyst", target="marketing.manager", rank=80.0),
+    ]
+
+    async def fake_search(conn: Any, **kwargs: Any):
+        return kwargs.get("q", ""), rows, []
+
+    with patch(
+        "app.services.bff_trajectory_catalog.get_pool",
+        return_value=FakePool(FakeAsyncConn()),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_trajectory_search",
+        new=AsyncMock(side_effect=fake_search),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_nearest_trajectory_ids_by_embedding",
+        new=AsyncMock(return_value=[]),
+    ), patch(
+        "app.services.bff_trajectory_catalog.fetch_trajectory_similarity_by_ids",
+        new=AsyncMock(return_value={"traj_perf": 95.0, "traj_brand": 10.0}),
+    ), patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        result = await bff.retrieve_merged_paths_with_context(profile)
+
+    scores = {item.trajectory_id: score for item, score in result.items}
+    assert scores["traj_perf"] > scores["traj_brand"]
+    assert [item.trajectory_id for item, _ in result.items][0] == "traj_perf"
+
+
+def test_fit_leg_absent_leaves_the_other_two_legs_alone() -> None:
+    """Mock provider, unconfigured embeddings, or a row with none stored."""
+    row = _row("t", start="marketing.analyst", target="marketing.manager")
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        without = score_trajectory_dual_fit(
+            _profile(), row, target_level=MANAGER, start_level=ANALYST
+        )
+        with_fit = score_trajectory_dual_fit(
+            _profile(), row, target_level=MANAGER, start_level=ANALYST, fit=0.0
+        )
+    assert without.fit is None and without.fit_source is None
+    assert without.combined_fit == pytest.approx(
+        blend_fit_legs(without.role_fit, without.skill_fit, None)
+    )
+    # A present-but-zero fit leg is NOT the same as an absent one.
+    assert with_fit.fit_source == "embedding"
+    assert with_fit.combined_fit < without.combined_fit
+
+
+# --- every leg is loggable ----------------------------------------------------
+
+
+def test_every_leg_carries_its_source() -> None:
+    row = _row("t", start="marketing.analyst", target="marketing.manager")
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        dual = score_trajectory_dual_fit(
+            _profile(), row, target_level=MANAGER, start_level=ANALYST, fit=70.0
+        )
+    assert dual.role_fit_source == "taxonomy"
+    assert dual.skill_fit_source in ("expectations", "document")
+    assert dual.fit_source == "embedding"
+
+
+def test_identity_source_labels_the_title_fallback() -> None:
+    """The two identity regimes are not on the same scale -- WRatio floors near
+    47 where taxonomy identity reaches 20 -- so a mixed page must be
+    diagnosable from the logs, exactly as ``skill_fit_source`` already is."""
+    row = make_trajectory_item(
+        trajectory_id="t",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Marketing Analyst",
+        target_title="Marketing Manager",
+    )
+    with patch(
+        "app.services.movement_classify.get_level_by_id", side_effect=lambda lid: None
+    ), patch(
+        "app.services.movement_classify.lookup_level", side_effect=lambda title: None
+    ):
+        dual = score_trajectory_dual_fit(_profile(), row, target_level=MANAGER)
+    assert dual.role_fit_source == "title_fallback"
+
+
+def test_title_free_fallback_no_longer_gives_half_the_base_away() -> None:
+    """``item.title`` used to sit in BOTH field lists.
+
+    A row titled "A to B" therefore scored ~100 on the CURRENT-role leg
+    whenever A was the Riser's role, no matter how wrong B was -- and by the
+    same amount for every candidate sharing a start, so it was magnitude
+    without discrimination. Here the row's own start_title is wrong while the
+    title still contains the Riser's current role: the leg must read the
+    start_title.
+    """
+    row = make_trajectory_item(
+        trajectory_id="t",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Warehouse Supervisor",
+        target_title="Marketing Manager",
+    )
+    with patch(
+        "app.services.movement_classify.get_level_by_id", side_effect=lambda lid: None
+    ), patch(
+        "app.services.movement_classify.lookup_level", side_effect=lambda title: None
+    ):
+        dual = score_trajectory_dual_fit(_profile(), row, target_level=MANAGER)
+    assert dual.role_fit_source == "title_fallback"
+    assert dual.role_fit < 90.0
+
+
+# --- the generated card ------------------------------------------------------
+
+
+def test_generated_card_earns_identity_100_but_not_readiness_100(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It used to be forced to 100, twice.
+
+    A generated path is the stated transition by construction, so identity of
+    100 is earned. Readiness is whatever the profile's coverage of the target
+    level's expectations actually is, and forcing the whole number asserts a
+    readiness that was never measured.
+    """
+    from app.services.taxonomy.role_level_skills_loader import LevelSkillExpectation
+
+    monkeypatch.setattr(
+        bff,
+        "get_level_skill_expectations",
+        lambda level_id: (
+            LevelSkillExpectation("communication", "core", 2),
+            LevelSkillExpectation("stakeholder_mgmt", "core", 2),
+            LevelSkillExpectation("team_leadership", "core", 2),
+        ),
+    )
+    generated = _row("traj_generated", start="marketing.analyst", target="marketing.manager")
+    dual = score_generated_path_fit(_profile(), generated)
+    assert dual.role_fit == pytest.approx(100.0)
+    assert dual.role_fit_source == "generated"
+    assert dual.skill_fit is not None and dual.skill_fit < 100.0
+    assert dual.combined_fit < 100.0
+
+
+def test_generated_card_still_beats_a_one_rung_overshoot() -> None:
+    """Dropping the forced 100 must not cost it its rank for the stated ask."""
+    generated = _row("traj_generated", start="marketing.analyst", target="marketing.manager")
+    overshoot = _row("traj_head", start="marketing.analyst", target="marketing.head")
+    profile = _profile()
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        gen = score_generated_path_fit(profile, generated)
+        other = score_trajectory_dual_fit(
+            profile, overshoot, target_level=MANAGER, start_level=ANALYST
+        )
+    assert gen.combined_fit > other.combined_fit
+
+
+def test_stub_cards_carry_no_fabricated_match_percentage() -> None:
+    """88 and 82 were invented. With no catalog row there is no identity
+    relationship, nothing to measure readiness against and no embedding: all
+    three legs are absent, and a percentage with no evidence behind it is worse
+    than none -- especially on the path reached only when everything else has
+    already failed."""
+    for card in bff.stub_paths_from_profile(_profile()):
+        assert "matchScorePct" not in card

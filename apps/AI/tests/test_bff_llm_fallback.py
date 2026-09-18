@@ -23,6 +23,18 @@ def _default_settings() -> SimpleNamespace:
         trajectory_bff_fallback_on_unknown_target=True,
         trajectory_max_target_overshoot_levels=1,
         trajectory_overshoot_penalty_per_level=12.0,
+        # Three-leg match score. This namespace stands in for the whole
+        # Settings object, so every knob the scorer reads has to be here or the
+        # gate tests fail on AttributeError rather than on their own subject.
+        trajectory_identity_weight=0.5,
+        trajectory_readiness_weight=0.3,
+        trajectory_fit_weight=0.2,
+        trajectory_identity_overshoot_step=35.0,
+        trajectory_identity_undershoot_step=25.0,
+        trajectory_identity_wrong_track_score=20.0,
+        trajectory_identity_start_above_penalty=20.0,
+        trajectory_identity_start_offtrack_penalty=15.0,
+        trajectory_identity_min_carded=65.0,
     )
 
 

@@ -200,7 +200,15 @@ def test_compose_puts_requested_ai_path_first_at_100_with_curated_neighbors() ->
         catalog=[(curated_a, 67.0), (curated_dup, 66.0)],
     )
     assert cards[0]["catalogTrajectoryId"] == "traj_gen_cfo"
-    assert cards[0]["matchScorePct"] == 100
+    # Was ``== 100``. Under the three-leg score only the IDENTITY leg is
+    # legitimately 100 for a generated card -- it IS the stated transition by
+    # construction -- while readiness and fit are measured like any other row.
+    # Forcing the whole number asserted a readiness nobody measured, and with
+    # more traffic routing to generation it would have made 100% the modal
+    # value. The card carries the score it was handed (54.0 here, already
+    # three-leg scored upstream by score_generated_path_fit); it still leads
+    # the page, which is the property this test is really about.
+    assert cards[0]["matchScorePct"] == 54
     assert cards[0]["source"] == "ai"
     assert cards[0]["isBestMatch"] is True
     assert cards[0]["effortLevel"] == "high"

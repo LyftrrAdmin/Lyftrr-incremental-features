@@ -122,28 +122,89 @@ class Settings(BaseSettings):
     # may sit ABOVE the Riser's stated target before it stops being the same
     # ask. 1 allows the "one rung further" neighbour (Marketing Manager ->
     # Senior Marketing Manager); it rejects Marketing Manager -> CMO.
+    #
+    # COUPLED TO ``trajectory_identity_overshoot_step`` /
+    # ``trajectory_identity_min_carded``: this bound is what guarantees no
+    # carded candidate falls below the identity floor. Raising it without
+    # lowering the step lets a candidate through that the identity leg scores
+    # as a bad match. Enforced by test_bff_three_leg_score.py.
     trajectory_max_target_overshoot_levels: int = Field(
         default=1,
         validation_alias="TRAJECTORY_MAX_TARGET_OVERSHOOT_LEVELS",
     )
     # Ranking penalty per ordinal of overshoot inside the allowed window.
+    #
+    # RETIRED FROM THE PRIMARY PATH. The identity leg
+    # (bff_trajectory_catalog.score_trajectory_identity) charges for overshoot
+    # directly off the taxonomy, so this penalty now applies ONLY inside the
+    # unresolved-level WRatio fallback, where no seniority comparison is
+    # available to the identity leg. Leaving it on both paths would charge for
+    # the same overshoot twice.
     trajectory_overshoot_penalty_per_level: float = Field(
         default=12.0,
         validation_alias="TRAJECTORY_OVERSHOOT_PENALTY_PER_LEVEL",
     )
-    # Dual-fit blend. score_trajectory_dual_fit used to take min(role_fit,
-    # skill_fit), which threw away every candidate-specific signal in the role
-    # leg (overshoot penalty, exact-target boost, transition-type boost) any
-    # time the skill leg was lower -- which is most of the time. A weighted
-    # blend keeps both legs visible. Role leads because it is the leg that can
-    # actually tell two candidates for the same ask apart.
-    trajectory_dual_fit_role_weight: float = Field(
-        default=0.7,
-        validation_alias="TRAJECTORY_DUAL_FIT_ROLE_WEIGHT",
+    # --- Three-leg match score (identity / readiness / fit) -------------------
+    #
+    # Replaces trajectory_dual_fit_role_weight / trajectory_dual_fit_skill_weight
+    # (0.7 / 0.3). Those are removed rather than left in place: two sets of
+    # weights over overlapping legs is how the two-leg and three-leg paths would
+    # silently disagree about the same candidate.
+    #
+    # combined = (wi*identity + wr*readiness + wf*fit) / sum(weights present).
+    # A leg that is None drops out and the rest renormalise: an absent leg is
+    # absence of evidence, never evidence of a poor fit.
+    #
+    # Identity leads because it is the only leg that answers "is this the
+    # transition I asked for?", and it is computed from the taxonomy rather
+    # than from job-title string distance, so it can actually reach a low value.
+    trajectory_identity_weight: float = Field(
+        default=0.5,
+        validation_alias="TRAJECTORY_IDENTITY_WEIGHT",
     )
-    trajectory_dual_fit_skill_weight: float = Field(
+    trajectory_readiness_weight: float = Field(
         default=0.3,
-        validation_alias="TRAJECTORY_DUAL_FIT_SKILL_WEIGHT",
+        validation_alias="TRAJECTORY_READINESS_WEIGHT",
+    )
+    trajectory_fit_weight: float = Field(
+        default=0.2,
+        validation_alias="TRAJECTORY_FIT_WEIGHT",
+    )
+    # Identity leg constants.
+    #
+    # COUPLED TO ``trajectory_max_target_overshoot_levels``. The movement
+    # filter admits at most N rungs of overshoot; one rung costs
+    # ``trajectory_identity_overshoot_step``. So the lowest identity a CARDED
+    # candidate can hold is 100 - N*step, and that must stay at or above
+    # ``trajectory_identity_min_carded`` -- a shortlisted near-match must not
+    # read as a bad match, and nothing reading as a bad match should have been
+    # shortlisted. test_bff_three_leg_score.py asserts the invariant directly;
+    # raising the overshoot window without lowering the floor turns it red.
+    trajectory_identity_overshoot_step: float = Field(
+        default=35.0,
+        validation_alias="TRAJECTORY_IDENTITY_OVERSHOOT_STEP",
+    )
+    trajectory_identity_undershoot_step: float = Field(
+        default=25.0,
+        validation_alias="TRAJECTORY_IDENTITY_UNDERSHOOT_STEP",
+    )
+    trajectory_identity_wrong_track_score: float = Field(
+        default=20.0,
+        validation_alias="TRAJECTORY_IDENTITY_WRONG_TRACK_SCORE",
+    )
+    trajectory_identity_start_above_penalty: float = Field(
+        default=20.0,
+        validation_alias="TRAJECTORY_IDENTITY_START_ABOVE_PENALTY",
+    )
+    trajectory_identity_start_offtrack_penalty: float = Field(
+        default=15.0,
+        validation_alias="TRAJECTORY_IDENTITY_START_OFFTRACK_PENALTY",
+    )
+    # Floor for any candidate that survives the movement filter. See the
+    # coupling note on trajectory_identity_overshoot_step above.
+    trajectory_identity_min_carded: float = Field(
+        default=65.0,
+        validation_alias="TRAJECTORY_IDENTITY_MIN_CARDED",
     )
     # Aspiration realism (Gap 4/13) — product-configurable thresholds for generate-paths.
     aspiration_realism_trigger_score: float = Field(
