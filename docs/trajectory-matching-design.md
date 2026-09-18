@@ -1,6 +1,6 @@
 # Trajectory matching — design
 
-**Status:** Design in progress (testing section pending)
+**Status:** Design complete — live-test access unresolved (§7.4)
 **Date:** 2026-09-19
 **Branch:** `ai-hotfix`
 **Supersedes:** `docs/trajectory-matching-remediation-spec.md` (earlier, narrower spec — S1–S5 there are folded in below)
@@ -89,6 +89,9 @@ Each decision below was explicitly confirmed by the product owner.
 | D15 | `_DOMAIN_GROUPS` replaced by taxonomy `function` / `track_id` comparison | A hand-maintained token list needs an entry per function forever; each gap is found via a production incident |
 | D16 | **Advisory lock on the generation identity key** | Pair-level fingerprint removes sequential duplicates, not concurrent ones |
 | D17 | One **~8 s wall-clock budget** for resolve → match → generate, checked at stage boundaries | `role_synthesis_timeout_seconds=12.0` alone can consume the whole request |
+
+| D18 | **Reality Check's nearer goal is in scope** — the three red `aspiration_realism` tests going green is part of done | EC3/EC4 depend on it; it is currently broken, not merely untested |
+| D19 | Live runs execute with **reflexion enabled** | `fill_nearer_goal_via_web_search_if_missing` only runs when enabled, and it is a nearer-goal code path |
 
 ### Deferred
 
@@ -340,8 +343,120 @@ wrong, with generation picking up the slack. That is the right failure direction
 
 ## 7. Testing
 
-*Pending — next section.*
+### 7.1 Deterministic (CI, no LLM, no DB)
+
+The bulk of correctness. Fast, runs on every commit.
+
+| Area | Key cases |
+|---|---|
+| Seniority | Synthetic track whose insertion order contradicts seniority resolves correctly; NULL `seniority_rank` → exact-only, never falls back to `ordinal` |
+| Movement | vertical/horizontal/lateral on `seniority_rank`; `ladder_kind` drives `ic_to_management` for a non-engineering track |
+| Identity join | Movement-dependent keys; buffer applied to horizontal; `[]` returned rather than the unfiltered pool |
+| Tiers | `exact_level` sorts above `same_track_within_buffer` regardless of fuzzy title score |
+| Fit query | **`build_fit_query` contains no role titles** — its own test; regresses silently otherwise |
+| Catalog identity | Fingerprint excludes skills; two profiles differing only in skills produce one row |
+| Composition | No start-role rewrite; discriminator shown on cards sharing a pair; dedupe on `(pair + discriminator)` |
+| Reflexion | Judge receives row fields + `MatchContext`, never `pathName` / `whyThisPath`; domain check uses taxonomy function, not `_DOMAIN_GROUPS` |
+
+### 7.2 Live tests
+
+Real Vertex + real Postgres, **reflexion enabled** (`trajectory_reflexion_enabled=True`).
+A harness script calls `generate_paths_payload_for_profile` in-process rather than via HTTP, so
+internals the API does not return are captured.
+
+**Captured per run:** resolved `level_id` + `confidence` + `method` for both legs · movement +
+transition_type · identity-join row ids · tier per candidate · cards (title, timeline, fit,
+source, discriminator) · which LLM calls fired and how many · stage latencies · every
+degradation flag raised.
+
+#### Edge cases
+
+| ID | Profile | Exercises | Expected after fix |
+|---|---|---|---|
+| **EC1** | Marketing Analyst → Marketing Manager, 2 yrs | The reported bug | Exact-level match or generated Marketing Manager path. **No CMO / Head of Marketing cards** |
+| **EC2** | Novel role (e.g. Sustainability Reporting Analyst → ESG Programme Manager) | Synthesis + alias write-back | Run 1 synthesizes; **runs 2–3 resolve via exact alias, no synthesis call** |
+| **EC3** | Junior SWE, 1 yr → CTO in 2 yrs | Seniority overreach, Reality Check nearer goal | Reality check triggers; a real nearer goal is named and selectable |
+| **EC4** | Nurse → Investment Banker, 1 yr | Domain switch, zero taxonomy coverage | No confident cards; labelled adjacent or an honest empty state |
+
+EC2's convergence is the strongest single signal in the set: if runs 2–3 re-synthesize, the
+alias write-back or `invalidate_taxonomy_cache()` is broken, and that is invisible by any other
+means.
+
+#### Consistency — 3 runs per case
+
+| Must be **identical** across runs | May vary |
+|---|---|
+| Resolved level_ids, confidence, method | Generated stage/milestone wording |
+| Movement, transition_type | Reflexion reason strings |
+| Identity-join row set, tier assignment | Latency |
+| Card count and order when no generation fires | |
+
+Variance in the left column is a defect, not noise. That is the purpose of repeating each case.
+
+#### Report
+
+`docs/trajectory-matching-live-test-report.md` — per case: profile, 3-run table, identical vs
+varied, verdict. Run **before** implementation (baseline) and **after**, same harness, so the
+report shows the delta. The baseline run is also the first confirmation of the marketing
+hypothesis against real data.
+
+### 7.3 Reality Check nearer goal — in scope
+
+Three tests are currently red and encode this feature's intended behaviour, named from real QA
+rows:
+
+```
+test_nurse_to_neurosurgeon_names_a_real_next_role     suggestedNearTermTargets == []   (want non-empty)
+test_qa_to_cto_exposes_heuristic_nearest_as_a_goal    realisticNearestStep == 'N/A'    (want "Senior QA")
+test_junior_to_ceo_triggers_reality_check             len(suggested...) == 0           (want >= 1)
+```
+
+They call `assess_aspiration_realism(..., catalog_items=[])`, i.e. they assert the nearer goal
+must be derivable **without** catalog items. It currently is not. EC3 and EC4 depend on this,
+so it is in scope: these three tests going green is part of the definition of done.
+
+### 7.4 Prerequisite — live test access (unresolved)
+
+The live tests cannot run from the current development machine:
+
+- `DATABASE_URL` points at `34.180.7.59:5432/lyftrr`. Connection attempts **time out**.
+- That IP appears nowhere in the repo. Terraform defines `lyftrr-staging-pg` and
+  `lyftrr-prod-pg`; `infra/terraform/iam.tf:4` states *"DB access is private-IP TCP + password"*,
+  yet `34.180.7.59` is a public GCP address.
+- No Cloud SQL proxy, bastion, or authorized-network procedure is documented anywhere in
+  `docs/` or `infra/`.
+
+**Two things must be settled before any live run**, because synthesis and generation write
+permanent rows (`career_trajectories`, `role_levels`, `role_aliases`) and EC2 deliberately mints
+a new role:
+
+1. **Confirm the target is non-production.** The database name `lyftrr` carries no environment
+   suffix, so it is not self-identifying.
+2. **Establish network access** — proxy, allowlist, VPN, or run the harness from an environment
+   that already has it.
+
+Until both are settled, only §7.1 can run.
+
+---
 
 ## 8. Sequencing
 
-*Pending — to be derived in the implementation plan (writing-plans).*
+S1 first: every ordinal comparison in the system — including the ceiling already shipped in
+`e6d789e` — is unsound until it lands.
+
+```
+S1  seniority_rank                    ──┬──► S3  identity/tiers + horizontal bound ──┐
+S2a backfill + read level columns     ──┘                                            ├──► S5 identity join
+S4  ladder_kind (independent)                                                         │
+S2b proficiency threading (independent)                                               │
+S8  resolution: vector + LLM tier, MatchContext ───────────────────────────────────────┘
+                                                   └──► S6 fit rerank ──► S7 composition ──► S9 reflexion rewire
+                                                                                        └──► nearer-goal fix (7.3)
+```
+
+Recommended order: **S1 → S2a → S3 → S8 → S5 → S6 → S7 → S9 → nearer-goal**, with S2b and S4
+landed independently whenever convenient.
+
+Baseline live tests (§7.2) should run **before** S1, once §7.4 is resolved.
+
+Detailed step-by-step breakdown belongs in the implementation plan, not here.
