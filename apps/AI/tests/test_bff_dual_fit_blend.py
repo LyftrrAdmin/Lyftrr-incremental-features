@@ -207,8 +207,11 @@ def test_document_bag_fallback_when_target_level_unknown(
             },
         ),
     )
-    # All three profile keys appear in the document bag -> the old overlap metric.
-    assert dual.skill_fit == pytest.approx(100.0)
+    # All three profile keys appear in the document bag, so the raw overlap
+    # metric is 100 -- but it is clamped, because it is not commensurable with
+    # expectation coverage (see test_document_fallback_cannot_outrank_*).
+    assert dual.skill_fit == pytest.approx(bff.DOCUMENT_SKILL_FIT_CAP)
+    assert dual.skill_fit_source == "document"
 
 
 def test_dual_fit_without_profile_skills_leaves_combined_at_role_fit() -> None:
@@ -260,7 +263,9 @@ def test_overshoot_penalty_on_role_leg_now_changes_ordering(
         lambda profile, item, **kw: role_fits[item.trajectory_id],
     )
     # Identical skill legs, as measured on the live fixture before RC8.
-    monkeypatch.setattr(bff, "_trajectory_skill_fit", lambda p, i, keys: 50.0)
+    monkeypatch.setattr(
+        bff, "_trajectory_skill_fit", lambda p, i, keys: (50.0, "expectations")
+    )
 
     profile = _profile()
     ranked = sorted(
@@ -274,3 +279,121 @@ def test_overshoot_penalty_on_role_leg_now_changes_ordering(
     assert [it.trajectory_id for it in ranked] == ["traj_exact", "traj_overshoot"]
     # ...and the overshooting candidate is still offered, just second.
     assert len(ranked) == 2
+
+
+# --- mixed-regime result sets (partial backfill) -----------------------------
+#
+# During a partial backfill both skill metrics appear in ONE ranked list. They
+# are not on the same scale: expectation coverage asks what fraction of the
+# destination's requirements the profile meets (hard to max), while the
+# document-bag fallback asks what fraction of the profile's own keys the
+# document happens to name -- which an LLM-written trajectory does by
+# construction (trivially maxed). Left uncapped the fallback is systematically
+# the higher number, so an un-backfilled overshoot beats a backfilled exact
+# match. This is the live seeded-DB shape: 9 trajectories, 8 with a level.
+
+# Document that names every one of the profile's skills back at it -- the
+# normal output of the generator, and the reason the bag metric sits near 100.
+_SELF_MIRRORING_DOC = {
+    "target_role": {
+        "key_skills": [
+            {"skill": "Data Analysis", "skill_key": "data_analysis"},
+            {"skill": "Excel", "skill_key": "excel"},
+            {"skill": "Communication", "skill_key": "communication"},
+        ]
+    }
+}
+
+
+def _mixed_regime_pair(monkeypatch: pytest.MonkeyPatch):
+    """The exact live pair: backfilled correct ask vs un-backfilled overshoot."""
+    _patch_expectations(monkeypatch, {"marketing_manager": _MANAGER})
+    backfilled = make_trajectory_item(
+        trajectory_id="traj_manager",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Marketing Analyst",
+        target_title="Marketing Manager",
+        target_level_id="marketing_manager",
+        document=dict(_SELF_MIRRORING_DOC),
+        rank=1.0,
+    )
+    un_backfilled = make_trajectory_item(
+        trajectory_id="traj_head",
+        title="Marketing Analyst to Head of Marketing",
+        start_title="Marketing Analyst",
+        target_title="Head of Marketing",
+        document=dict(_SELF_MIRRORING_DOC),  # no target_level_id -> fallback
+        rank=99.0,
+    )
+    return backfilled, un_backfilled
+
+
+def test_document_fallback_cannot_outrank_a_level_matched_better_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The regression: a worse destination must not win by scoring regime.
+
+    ``Analyst -> Head`` is a one-rung overshoot and loses on the role leg
+    (92.75 vs 100.0). Before the cap its fallback skill leg of 100.0 beat the
+    exact match's honest coverage of 60.0 by enough (0.3 x 40 = 12 points of
+    combined) to overwhelm the 0.7 x 7.25 = 5.1 points the role leg had
+    separated them by -- 94.93 vs 88.00, the wrong card first.
+    """
+    backfilled, un_backfilled = _mixed_regime_pair(monkeypatch)
+    profile = _profile()
+
+    exact = score_trajectory_dual_fit(profile, backfilled)
+    overshoot = score_trajectory_dual_fit(profile, un_backfilled)
+
+    # The role leg correctly prefers the exact ask...
+    assert exact.role_fit > overshoot.role_fit
+    # ...and the blend must not undo that. (Asserted first: this is the defect.)
+    assert exact.combined_fit > overshoot.combined_fit
+    # The two regimes are genuinely both in play -- this is a mixed result set.
+    assert exact.skill_fit_source == "expectations"
+    assert overshoot.skill_fit_source == "document"
+
+    ranked = sorted(
+        [un_backfilled, backfilled],
+        key=lambda it: (
+            -score_trajectory_dual_fit(profile, it).combined_fit,
+            -(it.rank or 0.0),
+            it.title or "",
+        ),
+    )
+    assert [it.trajectory_id for it in ranked] == ["traj_manager", "traj_head"]
+
+
+def test_document_fallback_is_capped_below_a_strong_coverage_score(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cap is what makes the two regimes comparable at all."""
+    _, un_backfilled = _mixed_regime_pair(monkeypatch)
+    dual = score_trajectory_dual_fit(_profile(), un_backfilled)
+    assert dual.skill_fit == pytest.approx(bff.DOCUMENT_SKILL_FIT_CAP)
+    # It is still a real signal downward: a document naming none of the
+    # profile's skills still scores 0, so near-ties can still be broken.
+    barren = make_trajectory_item(
+        trajectory_id="traj_barren",
+        title="Marketing Analyst to Head of Marketing",
+        start_title="Marketing Analyst",
+        target_title="Head of Marketing",
+        document={"target_role": {"key_skills": [{"skill": "Welding", "skill_key": "welding"}]}},
+    )
+    assert score_trajectory_dual_fit(_profile(), barren).skill_fit == pytest.approx(0.0)
+
+
+def test_skill_fit_source_labels_each_regime(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All three cases, so a mixed result set is diagnosable from the logs."""
+    backfilled, un_backfilled = _mixed_regime_pair(monkeypatch)
+    profile = _profile()
+
+    assert score_trajectory_dual_fit(profile, backfilled).skill_fit_source == "expectations"
+    assert score_trajectory_dual_fit(profile, un_backfilled).skill_fit_source == "document"
+
+    no_skills = ProfileFields(
+        current_role="Marketing Analyst", target_role="Marketing Manager"
+    )
+    none_case = score_trajectory_dual_fit(profile=no_skills, item=backfilled)
+    assert none_case.skill_fit is None
+    assert none_case.skill_fit_source is None

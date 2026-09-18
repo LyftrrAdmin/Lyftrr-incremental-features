@@ -210,6 +210,12 @@ class DualFitScore:
     role_fit: float
     skill_fit: float | None
     combined_fit: float
+    # Which metric produced ``skill_fit``: "expectations" (destination-level
+    # coverage), "document" (profile-vs-document bag overlap, capped), or None
+    # when there is no skill leg at all. The two metrics are NOT on the same
+    # scale, so a result set mixing them is a ranking hazard -- carry the label
+    # so a mixed-regime page is diagnosable from the logs.
+    skill_fit_source: str | None = None
 
 
 def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
@@ -404,19 +410,42 @@ def score_trajectory_for_profile(
     return max(0.0, min(100.0, base + boost))
 
 
+# Ceiling applied to the document-bag fallback skill leg.
+#
+# The two skill metrics are not commensurable. ``score_expectation_coverage``
+# asks "what fraction of the DESTINATION's weighted requirements does this
+# profile already meet?" -- hard to max, and 100 means genuinely ready.
+# ``profile_skill_overlap_score`` asks "what fraction of the PROFILE's own keys
+# does this document happen to mention?" -- trivially maxed, because an
+# LLM-written trajectory document naturally names the requester's own skills
+# back at them. Left uncapped the fallback sits near 100 for everyone, so
+# during a partial backfill an un-backfilled row (scored by the bag) reliably
+# outranks a correctly-backfilled row scored by real coverage, even when the
+# un-backfilled row is a worse destination.
+#
+# Clamping the fallback to a neutral midpoint makes it a tiebreaker rather than
+# a lever: it can still pull a candidate down off a near-tie (a document that
+# mentions none of the profile's skills still scores 0), but it can no longer
+# manufacture a skill leg strong enough to overturn the role verdict. The value
+# is deterministic and per-row -- deliberately NOT derived from the rest of the
+# result set, so a row's score never depends on what it is being sorted against.
+DOCUMENT_SKILL_FIT_CAP = 50.0
+
+
 def _trajectory_skill_fit(
     profile: ProfileFields,
     item: TrajectorySearchItem,
     profile_keys: set[str],
-) -> float | None:
-    """Skill leg (0–100), or None when the profile has no resolved skill keys.
+) -> tuple[float | None, str | None]:
+    """Skill leg (0–100) and the metric that produced it.
 
-    None must stay None: a profile with nothing resolved has no skill evidence,
-    and inventing a 0 there would punish every candidate equally while dragging
-    the blend down.
+    Returns ``(None, None)`` when the profile has no resolved skill keys. None
+    must stay None: a profile with nothing resolved has no skill evidence, and
+    inventing a 0 there would punish every candidate equally while dragging the
+    blend down.
     """
     if not profile_keys:
-        return None
+        return None, None
     # Column first -- the backfill writes career_trajectories.target_level_id,
     # not the document JSONB, so a document-only read loses the level on every
     # backfilled row. Same precedence as movement_classify.
@@ -430,8 +459,11 @@ def _trajectory_skill_fit(
             skill_proficiency=profile.skill_proficiency,
         )
         if level_fit is not None:
-            return level_fit
-    return profile_skill_overlap_score(profile_keys, catalog_skill_keys(doc))
+            return level_fit, "expectations"
+    bag_fit = profile_skill_overlap_score(profile_keys, catalog_skill_keys(doc))
+    if bag_fit is None:
+        return None, None
+    return min(float(bag_fit), DOCUMENT_SKILL_FIT_CAP), "document"
 
 
 def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
@@ -439,6 +471,18 @@ def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
 
     ``skill_fit is None`` returns ``role_fit`` unchanged -- a missing skill leg
     is an absence of evidence, not evidence of a poor fit.
+
+    The skill leg CAN overturn a level verdict, and earlier comments here
+    claiming otherwise were wrong. ``filter_vertical`` hard-rejects anything
+    beyond ``trajectory_max_target_overshoot_levels`` (default 1), so the
+    largest overshoot penalty that ever survives to reach this blend is
+    1 x ``trajectory_overshoot_penalty_per_level`` (default 12.0) on the role
+    leg -- 12 x 0.7 = 8.4 points of ``combined``. The skill leg spans the full
+    0–100 range, i.e. up to 30 points of ``combined`` at the 0.3 weight. A
+    skill-leg gap of only ~28 points is therefore enough to flip a one-rung
+    overshoot above an exact level match. That is why the two skill metrics
+    must be kept comparable (see ``DOCUMENT_SKILL_FIT_CAP``); the weights alone
+    do not protect the level verdict.
     """
     if skill_fit is None:
         return role_fit
@@ -466,6 +510,11 @@ def score_trajectory_dual_fit(
     or carries no expectations (un-backfilled rows), because that bag is the
     same for any two documents describing the same transition and therefore
     caps scores without separating them.
+
+    The fallback is clamped to ``DOCUMENT_SKILL_FIT_CAP`` so that a partially
+    backfilled result set -- where both metrics appear in the same ranked list
+    -- cannot hand an un-backfilled row a skill leg it did not earn.
+    ``skill_fit_source`` records which metric was used.
     """
     role_fit = score_trajectory_for_profile(
         profile,
@@ -474,12 +523,13 @@ def score_trajectory_dual_fit(
         target_level=target_level,
     )
     profile_keys = _profile_resolved_skill_keys(profile)
-    skill_fit = _trajectory_skill_fit(profile, item, profile_keys)
+    skill_fit, skill_fit_source = _trajectory_skill_fit(profile, item, profile_keys)
     combined = blend_dual_fit(role_fit, skill_fit)
     return DualFitScore(
         role_fit=role_fit,
         skill_fit=skill_fit,
         combined_fit=combined,
+        skill_fit_source=skill_fit_source,
     )
 
 
@@ -1647,6 +1697,7 @@ async def _build_path_cards_with_merged(
                 top_skill_fit=round(gate_dual.skill_fit, 2)
                 if gate_dual and gate_dual.skill_fit is not None
                 else None,
+                top_skill_fit_source=gate_dual.skill_fit_source if gate_dual else None,
                 profile_skill_key_count=len(_profile_resolved_skill_keys(profile)),
                 target_taxonomy_resolved=assessment.target_taxonomy_resolved,
                 merged_count=len(merged),
