@@ -51,6 +51,12 @@ class LevelRecord:
     #: skills ranking. See loader._parse_taxonomy_payload and
     #: role_resolution._rank_levels_by_skills.
     is_synthetic: bool = False
+    #: Seniority on this ladder. Distinct from ``ordinal``, which is only an
+    #: allocation counter for synthetic levels (see
+    #: synthetic_level_writer._allocate_ordinal). None means unknown seniority:
+    #: callers must skip seniority comparisons rather than fall back to
+    #: ``ordinal``, which would reinstate the bug this field exists to fix.
+    seniority_rank: int | None = None
 
     @property
     def function(self) -> str:

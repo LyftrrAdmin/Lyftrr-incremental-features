@@ -121,18 +121,27 @@ async def _allocate_ordinal(conn: Any, *, track_id: str) -> int:
 
 
 async def _write_level(
-    conn: Any, *, level_id: str, track_id: str, ordinal: int, canonical_title: str
+    conn: Any,
+    *,
+    level_id: str,
+    track_id: str,
+    ordinal: int,
+    canonical_title: str,
+    seniority_rank: int | None = None,
 ) -> None:
     await conn.execute(
         """
-        INSERT INTO role_levels (level_id, track_id, ordinal, canonical_title, is_synthetic)
-        VALUES ($1, $2, $3, $4, true)
+        INSERT INTO role_levels (
+            level_id, track_id, ordinal, canonical_title, is_synthetic, seniority_rank
+        )
+        VALUES ($1, $2, $3, $4, true, $5)
         ON CONFLICT (level_id) DO NOTHING
         """,
         level_id,
         track_id,
         ordinal,
         canonical_title,
+        seniority_rank,
     )
 
 
@@ -342,6 +351,7 @@ async def write_synthetic_level(
             track_id=track_id,
             ordinal=ordinal,
             canonical_title=synthesized.canonical_title,
+            seniority_rank=synthesized.ordinal_hint,
         )
         created_skills = await _write_skills(conn, synthesized=synthesized)
         await _write_level_skills(conn, level_id=level_id, synthesized=synthesized)

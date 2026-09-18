@@ -81,16 +81,32 @@ def _parse_taxonomy_payload(raw: dict[str, Any]) -> None:
             aliases_raw = [str(lv.get("canonical_title") or "")]
             aliases_raw.extend(str(a) for a in (lv.get("aliases") or []) if a)
             aliases = tuple(dict.fromkeys(a.strip() for a in aliases_raw if a.strip()))
+            ordinal = int(lv.get("ordinal") or 0)
+            # A level inherits its track's flag: a synthetic track has no
+            # curated levels, and the writer sets both.
+            is_synth = bool(lv.get("is_synthetic")) or track.is_synthetic
+            raw_rank = lv.get("seniority_rank")
+            if raw_rank is not None:
+                seniority_rank: int | None = int(raw_rank)
+            elif is_synth:
+                # For synthetic levels `ordinal` is an allocation counter, so an
+                # absent rank must stay unknown rather than become a comparable.
+                seniority_rank = None
+            else:
+                # Curated ladders: ordinal already IS seniority. Mirrors the
+                # `WHERE is_synthetic = false` arm of migration 014, and keeps
+                # the shipped JSON taxonomy (which carries no seniority_rank)
+                # behaving exactly as it does today.
+                seniority_rank = ordinal
             rec = LevelRecord(
                 level_id=level_id,
                 track_id=track.track_id,
-                ordinal=int(lv.get("ordinal") or 0),
+                ordinal=ordinal,
                 canonical_title=str(lv.get("canonical_title") or ""),
                 aliases=aliases,
                 track=track,
-                # A level inherits its track's flag: a synthetic track has no
-                # curated levels, and the writer sets both.
-                is_synthetic=bool(lv.get("is_synthetic")) or track.is_synthetic,
+                is_synthetic=is_synth,
+                seniority_rank=seniority_rank,
             )
             _LEVEL_BY_ID[level_id] = rec
             records.append(rec)
@@ -273,6 +289,14 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
             conn,
             """
             SELECT l.level_id, l.track_id, l.ordinal, l.canonical_title,
+                   l.is_synthetic, l.seniority_rank,
+                   t.display_name, t.industry, t.function
+            FROM role_levels l
+            JOIN role_tracks t ON t.track_id = l.track_id
+            ORDER BY l.track_id, l.ordinal, l.level_id
+            """,
+            """
+            SELECT l.level_id, l.track_id, l.ordinal, l.canonical_title,
                    l.is_synthetic,
                    t.display_name, t.industry, t.function
             FROM role_levels l
@@ -325,6 +349,9 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                     "canonical_title": canon,
                     "aliases": list(dict.fromkeys(al)),
                     "is_synthetic": _row_flag(lr, "is_synthetic"),
+                    "seniority_rank": (
+                        lr["seniority_rank"] if "seniority_rank" in lr.keys() else None
+                    ),
                 }
             )
         for tid, meta in track_meta.items():
