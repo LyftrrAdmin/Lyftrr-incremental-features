@@ -181,10 +181,15 @@ def test_overshoot_penalty_orders_exact_target_above_one_rung_up() -> None:
 def test_synthetic_ladder_uses_seniority_not_insertion_order() -> None:
     """Regression for the live marketing bug.
 
-    On a synthetic track, `ordinal` records synthesis order. CMO synthesized
-    first holds ordinal 1 while Marketing Manager holds ordinal 2 -- so reading
-    ordinal as seniority classifies Analyst -> Manager as a *downward* move and
-    lets the CMO row through the overshoot ceiling.
+    `ordinal` (synthesis order) deliberately contradicts `seniority_rank`
+    here: CMO and Analyst both hold ordinal 3 while Manager holds ordinal 2,
+    but seniority_rank correctly orders them Analyst(2) < Manager(3) <
+    CMO(5). If `level_seniority` reads `ordinal` instead of `seniority_rank`,
+    two things break: classify_movement(analyst, manager) stops returning
+    VERTICAL (ordinal makes it look like a lateral/downward move, not a step
+    up), and the CMO candidate's overshoot -- computed from ordinal as 3-2=1,
+    within the ceiling -- wrongly survives filtering instead of being
+    rejected for its true seniority_rank overshoot of 5-3=2.
     """
     from app.services.taxonomy.types import LevelRecord, ResolvedRoles, TrackRecord
 
@@ -208,9 +213,9 @@ def test_synthetic_ladder_uses_seniority_not_insertion_order() -> None:
         )
 
     # Insertion order (ordinal) deliberately contradicts seniority.
-    cmo = lvl("marketing_mgmt.cmo", 1, 5, "Chief Marketing Officer")
-    analyst = lvl("marketing_mgmt.analyst", 2, 2, "Marketing Analyst")
-    manager = lvl("marketing_mgmt.manager", 3, 3, "Marketing Manager")
+    cmo = lvl("marketing_mgmt.cmo", 3, 5, "Chief Marketing Officer")
+    analyst = lvl("marketing_mgmt.analyst", 3, 2, "Marketing Analyst")
+    manager = lvl("marketing_mgmt.manager", 2, 3, "Marketing Manager")
 
     roles = ResolvedRoles(start=analyst, target=manager)
     assert classify_movement(analyst, manager) == Movement.VERTICAL
