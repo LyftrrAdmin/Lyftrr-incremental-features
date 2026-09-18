@@ -8,8 +8,10 @@ from app.services.movement_classify import (
     Movement,
     classify_movement,
     filter_catalog_by_movement,
+    filter_horizontal,
     movement_to_transition_type,
     overshoot_penalty,
+    vertical_exact_target_boost,
 )
 from app.services.taxonomy.loader import load_taxonomy_from_json, resolve_profile_roles
 from app.services.taxonomy.types import ResolvedRoles
@@ -258,3 +260,61 @@ def test_synthetic_ladder_uses_seniority_not_insertion_order() -> None:
 
     assert "t_manager" in ids
     assert "t_cmo" not in ids
+
+
+def _column_only_target_level():
+    """A level id that exists nowhere in the JSON taxonomy.
+
+    Keeps ``_catalog_target_track`` unresolvable (get_level_by_id misses, and
+    the item carries no target_title to fuzzy-match), so the ONLY way an item
+    can survive filter_horizontal is the exact-identity fast path.
+    """
+    from app.services.taxonomy.types import LevelRecord, TrackRecord
+
+    track = TrackRecord(
+        track_id="backfilled_mktg",
+        display_name="Marketing Management",
+        function="Marketing",
+        is_synthetic=True,
+    )
+    return LevelRecord(
+        level_id="backfilled_mktg.manager",
+        track_id="backfilled_mktg",
+        ordinal=2,
+        canonical_title="Marketing Manager",
+        track=track,
+        is_synthetic=True,
+        seniority_rank=3,
+    )
+
+
+def _backfilled_item():
+    """A row the 014 backfill touched: COLUMN set, no document key."""
+    item = make_trajectory_item(
+        trajectory_id="t_column_only",
+        title="Marketing Analyst to Marketing Manager",
+        target_level_id="backfilled_mktg.manager",
+    )
+    assert (item.document or {}).get("target_level_id") is None
+    return item
+
+
+def test_filter_horizontal_reads_target_level_id_from_the_column() -> None:
+    """Backfilled rows must still take the exact-identity fast path.
+
+    ``scripts/backfill_trajectory_level_ids`` writes the ``target_level_id``
+    COLUMN, not the document JSONB. filter_horizontal read the document only,
+    so every backfilled row lost the identity shortcut and survived (or not)
+    purely on a track lookup that cannot resolve.
+    """
+    load_taxonomy_from_json()
+    target = _column_only_target_level()
+    out = filter_horizontal([_backfilled_item()], target)
+    assert [c.trajectory_id for c in out] == ["t_column_only"]
+
+
+def test_vertical_exact_target_boost_reads_target_level_id_from_the_column() -> None:
+    """Column-only rows must earn the +5 exact-target boost, not the +3 tier."""
+    load_taxonomy_from_json()
+    target = _column_only_target_level()
+    assert vertical_exact_target_boost(_backfilled_item(), target) == 5.0

@@ -222,8 +222,10 @@ def filter_horizontal(
     out: List[TrajectorySearchItem] = []
     for item in candidates:
         cat_track = _catalog_target_track(item)
-        doc = item.document or {}
-        tid = doc.get("target_level_id")
+        # Column first: the backfill script writes career_trajectories.
+        # target_level_id, not the document JSONB, so a document-only read loses
+        # the exact-identity fast path on every backfilled row.
+        tid = item.target_level_id or (item.document or {}).get("target_level_id")
         if tid and str(tid) == target.level_id:
             out.append(item)
             continue
@@ -299,8 +301,10 @@ def vertical_exact_target_boost(
 ) -> float:
     if target is None:
         return 0.0
-    doc = item.document or {}
-    tid = doc.get("target_level_id")
+    # Column first -- see filter_horizontal. A backfilled row read from the
+    # document only scores 0 here and silently drops to the weaker +3
+    # seniority tier below.
+    tid = item.target_level_id or (item.document or {}).get("target_level_id")
     if tid and str(tid) == target.level_id:
         return 5.0
     cat_rank = _catalog_target_seniority(item)
