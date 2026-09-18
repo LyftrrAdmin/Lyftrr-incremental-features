@@ -234,15 +234,36 @@ export default function TrajectoryGeneratingPage() {
       if (!pathsShownRef.current) setIsStale(true);
     }, TRAJECTORY_STALE_NOTICE_MS);
 
-    function showPaths(rawPaths: PathOption[]) {
+    // Hands off to /trajectory/matches instead of rendering the path cards
+    // itself. This page predates the Reality Check feature (RealityCheckModal
+    // + the requiresRealityCheck gate both live only in
+    // trajectory/matches/page.tsx via useTrajectoryPathGeneration) and was
+    // never updated when that feature was added -- it used to show cards
+    // directly via setPhase('paths'), which meant a Riser routed here (the
+    // /rise dashboard's "Continue setup" link when error === 'no_trajectory',
+    // or change-career-goal's "Build My New Roadmap") could see an ambitious
+    // target's trajectory cards with NO Reality Check at all, even though the
+    // exact same generation reached via /trajectory/matches shows one.
+    // Confirmed live: cancel a Reality Check on /trajectory/matches (no path
+    // selected), go back to the dashboard, click "Continue setup" -- the
+    // backend's postGenerate() idempotency guard (trajectory.service.ts) sees
+    // status='ready' with existing path options and replays the SAME
+    // paths+realityCheck with no new LLM call, but this page's old
+    // handleData only ever read msg['paths'], silently dropping
+    // msg['realityCheck'] on the floor. Redirecting to /trajectory/matches
+    // instead re-runs the exact same idempotent (cheap, no-LLM) generate call
+    // through the one place that actually implements the Reality Check gate,
+    // matching what change-career-goal/page.tsx's own docstring already
+    // assumed this page did ("the exact same /trajectory/generating ->
+    // /trajectory/matches -> baseline-assessment flow").
+    function showPaths(_rawPaths: PathOption[]) {
       if (pathsShownRef.current) return;
       pathsShownRef.current = true;
+      ctrl.abort();
       pollCtrl.abort();
-      setPaths(rawPaths);
-      setProgressPct(100);
-      setPhase('paths');
       clearTimeout(slowNoticeTimer);
       clearTimeout(staleNoticeTimer);
+      router.replace('/trajectory/matches');
     }
 
     function showFailed(message: string) {
