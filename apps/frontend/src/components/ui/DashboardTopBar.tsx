@@ -11,16 +11,19 @@ import { TopBarNavPopup } from './TopBarNavPopup';
 import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from './TopBarMobileMenu';
 import { RISE_HOME_URL, RISER_HOME_URL, SETTINGS_HOME_URL } from '@/lib/auth-redirect';
 
-const NAV_LINKS = [
+// Typed explicitly (not `as const`) so the null-href "Coming Soon" branch
+// below still type-checks while Feeds is commented out — re-adding that
+// entry needs no other change.
+const NAV_LINKS: { label: string; href: string | null }[] = [
   { label: 'Dashboard', href: RISER_HOME_URL },
   { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
-  // Feeds isn't built yet — no backend route exists at all, so this is never
-  // a real link regardless of plan. Mirrors LifterTopBar's identical Feeds
-  // treatment (null href -> "Coming Soon" popup).
-  { label: 'Feeds', href: null },
+  // Feeds hidden for now — re-enable by uncommenting below. Was a null-href
+  // "Coming Soon" popup item since no backend route exists yet, mirroring
+  // LifterTopBar's identical treatment before this was hidden.
+  // { label: 'Feeds', href: null },
   { label: 'Sessions', href: '/sessions/upcoming' },
-] as const;
+];
 
 /**
  * Settings-family routes (settings-*, refer-and-earn, invite-friends) are their own

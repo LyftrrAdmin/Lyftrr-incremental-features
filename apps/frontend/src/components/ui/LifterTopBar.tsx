@@ -11,21 +11,35 @@ import { NotificationBell } from './NotificationBell';
 import { TopBarNavPopup } from './TopBarNavPopup';
 import { MobileMenuButton, MobileNavLinkItem, MobileNavOverlay } from './TopBarMobileMenu';
 
-const NAV_LINKS = [
+// Typed explicitly (not `as const`) so the null-href "Coming Soon" branch
+// below still type-checks while Feeds is commented out — re-adding that
+// entry needs no other change.
+const NAV_LINKS: { label: string; href: string | null }[] = [
   { label: 'Dashboard', href: LIFTER_HOME_URL },
   { label: 'Session Requests', href: '/dashboard-lifter/session-requests' },
   { label: 'Sessions', href: '/dashboard-lifter/sessions-upcoming' },
-  { label: 'Connect', href: '/connect-lifter' },
-  { label: 'Feeds', href: null },
+  // ?role=lifter carries current-role context to the shared /connect-lifter
+  // page — without it, a dual-role (user_type='both') Lifter clicking this
+  // from here would land back on Riser-mode content and the Riser topbar,
+  // since Clerk's userType is just "both" with no notion of "right now".
+  { label: 'Connect', href: '/connect-lifter?role=lifter' },
+  // Feeds hidden for now — re-enable by uncommenting below. Was a null-href
+  // "Coming Soon" popup item since no backend route exists yet, mirroring
+  // DashboardTopBar's identical treatment before this was hidden.
+  // { label: 'Feeds', href: null },
   { label: 'My Risers', href: '/dashboard-lifter/risers' },
   { label: 'Payments', href: '/dashboard-lifter/payments' },
-] as const;
+];
 
 function navIsActive(pathname: string, href: string) {
-  if (href === '/dashboard-lifter/sessions-upcoming') {
+  // usePathname() never includes the query string, so a href carrying one
+  // (Connect's ?role=lifter, below) needs it stripped before comparing —
+  // otherwise this tab would never highlight as active.
+  const hrefPath = href.split('?')[0]!;
+  if (hrefPath === '/dashboard-lifter/sessions-upcoming') {
     return pathname.startsWith('/dashboard-lifter/sessions-upcoming') || pathname.startsWith('/dashboard-lifter/session-completed');
   }
-  return pathname === href;
+  return pathname === hrefPath;
 }
 
 // Lifter-facing pages ship here as they're added (Offerings, ...).
