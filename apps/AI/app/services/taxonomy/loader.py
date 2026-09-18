@@ -324,6 +324,12 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
         track_meta: Dict[str, TrackRecord] = {}
         for tr in track_rows:
             tid = str(tr["track_id"])
+            # set(...) first: asyncpg.Record.keys() is a single-pass iterator,
+            # so `"x" in tr.keys()` is correct only while there is exactly one
+            # membership test per Record. Materializing removes that trap
+            # before the next optional column is added -- same hardening as
+            # trajectory_retrieval.py.
+            track_keys = set(tr.keys())
             track_meta[tid] = TrackRecord(
                 track_id=tid,
                 display_name=str(tr["display_name"]),
@@ -332,7 +338,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                 is_synthetic=_row_flag(tr, "is_synthetic"),
                 ladder_kind=(
                     str(tr["ladder_kind"])
-                    if "ladder_kind" in tr.keys() and tr["ladder_kind"]
+                    if "ladder_kind" in track_keys and tr["ladder_kind"]
                     else "ic"
                 ),
             )
@@ -341,6 +347,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
             lid = str(lr["level_id"])
             tid = str(lr["track_id"])
             canon = str(lr["canonical_title"])
+            level_keys = set(lr.keys())  # see track_keys above
             al = [canon, *aliases_by_level.get(lid, [])]
             levels_by_track.setdefault(tid, []).append(
                 {
@@ -350,7 +357,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                     "aliases": list(dict.fromkeys(al)),
                     "is_synthetic": _row_flag(lr, "is_synthetic"),
                     "seniority_rank": (
-                        lr["seniority_rank"] if "seniority_rank" in lr.keys() else None
+                        lr["seniority_rank"] if "seniority_rank" in level_keys else None
                     ),
                 }
             )

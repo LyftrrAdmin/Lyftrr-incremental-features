@@ -341,3 +341,64 @@ async def test_missing_meta_table_falls_back_to_the_image_version() -> None:
 def test_json_load_carries_the_file_version() -> None:
     load_taxonomy_from_json()
     assert loader.get_taxonomy()["version"] == _json_payload()["version"]
+
+
+# ---------------------------------------------------------------------------
+# asyncpg Record.keys() is single-pass -- the loader must materialize it
+# ---------------------------------------------------------------------------
+
+
+class OneShotKeysRow(dict):
+    """A dict that mimics asyncpg.Record.keys(): a fresh single-pass iterator.
+
+    Also counts the calls. ``"x" in row.keys()`` is correct only while there is
+    exactly one membership test per Record; the loader takes ``set(row.keys())``
+    once so that a second optional column cannot silently break the first.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.keys_calls = 0
+
+    def keys(self) -> Any:  # type: ignore[override]
+        self.keys_calls += 1
+        return iter(list(super().keys()))
+
+
+class OneShotKeysConn(FakeTaxonomyConn):
+    """FakeTaxonomyConn whose rows carry the optional columns and one-shot keys."""
+
+    def __init__(self, payload: Dict[str, Any]) -> None:
+        super().__init__(payload, "7")
+        self.rows: List[OneShotKeysRow] = []
+
+    async def fetch(self, sql: str, *args: Any) -> List[Any]:
+        plain = await super().fetch(sql, *args)
+        if "FROM role_aliases" in sql:
+            return plain
+        extra: Dict[str, Any] = (
+            {"is_synthetic": False, "ladder_kind": "management"}
+            if "FROM role_tracks" in sql
+            else {"is_synthetic": False, "seniority_rank": 42}
+        )
+        wrapped = [OneShotKeysRow({**row, **extra}) for row in plain]
+        self.rows.extend(wrapped)
+        return wrapped
+
+
+@pytest.mark.asyncio
+async def test_postgres_load_reads_optional_columns_with_single_pass_keys() -> None:
+    conn = OneShotKeysConn(_json_payload())
+    assert await loader.load_taxonomy_from_postgres(conn) is True
+
+    # Exactly one keys() call per Record: the loader materializes the key set
+    # rather than re-iterating the exhausted view for each optional column.
+    assert conn.rows
+    assert {r.keys_calls for r in conn.rows} == {1}
+
+    tax = loader.get_taxonomy()
+    tracks = tax["tracks"]
+    assert tracks
+    assert all(t["ladder_kind"] == "management" for t in tracks)
+    assert all(lv["seniority_rank"] == 42 for t in tracks for lv in t["levels"])
+    load_taxonomy_from_json()

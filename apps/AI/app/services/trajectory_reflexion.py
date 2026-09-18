@@ -955,11 +955,19 @@ async def _retry_generation_with_feedback(
         _try_llm_catalog_fallback,
         collect_near_miss_titles,
         compose_requested_and_catalog_cards,
-        retrieve_merged_paths,
+        retrieve_merged_paths_with_context,
     )
 
+    # The context variant, not the items-only back-compat wrapper: it also
+    # carries the titles the movement filter rejected, which are the prompt's
+    # "don't just rebuild these" hints. A reflexion retry runs precisely when
+    # the first draft was off-target, and `merged` is usually empty there
+    # (the filter emptied), so without these the retry regenerates blind.
+    rejected_titles: List[str] = []
     try:
-        merged = await retrieve_merged_paths(profile)
+        retrieved = await retrieve_merged_paths_with_context(profile)
+        merged = retrieved.items
+        rejected_titles = retrieved.near_miss_titles
     except Exception:
         merged = []
 
@@ -972,7 +980,8 @@ async def _retry_generation_with_feedback(
     )
     requested = await _try_llm_catalog_fallback(
         profile,
-        near_miss_titles=collect_near_miss_titles(merged),
+        # Same precedence as _build_path_cards_with_merged.
+        near_miss_titles=collect_near_miss_titles(merged) or rejected_titles[:3],
         gate_reason="reflexion_retry",
         force_regenerate=True,
         extra_query_context=feedback,

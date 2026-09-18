@@ -17,14 +17,31 @@ UPDATE role_levels
    AND seniority_rank IS NULL;
 
 -- Synthetic levels: recover the hint the LLM already produced.
+--
+-- role_level_synthesis is keyed on normalized_title, NOT level_id, so one
+-- level can carry several synthesis rows (two titles resolving to the same
+-- canonical level) and a plain join would let an arbitrary -- or rejected --
+-- row's ordinal_hint win, differently on each run. DISTINCT ON picks exactly
+-- one row per level_id, newest first, and rejected rows are excluded outright.
+-- Re-runnable: the `seniority_rank IS NULL` guard makes a second run a no-op,
+-- and a run that follows a manual correction will not overwrite it.
 UPDATE role_levels l
-   SET seniority_rank = (s.raw_response ->> 'ordinal_hint')::int
-  FROM role_level_synthesis s
+   SET seniority_rank = s.ordinal_hint
+  FROM (
+        SELECT DISTINCT ON (level_id)
+               level_id,
+               (raw_response ->> 'ordinal_hint')::int AS ordinal_hint
+          FROM role_level_synthesis
+         WHERE status <> 'rejected'          -- NOT NULL DEFAULT 'active' (011)
+           AND raw_response ? 'ordinal_hint'
+           AND (raw_response ->> 'ordinal_hint') ~ '^[0-9]+$'
+         -- normalized_title breaks a created_at tie; it is the primary key,
+         -- so the pick is total, not merely narrowed.
+         ORDER BY level_id, created_at DESC, normalized_title
+       ) s
  WHERE l.level_id = s.level_id
    AND COALESCE(l.is_synthetic, false) = true
-   AND l.seniority_rank IS NULL
-   AND s.raw_response ? 'ordinal_hint'
-   AND (s.raw_response ->> 'ordinal_hint') ~ '^[0-9]+$';
+   AND l.seniority_rank IS NULL;
 
 -- Rows left NULL predate ordinal_hint or came from an older prompt_version.
 -- They are treated as unknown seniority, never as ordinal. Report the count:
