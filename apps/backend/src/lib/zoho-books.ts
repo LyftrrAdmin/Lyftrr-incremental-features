@@ -5,10 +5,13 @@
  *
  *   - routes/webhooks/razorpay.ts (subscription.activated/charged) — Lyftrr
  *     is the merchant of record for web payments, so this creates a real,
- *     taxed GST invoice (ZOHO_BOOKS_GST_TAX_ID) using the buyer's
- *     billing_state as place_of_supply, and immediately records a payment
- *     against it (money was already captured by Razorpay before this runs —
- *     there's never an "unpaid" Zoho invoice sitting open).
+ *     taxed GST invoice using the buyer's billing_state as place_of_supply
+ *     — ZOHO_BOOKS_GST_TAX_ID (CGST+SGST) if that matches
+ *     ZOHO_BOOKS_COMPANY_STATE, ZOHO_BOOKS_IGST_TAX_ID otherwise; Zoho does
+ *     not switch this itself (see resolveGstTaxId's comment) — and
+ *     immediately records a payment against it (money was already captured
+ *     by Razorpay before this runs — there's never an "unpaid" Zoho invoice
+ *     sitting open).
  *   - services/revenuecat-entitlement.service.ts (INITIAL_PURCHASE/RENEWAL)
  *     — for App Store/Play Store purchases, Apple/Google are very often the
  *     registered seller of record for GST in India, not Lyftrr. Unresolved
@@ -35,6 +38,16 @@
  * existing pattern for Postmark email. A Zoho outage must never affect a
  * webhook's own response to Razorpay/RevenueCat, and must never be reported
  * back to a user as their payment having failed.
+ *
+ * Zoho has no sandbox/test mode of its own (confirmed empirically — a real
+ * Zoho org has exactly one environment). Every ZOHO_BOOKS_* credential here
+ * points at that one real org, on every environment we run in — dev/local
+ * included. So syncRevenueToZoho refuses to run unless NODE_ENV is
+ * "production": dev/local always run Razorpay in test mode (rzp_test_ keys,
+ * per both-env.md) and can run RevenueCat with REVENUECAT_ALLOW_SANDBOX=true
+ * for testing — neither is real money, and without this gate either would
+ * silently create a real invoice in Lyftrr's real Zoho books for a payment
+ * that never actually happened.
  */
 import { config } from '../config';
 
@@ -139,7 +152,26 @@ export interface RevenueSyncParams {
  * number for logging/reference, or null if invoicing isn't configured or
  * any step failed (logged, never thrown — see this file's header comment).
  */
+/**
+ * Zoho does NOT auto-switch a single tax_id between CGST+SGST and IGST by
+ * place_of_supply — confirmed empirically (2026-09-18) by submitting the
+ * CGST+SGST tax group's id for an interstate test invoice and getting back
+ * "IGST has to be applied as this is an interstate transaction". So this
+ * compares placeOfSupply to our own registered state ourselves and picks
+ * the matching tax_id, the same distinction a human filling the invoice in
+ * by hand would make. Both are plain 2-letter Zoho state codes (e.g. "UP"),
+ * never full names — Zoho rejects a full name outright.
+ */
+function resolveGstTaxId(placeOfSupply: string): string | undefined {
+  const isInterState = placeOfSupply.trim().toUpperCase() !== config.ZOHO_BOOKS_COMPANY_STATE.trim().toUpperCase();
+  return isInterState ? config.ZOHO_BOOKS_IGST_TAX_ID : config.ZOHO_BOOKS_GST_TAX_ID;
+}
+
 export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ invoiceId: string; invoiceNumber: string } | null> {
+  if (config.NODE_ENV !== 'production') {
+    console.warn('[zoho-books] NODE_ENV is not "production" — skipping invoice sync (Zoho has no sandbox; a test/dev payment must never create a real invoice)', { customerEmail: params.customerEmail, nodeEnv: config.NODE_ENV });
+    return null;
+  }
   if (!invoicingConfigured) {
     console.warn('[zoho-books] not configured (ZOHO_BOOKS_* env vars unset) — skipping invoice sync', { customerEmail: params.customerEmail });
     return null;
@@ -151,26 +183,39 @@ export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ in
     return null;
   }
 
+  const placeOfSupply = params.billingState ?? config.ZOHO_BOOKS_COMPANY_STATE;
+
   const lineItem: Record<string, unknown> = {
     name: config.ZOHO_BOOKS_ITEM_NAME,
     description: params.description,
     rate: params.amountInr,
     quantity: 1,
   };
+  let isInclusiveTax = false;
   if (params.chargeGst) {
-    if (!config.ZOHO_BOOKS_GST_TAX_ID) {
-      console.warn('[zoho-books] chargeGst requested but ZOHO_BOOKS_GST_TAX_ID is unset — invoice will post with no tax line', { customerEmail: params.customerEmail });
+    const taxId = resolveGstTaxId(placeOfSupply);
+    if (!taxId) {
+      console.warn('[zoho-books] chargeGst requested but no matching tax_id is configured for this place_of_supply — invoice will post with no tax line', { customerEmail: params.customerEmail, placeOfSupply });
     } else {
-      lineItem['tax_id'] = config.ZOHO_BOOKS_GST_TAX_ID;
+      lineItem['tax_id'] = taxId;
+      isInclusiveTax = true;
     }
   }
 
+  // amountInr is the exact amount Razorpay already captured (the fixed plan
+  // price, e.g. ₹499) — never a pre-tax rate. is_inclusive_tax must be set at
+  // the invoice level (not on the line item — Zoho ignores it there) or Zoho
+  // adds GST on top of `rate`, inflating the invoice total (and the payment
+  // recorded against it, below) beyond what was actually charged. Inclusive
+  // tax backs GST out of `rate` instead, keeping the invoice total equal to
+  // amountInr.
   interface InvoiceCreate { invoice: { invoice_id: string; invoice_number: string; total: number } }
   const invoiceRes = await zohoFetch<InvoiceCreate>('/invoices', {
     method: 'POST',
     body: JSON.stringify({
       customer_id: contactId,
-      place_of_supply: params.billingState ?? config.ZOHO_BOOKS_COMPANY_STATE,
+      place_of_supply: placeOfSupply,
+      is_inclusive_tax: isInclusiveTax,
       line_items: [lineItem],
       notes: params.note,
     }),

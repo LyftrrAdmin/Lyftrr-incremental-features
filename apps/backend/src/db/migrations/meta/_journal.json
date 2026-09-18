@@ -568,6 +568,20 @@
       "when": 1789657871081,
       "tag": "0080_flowery_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1789724708222,
+      "tag": "0081_add_session_payment_platform_fee_gst",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1789726793127,
+      "tag": "0082_payout_reconciliation_manual_payouts",
+      "breakpoints": true
     }
   ]
 }

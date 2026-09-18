@@ -14,6 +14,7 @@ export const EMAIL_EVENT_REGISTRY = {
   session_request_expired:       { enabled: true },
   fund_account_required:         { enabled: true },
   payout_reversed:                { enabled: true },
+  payout_paid_manually:           { enabled: true },
   peer_connect_request_received: { enabled: true },
   peer_connect_request_accepted: { enabled: true },
   peer_message_received:         { enabled: true },

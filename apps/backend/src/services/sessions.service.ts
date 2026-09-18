@@ -792,7 +792,7 @@ function computeDisplayStatus(
   sessionPaymentStatus: string,
   payoutStatus: string | null,
 ): LifterEarningsDisplayStatus {
-  if (payoutStatus === 'processed') return 'completed';
+  if (payoutStatus === 'processed' || payoutStatus === 'manual') return 'completed';
   if (payoutStatus === 'queued' || payoutStatus === 'processing') return 'pending';
   if (payoutStatus === 'failed' || payoutStatus === 'reversed') return 'failed';
 

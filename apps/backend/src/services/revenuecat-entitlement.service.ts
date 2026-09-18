@@ -88,7 +88,14 @@ export async function activateRevenueCatSubscription(
     // zoho-books.ts's header comment for why). Uses plans.price_inr rather
     // than any price RevenueCat's event itself reports, since that can be in
     // the buyer's local currency/USD, not INR.
-    if (isNewPeriod) {
+    //
+    // Gated on params.environment === 'production' specifically, NOT on
+    // `!skippedSandbox` above — REVENUECAT_ALLOW_SANDBOX only controls
+    // whether a sandbox purchase is allowed to grant real entitlement for
+    // testing; it must never also let a sandbox (fake) purchase create a
+    // real Zoho invoice for money that was never actually paid, even if
+    // that flag is ever accidentally left on in production.
+    if (isNewPeriod && params.environment === 'production') {
       const [buyer] = await db.select().from(users).where(eq(users.id, params.userId));
       const [plan] = await db.select().from(plans).where(eq(plans.slug, params.planSlug));
       if (buyer && plan) {
