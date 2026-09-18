@@ -16,7 +16,7 @@ interface StageItem {
 interface Trajectory {
   id: string;
   pathName: string;
-  matchScorePct: number;
+  matchScorePct?: number;
   stages: StageItem[];
 }
 
@@ -530,7 +530,9 @@ export default function TrajectoryRefinePage() {
               <div className="mb-4">
                 <p className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">Current Trajectory</p>
                 <p className="text-sm font-semibold text-white">{trajectory.pathName}</p>
-                <p className="text-accent-cyan text-sm font-bold">{trajectory.matchScorePct}% match</p>
+                {typeof trajectory.matchScorePct === 'number' && (
+                  <p className="text-accent-cyan text-sm font-bold">{trajectory.matchScorePct}% match</p>
+                )}
               </div>
               <div className="mb-4">
                 <p className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">Stages</p>

@@ -96,11 +96,13 @@ function TrajectoryCard({ path, index }: { path: TrajectoryPathOption; index: nu
         <span className="font-outfit text-[16px] font-light leading-[26.97px] tracking-normal text-brand-green">
           {optionLabel}
         </span>
-        <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
-          <span className="text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-match-pct-text">
-            {path.matchScorePct}% Profile Fit
+        {typeof path.matchScorePct === 'number' && (
+          <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
+            <span className="text-center font-outfit text-[14px] font-normal leading-[26.97px] tracking-normal text-dash-match-pct-text">
+              {path.matchScorePct}% Profile Fit
+            </span>
           </span>
-        </span>
+        )}
         {path.isBestMatch && (
           <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] border-[1.35px] border-brand-green bg-brand-green/10 px-3">
             <span className="text-center font-outfit text-[14px] font-medium leading-[26.97px] tracking-normal text-brand-green">

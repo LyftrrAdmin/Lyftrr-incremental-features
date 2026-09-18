@@ -44,7 +44,7 @@ interface PathOption {
   effortLevel: string;
   whyThisPath: string;
   skillGapCount: number;
-  matchScorePct: number;
+  matchScorePct?: number;
   isBestMatch: boolean;
   source?: 'curated' | 'ai';
   catalogTrajectoryId?: string;
@@ -103,11 +103,13 @@ function TrajectoryPathCard({ path, index }: { path: PathOption; index: number }
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="font-outfit text-[15px] font-light text-brand-green">{optionLabel}</span>
-        <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
-          <span className="text-center font-outfit text-[13px] font-normal text-dash-match-pct-text">
-            {path.matchScorePct}% Profile Fit
+        {typeof path.matchScorePct === 'number' && (
+          <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-dash-match-badge-bg bg-dash-match-badge-bg px-3">
+            <span className="text-center font-outfit text-[13px] font-normal text-dash-match-pct-text">
+              {path.matchScorePct}% Profile Fit
+            </span>
           </span>
-        </span>
+        )}
         {path.isBestMatch && (
           <span className="inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-brand-green bg-brand-green/10 px-3">
             <span className="text-center font-outfit text-[13px] font-medium text-brand-green">Best Match</span>

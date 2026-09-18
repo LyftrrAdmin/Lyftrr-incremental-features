@@ -97,19 +97,23 @@ function TimelineNode({ id }: { id: string }) {
   );
 }
 
-function ProfileFitRing({ pct }: { pct: number }) {
+function ProfileFitRing({ pct }: { pct?: number }) {
   const size = 112;
   const stroke = 10;
   const center = size / 2;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - pct / 100);
-  const angleRad = ((-90 + (pct / 100) * 360) * Math.PI) / 180;
+  const hasScore = typeof pct === 'number';
+  const offset = hasScore ? circumference * (1 - pct / 100) : circumference;
+  const angleRad = hasScore ? ((-90 + (pct / 100) * 360) * Math.PI) / 180 : ((-90 * Math.PI) / 180);
   const knobX = center + radius * Math.cos(angleRad);
   const knobY = center + radius * Math.sin(angleRad);
 
   return (
-    <div className="relative flex h-[127px] w-[118.45px] shrink-0 items-center justify-center" aria-label={`${pct}% Profile Fit`}>
+    <div
+      className="relative flex h-[127px] w-[118.45px] shrink-0 items-center justify-center"
+      aria-label={hasScore ? `${pct}% Profile Fit` : 'Profile Fit'}
+    >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute" aria-hidden>
         <defs>
           <linearGradient id="fit-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -118,25 +122,37 @@ function ProfileFitRing({ pct }: { pct: number }) {
           </linearGradient>
         </defs>
         <circle cx={center} cy={center} r={radius} fill="none" stroke="#313639" strokeWidth={stroke} />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="url(#fit-ring-gradient)"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          transform={`rotate(-90 ${center} ${center})`}
-        />
-        <circle cx={knobX} cy={knobY} r="9" fill="#FFFFFF" />
-        <circle cx={knobX} cy={knobY} r="6" fill="url(#fit-ring-gradient)" />
+        {hasScore && (
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            fill="none"
+            stroke="url(#fit-ring-gradient)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={offset}
+            transform={`rotate(-90 ${center} ${center})`}
+          />
+        )}
+        {hasScore && (
+          <>
+            <circle cx={knobX} cy={knobY} r="9" fill="#FFFFFF" />
+            <circle cx={knobX} cy={knobY} r="6" fill="url(#fit-ring-gradient)" />
+          </>
+        )}
       </svg>
-      <span className="absolute left-[28px] top-[34px] z-10 flex h-[34.88px] w-[61.86px] items-center justify-center text-center font-outfit text-[28px] font-normal leading-none tracking-[-0.04em] text-dash-fit-pct-text">
-        {pct}%
-      </span>
-      <span className="absolute left-[33px] top-[70px] z-10 flex h-[14px] w-[51px] items-center justify-center text-center font-outfit text-[12px] font-normal leading-[13.58px] tracking-normal text-dash-text-role">
+      {hasScore && (
+        <span className="absolute left-[28px] top-[34px] z-10 flex h-[34.88px] w-[61.86px] items-center justify-center text-center font-outfit text-[28px] font-normal leading-none tracking-[-0.04em] text-dash-fit-pct-text">
+          {pct}%
+        </span>
+      )}
+      <span
+        className={`absolute z-10 flex h-[14px] w-[51px] items-center justify-center text-center font-outfit text-[12px] font-normal leading-[13.58px] tracking-normal text-dash-text-role ${
+          hasScore ? 'left-[33px] top-[70px]' : 'left-[33px] top-[52px]'
+        }`}
+      >
         Profile Fit
       </span>
     </div>

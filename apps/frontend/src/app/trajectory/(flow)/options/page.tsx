@@ -12,7 +12,7 @@ import { pollAfterSseGrace, pollTrajectoryStatus } from '@/lib/trajectory-pollin
 interface PathOption {
   id: string;
   pathName: string;
-  matchScorePct: number;
+  matchScorePct?: number;
   isBestMatch: boolean;
   roiIndicator: string;
   salaryLpa: string;
@@ -35,7 +35,8 @@ const EFFORT_LABEL: Record<string, string> = {
   very_high: 'Very high effort',
 };
 
-function matchColor(pct: number): string {
+function matchColor(pct: number | undefined): string {
+  if (pct === undefined) return 'text-blue-400';
   if (pct >= 90) return 'text-accent-cyan';
   if (pct >= 80) return 'text-accent-purple';
   if (pct >= 75) return 'text-amber-400';
@@ -315,8 +316,12 @@ export default function TrajectoryOptionsPage() {
               >
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div>
-                    <p className={`text-2xl font-bold ${mColor}`}>{path.matchScorePct}%</p>
-                    <p className="text-[10px] text-zinc-500 mb-1">match</p>
+                    {typeof path.matchScorePct === 'number' && (
+                      <>
+                        <p className={`text-2xl font-bold ${mColor}`}>{path.matchScorePct}%</p>
+                        <p className="text-[10px] text-zinc-500 mb-1">match</p>
+                      </>
+                    )}
                     <h2 className="text-sm font-bold text-white">{path.pathName}</h2>
                   </div>
                   {isBest && (

@@ -52,7 +52,7 @@ interface TrajectoryStats {
 interface Trajectory {
   id: string;
   pathName: string;
-  matchScorePct: number;
+  matchScorePct?: number;
   roiIndicator: string;
   salaryLpa: string;
   timelineLabel: string;
@@ -182,10 +182,12 @@ export default function TrajectorySummaryPage() {
                 <p className="text-[11px] text-zinc-600 uppercase tracking-widest mb-1.5">Selected Trajectory</p>
                 <h1 className="text-2xl font-bold text-white leading-tight">{tr.pathName}</h1>
               </div>
-              <div className="text-right shrink-0">
-                <p className="text-4xl font-bold text-accent-cyan leading-none">{tr.matchScorePct}%</p>
-                <p className="text-[10px] text-zinc-500 mt-1">match score</p>
-              </div>
+              {typeof tr.matchScorePct === 'number' && (
+                <div className="text-right shrink-0">
+                  <p className="text-4xl font-bold text-accent-cyan leading-none">{tr.matchScorePct}%</p>
+                  <p className="text-[10px] text-zinc-500 mt-1">match score</p>
+                </div>
+              )}
             </div>
 
             {/* Key metrics */}

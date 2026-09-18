@@ -17,7 +17,7 @@ export interface TrajectoryPathOption {
   id: string;
   generationId: string;
   pathName: string;
-  matchScorePct: number;
+  matchScorePct?: number;
   isBestMatch: boolean;
   roiIndicator: string;
   salaryLpa: string;
