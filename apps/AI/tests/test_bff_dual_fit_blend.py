@@ -333,11 +333,21 @@ def test_document_fallback_cannot_outrank_a_level_matched_better_candidate(
 ) -> None:
     """The regression: a worse destination must not win by scoring regime.
 
-    ``Analyst -> Head`` is a one-rung overshoot and loses on the role leg
-    (92.75 vs 100.0). Before the cap its fallback skill leg of 100.0 beat the
-    exact match's honest coverage of 60.0 by enough (0.3 x 40 = 12 points of
-    combined) to overwhelm the 0.7 x 7.25 = 5.1 points the role leg had
-    separated them by -- 94.93 vs 88.00, the wrong card first.
+    ``Analyst -> Head`` is a worse destination and loses on the role leg,
+    92.75 vs 100.0. Note what that 7.25 actually is: no taxonomy is loaded in
+    this test, so ``target_level`` is None, ``overshoot_penalty`` returns 0.00,
+    and the whole gap is fuzzy title distance (WRatio scores "Marketing
+    Manager" against "Head of Marketing" at 85.5, halved into the base). The
+    level penalty is NOT what separates them here.
+
+    That makes this a deliberately conservative version of the live case: with
+    the level resolved the penalty does land and the role-leg gap widens to
+    14.25 (100.00 vs 85.75). A fix that holds at 7.25 holds at 14.25 too.
+
+    Before the cap, the fallback skill leg of 100.0 beat the exact match's
+    honest coverage of 60.0 by enough (0.3 x 40 = 12 points of combined) to
+    overwhelm the 0.7 x 7.25 = 5.1 points the role leg had separated them by --
+    94.93 vs 88.00, the wrong card first.
     """
     backfilled, un_backfilled = _mixed_regime_pair(monkeypatch)
     profile = _profile()
