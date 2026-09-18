@@ -126,12 +126,24 @@ class Settings(BaseSettings):
         default=1,
         validation_alias="TRAJECTORY_MAX_TARGET_OVERSHOOT_LEVELS",
     )
-    # Ranking penalty per ordinal of overshoot inside the allowed window. Steep
-    # on purpose: score_trajectory_dual_fit takes min(role_fit, skill_fit), so a
-    # shallow penalty gets absorbed by the skill leg and changes no ordering.
+    # Ranking penalty per ordinal of overshoot inside the allowed window.
     trajectory_overshoot_penalty_per_level: float = Field(
         default=12.0,
         validation_alias="TRAJECTORY_OVERSHOOT_PENALTY_PER_LEVEL",
+    )
+    # Dual-fit blend. score_trajectory_dual_fit used to take min(role_fit,
+    # skill_fit), which threw away every candidate-specific signal in the role
+    # leg (overshoot penalty, exact-target boost, transition-type boost) any
+    # time the skill leg was lower -- which is most of the time. A weighted
+    # blend keeps both legs visible. Role leads because it is the leg that can
+    # actually tell two candidates for the same ask apart.
+    trajectory_dual_fit_role_weight: float = Field(
+        default=0.7,
+        validation_alias="TRAJECTORY_DUAL_FIT_ROLE_WEIGHT",
+    )
+    trajectory_dual_fit_skill_weight: float = Field(
+        default=0.3,
+        validation_alias="TRAJECTORY_DUAL_FIT_SKILL_WEIGHT",
     )
     # Aspiration realism (Gap 4/13) — product-configurable thresholds for generate-paths.
     aspiration_realism_trigger_score: float = Field(

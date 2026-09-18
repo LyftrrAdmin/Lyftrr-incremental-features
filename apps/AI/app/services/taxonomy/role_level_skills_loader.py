@@ -6,7 +6,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Literal, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Literal, Mapping, Optional, Tuple
 
 from ...config import get_settings
 
@@ -22,6 +22,50 @@ class LevelSkillExpectation:
     skill_key: str
     importance: SkillImportance = "core"
     min_proficiency: int = 1
+
+
+CORE_WEIGHT = 2.0
+NICE_WEIGHT = 1.0
+
+
+def score_expectation_coverage(
+    profile_keys: Iterable[str],
+    expectations: Tuple["LevelSkillExpectation", ...],
+    *,
+    skill_proficiency: Mapping[str, int] | None = None,
+) -> Optional[float]:
+    """Weighted, proficiency-aware coverage of ``expectations`` by ``profile_keys``.
+
+    Returns 0–100, or ``None`` when there is nothing to score (no expectations,
+    or every expectation carries zero weight). Core expectations count double a
+    nice-to-have; a profile key present but under the required BARS proficiency
+    counts half. Proficiency defaults to 2 when the profile does not state one,
+    matching role resolution's assumption that a claimed skill is working-level.
+
+    This is the single implementation behind both ``role_resolution._score_level_skills``
+    (which adds a YoE bonus on top) and the trajectory dual-fit skill leg, so the
+    two can never drift apart.
+    """
+    if not expectations:
+        return None
+    keys = profile_keys if isinstance(profile_keys, (set, frozenset)) else set(profile_keys)
+    prof_map = skill_proficiency or {}
+    total_weight = 0.0
+    matched_weight = 0.0
+    for exp in expectations:
+        w = CORE_WEIGHT if exp.importance == "core" else NICE_WEIGHT
+        total_weight += w
+        if exp.skill_key not in keys:
+            continue
+        actual = prof_map.get(exp.skill_key, 2)
+        required = max(0, min(3, exp.min_proficiency))
+        if actual >= required:
+            matched_weight += w
+        elif actual > 0:
+            matched_weight += w * 0.5
+    if total_weight <= 0:
+        return None
+    return (matched_weight / total_weight) * 100.0
 
 
 def _default_json_path() -> Path:

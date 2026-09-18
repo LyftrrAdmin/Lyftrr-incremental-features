@@ -57,7 +57,10 @@ from .taxonomy.loader import (
     expand_aliases_for_levels,
     resolve_profile_roles,
 )
-from .taxonomy.role_level_skills_loader import get_level_skill_expectations
+from .taxonomy.role_level_skills_loader import (
+    get_level_skill_expectations,
+    score_expectation_coverage,
+)
 from .trajectory_catalog_fallback import (
     ProfileFallbackContext,
     ensure_catalog_entry_for_query,
@@ -401,6 +404,53 @@ def score_trajectory_for_profile(
     return max(0.0, min(100.0, base + boost))
 
 
+def _trajectory_skill_fit(
+    profile: ProfileFields,
+    item: TrajectorySearchItem,
+    profile_keys: set[str],
+) -> float | None:
+    """Skill leg (0–100), or None when the profile has no resolved skill keys.
+
+    None must stay None: a profile with nothing resolved has no skill evidence,
+    and inventing a 0 there would punish every candidate equally while dragging
+    the blend down.
+    """
+    if not profile_keys:
+        return None
+    # Column first -- the backfill writes career_trajectories.target_level_id,
+    # not the document JSONB, so a document-only read loses the level on every
+    # backfilled row. Same precedence as movement_classify.
+    doc = item.document or {}
+    target_level_id = item.target_level_id or doc.get("target_level_id")
+    if target_level_id:
+        expectations = get_level_skill_expectations(str(target_level_id))
+        level_fit = score_expectation_coverage(
+            profile_keys,
+            expectations,
+            skill_proficiency=profile.skill_proficiency,
+        )
+        if level_fit is not None:
+            return level_fit
+    return profile_skill_overlap_score(profile_keys, catalog_skill_keys(doc))
+
+
+def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
+    """Weighted blend of the two legs, clamped to 0–100.
+
+    ``skill_fit is None`` returns ``role_fit`` unchanged -- a missing skill leg
+    is an absence of evidence, not evidence of a poor fit.
+    """
+    if skill_fit is None:
+        return role_fit
+    s = get_settings()
+    rw = max(0.0, float(s.trajectory_dual_fit_role_weight))
+    sw = max(0.0, float(s.trajectory_dual_fit_skill_weight))
+    total = rw + sw
+    if total <= 0:
+        return role_fit
+    return max(0.0, min(100.0, (role_fit * rw + float(skill_fit) * sw) / total))
+
+
 def score_trajectory_dual_fit(
     profile: ProfileFields,
     item: TrajectorySearchItem,
@@ -408,7 +458,15 @@ def score_trajectory_dual_fit(
     expected_transition: Optional[str] = None,
     target_level=None,
 ) -> DualFitScore:
-    """Role leg + skill key overlap leg; combined = min when profile has resolved skills."""
+    """Role leg + skill leg, blended by configurable weights.
+
+    The skill leg prefers the expectations attached to the trajectory's TARGET
+    level, which differ per candidate and so can discriminate. It falls back to
+    profile-vs-document skill-bag overlap only when the target level is unknown
+    or carries no expectations (un-backfilled rows), because that bag is the
+    same for any two documents describing the same transition and therefore
+    caps scores without separating them.
+    """
     role_fit = score_trajectory_for_profile(
         profile,
         item,
@@ -416,13 +474,8 @@ def score_trajectory_dual_fit(
         target_level=target_level,
     )
     profile_keys = _profile_resolved_skill_keys(profile)
-    doc = item.document or {}
-    catalog_keys = catalog_skill_keys(doc)
-    skill_fit = profile_skill_overlap_score(profile_keys, catalog_keys)
-    if skill_fit is None:
-        combined = role_fit
-    else:
-        combined = min(role_fit, skill_fit)
+    skill_fit = _trajectory_skill_fit(profile, item, profile_keys)
+    combined = blend_dual_fit(role_fit, skill_fit)
     return DualFitScore(
         role_fit=role_fit,
         skill_fit=skill_fit,

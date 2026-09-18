@@ -11,6 +11,7 @@ from .loader import get_level_by_id, lookup_level
 from .role_level_skills_loader import (
     LevelSkillExpectation,
     get_level_skill_expectations,
+    score_expectation_coverage,
 )
 from .types import LevelRecord, ResolvedLevel, ResolvedRoles
 
@@ -33,8 +34,8 @@ RoleResolutionMethod = Literal[
 
 _SKILL_MIN_SCORE_DEFAULT = 35.0
 _SKILL_DISAMBIGUATE_DELTA = 15.0
-_CORE_WEIGHT = 2.0
-_NICE_WEIGHT = 1.0
+# Expectation weights moved to role_level_skills_loader (CORE_WEIGHT/NICE_WEIGHT)
+# when the scoring was shared with the trajectory dual-fit skill leg.
 _YOE_BONUS_MAX = 12.0
 
 # Defaults for the tiers added in phase 1. Every one is overridable through
@@ -132,25 +133,17 @@ def _score_level_skills(
     years_experience: int | None,
     skill_proficiency: Mapping[str, int] | None = None,
 ) -> float:
-    if not expectations:
+    # The weighted core/nice, proficiency-aware coverage lives in
+    # role_level_skills_loader so the trajectory dual-fit skill leg scores the
+    # same data the same way. Only the YoE bonus and the 0.0-on-nothing-to-score
+    # contract are resolution-specific and stay here.
+    base = score_expectation_coverage(
+        profile_keys,
+        expectations,
+        skill_proficiency=skill_proficiency,
+    )
+    if base is None:
         return 0.0
-    total_weight = 0.0
-    matched_weight = 0.0
-    prof_map = skill_proficiency or {}
-    for exp in expectations:
-        w = _CORE_WEIGHT if exp.importance == "core" else _NICE_WEIGHT
-        total_weight += w
-        if exp.skill_key not in profile_keys:
-            continue
-        actual = prof_map.get(exp.skill_key, 2)
-        required = max(0, min(3, exp.min_proficiency))
-        if actual >= required:
-            matched_weight += w
-        elif actual > 0:
-            matched_weight += w * 0.5
-    if total_weight <= 0:
-        return 0.0
-    base = (matched_weight / total_weight) * 100.0
     return min(100.0, base + _yoe_bonus(level, years_experience))
 
 
