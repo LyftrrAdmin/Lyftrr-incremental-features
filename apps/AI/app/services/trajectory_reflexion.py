@@ -52,7 +52,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 from ..config import get_settings
 from ..llm.factory import get_chat_provider
@@ -69,9 +69,13 @@ log = logging.getLogger("app.trajectory_reflexion")
 # goal, SDE/fashion-designer same-domain suggestion).
 from .bff_trajectory_catalog import (  # noqa: E402
     ProfileFields,
-    _domain_group_indexes,
-    _tokenize_role_text,
 )
+from .role_domain import (  # noqa: E402
+    DomainRef,
+    DomainVerdict,
+    compare_domains,
+)
+from ..schemas import TrajectorySearchItem  # noqa: E402
 
 # Titles that look like more than one role glued together -- the exact shape
 # the team called out: "SDE/Financial Analyst" style hybrids are never a
@@ -125,14 +129,31 @@ def _is_malformed_title(title: str) -> bool:
     return False
 
 
-def _target_domain_groups(profile: ProfileFields) -> set[int]:
-    return _domain_group_indexes(_tokenize_role_text(profile.target_role, profile.industry))
+def _target_domain_ref(profile: ProfileFields) -> DomainRef:
+    """The Riser's TARGET side of a domain comparison.
+
+    Prefers the resolved taxonomy level (``TrackRecord.function``); the raw
+    target role/industry text is the weaker signal behind it.
+    """
+    return DomainRef.of(
+        profile.target_role or "",
+        profile.industry or "",
+        level_id=profile.resolved_target_level_id,
+    )
 
 
-def _title_in_domain_groups(title: str, groups: set[int]) -> bool:
-    if not groups:
-        return True
-    return bool(_domain_group_indexes(_tokenize_role_text(title)) & groups)
+def _title_domain_verdict(title: str, target: DomainRef) -> DomainVerdict:
+    """Tier 1: mechanical, free, no network.
+
+    This REPLACES ``_title_in_domain_groups``, whose ``if not groups: return
+    True`` was the vacuous pass at the heart of the marketing incident: a
+    target with no hardcoded keyword group produced an empty group set, which
+    read as "no restriction", so every candidate passed AND the LLM tier below
+    was never consulted. The answer here is now tri-state -- UNKNOWN means
+    "cannot decide mechanically", which is a TRIGGER for inference, never a
+    pass.
+    """
+    return compare_domains(DomainRef.of(title or ""), target)
 
 
 async def enforce_single_target_domain_nearest_goal(
@@ -146,30 +167,46 @@ async def enforce_single_target_domain_nearest_goal(
     Rule 2: exactly one nearest goal, never a compound/malformed title.
     Rule 3: that one nearest goal must be in the target's domain.
 
-    The domain check (Rule 3) is mechanical/instant by default (a keyword
-    lookup against ``_DOMAIN_GROUPS``). When ``allow_llm_domain_fallback`` is
-    True (wired to ``settings.trajectory_reflexion_enabled``), a candidate
-    that fails the mechanical check gets one LLM judgement call before being
-    dropped -- the keyword lists only cover a handful of fields, so a target
-    role/industry with no matching group (or a candidate phrased differently
-    than the group's fixed keywords) would otherwise be silently rejected
-    even when it's a perfectly valid same-domain suggestion.
+    The domain check (Rule 3) resolves in three tiers:
+
+      1. **Taxonomy / mechanical** -- ``_title_domain_verdict``. Deterministic,
+         free, no network. Decides whenever both sides can be classified, by
+         ``TrackRecord.function`` first and the demoted keyword groups second.
+      2. **LLM inference** -- ``_llm_domain_match``, consulted whenever tier 1
+         returns DIFFERENT *or* UNKNOWN and ``allow_llm_domain_fallback`` is
+         True (wired to ``settings.trajectory_reflexion_enabled``, which this
+         deployment sets on). UNKNOWN reaching this tier is the fix for the
+         marketing incident: the old code answered "no hardcoded group for
+         this target" with a vacuous True and therefore never called the judge
+         that was built for exactly that case.
+      3. **Conservative default** -- only when tier 2 is unavailable. UNKNOWN
+         is then treated as NOT the target domain and the candidate is dropped
+         with a distinct ``..._domain_undetermined`` violation. It must never
+         read as same-domain: a nearest goal is adoptable -- it gets written
+         into the Riser's ``target_role`` -- and a wrong one previously caused
+         an endless Reality Check loop, so an undecidable candidate is the one
+         worth losing.
     """
     violations: List[str] = []
     rc = dict(reality_check or {})
-    target_groups = _target_domain_groups(profile)
+    target_ref = _target_domain_ref(profile)
 
-    async def _domain_ok(title: str) -> bool:
-        if _title_in_domain_groups(title, target_groups):
-            return True
+    async def _domain_ok(title: str) -> Tuple[bool, str]:
+        """Returns (ok, tier-3 violation suffix)."""
+        verdict = _title_domain_verdict(title, target_ref)
+        if verdict is DomainVerdict.SAME:
+            return True, ""
         if allow_llm_domain_fallback:
-            return await _llm_domain_match(
+            ok = await _llm_domain_match(
                 title,
                 profile.target_role,
                 profile.industry,
                 long_term_goal=profile.career_ambition or "",
             )
-        return False
+            return ok, ""
+        if verdict is DomainVerdict.UNKNOWN:
+            return False, "_domain_undetermined"
+        return False, ""
 
     suggestions = list(rc.get("suggestedNearTermTargets") or [])
     nearest_title = str(rc.get("realisticNearestStep") or "").strip()
@@ -189,8 +226,11 @@ async def enforce_single_target_domain_nearest_goal(
         if _is_malformed_title(title):
             violations.append(f"malformed_nearest_goal_title({title!r})")
             continue
-        if not await _domain_ok(title):
-            violations.append(f"nearest_goal_wrong_domain({title!r})")
+        ok, undetermined = await _domain_ok(title)
+        if not ok:
+            violations.append(
+                f"nearest_goal{undetermined or '_wrong_domain'}({title!r})"
+            )
             continue
         kept.append(s)
         break  # rule 2: at most one, ever
@@ -203,9 +243,14 @@ async def enforce_single_target_domain_nearest_goal(
         elif _is_malformed_title(nearest_title):
             violations.append(f"malformed_realistic_nearest_step({nearest_title!r})")
             nearest_title = kept[0]["title"] if kept else ""
-        elif not await _domain_ok(nearest_title):
-            violations.append(f"realistic_nearest_step_wrong_domain({nearest_title!r})")
-            nearest_title = kept[0]["title"] if kept else ""
+        else:
+            ok, undetermined = await _domain_ok(nearest_title)
+            if not ok:
+                violations.append(
+                    f"realistic_nearest_step{undetermined or '_wrong_domain'}"
+                    f"({nearest_title!r})"
+                )
+                nearest_title = kept[0]["title"] if kept else ""
     rc["realisticNearestStep"] = nearest_title
 
     return rc, violations
@@ -286,13 +331,29 @@ async def enforce_similar_options_related_to_target(
                     drop_indexes.add(idx)
                     violations.append(f"unrelated_similar_option({title!r})")
     else:
-        target_groups = _target_domain_groups(profile)
-        if target_groups:
-            for idx, card in candidates:
-                title = str(card.get("pathName") or "")
-                if not _title_in_domain_groups(title, target_groups):
-                    drop_indexes.add(idx)
-                    violations.append(f"unrelated_similar_option({title!r})")
+        # Tier 3 (no LLM available). Tri-state, per card:
+        #   DIFFERENT -> drop, as before.
+        #   UNKNOWN   -> KEEP, but record a violation so the undecided call is
+        #                visible in ``reflexion.evaluated``. Deliberately less
+        #                aggressive than the nearest-goal rule above: these are
+        #                read-only secondary cards, not an adoptable target, so
+        #                the blast radius of keeping a wrong one is a bad
+        #                suggestion rather than a corrupted profile -- whereas
+        #                dropping every undecidable card would leave the Riser
+        #                with only the headline path. It is still not a
+        #                *silent* pass, which is what the old
+        #                ``if target_groups:`` guard did.
+        target_ref = _target_domain_ref(profile)
+        for idx, card in candidates:
+            title = str(card.get("pathName") or "")
+            if not title:
+                continue
+            verdict = _title_domain_verdict(title, target_ref)
+            if verdict is DomainVerdict.DIFFERENT:
+                drop_indexes.add(idx)
+                violations.append(f"unrelated_similar_option({title!r})")
+            elif verdict is DomainVerdict.UNKNOWN:
+                violations.append(f"similar_option_domain_undetermined({title!r})")
 
     kept = [card for idx, card in enumerate(paths) if idx not in drop_indexes]
     for index, card in enumerate(kept):
@@ -375,6 +436,17 @@ async def _llm_domain_match(
             emit_json(
                 log, logging.WARNING, "reflexion.domain_judge_failed", attempt=attempt, error=str(exc)
             )
+    # Fail open after the bounded retry, but never silently: this is the tier-2
+    # inference being unavailable, and the caller would otherwise be unable to
+    # tell a judged "same domain" from "we could not judge".
+    emit_json(
+        log,
+        logging.WARNING,
+        "reflexion.domain_judge_unavailable",
+        fail_open=True,
+        title=title,
+        target_role=target_role,
+    )
     return True
 
 
@@ -468,6 +540,16 @@ async def _llm_batch_domain_match(
             )
     # Fail open after exhausting the retry -- an unavailable/misbehaving
     # judge should never be the reason every similar-option card disappears.
+    # Emitted explicitly so "everything passed" can be distinguished from
+    # "nothing was actually judged".
+    emit_json(
+        log,
+        logging.WARNING,
+        "reflexion.similar_options_judge_unavailable",
+        fail_open=True,
+        candidate_count=len(titles),
+        target_role=target_role,
+    )
     return [True] * len(titles)
 
 
@@ -628,9 +710,13 @@ async def _search_and_extract_nearer_goal(
     # fast mechanical check first; only fall back to an LLM judgement call if
     # that fails, since the hardcoded domain-group keyword lists don't cover
     # every field/wording (see ``_llm_domain_match``).
-    target_groups = _target_domain_groups(profile)
-    domain_ok = _title_in_domain_groups(title, target_groups)
+    verdict = _title_domain_verdict(title, _target_domain_ref(profile))
+    domain_ok = verdict is DomainVerdict.SAME
     if not domain_ok:
+        # DIFFERENT *and* UNKNOWN both defer to the inference tier here -- the
+        # old code passed UNKNOWN straight through (empty group set == "no
+        # restriction"), which is how a malformed web-search candidate got
+        # adopted as the Riser's new target.
         domain_ok = await _llm_domain_match(
             title, target, profile.industry, long_term_goal=profile.career_ambition or ""
         )
@@ -724,8 +810,42 @@ async def fill_nearer_goal_via_web_search_if_missing(
     return rc, violations
 
 
-async def _gather_target_role_grounding(target_role: str, industry: str) -> str:
-    """Run 2-3 searches concurrently and return formatted snippets, or ''.
+def _resolved_target_titles(profile: ProfileFields) -> Tuple[str, List[str]]:
+    """(canonical title, alias alternates) for the Riser's target.
+
+    Falls back to ``("", [])`` when the target did not resolve, in which case
+    callers keep using the raw user string.
+    """
+    from .taxonomy.loader import aliases_for_level, get_level_by_id, lookup_level
+
+    level = None
+    try:
+        level = get_level_by_id(profile.resolved_target_level_id) or lookup_level(
+            (profile.target_role or "").strip()
+        )
+    except Exception:  # pragma: no cover - taxonomy unavailable
+        level = None
+    if level is None:
+        return "", []
+    aliases = [a for a in aliases_for_level(level) if a and a != level.canonical_title]
+    return level.canonical_title, aliases
+
+
+async def _gather_target_role_grounding(
+    target_role: str,
+    industry: str,
+    *,
+    canonical_title: str = "",
+    aliases: Sequence[str] = (),
+) -> str:
+    """Run 2-4 searches concurrently and return formatted snippets, or ''.
+
+    Searches the RESOLVED canonical title when the target resolved in the
+    taxonomy, with the level's aliases as alternates, and only falls back to
+    the user's raw string when it did not. The raw string is whatever the
+    Riser typed ("mktg mgr", "Marketing Mgr (growth)"), which is a poor search
+    key and pulls back snippets about the wrong role -- the same snippets the
+    judge below then treats as ground truth.
 
     Mirrors ``grounding/salary_facts.py``'s ``gather_grounded_salary_facts``
     parallel-search pattern.
@@ -734,12 +854,16 @@ async def _gather_target_role_grounding(target_role: str, industry: str) -> str:
     if provider is None:
         return ""
 
+    primary = (canonical_title or "").strip() or target_role
     queries = [
-        f"{target_role} job responsibilities",
-        f"{target_role} career path",
+        f"{primary} job responsibilities",
+        f"{primary} career path",
     ]
     if industry:
-        queries.append(f"{target_role} {industry} role")
+        queries.append(f"{primary} {industry} role")
+    alt = next((a for a in aliases if a and a.strip() and a.strip() != primary), "")
+    if alt:
+        queries.append(f"{alt} job responsibilities")
 
     async def _search_one(q: str):
         try:
@@ -763,28 +887,52 @@ async def _gather_target_role_grounding(target_role: str, industry: str) -> str:
     return format_snippets_for_llm(deduped[:8])
 
 
-_JUDGE_SYSTEM = """You judge whether a proposed career trajectory's headline path is genuinely
-related to the stated target role. Return ONLY JSON:
+_JUDGE_SYSTEM = """You judge whether a proposed career trajectory is genuinely the transition THIS
+person asked for. You are given where the Riser is now (their current role), where they want to go
+(the target role), and the proposed path's OWN start and end roles. Return ONLY JSON:
 {"related": true|false, "reason": "one short sentence"}
-A path is related if its title and description are about the target role itself, a direct
-stepping-stone to it, or the same professional domain/function. It is NOT related if it is
-actually about a different, unrelated role or domain that happens to share superficial words."""
+Judge BOTH ends:
+- The path's END must be the target role itself, a direct stepping-stone to it, or the same
+  professional domain/function as it.
+- The path's START must be where the Riser actually is: the same role as their current role, a
+  close equivalent of it, or at least the same professional domain/function. A path that begins
+  from an unrelated role is NOT this person's transition even when it ends in the right place --
+  e.g. for a Marketing Analyst aiming at Marketing Manager, a path starting from a finance or an
+  engineering role is unrelated, because its whole route is someone else's.
+Answer false if EITHER end fails, or if the path is actually about a different, unrelated role or
+domain that happens to share superficial words."""
 
 
 async def _judge_target_relatedness(
     *,
+    current_role: str,
     target_role: str,
     industry: str,
-    path_title: str,
-    path_summary: str,
+    path_start_title: str,
+    path_target_title: str,
     grounding: str,
 ) -> Tuple[bool, str]:
+    """Judge the catalog ROW, never the rendered card.
+
+    ``path_start_title`` / ``path_target_title`` are the underlying
+    ``TrajectorySearchItem``'s own fields. They deliberately replace the card's
+    ``pathName`` / ``whyThisPath``: ``pathName`` is a rewritten display string
+    and ``whyThisPath`` is the source row's subtitle, and that pair is exactly
+    why this judge passed the incident row -- it saw a marketing-shaped title
+    next to a finance-shaped summary and had no way to tell which one described
+    the actual transition. Presentation fields must never be load-bearing for
+    correctness.
+
+    ``current_role`` is new too: without it the judge was structurally blind to
+    a wrong START, and could only ask "is this vaguely about the target".
+    """
     chat = get_chat_provider()
     user = (
-        f"Target role: {target_role}\n"
+        f"Riser's current role: {current_role or 'unspecified'}\n"
+        f"Riser's target role: {target_role}\n"
         f"Industry: {industry or 'unspecified'}\n"
-        f"Proposed headline path title: {path_title}\n"
-        f"Proposed headline path summary: {path_summary}\n\n"
+        f"Proposed path starts from role: {path_start_title or 'unspecified'}\n"
+        f"Proposed path ends at role: {path_target_title or 'unspecified'}\n\n"
         + (f"Reference snippets about the target role:\n{grounding}\n" if grounding else "")
     )
     try:
@@ -805,30 +953,90 @@ async def _judge_target_relatedness(
         reason = str(raw.get("reason") or "")
         return related, reason
     except Exception as exc:
-        emit_json(log, logging.WARNING, "reflexion.judge_failed", error=str(exc))
-        # Fail open: an unavailable judge should never block path generation.
+        # Fail open: an unavailable judge must never block path generation.
+        # Emitted with an explicit flag so the audit trail can tell "the judge
+        # said related" apart from "there was no judge".
+        emit_json(
+            log,
+            logging.WARNING,
+            "reflexion.judge_failed",
+            error=str(exc),
+            fail_open=True,
+            target_role=target_role,
+            path_target_title=path_target_title,
+        )
         return True, "judge_unavailable"
+
+
+def _item_by_trajectory_id(
+    catalog_items: Sequence["TrajectorySearchItem"] | None,
+) -> Dict[str, "TrajectorySearchItem"]:
+    return {str(it.trajectory_id): it for it in (catalog_items or []) if it is not None}
 
 
 async def check_target_relatedness(
     paths: List[Dict[str, Any]],
     profile: ProfileFields,
+    catalog_items: Sequence["TrajectorySearchItem"] | None = None,
 ) -> Tuple[bool, str]:
-    """Rule 1: is the best/headline path actually about the target role?
+    """Rule 1: is the headline path actually THIS Riser's transition?
 
-    Only runs when reflexion is enabled; costs one parallel search round
-    plus one LLM judgement call.
+    Judges the underlying catalog ROW (``start_title`` / ``target_title``, plus
+    level ids where available), not the rendered card. The cards carry
+    ``catalogTrajectoryId``, which is what maps a card back to the row
+    ``_build_path_cards_with_merged`` produced it from; ``catalog_items`` is
+    that list, threaded down from ``generate_paths_payload_for_profile``.
+
+    When the headline card has no matching row (e.g. a stub card, which never
+    gets a ``catalogTrajectoryId``), the judge is skipped rather than fed the
+    presentation fields -- an unjudgeable card must not be judged on the wrong
+    evidence.
+
+    Only runs when reflexion is enabled; costs one parallel search round plus
+    one LLM judgement call.
     """
     if not paths:
         return True, ""
     best = next((c for c in paths if c.get("isBestMatch")), paths[0])
-    grounding = await _gather_target_role_grounding(profile.target_role, profile.industry)
+    by_id = _item_by_trajectory_id(catalog_items)
+    item = by_id.get(str(best.get("catalogTrajectoryId") or ""))
+    if item is None:
+        emit_json(
+            log,
+            logging.INFO,
+            "reflexion.relatedness_skipped",
+            reason="no_catalog_row_for_headline_card",
+            catalog_trajectory_id=best.get("catalogTrajectoryId"),
+            candidate_row_count=len(by_id),
+        )
+        return True, "no_catalog_row"
+
+    canonical, aliases = _resolved_target_titles(profile)
+    grounding = await _gather_target_role_grounding(
+        profile.target_role,
+        profile.industry,
+        canonical_title=canonical,
+        aliases=aliases,
+    )
     related, reason = await _judge_target_relatedness(
-        target_role=profile.target_role,
+        current_role=profile.current_role,
+        target_role=canonical or profile.target_role,
         industry=profile.industry,
-        path_title=str(best.get("pathName") or ""),
-        path_summary=str(best.get("whyThisPath") or ""),
+        path_start_title=str(item.start_title or ""),
+        path_target_title=str(item.target_title or ""),
         grounding=grounding,
+    )
+    emit_json(
+        log,
+        logging.INFO,
+        "reflexion.relatedness_judged",
+        related=related,
+        reason=reason,
+        judged_start_title=str(item.start_title or ""),
+        judged_target_title=str(item.target_title or ""),
+        judged_start_level_id=item.start_level_id,
+        judged_target_level_id=item.target_level_id,
+        judge_unavailable=(reason == "judge_unavailable"),
     )
     return related, reason
 
@@ -836,6 +1044,7 @@ async def check_target_relatedness(
 async def apply_reflexion(
     profile: ProfileFields,
     payload: Dict[str, Any],
+    catalog_items: Sequence["TrajectorySearchItem"] | None = None,
 ) -> ReflexionResult:
     """Evaluate a generated {"paths": [...], "realityCheck": {...}} payload.
 
@@ -866,12 +1075,12 @@ async def apply_reflexion(
         )
         all_violations.extend(web_fill_violations)
 
-        related, reason = await check_target_relatedness(paths, profile)
+        related, reason = await check_target_relatedness(paths, profile, catalog_items)
         if not related:
             all_violations.append(f"headline_path_not_target_related({reason})")
             if settings.trajectory_reflexion_max_retries > 0:
                 retried = True
-                paths, reality_check = await _retry_generation_with_feedback(
+                paths, reality_check, catalog_items = await _retry_generation_with_feedback(
                     profile, reason=reason
                 )
                 # Re-check the mechanical rules on the freshly regenerated
@@ -884,7 +1093,9 @@ async def apply_reflexion(
                 )
                 all_violations.extend(rc_violations2)
                 all_violations.extend(path_violations2)
-                related_after, reason_after = await check_target_relatedness(paths, profile)
+                related_after, reason_after = await check_target_relatedness(
+                    paths, profile, catalog_items
+                )
                 if not related_after:
                     all_violations.append(f"headline_path_still_not_target_related({reason_after})")
 
@@ -939,7 +1150,7 @@ async def _retry_generation_with_feedback(
     profile: ProfileFields,
     *,
     reason: str,
-) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any], List["TrajectorySearchItem"]]:
     """One bounded retry of the Actor (path generation) with reflexion feedback.
 
     Regenerates only the AI "requested" headline card (force_regenerate=True,
@@ -991,9 +1202,12 @@ async def _retry_generation_with_feedback(
         # full build rather than surfacing an empty result.
         paths, merged_items = await _build_path_cards_with_merged(profile)
         reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
-        return paths, reality_check
+        return paths, reality_check, merged_items
 
     paths = compose_requested_and_catalog_cards(profile, requested=requested, catalog=merged)
     catalog_items = [item for item, _ in merged]
     reality_check = assess_aspiration_realism(profile, catalog_items=catalog_items)
-    return paths, reality_check
+    # The regenerated "requested" rows are included so the post-retry
+    # relatedness re-check can still judge the ROW behind the new headline
+    # card, not its rendered title.
+    return paths, reality_check, [item for item, _ in requested] + catalog_items
