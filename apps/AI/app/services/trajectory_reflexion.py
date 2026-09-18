@@ -361,6 +361,13 @@ async def _llm_domain_match(
                     {"role": "user", "content": user},
                 ],
                 temperature=0.0,
+                # Plain single-candidate true/false classification -- no
+                # multi-step reasoning needed, so run it at low reasoning
+                # depth for latency (see vertex_gemini.py's thinking_level).
+                thinking_level="low",
+                # The whole answer is a tiny JSON object; cap it so nothing
+                # pads the response with extra tokens.
+                max_output_tokens=200,
             )
             raw = extract_json_object(text)
             return bool(raw.get("same_domain", True))
@@ -431,6 +438,13 @@ async def _llm_batch_domain_match(
                     {"role": "user", "content": user},
                 ],
                 temperature=0.0,
+                # Batched true/false classification per candidate title --
+                # same reasoning as the single-candidate judge above.
+                thinking_level="low",
+                # Scales with the number of candidates being judged in this
+                # one call (still just a short JSON bool array), with a
+                # floor so a small batch isn't cut off mid-response.
+                max_output_tokens=max(200, 40 * len(titles)),
             )
             raw = extract_json_object(text)
             results = raw.get("related")
@@ -641,6 +655,17 @@ async def _search_and_extract_nearer_goal(
     }
 
 
+#: Confirmed live: a single search+extract+verify pass can come back empty
+#: (no results for that phrasing, the LLM extraction returning no title, or
+#: the candidate failing the compound/malformed/domain checks) even when a
+#: valid nearer-term step genuinely exists -- the Riser should never see
+#: "No nearer-term suggestion available" just because one attempt didn't
+#: land. Retrying re-runs the whole pipeline (fresh searches, fresh LLM
+#: extraction at temperature=0.1, so it isn't just repeating the identical
+#: failed attempt) up to this many times before actually giving up.
+_NEARER_GOAL_WEB_SEARCH_MAX_ATTEMPTS = 3
+
+
 async def fill_nearer_goal_via_web_search_if_missing(
     reality_check: Dict[str, Any],
     profile: "ProfileFields",
@@ -654,11 +679,29 @@ async def fill_nearer_goal_via_web_search_if_missing(
         return reality_check, violations
 
     rc = dict(reality_check)
-    try:
-        candidate = await _search_and_extract_nearer_goal(profile)
-    except Exception as exc:
-        emit_json(log, logging.WARNING, "reflexion.nearer_goal_web_failed", error=str(exc))
-        candidate = None
+    candidate = None
+    for attempt in range(_NEARER_GOAL_WEB_SEARCH_MAX_ATTEMPTS):
+        try:
+            candidate = await _search_and_extract_nearer_goal(profile)
+        except Exception as exc:
+            emit_json(
+                log,
+                logging.WARNING,
+                "reflexion.nearer_goal_web_failed",
+                attempt=attempt,
+                error=str(exc),
+            )
+            candidate = None
+        if candidate is not None:
+            break
+        emit_json(
+            log,
+            logging.INFO,
+            "reflexion.nearer_goal_web_empty_retrying",
+            attempt=attempt,
+            attempts_left=_NEARER_GOAL_WEB_SEARCH_MAX_ATTEMPTS - attempt - 1,
+            target_role=profile.target_role,
+        )
 
     if candidate is None:
         violations.append("no_nearer_goal_found_in_taxonomy_catalog_or_web")
@@ -751,6 +794,11 @@ async def _judge_target_relatedness(
                 {"role": "user", "content": user},
             ],
             temperature=0.0,
+            # Same-domain related/unrelated verdict on a single already-
+            # composed path -- a classification, not a synthesis task.
+            thinking_level="low",
+            # bool + a one-sentence reason -- small, bounded output.
+            max_output_tokens=250,
         )
         raw = extract_json_object(text)
         related = bool(raw.get("related", True))
@@ -839,6 +887,29 @@ async def apply_reflexion(
                 related_after, reason_after = await check_target_relatedness(paths, profile)
                 if not related_after:
                     all_violations.append(f"headline_path_still_not_target_related({reason_after})")
+
+    # Final guarantee, independent of which branch above produced the blank
+    # state (the compound/malformed/wrong-domain fallbacks in
+    # ``enforce_single_target_domain_nearest_goal``, or a web search that
+    # found nothing after ``_NEARER_GOAL_WEB_SEARCH_MAX_ATTEMPTS`` retries in
+    # ``fill_nearer_goal_via_web_search_if_missing``): the Riser must never
+    # see a blank "Realistic Nearest Step". Checked here, after every pass
+    # (including the second reflexion pass on a retried headline path) has
+    # had its chance to fill in a real suggestion, so this can't be
+    # overwritten by a later step. "N/A" is deliberately in
+    # ``PLACEHOLDER_NEAREST`` on the frontend (reality-check-targets.ts) so
+    # ``nearerGoalSuggestion()`` treats it as "no suggestion" rather than a
+    # literal role title -- otherwise the "Nearer Goal, Faster" option would
+    # incorrectly re-enable with title "N/A".
+    if not reality_check.get("realisticNearestStep") and not reality_check.get(
+        "suggestedNearTermTargets"
+    ):
+        reality_check["realisticNearestStep"] = "N/A"
+        reality_check["realisticNearestStepCaption"] = (
+            "We couldn't find a realistic nearer-term step for this goal after multiple attempts."
+        )
+        if "no_nearer_goal_found_in_taxonomy_catalog_or_web" not in all_violations:
+            all_violations.append("no_nearer_goal_found_after_reflexion")
 
     result = ReflexionResult(
         paths=paths,
