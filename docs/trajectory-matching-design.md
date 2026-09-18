@@ -48,11 +48,30 @@ Ten distinct defects were identified. Three are fixed; the rest are the subject 
 | RC3 | RRF-injected rows loaded with nominal `rank=40.0`, exactly equal to `trajectory_bff_min_rank=40.0`, so `40.0 < 40.0` is False and they cleared the gate on a constant | fixed `e6d789e` |
 | RC4 | For synthetic levels `ordinal` is an **allocation counter, not seniority** (`_allocate_ordinal` docstring says so). Every non-engineering role is affected. **Makes the RC1 fix conditional or wrong.** | open — S1 |
 | RC5 | `filter_horizontal` applies **no seniority bound at all**; exact level match and mere track match append identically | open — S3 |
-| RC6 | `_DOMAIN_GROUPS` is a hardcoded token list with six entries (fashion, healthcare, finance, software, product, sales). **No marketing.** An empty target-group set is treated as "no restriction", so reflexion Rule 3 **vacuously passes anything** | open — S6 |
+| RC6 | `_DOMAIN_GROUPS` is a hardcoded token list with six entries (fashion, healthcare, finance, software, product, sales). **No marketing.** An empty target-group set is treated as "no restriction", so reflexion Rule 3 **vacuously passes anything** | open — S9 |
 | RC7 | Generated-row reuse fingerprint includes `skill_keys`, which are near-unique per user → cache never hits across users → **every user mints a new catalog row** | open — S5 |
 | RC8 | `score_trajectory_dual_fit` returns `min(role_fit, skill_fit)`; the skill leg is `\|P∩C\|/\|P\|` over a flat bag of all document skills, so longer trajectories score higher and the role signal (incl. the +5 exact-level boost) is discarded | open — separate spec |
 | RC9 | `_path_card_title` rewrites titles as `{profile.current_role} to {item.target_title}`, hiding the row's real start role | open — S7 |
-| RC10 | Reflexion's judge receives the **card's** `pathName` / `whyThisPath`, never the catalog row, and **never `current_role`** — structurally blind to a wrong start | open — S8 |
+| RC10 | Reflexion's judge receives the **card's** `pathName` / `whyThisPath`, never the catalog row, and **never `current_role`** — structurally blind to a wrong start | open — S9 |
+
+### Workstream ids
+
+Referenced throughout. Defined here once so the root-cause table, components and sequencing
+cannot drift apart.
+
+| ID | Workstream |
+|----|------------|
+| S1 | `seniority_rank` — make ordinal mean seniority |
+| S2a | Backfill `start_level_id` / `target_level_id`; read the columns in retrieval |
+| S2b | Thread `skill_proficiency` into role resolution |
+| S3 | Role identity in the movement filters — horizontal bound + match tiers |
+| S4 | `ladder_kind` replaces `is_management_track` |
+| S5 | Identity join + generation hygiene (pair-level fingerprint, advisory lock) |
+| S6 | Fit rerank (vector within the identity-matched set) |
+| S7 | Card composition — no title rewrite, discriminators, dedupe |
+| S8 | Resolution: vector recall + LLM decide-or-propose, `MatchContext` |
+| S9 | Reflexion rewire — row-not-card inputs, taxonomy domain check |
+| S10 | Reality Check nearer goal (D18) |
 
 ### Supporting findings
 
@@ -454,8 +473,14 @@ S8  resolution: vector + LLM tier, MatchContext ──────────�
                                                                                         └──► nearer-goal fix (7.3)
 ```
 
-Recommended order: **S1 → S2a → S3 → S8 → S5 → S6 → S7 → S9 → nearer-goal**, with S2b and S4
-landed independently whenever convenient.
+Recommended order: **S1 → S2a → S3 → S8 → S5 → S6 → S7 → S9 → S10**, with S2b and S4 landed
+independently whenever convenient.
+
+**Scope note:** this is ten workstreams touching resolution, retrieval, generation,
+presentation and evaluation. It is too large for a single implementation plan. Expect it to
+decompose into at least three: *foundation* (S1, S2a, S2b, S4), *matching* (S3, S5, S6, S7),
+and *resolution + evaluation* (S8, S9, S10) — each with its own plan and its own live-test
+checkpoint.
 
 Baseline live tests (§7.2) should run **before** S1, once §7.4 is resolved.
 
