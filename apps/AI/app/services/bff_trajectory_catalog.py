@@ -130,6 +130,45 @@ class ProfileFields:
     raw_profile: Optional[Mapping[str, Any]] = None
 
 
+# Machine-readable vocabulary for the ``matchTier`` card field. This is a
+# frontend-facing contract: values are stable strings, and a consumer that does
+# not recognise one must fall back to showing nothing rather than guessing.
+#
+# Every tier is derived from the SAME level comparison that produces the
+# identity leg (``_identity_with_tier``), so the tier and ``identityPct`` can
+# never disagree -- there is exactly one comparison and it emits both.
+#
+#   "exact"                    the candidate's target level IS the asked-for
+#                              level (same level id, or a same-track sibling at
+#                              the same seniority rung). Identity base 100.
+#   "one_level_above"          candidate targets exactly one rung ABOVE the ask
+#                              -- an overshoot the Riser did not ask for.
+#   "two_or_more_levels_above" candidate targets two or more rungs above.
+#   "below_ask"                candidate targets BELOW the ask (undershoot).
+#   "different_track"          candidate's target is on another track entirely.
+#   "unresolved"               no level comparison was possible -- either side
+#                              unresolved, or seniority unknown on one of them.
+#                              The identity leg then comes from the title-free
+#                              WRatio fallback, or there is no catalog row at
+#                              all (stub cards). NOT a verdict: absence of
+#                              evidence, not evidence of a poor match.
+MATCH_TIER_EXACT = "exact"
+MATCH_TIER_ONE_ABOVE = "one_level_above"
+MATCH_TIER_TWO_OR_MORE_ABOVE = "two_or_more_levels_above"
+MATCH_TIER_BELOW_ASK = "below_ask"
+MATCH_TIER_DIFFERENT_TRACK = "different_track"
+MATCH_TIER_UNRESOLVED = "unresolved"
+
+MATCH_TIERS = (
+    MATCH_TIER_EXACT,
+    MATCH_TIER_ONE_ABOVE,
+    MATCH_TIER_TWO_OR_MORE_ABOVE,
+    MATCH_TIER_BELOW_ASK,
+    MATCH_TIER_DIFFERENT_TRACK,
+    MATCH_TIER_UNRESOLVED,
+)
+
+
 @dataclass(frozen=True)
 class DualFitScore:
     """The three legs of the match score, plus the blend.
@@ -169,6 +208,13 @@ class DualFitScore:
     # is absent (mock provider, unconfigured embeddings, row has no stored
     # embedding, or the embed call failed).
     fit_source: str | None = None
+    # One of ``MATCH_TIERS`` -- the identity relationship in machine-readable
+    # form, emitted by the SAME comparison that produced ``role_fit`` (see
+    # ``_identity_with_tier``). Never recompute it from titles or levels
+    # independently: two derivations of "how far above the ask is this?" will
+    # eventually disagree, and the card would show a label contradicting its
+    # own number. "unresolved" whenever the taxonomy comparison could not run.
+    match_tier: str = MATCH_TIER_UNRESOLVED
 
 
 def _parse_skill_proficiency(profile: Mapping[str, Any]) -> Dict[str, int]:
@@ -392,35 +438,65 @@ def score_trajectory_identity(
     falls back to ``score_trajectory_for_profile``. An unresolved level is
     missing evidence; scoring it as a wrong track would punish an
     un-backfilled row for the backfill's incompleteness.
+
+    Thin wrapper over ``_identity_with_tier`` — see there for the tier
+    vocabulary. Kept as the named entry point because six call sites and the
+    tests use it.
+    """
+    return _identity_with_tier(
+        item, start_level=start_level, target_level=target_level
+    )[0]
+
+
+def _identity_with_tier(
+    item: TrajectorySearchItem,
+    *,
+    start_level=None,
+    target_level=None,
+) -> Tuple[float | None, str]:
+    """The identity leg AND the tier label, from ONE level comparison.
+
+    Returns ``(score, tier)``. The score is exactly what
+    ``score_trajectory_identity`` documents; the tier is the ``MATCH_TIER_*``
+    constant describing the same relationship. They are produced together on
+    purpose: deriving the tier from a second, independent comparison is how the
+    displayed label and the displayed number drift apart. Whenever the score is
+    ``None`` the tier is ``MATCH_TIER_UNRESOLVED``, and vice versa.
     """
     if target_level is None:
-        return None
+        return None, MATCH_TIER_UNRESOLVED
     cat_target = catalog_target_level(item)
     if cat_target is None:
-        return None
+        return None, MATCH_TIER_UNRESOLVED
     s = get_settings()
 
     if cat_target.level_id == target_level.level_id:
         base = 100.0
+        tier = MATCH_TIER_EXACT
     elif cat_target.track_id == target_level.track_id:
         cat_rank = level_seniority(cat_target)
         ask_rank = level_seniority(target_level)
         if cat_rank is None or ask_rank is None:
-            return None
+            return None, MATCH_TIER_UNRESOLVED
         if cat_rank > ask_rank:
-            base = 100.0 - (cat_rank - ask_rank) * float(
-                s.trajectory_identity_overshoot_step
+            steps = cat_rank - ask_rank
+            base = 100.0 - steps * float(s.trajectory_identity_overshoot_step)
+            tier = (
+                MATCH_TIER_ONE_ABOVE if steps == 1 else MATCH_TIER_TWO_OR_MORE_ABOVE
             )
         elif cat_rank < ask_rank:
             base = 100.0 - (ask_rank - cat_rank) * float(
                 s.trajectory_identity_undershoot_step
             )
+            tier = MATCH_TIER_BELOW_ASK
         else:
             # Same track, same rung, different level id -- a sibling of the
             # ask, which IS the ask for scoring purposes.
             base = 100.0
+            tier = MATCH_TIER_EXACT
     else:
         base = float(s.trajectory_identity_wrong_track_score)
+        tier = MATCH_TIER_DIFFERENT_TRACK
 
     # Start relationship is a capped modifier, not a second verdict: where the
     # path BEGINS changes how usable it is, but it cannot make a path to the
@@ -441,7 +517,7 @@ def score_trajectory_identity(
                 # covered that ground.
                 adjust = -float(s.trajectory_identity_start_above_penalty)
 
-    return max(0.0, min(100.0, base + adjust))
+    return max(0.0, min(100.0, base + adjust)), tier
 
 
 def build_profile_fit_query(p: ProfileFields) -> str:
@@ -613,7 +689,7 @@ def score_trajectory_dual_fit(
     candidate. ``retrieve_merged_paths_with_context`` computes it once for the
     whole candidate set and hands each row its own value.
     """
-    identity = score_trajectory_identity(
+    identity, match_tier = _identity_with_tier(
         item,
         start_level=start_level,
         target_level=target_level,
@@ -641,6 +717,7 @@ def score_trajectory_dual_fit(
         role_fit_source=role_fit_source,
         fit=fit_value,
         fit_source=None if fit_value is None else "embedding",
+        match_tier=match_tier,
     )
 
 
@@ -679,6 +756,10 @@ def score_generated_path_fit(
         role_fit_source="generated",
         fit=fit_value,
         fit_source=None if fit_value is None else "embedding",
+        # A generated path IS the stated transition by construction -- the same
+        # fact that earns identity 100. "exact" therefore agrees with the
+        # identity leg here by the same reasoning, not by a separate judgement.
+        match_tier=MATCH_TIER_EXACT,
     )
 
 
@@ -1334,8 +1415,15 @@ def compose_requested_and_catalog_cards(
     *,
     requested: List[Tuple[TrajectorySearchItem, float]],
     catalog: List[Tuple[TrajectorySearchItem, float]],
+    legs_by_id: Mapping[str, DualFitScore] | None = None,
 ) -> List[Dict[str, Any]]:
-    """Requested AI path at 100% first, then distinct nearby curated cards."""
+    """Requested AI path at 100% first, then distinct nearby curated cards.
+
+    ``legs_by_id`` (keyed by ``str(trajectory_id)``) is optional additive
+    detail: when supplied, each card carries the three-leg breakdown behind its
+    ``matchScorePct``. Omitting it changes no existing key's value.
+    """
+    legs_by_id = legs_by_id or {}
     catalog = filter_catalog_by_stated_domain(catalog, profile)
     out: List[Dict[str, Any]] = []
     used_ids: set[str] = set()
@@ -1348,7 +1436,13 @@ def compose_requested_and_catalog_cards(
         # Riser better. The score handed in here is already three-leg scored
         # with identity pinned to 100 (see score_generated_path_fit), which is
         # still decisive against a one-rung overshoot's ~65.
-        card = _catalog_item_to_path_dict(item, score=score, is_best=not out, profile=profile)
+        card = _catalog_item_to_path_dict(
+            item,
+            score=score,
+            is_best=not out,
+            profile=profile,
+            legs=legs_by_id.get(str(item.trajectory_id)),
+        )
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
         out.append(card)
@@ -1376,6 +1470,7 @@ def compose_requested_and_catalog_cards(
                 score=score,
                 is_best=False,
                 profile=profile,
+                legs=legs_by_id.get(tid),
             )
         )
         accepted_catalog_items.append(item)
@@ -1409,13 +1504,37 @@ def _why_path(item: TrajectorySearchItem, profile: ProfileFields) -> str:
     return f"Catalog path from {start} toward {end}, ranked for your profile."
 
 
+def _leg_pct(value: float | None) -> float | None:
+    """A leg as a card number: clamped to 0-100 and rounded, or None.
+
+    ``None`` stays ``None`` and is emitted as an explicit null rather than
+    dropped -- an absent leg is absence of evidence, and a consumer must be
+    able to tell "not measured" from "measured low". Unlike ``matchScorePct``
+    these keep one decimal: they are diagnostic detail, not the headline.
+    """
+    if value is None:
+        return None
+    return round(max(0.0, min(100.0, float(value))), 1)
+
+
 def _catalog_item_to_path_dict(
     item: TrajectorySearchItem,
     *,
     score: float,
     is_best: bool,
     profile: ProfileFields,
+    legs: DualFitScore | None = None,
 ) -> Dict[str, Any]:
+    """Project a catalog row into the frontend card payload.
+
+    ``legs`` carries the three-leg breakdown behind ``score`` when the caller
+    has it. It is ADDITIVE detail only: ``matchScorePct`` keeps exactly its
+    previous meaning and value (the rounded blend) whether or not ``legs`` is
+    supplied, so a frontend that ignores the new keys behaves identically. When
+    ``legs`` is absent the new keys are emitted as explicit nulls (tier
+    "unresolved") rather than omitted, so the payload shape is the same on
+    every card-producing path.
+    """
     doc = dict(item.document or {})
     title = _path_card_title(item, profile)
     match_pct = int(round(max(0.0, min(100.0, score))))
@@ -1433,6 +1552,17 @@ def _catalog_item_to_path_dict(
         "catalogTrajectoryId": str(item.trajectory_id),
         "dataConfidenceScore": doc.get("data_confidence_score"),
         "source": _path_source(doc),
+        # --- Additive three-leg detail (see DualFitScore / MATCH_TIERS). ---
+        "identityPct": _leg_pct(legs.role_fit) if legs else None,
+        "readinessPct": _leg_pct(legs.skill_fit) if legs else None,
+        # Commonly None today: the fit leg needs embeddings, which are off
+        # under the mock provider and absent on rows with no stored vector.
+        "fitPct": _leg_pct(legs.fit) if legs else None,
+        "matchTier": legs.match_tier if legs else MATCH_TIER_UNRESOLVED,
+        # "expectations" (destination-level coverage) vs "document" (capped
+        # bag-overlap fallback) -- lets a consumer tell real role expectations
+        # from the weaker stand-in. None when there is no readiness leg.
+        "readinessSource": legs.skill_fit_source if legs else None,
     }
 
 
@@ -1545,6 +1675,12 @@ class MergedRetrieval:
     items: List[Tuple[TrajectorySearchItem, float]]
     near_miss_titles: List[str]
     unfiltered_passthrough: bool = False
+    # Per-candidate three-leg breakdown, keyed by ``str(trajectory_id)``. The
+    # legs are already computed here to produce ``items``' combined score; this
+    # just stops them being thrown away, so the card projection can surface
+    # them without re-scoring (the fit leg in particular cannot be recomputed
+    # synchronously -- it needs the query vector and a DB round trip).
+    legs_by_id: Mapping[str, DualFitScore] = field(default_factory=dict)
 
 
 async def retrieve_merged_paths(
@@ -1698,6 +1834,7 @@ async def retrieve_merged_paths_with_context(
         top = merged_items[: max(MAX_PATH_CARDS, 2)]
 
         out: List[Tuple[TrajectorySearchItem, float]] = []
+        legs_by_id: Dict[str, DualFitScore] = {}
         for item in top:
             dual = score_trajectory_dual_fit(
                 profile,
@@ -1708,6 +1845,7 @@ async def retrieve_merged_paths_with_context(
                 fit=fit_by_id.get(str(item.trajectory_id)),
             )
             out.append((item, dual.combined_fit))
+            legs_by_id[str(item.trajectory_id)] = dual
             emit_json(
                 log,
                 logging.INFO,
@@ -1739,26 +1877,49 @@ async def retrieve_merged_paths_with_context(
             items=out,
             near_miss_titles=near_miss_titles,
             unfiltered_passthrough=classified.unfiltered_passthrough,
+            legs_by_id=legs_by_id,
         )
+
+
+# PLACEHOLDER — NOT A MEASUREMENT. This number is not derived from anything:
+# a stub card has no catalog row, so there is no identity relationship, no
+# destination expectations to measure readiness against, and no embedding to
+# compare. All three legs are absent (the card reports them as null, with
+# matchTier "unresolved"), which is the honest signal.
+#
+# It exists for ONE reason: the current frontend renders `{path.matchScorePct}%`
+# unguarded in seven places, so an absent key paints the literal string
+# "undefined% Profile Fit" — on exactly the path a Riser only reaches after
+# generation has already failed. A modest constant is the least-bad way to keep
+# that screen readable until the renderer can handle an absent score.
+#
+# Deliberately ONE value for BOTH stub cards: two different fabricated numbers
+# would imply a comparison between them that does not exist. It is set below
+# the range real catalog matches occupy so it cannot be mistaken for a strong
+# result.
+#
+# DELETE THIS, and stop emitting matchScorePct on stub cards, as soon as the
+# frontend guards the field (the reverted commit 3e19488 is the shape of that
+# fix). Tracked as the only fabricated number left in this module.
+STUB_PLACEHOLDER_MATCH_PCT = 60
 
 
 def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     """Last resort when the catalog table is empty or unreadable — no ``catalogTrajectoryId``.
 
-    These cards carry NO ``matchScorePct``. They used to claim 88 and 82, which
-    were fabricated: there is no catalog row here, so no identity relationship,
-    no destination expectations to measure readiness against and no embedding
-    to compare. Every one of the three legs is absent, and a match percentage
-    with no evidence behind it is worse than no percentage at all -- especially
-    on the path the Riser reaches only when everything else has already failed.
-    Callers must render the card without a percentage rather than defaulting
-    one in.
+    These cards carry ``STUB_PLACEHOLDER_MATCH_PCT`` as ``matchScorePct`` — a
+    placeholder, not a measurement, kept only because the renderer cannot yet
+    handle an absent score. See that constant for why it exists and when to
+    remove it. All three legs are reported as ``None`` with ``matchTier``
+    ``"unresolved"``, which is the truthful part of this payload: nothing here
+    was measured.
     """
     role = profile.target_role.strip() or "Senior IC"
     cur = profile.current_role.strip() or "your field"
     return [
         {
             "pathName": f"{role} — leadership track",
+            "matchScorePct": STUB_PLACEHOLDER_MATCH_PCT,
             "isBestMatch": True,
             "roiIndicator": "2.8x",
             "salaryLpa": "35-50",
@@ -1768,9 +1929,15 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "whyThisPath": f"Aligns experience in {cur} toward {role} (fallback — seed the catalog).",
             "isSelected": False,
             "source": "ai",
+            "identityPct": None,
+            "readinessPct": None,
+            "fitPct": None,
+            "matchTier": MATCH_TIER_UNRESOLVED,
+            "readinessSource": None,
         },
         {
             "pathName": f"{role} — IC depth track",
+            "matchScorePct": STUB_PLACEHOLDER_MATCH_PCT,
             "isBestMatch": False,
             "roiIndicator": "2.4x",
             "salaryLpa": "40-60",
@@ -1780,6 +1947,11 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "whyThisPath": "Technical leadership path with lighter people management.",
             "isSelected": False,
             "source": "ai",
+            "identityPct": None,
+            "readinessPct": None,
+            "fitPct": None,
+            "matchTier": MATCH_TIER_UNRESOLVED,
+            "readinessSource": None,
         },
     ]
 
@@ -1847,19 +2019,20 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
 
     out: List[Dict[str, Any]] = []
     for i, item in enumerate(ranked):
-        score = score_trajectory_dual_fit(
+        dual = score_trajectory_dual_fit(
             profile,
             item,
             expected_transition=expected_transition,
             target_level=roles.target,
             start_level=roles.start,
-        ).combined_fit
+        )
         out.append(
             _catalog_item_to_path_dict(
                 item,
-                score=score,
+                score=dual.combined_fit,
                 is_best=(i == 0),
                 profile=profile,
+                legs=dual,
             )
         )
     for i, d in enumerate(out):
@@ -1874,8 +2047,13 @@ async def _try_llm_catalog_fallback(
     gate_reason: str | None = None,
     force_regenerate: bool = False,
     extra_query_context: str | None = None,
+    legs_out: Dict[str, DualFitScore] | None = None,
 ) -> List[Tuple[TrajectorySearchItem, float]]:
     """Generate or reuse a catalog row via LLM; returns merged tuple list or [].
+
+    ``legs_out``, when given, receives the generated row's three-leg breakdown
+    keyed by ``str(trajectory_id)``. It is an out-parameter rather than a
+    changed return type so the reflexion caller keeps its existing signature.
 
     ``force_regenerate`` / ``extra_query_context`` exist for the trajectory
     reflexion agent's bounded retry (see ``services/trajectory_reflexion.py``):
@@ -1942,6 +2120,8 @@ async def _try_llm_catalog_fallback(
             fit=round(dual.fit, 2) if dual.fit is not None else None,
             fit_source=dual.fit_source,
         )
+        if legs_out is not None:
+            legs_out[str(item.trajectory_id)] = dual
         return [(item, dual.combined_fit)]
     except Exception:
         log.exception("bff_trajectory.llm_fallback_failed")
@@ -1956,11 +2136,15 @@ async def _build_path_cards_with_merged(
     merged: List[Tuple[TrajectorySearchItem, float]] = []
     rejected_titles: List[str] = []
     unfiltered_passthrough = False
+    # Three-leg breakdowns for every card this call may emit -- retrieval fills
+    # the catalog rows, the LLM fallback below adds the generated row.
+    legs_by_id: Dict[str, DualFitScore] = {}
     try:
         retrieved = await retrieve_merged_paths_with_context(profile)
         merged = retrieved.items
         rejected_titles = retrieved.near_miss_titles
         unfiltered_passthrough = retrieved.unfiltered_passthrough
+        legs_by_id.update(retrieved.legs_by_id)
     except Exception:
         log.exception("bff_trajectory.retrieve_failed")
         emit_json(
@@ -2041,6 +2225,7 @@ async def _build_path_cards_with_merged(
             profile,
             near_miss_titles=near_misses,
             gate_reason=assessment.reason.value if assessment.reason else "stated_target",
+            legs_out=legs_by_id,
         )
 
     if requested:
@@ -2048,6 +2233,7 @@ async def _build_path_cards_with_merged(
             profile,
             requested=requested,
             catalog=merged,
+            legs_by_id=legs_by_id,
         )
         emit_json(
             log,
@@ -2111,6 +2297,7 @@ async def _build_path_cards_with_merged(
                 score=score,
                 is_best=str(item.trajectory_id) == best_tid,
                 profile=profile,
+                legs=legs_by_id.get(str(item.trajectory_id)),
             )
         )
     for i, d in enumerate(out):

@@ -651,11 +651,221 @@ def test_generated_card_still_beats_a_one_rung_overshoot() -> None:
     assert gen.combined_fit > other.combined_fit
 
 
-def test_stub_cards_carry_no_fabricated_match_percentage() -> None:
-    """88 and 82 were invented. With no catalog row there is no identity
-    relationship, nothing to measure readiness against and no embedding: all
-    three legs are absent, and a percentage with no evidence behind it is worse
-    than none -- especially on the path reached only when everything else has
-    already failed."""
-    for card in bff.stub_paths_from_profile(_profile()):
-        assert "matchScorePct" not in card
+def test_stub_cards_carry_one_honest_placeholder_not_two_fabrications() -> None:
+    """88 and 82 were invented, and two different numbers implied a comparison
+    that does not exist. With no catalog row all three legs are genuinely
+    absent -- which is what the card now reports (null legs, tier
+    "unresolved"). ``matchScorePct`` survives only as a single shared
+    placeholder, because the current renderer paints "undefined%" without it;
+    it is deleted once the frontend guards the field."""
+    cards = bff.stub_paths_from_profile(_profile())
+    assert len(cards) == 2
+    for card in cards:
+        assert card["matchScorePct"] == bff.STUB_PLACEHOLDER_MATCH_PCT
+        assert isinstance(card["matchScorePct"], (int, float))
+        # The honest part: nothing here was measured.
+        assert card["identityPct"] is None
+        assert card["readinessPct"] is None
+        assert card["fitPct"] is None
+        assert card["readinessSource"] is None
+        assert card["matchTier"] == bff.MATCH_TIER_UNRESOLVED
+    # One value for both cards -- never two, which would imply a ranking.
+    assert cards[0]["matchScorePct"] == cards[1]["matchScorePct"]
+    assert 88 not in {c["matchScorePct"] for c in cards}
+
+
+# --- additive card fields: the legs, the tier, the readiness source ---------
+#
+# `12a9fee` computed three legs but only the blend reached the card; the legs
+# lived in the log payloads. These pin them onto the card so a split display
+# can be built without another backend change -- and pin that doing so changed
+# nothing about `matchScorePct`.
+
+
+def _dual(item, *, start=ANALYST, target=MANAGER, fit=None):
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        return score_trajectory_dual_fit(
+            _profile(), item, start_level=start, target_level=target, fit=fit
+        )
+
+
+def _card(item, *, legs=None, score=70.0):
+    return bff._catalog_item_to_path_dict(
+        item, score=score, is_best=True, profile=_profile(), legs=legs
+    )
+
+
+NEW_KEYS = ("identityPct", "readinessPct", "fitPct", "matchTier", "readinessSource")
+
+
+def test_every_card_producing_path_emits_a_numeric_match_score() -> None:
+    """The break this whole change exists to prevent.
+
+    The renderer interpolates the score unguarded, so an absent key paints
+    "undefined%". Catalog, generated and stub cards must ALL carry a number --
+    asserted together so no one path can regress silently.
+    """
+    gen_item = _row("t-gen", start="marketing.analyst", target="marketing.manager")
+    catalog = _card(_row("t-cat", start="marketing.analyst", target="marketing.manager"))
+    generated = _card(gen_item, legs=score_generated_path_fit(_profile(), gen_item))
+    stubs = bff.stub_paths_from_profile(_profile())
+    for card in [catalog, generated, *stubs]:
+        assert "matchScorePct" in card, card.get("pathName")
+        assert isinstance(card["matchScorePct"], (int, float))
+        assert not isinstance(card["matchScorePct"], bool)
+        assert 0 <= card["matchScorePct"] <= 100
+
+
+def test_every_card_producing_path_emits_the_new_keys() -> None:
+    """Shape is uniform across card types: present on all, never merely absent."""
+    catalog = _card(_row("t-cat", start="marketing.analyst", target="marketing.manager"))
+    stubs = bff.stub_paths_from_profile(_profile())
+    for card in [catalog, *stubs]:
+        for key in NEW_KEYS:
+            assert key in card, key
+
+
+def test_uncomputable_legs_are_none_not_absent() -> None:
+    """A consumer must be able to tell "not measured" from "measured low"."""
+    card = _card(_row("t-x", start="marketing.analyst", target="marketing.manager"))
+    assert card["identityPct"] is None
+    assert card["readinessPct"] is None
+    assert card["fitPct"] is None
+    assert card["readinessSource"] is None
+    assert card["matchTier"] == bff.MATCH_TIER_UNRESOLVED
+
+
+def test_fit_leg_is_none_when_embeddings_are_unavailable() -> None:
+    """The common case today -- mock provider, or no stored vector."""
+    item = _row("t-nofit", start="marketing.analyst", target="marketing.manager")
+    assert _card(item, legs=_dual(item, fit=None))["fitPct"] is None
+    assert _card(item, legs=_dual(item, fit=64.0))["fitPct"] == pytest.approx(64.0)
+
+
+def test_legs_reach_the_card_as_the_values_that_were_scored() -> None:
+    item = _row("t-legs", start="marketing.analyst", target="marketing.manager")
+    legs = _dual(item, fit=55.0)
+    card = _card(item, legs=legs, score=legs.combined_fit)
+    assert card["identityPct"] == pytest.approx(round(legs.role_fit, 1))
+    assert card["fitPct"] == pytest.approx(round(legs.fit, 1))
+    if legs.skill_fit is None:
+        assert card["readinessPct"] is None
+    else:
+        assert card["readinessPct"] == pytest.approx(round(legs.skill_fit, 1))
+
+
+def test_readiness_source_is_the_scorers_own_label() -> None:
+    """Reused verbatim, so a consumer can tell real expectations from the
+    capped document fallback -- not re-derived here."""
+    item = _row("t-src", start="marketing.analyst", target="marketing.manager")
+    legs = _dual(item)
+    assert _card(item, legs=legs)["readinessSource"] == legs.skill_fit_source
+    assert legs.skill_fit_source in ("expectations", "document", None)
+
+
+# --- matchTier: one comparison, two outputs ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "target_level_id, expected_tier",
+    [
+        ("marketing.manager", bff.MATCH_TIER_EXACT),
+        ("marketing.head", bff.MATCH_TIER_ONE_ABOVE),
+        ("marketing.cmo", bff.MATCH_TIER_TWO_OR_MORE_ABOVE),
+        ("marketing.analyst", bff.MATCH_TIER_BELOW_ASK),
+        ("finance.manager", bff.MATCH_TIER_DIFFERENT_TRACK),
+    ],
+)
+def test_match_tier_names_the_identity_relationship(
+    target_level_id: str, expected_tier: str
+) -> None:
+    item = _row("t-tier", start="marketing.analyst", target=target_level_id)
+    legs = _dual(item)
+    assert legs.match_tier == expected_tier
+    assert _card(item, legs=legs)["matchTier"] == expected_tier
+    assert expected_tier in bff.MATCH_TIERS
+
+
+@pytest.mark.parametrize(
+    "target_level_id",
+    [
+        "marketing.manager",
+        "marketing.head",
+        "marketing.cmo",
+        "marketing.analyst",
+        "finance.manager",
+        None,
+    ],
+)
+def test_match_tier_agrees_with_the_identity_leg(target_level_id) -> None:
+    """The tier must come from the SAME comparison that produced the leg, not a
+    parallel derivation -- two derivations eventually disagree and the card
+    shows a label contradicting its own number.
+
+    Checked structurally: the tier is whatever ``_identity_with_tier`` returned
+    alongside the score, and a resolved tier implies a resolved leg.
+    """
+    item = _row("t-agree", start="marketing.analyst", target=target_level_id)
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        score, tier = bff._identity_with_tier(
+            item, start_level=ANALYST, target_level=MANAGER
+        )
+    legs = _dual(item)
+    assert tier == legs.match_tier
+    assert (score is None) == (tier == bff.MATCH_TIER_UNRESOLVED)
+    if score is not None:
+        assert score == pytest.approx(legs.role_fit)
+
+
+def test_identity_leg_ordering_matches_the_tier_ordering() -> None:
+    """Monotonicity across tiers: if the tier says "further from the ask", the
+    identity number must agree."""
+
+    def leg(target: str) -> float:
+        return _dual(_row("t", start="marketing.analyst", target=target)).role_fit
+
+    assert leg("marketing.manager") > leg("marketing.head") > leg("marketing.cmo")
+    assert leg("finance.manager") < leg("marketing.head")
+
+
+def test_unresolved_row_reports_unresolved_tier_not_a_verdict() -> None:
+    """An un-backfilled row must not be labelled a wrong-track mismatch."""
+    item = _row("t-unres", start="marketing.analyst", target=None)
+    legs = _dual(item)
+    assert legs.match_tier == bff.MATCH_TIER_UNRESOLVED
+    assert legs.role_fit_source == "title_fallback"
+    assert _card(item, legs=legs)["matchTier"] == bff.MATCH_TIER_UNRESOLVED
+
+
+def test_generated_card_tier_is_exact_by_construction() -> None:
+    """A generated path IS the stated transition -- the same fact that earns
+    identity 100, so the tier agrees rather than being judged separately."""
+    item = _row("t-gen", start="marketing.analyst", target="marketing.manager")
+    legs = score_generated_path_fit(_profile(), item)
+    assert legs.role_fit == 100.0
+    assert legs.match_tier == bff.MATCH_TIER_EXACT
+    assert _card(item, legs=legs)["identityPct"] == 100.0
+
+
+# --- the additive guarantee -------------------------------------------------
+
+
+def test_new_keys_do_not_disturb_the_existing_payload() -> None:
+    """A frontend ignoring the new keys must behave exactly as before: same
+    existing keys, same values, with or without ``legs``."""
+    item = _row("t-add", start="marketing.analyst", target="marketing.manager")
+    legs = _dual(item, fit=50.0)
+    without = _card(item, score=77.0)
+    with_legs = _card(item, legs=legs, score=77.0)
+    existing = {k: v for k, v in without.items() if k not in NEW_KEYS}
+    assert {k: v for k, v in with_legs.items() if k not in NEW_KEYS} == existing
+    assert with_legs["matchScorePct"] == without["matchScorePct"] == 77
+    # No key was renamed, removed or repurposed.
+    assert set(with_legs) == set(without)
+    assert set(NEW_KEYS).issubset(set(with_legs))
