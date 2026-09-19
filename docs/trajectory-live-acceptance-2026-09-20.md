@@ -203,9 +203,12 @@ offered as a *near-term* step.
 
 ## 5. Open items
 
-1. **The score and the realism verdict are orthogonal, and only the score is on the card** (S5).
-   A generated row always matches its own request well, so an unrealistic ask can card high. This
-   is a product decision — either realism modulates the headline number, or the card shows both.
+1. ~~**The score and the realism verdict are orthogonal**~~ (S5) — **CLOSED, by decision.**
+   A generated row always matches its own request well, so an unrealistic ask can card high. The
+   product call is to leave it: once the reality check fires, the goal is settled as unrealistic
+   and the Riser is steered to the nearer goal, so the card's score behind that modal does not
+   need to re-litigate it. `matchScorePct` keeps its single meaning — how well this card matches
+   the stated ask.
 2. **Unresolvable nearer steps cannot carry a re-target** (S5). The verdict is right; the
    recommendation is not actionable without taxonomy reach.
 3. **Catalog `subtitle` text is wrong on some rows** (S1). A content problem in the data, not in
@@ -215,7 +218,23 @@ offered as a *near-term* step.
    adjudication measures **~8.3 s**; the timeout is 30 s against a **175 s** worker budget, and
    repeats are served from cache.
 
-## 6. Deploy notes
+## 6. Decisions taken
+
+**Adjudication ships ON** (`role_resolution_adjudicate_enabled=true`), to be judged on evidence
+rather than argument. It agreed with the deterministic answer in all four live cases, so its value
+is currently unproven while its cost is real. Every escalation logs the comparison, so production
+answers the question directly:
+
+```
+jsonPayload.event="taxonomy.adjudicated"          # chose / deterministic / agreed / reason
+jsonPayload.event="taxonomy.adjudicate.floored"   # reason: timeout | exception | no_provider | unknown_level_id
+```
+
+If `agreed=true` on effectively every escalation, the hop is buying nothing and one env var turns
+it off — on **both** `lyftrr-ai` and `lyftrr-ai-celery`. A rising `floored` rate with
+`reason="timeout"` means the 30 s bound needs revisiting, not that the feature is broken.
+
+## 7. Deploy notes
 
 Migrations **016–020** must run via `lyftrr-ai-migrate` before the AI service deploys.
 `docker-entrypoint.sh` now discovers migrations by numeric prefix rather than applying a hardcoded
