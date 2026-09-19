@@ -148,6 +148,33 @@ A grounding cache keyed on `(canonical_title, industry)` removes that duplicatio
 This is the single clearest win, and it is where the 429 exposure actually lives: S6 — the *easiest*
 scenario, both legs resolved, no reality check — burned **43 of the 113 searches**.
 
+**Where it caches — two layers, because there are two duplications.**
+
+| | Duplication | Mechanism |
+|---|---|---|
+| Within one request | realism and reflexion call the same function in one call stack | request-scoped memo on the call path — no infrastructure, no staleness, no failure mode |
+| Across requests | the same canonical title recurs across Risers | **Redis**, prefix `lyftrr:ground:*`, TTL in days |
+
+Redis rather than a table, which is the **opposite** of the choice made for the realism verdict, and
+for a reason. A verdict is a judgement about a stable shape: it must be durable and must never flip on
+refresh, so `aspiration_realism_verdict` (018) has no expiry. Grounding snippets are web content — an
+*input* to a decision rather than the decision — and they go stale. A durable table would serve today's
+snippets indefinitely. The TTL is the point.
+
+Redis rather than an in-process LRU because `lyftrr-ai` and `lyftrr-ai-celery` are separate services
+and Cloud Run scales instances independently; a per-process cache would miss most of the time and go
+cold on every revision. `app/derivation/cache.py` already establishes the async client, the
+`lyftrr:<area>:` prefix convention (so it is deletable by `SCAN` + pattern, never a full flush) and the
+fail-soft contract — it logs `write_failed` and continues, which was observable against a dead Redis
+during the scenario runs. Grounding must behave the same: Redis down costs latency, never correctness.
+
+Key on `(canonical_title, industry)` rather than a hash of the generated query list — that is the
+semantic unit, and it survives any later tuning of the query phrasing.
+
+**One honest downside.** Once shared, a poor snippet set feeds *both* realism and the judge, where
+today each draws independently. The queries are identical, so in practice the results already would be
+near-identical — but a single bad grounding result now influences two decisions instead of one.
+
 ### 3.2 Merging prompts is mostly a false economy
 
 - **Adjudication into another call.** Adjudication is cheap, narrow and highly cacheable; job titles
