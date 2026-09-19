@@ -37,7 +37,7 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from ...config import get_settings
+from ...config import Settings, get_settings
 from ...llm.factory import get_chat_provider
 from ...observability import emit_json
 from ..json_extract import extract_json_object
@@ -283,6 +283,25 @@ def _render_request(
     return "\n".join(lines)
 
 
+def _model_id(settings: Settings) -> str:
+    """The model identifier to record on a cached verdict.
+
+    ``ChatProvider`` implementations (including ``FallbackChatProvider``, the
+    one actually returned for Vertex when a fallback model is configured)
+    expose no ``model_id`` attribute -- ``getattr(chat, "model_id", "unknown")``
+    always missed and every cached row silently recorded "unknown". Same fix
+    as ``aspiration_realism_llm.py``'s own cache: derive the identifier from
+    settings, the same values ``llm/factory.py`` used to build the provider,
+    rather than from the provider instance itself.
+    """
+    provider = (settings.llm_chat_provider or "mock").lower()
+    if provider in ("gemini", "vertex", "google"):
+        return f"{provider}/{settings.gemini_chat_model}"
+    if provider == "ollama":
+        return f"ollama/{settings.ollama_chat_model}"
+    return provider
+
+
 async def adjudicate(
     req: AdjudicationRequest,
     *,
@@ -348,10 +367,12 @@ async def adjudicate(
         # one instead of a coin flip that becomes permanent.
         temperature=0.0,
         # Same rationale as aspiration_realism_llm.py: a single bounded
-        # judgement doesn't need deep thinking, and this call sits on a
-        # blocking path behind the backend's 20s abort. The verdict schema
-        # here is three short fields (level_id, confidence, reason), same
-        # order of magnitude as that call's ~60-token answer.
+        # judgement doesn't need deep thinking, and this call sits on the
+        # generate-paths path, bounded by the ~175s BullMQ worker deadline
+        # (see role_resolution_adjudicate_timeout_seconds in config.py), not
+        # the backend's 20s onboarding role-resolution abort. The verdict
+        # schema here is three short fields (level_id, confidence, reason),
+        # same order of magnitude as that call's ~60-token answer.
         thinking_level="low",
         max_output_tokens=1200,
     )
@@ -369,7 +390,7 @@ async def adjudicate(
         # silent None in the one field used to measure reflection cost.
         attempts=meta.attempts,
     )
-    await _cache_put(normalized, fingerprint, verdict, model=getattr(chat, "model_id", "unknown"))
+    await _cache_put(normalized, fingerprint, verdict, model=_model_id(get_settings()))
     return verdict
 
 
@@ -480,11 +501,12 @@ async def resolve_profile_roles_adjudicated(
 
     The whole step is bounded by ``asyncio.wait_for`` at
     ``role_resolution_adjudicate_timeout_seconds`` (see config.py for why that
-    value is 6.0 -- it has to leave room under the backend's 20s abort for
-    retrieval, realism and reflexion, all of which run AFTER this). On timeout
-    both legs floor to their deterministic pick, same outcome as any other
-    per-leg adjudication failure, and ``taxonomy.adjudicate.floored`` is
-    emitted with ``reason="timeout"``.
+    value is 30.0 -- this runs on the generate-paths path, a BullMQ background
+    worker with a ~175s fetch deadline, NOT the backend's 20s abort on the
+    onboarding role-resolution endpoint). On timeout both legs floor to their
+    deterministic pick, same outcome as any other per-leg adjudication
+    failure, and ``taxonomy.adjudicate.floored`` is emitted with
+    ``reason="timeout"``.
 
     ``_adjudicated_leg`` never raises (see its own docstring) -- every
     provider/ranking failure is caught and floored INSIDE that function. So a

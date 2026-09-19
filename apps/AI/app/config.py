@@ -337,13 +337,18 @@ class Settings(BaseSettings):
     # about what the function prior grants.
     role_resolution_adjudicate_cross_track_margin: float = 10.0
     # Wall-clock ceiling on the WHOLE adjudication step (both legs, run
-    # concurrently) in resolve_profile_roles_adjudicated. The backend aborts
-    # its call to the AI role-resolution endpoint at 20s (see CLAUDE.md), and
-    # this step runs BEFORE retrieval, realism and reflexion in that same
-    # budget -- it must leave room for all three, not consume the whole
-    # allowance itself. On timeout both legs floor to their deterministic pick,
+    # concurrently) in resolve_profile_roles_adjudicated. This runs on the
+    # generate-paths path (/internal/trajectory/generate-paths, called from
+    # trajectory-job-processor.ts), which is a BullMQ background worker whose
+    # fetch deadline is TRAJECTORY_JOB_DEADLINE_MS (180_000ms) minus
+    # AI_FETCH_DEADLINE_MARGIN_MS (5_000ms) = ~175s -- NOT the backend's 20s
+    # abort on /internal/taxonomy/resolve-profile-roles (onboarding role
+    # resolution), which is a different endpoint entirely. A measured cold
+    # adjudication of "Group Product Manager" takes ~8.3s; 30s leaves generous
+    # headroom for schema-reflection retries while still bounding a hung
+    # provider. On timeout both legs floor to their deterministic pick,
     # exactly like a per-leg provider failure.
-    role_resolution_adjudicate_timeout_seconds: float = 6.0
+    role_resolution_adjudicate_timeout_seconds: float = 30.0
     # Web grounding for a target role is fetched by BOTH the realism decider and
     # the reflexion judge, with the same queries on the same canonical title.
     # Redis rather than a table -- the opposite of aspiration_realism_verdict
