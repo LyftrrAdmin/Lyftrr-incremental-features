@@ -450,8 +450,17 @@ cd C:\Dev\Lyftrr\apps\AI
 ```
 
 Count searches by patching `app.search.factory.get_reflexion_search_provider`'s returned provider with
-a counting wrapper, or by counting `reflexion.search_*` events in the emitted logs. Record the count
-**before** your change (`git stash` your edits, run, `git stash pop`) and **after**.
+a counting wrapper that increments on every `.search(...)` call.
+
+**Do not use `git stash` to get the "before" number.** Get the A/B from the module's own documented
+behaviour instead: `cached_role_grounding` calls `fetch` directly when no scope is open, which is
+exactly the pre-change path. So:
+
+- **before** = run with the `new_request_scope()` wrapper in `generate_paths_payload_for_profile`
+  temporarily commented out (no scope open → every caller fetches)
+- **after** = run with it in place
+
+Restore the line immediately after measuring, and confirm with `git diff` that nothing else moved.
 
 **Report both numbers.** The expected shape is roughly halved on a request where both callers fire. If
 it is not halved, say so and stop — do not adjust anything to reach the expected number.
