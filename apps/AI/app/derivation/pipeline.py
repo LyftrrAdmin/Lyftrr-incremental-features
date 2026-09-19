@@ -18,6 +18,7 @@ from .cache import (
     set_cached_action_rows,
     set_cached_derivation,
 )
+from .light_mode import build_light_derivation, is_light_stage
 from .milestone_skills import derive_milestone_skills
 from .personalize import personalize_tagged_activities
 from .prompts import ACTION_AUTHORING_VERSION
@@ -37,12 +38,17 @@ def _source_hash(
     milestone_description: str,
     stage_skills: list[dict[str, str]],
     actions: list[str],
+    mode: str,
 ) -> str:
+    # `mode` ("light" | "detailed") scopes cache keys per depth, so flipping
+    # TRAJECTORY_DETAILED_STAGE_COUNT can never serve a cached entry of the
+    # other depth. Pre-change entries hash differently and simply go cold.
     payload = {
         "name": milestone_name.strip(),
         "description": milestone_description.strip(),
         "stageSkills": stage_skills,
         "actions": actions,
+        "mode": mode,
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
@@ -191,6 +197,7 @@ async def derive_milestone_derivation(
 ) -> MilestoneDerivation:
     """Derive or load cached skills + activity tags for one milestone."""
     settings = get_settings()
+    light = is_light_stage(stage_number, settings.trajectory_detailed_stage_count)
     mid = milestone_id(stage_number, sort_order)
     stage_skills = format_stage_skills(catalog_stage)
     source_hash = _source_hash(
@@ -198,8 +205,21 @@ async def derive_milestone_derivation(
         milestone_description=milestone_description,
         stage_skills=stage_skills,
         actions=actions,
+        mode="light" if light else "detailed",
     )
     tv = settings.derivation_taxonomy_version
+
+    # Light stages are deterministic and sub-ms: no LLM steps, and no cache
+    # read/write either — skipping the read makes a stale detailed entry
+    # served to a light stage structurally impossible.
+    if light:
+        return build_light_derivation(
+            stage_number=stage_number,
+            sort_order=sort_order,
+            actions=actions,
+            catalog_stage=catalog_stage,
+            source_hash=source_hash,
+        )
 
     if settings.trajectory_derivation_enabled:
         cached = await get_cached_derivation(
@@ -306,6 +326,7 @@ async def enrich_milestones_payload(
         if not isinstance(stage, dict):
             continue
         stage_number = int(stage.get("number") or 1)
+        light = is_light_stage(stage_number, settings.trajectory_detailed_stage_count)
         catalog_stage = _catalog_stage_by_number(catalog_doc, stage_number)
         stage_context = _payload_stage_context(catalog_stage, stage)
         milestones = stage.get("milestones") or []
@@ -344,10 +365,25 @@ async def enrich_milestones_payload(
                 catalog_milestone=catalog_milestone,
             )
             _apply_derivation_to_milestone(milestone, derivation)
+            if light:
+                # F2: empty *strings*, never omitted — the backend calls
+                # .slice() on description. Done here, after the apply, so the
+                # R13 no-empty-overwrite guard stays intact for detailed stages.
+                milestone["description"] = ""
+                milestone["rationale"] = ""
             personalize_tagged_activities(
                 milestone,
                 skill_proficiency=skill_proficiency,
                 gap_skill_keys=gaps,
+            )
+        if light:
+            emit_json(
+                log,
+                logging.INFO,
+                "derivation.light_stage",
+                trajectory_id=tid,
+                stage_number=stage_number,
+                milestone_count=len(milestones),
             )
 
     emit_json(

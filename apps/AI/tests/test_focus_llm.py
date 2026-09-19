@@ -117,6 +117,74 @@ async def test_llm_success_sets_focus_source_llm() -> None:
 
 
 @pytest.mark.asyncio
+async def test_fenced_json_response_is_accepted_first_try() -> None:
+    # Regression: real Vertex Gemini wraps the payload in ```json fences.
+    # The parser used raw json.loads and failed at char 0 on every attempt,
+    # so live traffic always fell back to deterministic after ~20s.
+    cands = build_focus_candidates(_stages(), limit=12)
+    picked = cands[:3]
+    inner = json.dumps(
+        {
+            "actions": [
+                {
+                    "candidateId": c["id"],
+                    "action": c["action"],
+                    "stageName": c["stageName"],
+                    "stageNumber": c["stageNumber"],
+                }
+                for c in picked
+            ]
+        },
+        indent=2,
+    )
+    fenced = f"```json\n{inner}\n```"
+    mock = AsyncMock()
+    mock.complete = AsyncMock(return_value=fenced)
+    with patch(
+        "app.services.trajectory_focus_llm._llm_available", return_value=True
+    ), patch(
+        "app.services.trajectory_focus_llm.get_chat_provider", return_value=mock
+    ):
+        actions, source = await curate_focus_actions_llm_first(
+            _stages(), profile=make_profile()
+        )
+    assert source == "llm"
+    assert len(actions) == FOCUS_ACTION_COUNT
+    # No reflection round burned on formatting.
+    assert mock.complete.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_json_preceded_by_prose_is_accepted() -> None:
+    cands = build_focus_candidates(_stages(), limit=12)[:3]
+    inner = json.dumps(
+        {
+            "actions": [
+                {
+                    "candidateId": c["id"],
+                    "action": c["action"],
+                    "stageName": c["stageName"],
+                    "stageNumber": c["stageNumber"],
+                }
+                for c in cands
+            ]
+        }
+    )
+    mock = AsyncMock()
+    mock.complete = AsyncMock(return_value=f"Here are the three picks:\n{inner}")
+    with patch(
+        "app.services.trajectory_focus_llm._llm_available", return_value=True
+    ), patch(
+        "app.services.trajectory_focus_llm.get_chat_provider", return_value=mock
+    ):
+        actions, source = await curate_focus_actions_llm_first(
+            _stages(), profile=make_profile()
+        )
+    assert source == "llm"
+    assert len(actions) == FOCUS_ACTION_COUNT
+
+
+@pytest.mark.asyncio
 async def test_invented_candidate_triggers_reflect_then_fallback() -> None:
     bad = json.dumps(
         {

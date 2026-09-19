@@ -488,6 +488,7 @@ Request/response bodies use **camelCase** field names (`skillKey`, `domainTrack`
 | `BARS_ANCHOR_CACHE_TTL_SECONDS` | Redis TTL for cached anchor ladders (default 30 days) |
 | `BARS_TAXONOMY_VERSION` | Cache key version prefix (default `v1`) |
 | `TRAJECTORY_GROUNDED_SALARY_ENABLED` | Catalog LLM fallback uses web search for salary tiers (**default: `true`**) |
+| `TRAJECTORY_DETAILED_STAGE_COUNT` | Stage-detail split: stages 1..N get full LLM derivation, stages > N are light — single-sentence actions, empty description, zero LLM calls (default `2`; `99` = all detailed, the rollback value). Must be set on **both** `lyftrr-ai` and `lyftrr-ai-celery` (and their `-staging` twins) |
 | `LLM_MAX_SCHEMA_REFLECT` | Extra regenerations after schema validation failure before hard fallback (default `2`) |
 | `LLM_TRACING_ENABLED` | Enable Langfuse (+ Vertex OTEL when `LLM_CHAT_PROVIDER=vertex`) — default `false` |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_BASE_URL` | Langfuse project credentials when tracing is enabled |

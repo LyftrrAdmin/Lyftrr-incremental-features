@@ -1833,8 +1833,14 @@ def map_catalog_document_to_milestones_payload(
     usable_stages = [st for st in stages_in[:6] if isinstance(st, dict)]
     stage_weights = [_stage_weight(st) for st in usable_stages]
     total_stage_weight = sum(stage_weights) or float(len(usable_stages) or 1)
+    detailed_stage_count = max(0, get_settings().trajectory_detailed_stage_count)
 
     for sn, st in enumerate(usable_stages):
+        stage_number = int(st.get("stage_number") or sn + 1)
+        # Stage-detail split: stages past the threshold ship light — empty
+        # description/rationale (empty strings: the backend .slice()s the
+        # description), actions and careerValueInr untouched.
+        light_stage = stage_number > detailed_stage_count
         title = str(st.get("title") or f"Stage {sn + 1}")[:120]
         timeline = _stage_timeline(
             st,
@@ -1866,6 +1872,9 @@ def map_catalog_document_to_milestones_payload(
                 name = str(m)[:200]
                 desc = ""
             rationale = str(st.get("objective") or "")[:280]
+            if light_stage:
+                desc = ""
+                rationale = ""
             mrows.append(
                 {
                     "sortOrder": j + 1,
@@ -1912,7 +1921,7 @@ def map_catalog_document_to_milestones_payload(
             )
         stages_out.append(
             {
-                "number": int(st.get("stage_number") or sn + 1),
+                "number": stage_number,
                 "name": title,
                 "timelineLabel": timeline,
                 "milestones": mrows,
