@@ -387,6 +387,35 @@ def test_filter_does_not_restore_off_domain_when_empty() -> None:
     assert kept == []
 
 
+def test_path_card_shows_the_real_start_role_of_a_curated_row() -> None:
+    """RC9: a curated row that begins somewhere else must say so.
+
+    The score penalises a start above the Riser's level; titling the card
+    with the Riser's own role hid the reason for the penalty, so a correctly
+    low score read as arbitrary.
+    """
+    item = make_trajectory_item(
+        trajectory_id="traj_eng_senior_swe_to_engineering_manager",
+        title="Senior Software Engineer to Engineering Manager",
+        start_title="Senior Software Engineer",
+        target_title="Engineering Manager",
+        document={},
+    )
+    profile = ProfileFields(
+        current_role="Junior Software Engineer",
+        target_role="Engineering Manager",
+        industry="Technology",
+    )
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[],
+        catalog=[(item, 50.0)],
+    )
+    assert cards, "the curated row should still be carded"
+    assert cards[0]["pathName"] == "Senior Software Engineer to Engineering Manager"
+    assert "Junior Software Engineer" not in cards[0]["pathName"]
+
+
 def test_path_card_keeps_user_start_role() -> None:
     item = make_trajectory_item(
         trajectory_id="traj_fashion",

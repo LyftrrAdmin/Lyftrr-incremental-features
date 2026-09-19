@@ -1413,11 +1413,11 @@ def _is_no_forward_progress(item: TrajectorySearchItem, profile: ProfileFields) 
     "product manager to Product Manager".
 
     These items are perfectly legitimate catalog entries for someone ELSE
-    (e.g. an SDE or Analyst whose own path target is "Product Manager") --
-    ``_path_card_title`` intentionally frames every card as "your current
-    role -> {item's target}" so the card reads as the Riser's own path, but
-    that framing silently collapses into a self-referential, useless label
-    whenever the item's target happens to equal the Riser's current role.
+    (e.g. an SDE or Analyst whose own path target is "Product Manager"), but
+    any card titled "{something} to {the Riser's own current role}" is a
+    useless label however the start is worded -- and for a generated row,
+    where ``_path_card_title`` does still frame the start as the Riser's
+    current role, it collapses into the self-referential form outright.
     Confirmed live: a Product Manager's "Trajectory Matches" page showed
     three cards all titled "product manager to Product Manager" (each with a
     genuinely different, unrelated "reason this fits you" describing an SDE
@@ -1576,13 +1576,40 @@ def compose_requested_and_catalog_cards(
 
 
 def _path_card_title(item: TrajectorySearchItem, profile: ProfileFields) -> str:
-    start = (profile.current_role or "").strip()
+    """Title a card as "{start} to {target}", where {start} is the role the
+    path REALLY begins at (RC9).
+
+    A generated row was minted for this Riser, so its start genuinely is the
+    Riser's current role and framing it that way is honest. A curated row was
+    written for whoever it was written for: if it starts at Senior Software
+    Engineer, saying so is the difference between a card the Riser can act on
+    and one that misrepresents the step. That matters more now than it used
+    to, because the score penalises a start above or below the Riser's level
+    -- the old rewrite concealed exactly the thing the number was reacting
+    to, so a correctly-penalised card looked mysteriously low instead of
+    legibly distant (live: a Junior Software Engineer saw "Junior Software
+    Engineer to Engineering Manager" at 50% for a row starting at Senior).
+
+    Note the rewrite is NOT what keeps self-referential titles off the page --
+    ``_is_no_forward_progress`` filters those on the item's own target and is
+    unaffected by anything here.
+    """
     target = (item.target_title or "").strip()
     if not target:
         raw_title = (item.title or "").strip()
         parts = re.split(r"\s+to\s+", raw_title, maxsplit=1, flags=re.IGNORECASE)
         if len(parts) == 2:
             target = parts[1].strip()
+
+    doc = item.document if isinstance(item.document, dict) else {}
+    row_start = (item.start_title or "").strip()
+    if bool(doc.get("is_generated")) or not row_start:
+        # Generated for this Riser, or the row never recorded a start -- the
+        # profile role is the best available and, for generated rows, correct.
+        start = (profile.current_role or "").strip()
+    else:
+        start = row_start
+
     if start and target:
         return f"{start} to {target}"[:120]
     return ((item.title or "").strip() or f"{item.start_title} to {item.target_title}")[:120]
