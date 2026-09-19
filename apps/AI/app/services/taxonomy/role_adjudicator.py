@@ -28,6 +28,8 @@ depending on which candidate it is attached to.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from typing import List, Optional, Tuple
 
@@ -135,6 +137,92 @@ def _sanitize_title(title: str) -> str:
     return collapsed[:MAX_TITLE_CHARS]
 
 
+def shortlist_fingerprint(req: AdjudicationRequest) -> str:
+    """Identity of the question, independent of candidate ordering.
+
+    Sorted so the same title against the same candidate set is the same
+    question regardless of what order the ranking happened to produce.
+    """
+    joined = "|".join(sorted(c.level_id for c in req.candidates))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
+async def _cache_get(normalized_title: str, fingerprint: str) -> Optional[AdjudicationVerdict]:
+    from ...db import get_pool
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT chosen_level_id, confidence, reason
+            FROM role_resolution_adjudication
+            WHERE normalized_title = $1
+              AND shortlist_fingerprint = $2
+              AND prompt_version = $3
+            """,
+            normalized_title,
+            fingerprint,
+            PROMPT_VERSION,
+        )
+    if row is None:
+        return None
+    try:
+        return AdjudicationVerdict(
+            level_id=row["chosen_level_id"],
+            confidence=str(row["confidence"]),
+            reason=str(row["reason"] or ""),
+        )
+    except ValidationError:
+        return None
+
+
+async def _cache_get_safe(normalized_title: str, fingerprint: str) -> Optional[AdjudicationVerdict]:
+    """No pool, no table, unreachable DB -- answer the question anyway."""
+    try:
+        return await _cache_get(normalized_title, fingerprint)
+    except Exception as exc:
+        emit_json(
+            log, logging.DEBUG, "taxonomy.adjudicate.cache_unavailable", op="get", error=str(exc)
+        )
+        return None
+
+
+async def _cache_put(
+    normalized_title: str,
+    fingerprint: str,
+    verdict: AdjudicationVerdict,
+    *,
+    model: str,
+) -> None:
+    try:
+        from ...db import get_pool
+
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO role_resolution_adjudication (
+                    normalized_title, shortlist_fingerprint, prompt_version,
+                    chosen_level_id, confidence, reason, model, raw_response
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+                ON CONFLICT (normalized_title, shortlist_fingerprint, prompt_version)
+                DO NOTHING
+                """,
+                normalized_title,
+                fingerprint,
+                PROMPT_VERSION,
+                verdict.level_id,
+                verdict.confidence,
+                verdict.reason,
+                model,
+                json.dumps(verdict.model_dump()),
+            )
+    except Exception as exc:
+        emit_json(
+            log, logging.DEBUG, "taxonomy.adjudicate.cache_unavailable", op="put", error=str(exc)
+        )
+
+
 def _render_request(req: AdjudicationRequest) -> str:
     lines = [f"TITLE: {_sanitize_title(req.title)}", "", "CANDIDATE LEVELS:"]
     # req.candidates arrives sorted best-raw-score-first -- that order encodes
@@ -168,6 +256,13 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
         # nothing. The gate makes this unreachable today, but adjudicate is a
         # public async entry point Task 4 will call directly.
         return None
+
+    normalized = req.title.strip().casefold()
+    fingerprint = shortlist_fingerprint(req)
+    cached = await _cache_get_safe(normalized, fingerprint)
+    if cached is not None:
+        emit_json(log, logging.INFO, "taxonomy.adjudicate.cache_hit", title=req.title[:80])
+        return cached
 
     chat = get_chat_provider()
     if chat is None:
@@ -212,4 +307,5 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
         # silent None in the one field used to measure reflection cost.
         attempts=meta.attempts,
     )
+    await _cache_put(normalized, fingerprint, verdict, model=getattr(chat, "model_id", "unknown"))
     return verdict

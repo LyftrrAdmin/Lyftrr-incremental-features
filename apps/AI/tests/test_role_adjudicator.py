@@ -169,3 +169,40 @@ def test_render_request_hides_the_deterministic_id_and_scores() -> None:
     assert "product_management.vp" not in rendered
     assert "36.3" not in rendered
     assert "34.6" not in rendered
+
+
+def test_the_fingerprint_depends_on_the_candidate_set() -> None:
+    """The same title against a different shortlist is a different question."""
+    from app.services.taxonomy.role_adjudicator import shortlist_fingerprint
+    from app.services.taxonomy.role_resolution import (
+        AdjudicationCandidate,
+        AdjudicationRequest,
+    )
+
+    def req(ids):
+        return AdjudicationRequest(
+            title="Group Product Manager",
+            candidates=tuple(
+                AdjudicationCandidate(i, i, "t", 1, (), 1.0) for i in ids
+            ),
+            deterministic_level_id=ids[0],
+            reason="near_tie",
+        )
+
+    a = shortlist_fingerprint(req(["x.a", "x.b"]))
+    b = shortlist_fingerprint(req(["x.a", "x.c"]))
+    same_order = shortlist_fingerprint(req(["x.b", "x.a"]))
+    assert a != b
+    assert a == same_order, "order must not change the identity of the question"
+
+
+@pytest.mark.asyncio
+async def test_a_cache_failure_does_not_break_adjudication(monkeypatch) -> None:
+    """No pool, no table, unreachable DB -- answer anyway."""
+    from app.services.taxonomy import role_adjudicator as ra
+
+    async def boom(*_a, **_k):
+        raise RuntimeError("no pool")
+
+    monkeypatch.setattr(ra, "_cache_get", boom)
+    assert await ra._cache_get_safe("t", "f") is None
