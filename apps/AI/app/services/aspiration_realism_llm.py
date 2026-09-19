@@ -1,0 +1,704 @@
+"""Aspiration realism, decided by the LLM with the existing logic as input.
+
+See ``docs/realism-llm-decision-spec.md``. The short version:
+
+The three dimensions the deterministic scorer weighs -- timeline fit,
+advancement pace, domain difficulty -- are the right dimensions. Every constant
+that turns them into a decision (the 0.45/0.35/0.20 weights, the < 40 trigger,
+the seven-band score ladders, the 30-point resolution penalty, the 24
+months-per-level estimate) was chosen by hand and has never been calibrated
+against outcome data. Worse, when a role does not resolve the scorer substitutes
+a constant for the missing measurement, and one of those substitutions points
+the wrong way: two roles the taxonomy cannot place get ``level_distance = 0``,
+which hits the ``level_distance <= 0`` branch of ``_level_pace_score`` and
+returns **90** on the leg that exists to catch overreach. An unrealistic goal
+between two unknown roles therefore scores ~46 -- above the 40 trigger -- and
+never fires a reality check at all.
+
+So the decision moves to the model, and the existing logic becomes an input
+supplier:
+
+* **Raw measurements, never scored ones.** ``pace_score = 18`` already has the
+  arbitrary bands baked in; forwarding it would keep the guesses in the loop
+  *and* add a model call. What goes in the prompt is the seniority ranks, the
+  gap between them, the stated months, and the catalog's own
+  ``total_duration_months_min/max`` from a row that actually matched.
+* **An unresolvable input is absent from the prompt, never defaulted.** That is
+  the whole of Sec 1.2: there is no constant standing in for a measurement that
+  could not be taken, so there is no wrong-pointing constant either.
+* **The deterministic scorer stays** as the failure floor (LLM error, timeout,
+  schema exhaustion, no real provider configured) and as the source of every
+  field the verdict does not speak to. It is a degraded floor, not an inverted
+  answer: failing open would show an unrealistic roadmap as achievable, failing
+  closed would block a legitimate goal.
+
+Sync or async: ``assess_aspiration_realism`` stays **synchronous** and this is
+an async layer on top of it, rather than the function itself becoming async.
+Making it async would push ``await`` into every caller and every test for the
+sake of a path that, by design, is skipped whenever the LLM is unavailable --
+and it would bury the deterministic fallback inside a coroutine, so the floor
+could no longer be exercised without an event loop. The three production call
+sites are already ``async``; they gain one ``await`` each.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from ..config import Settings, get_settings
+from ..llm.factory import get_chat_provider
+from ..observability import emit_json
+from ..schemas import TrajectorySearchItem
+from .aspiration_realism import (
+    _doc_duration_months,
+    _is_usable_nearer_step,
+    _normalize_title_for_comparison,
+    _pick_grounding_item,
+    _titles_effectively_equal,
+    assess_aspiration_realism,
+    format_months_as_timeline_label,
+    parse_timeline_to_months,
+)
+from .bff_trajectory_catalog import ProfileFields, resolve_roles_for_profile
+from .json_extract import extract_json_object
+from .llm_schema_reflect import (
+    SchemaReflectionExhausted,
+    complete_with_schema_reflection,
+    format_validation_errors,
+)
+from .taxonomy.loader import lookup_level
+from .taxonomy.types import ResolvedRoles
+
+log = logging.getLogger("app.aspiration_realism_llm")
+
+#: Bumped whenever ``_SYSTEM`` or the rendered input block changes shape. It is
+#: part of the cache primary key, so a bump invalidates by construction rather
+#: than by a manual purge.
+PROMPT_VERSION = "v1"
+
+
+# --------------------------------------------------------------------------
+# Cache key
+# --------------------------------------------------------------------------
+
+
+def timeline_band(months: Optional[int]) -> str:
+    """Coarse band for the cache key.
+
+    Deliberately coarse. Keyed on the exact month count, "2 years" and "24
+    months" would be one shape but "23 months" a second, and the cache would
+    approach one call per request -- which is the thing it exists to prevent.
+    The bands are wide enough that a shape recurs across Risers and narrow
+    enough that they never straddle a plausible verdict boundary.
+    """
+    if months is None:
+        return "unstated"
+    m = int(months)
+    if m <= 6:
+        return "0-6m"
+    if m <= 12:
+        return "7-12m"
+    if m <= 24:
+        return "13-24m"
+    if m <= 48:
+        return "25-48m"
+    if m <= 96:
+        return "49-96m"
+    return "97m+"
+
+
+@dataclass(frozen=True)
+class RealismCacheKey:
+    normalized_current_title: str
+    normalized_target_title: str
+    timeline_band: str
+    prompt_version: str = PROMPT_VERSION
+
+
+def cache_key_for(profile: ProfileFields, stated_months: Optional[int]) -> RealismCacheKey:
+    return RealismCacheKey(
+        normalized_current_title=_normalize_title_for_comparison(profile.current_role or ""),
+        normalized_target_title=_normalize_title_for_comparison(profile.target_role or ""),
+        timeline_band=timeline_band(stated_months),
+    )
+
+
+# --------------------------------------------------------------------------
+# Inputs -- raw measurements, omitted when they cannot be taken
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RealismInputs:
+    """Every field is optional and ``None`` means **omit from the prompt**.
+
+    Nothing here is a default, an estimate or a placeholder. That is the point:
+    a missing measurement must reach the model as a missing measurement.
+    """
+
+    current_title: str = ""
+    target_title: str = ""
+    current_level_id: Optional[str] = None
+    current_seniority_rank: Optional[int] = None
+    target_level_id: Optional[str] = None
+    target_seniority_rank: Optional[int] = None
+    seniority_gap: Optional[int] = None
+    stated_timeline_months: Optional[int] = None
+    catalog_typical_months_min: Optional[int] = None
+    catalog_typical_months_max: Optional[int] = None
+    cross_track: Optional[bool] = None
+    years_experience: Optional[int] = None
+    years_experience_band: Optional[str] = None
+    industry: Optional[str] = None
+    grounding: str = ""
+
+
+def build_realism_inputs(
+    profile: ProfileFields,
+    roles: ResolvedRoles,
+    catalog_items: Sequence[TrajectorySearchItem],
+    *,
+    grounding: str = "",
+) -> RealismInputs:
+    """Collect what is actually known. No substitutions.
+
+    ``catalog_typical_months_*`` comes only from a catalog row that genuinely
+    matched (``_pick_grounding_item``) -- never from
+    ``_estimate_months_from_levels`` and never from the 120-180 flat guess for
+    executive-sounding titles, both of which are the invented constants this
+    change exists to stop treating as data.
+    """
+    start, target = roles.start, roles.target
+
+    seniority_gap: Optional[int] = None
+    if (
+        start is not None
+        and target is not None
+        and start.seniority_rank is not None
+        and target.seniority_rank is not None
+    ):
+        seniority_gap = int(target.seniority_rank) - int(start.seniority_rank)
+
+    cross_track: Optional[bool] = None
+    if start is not None and target is not None:
+        cross_track = start.track_id != target.track_id
+
+    catalog_min: Optional[int] = None
+    catalog_max: Optional[int] = None
+    grounding_item = _pick_grounding_item(list(catalog_items or []), roles)
+    if grounding_item is not None:
+        catalog_min, catalog_max = _doc_duration_months(dict(grounding_item.document or {}))
+
+    band = None
+    raw = profile.raw_profile or {}
+    if isinstance(raw, dict):
+        band = str(raw.get("years_experience_band") or "").strip() or None
+
+    return RealismInputs(
+        current_title=(profile.current_role or "").strip(),
+        target_title=(profile.target_role or "").strip(),
+        current_level_id=start.level_id if start is not None else None,
+        current_seniority_rank=start.seniority_rank if start is not None else None,
+        target_level_id=target.level_id if target is not None else None,
+        target_seniority_rank=target.seniority_rank if target is not None else None,
+        seniority_gap=seniority_gap,
+        stated_timeline_months=parse_timeline_to_months(profile.target_timeline),
+        catalog_typical_months_min=catalog_min,
+        catalog_typical_months_max=catalog_max,
+        cross_track=cross_track,
+        years_experience=(
+            int(profile.years_experience) if profile.years_experience is not None else None
+        ),
+        years_experience_band=band,
+        industry=(profile.industry or "").strip() or None,
+        grounding=grounding or "",
+    )
+
+
+def render_inputs_block(inputs: RealismInputs) -> str:
+    """Render only what is known.
+
+    A line is emitted if and only if the measurement exists. There is no
+    "unknown" line: an absent fact must be absent, not asserted as unknown and
+    then quietly reasoned about as if it were zero.
+    """
+    lines: List[str] = [
+        f"Current role (as stated): {inputs.current_title or 'unstated'}",
+        f"Target role (as stated): {inputs.target_title or 'unstated'}",
+    ]
+
+    def add(label: str, value: Any) -> None:
+        if value is None:
+            return
+        lines.append(f"{label}: {value}")
+
+    add("Current role resolved to taxonomy level", inputs.current_level_id)
+    add("Current role seniority rank (1-8 band)", inputs.current_seniority_rank)
+    add("Target role resolved to taxonomy level", inputs.target_level_id)
+    add("Target role seniority rank (1-8 band)", inputs.target_seniority_rank)
+    add("Seniority gap between them (band units)", inputs.seniority_gap)
+    add("Stated timeline (months)", inputs.stated_timeline_months)
+    add(
+        "Typical duration of this transition from comparable catalog paths (months, min)",
+        inputs.catalog_typical_months_min,
+    )
+    add(
+        "Typical duration of this transition from comparable catalog paths (months, max)",
+        inputs.catalog_typical_months_max,
+    )
+    if inputs.cross_track is not None:
+        lines.append(
+            "Crosses into a different professional track: "
+            + ("yes" if inputs.cross_track else "no")
+        )
+    add("Years of experience (band)", inputs.years_experience_band)
+    if inputs.years_experience_band is None:
+        add("Years of experience (approximate)", inputs.years_experience)
+    add("Industry", inputs.industry)
+
+    block = "\n".join(lines)
+    if inputs.grounding.strip():
+        block += "\n\nWeb grounding on the target role:\n" + inputs.grounding.strip()
+    return block
+
+
+_SYSTEM = """You judge whether a person's stated career goal is achievable in the timeline they
+stated, and if it is not, you name a nearer role to aim at instead.
+
+You are given raw measurements, not scores. Some of them will be MISSING. A measurement that is
+absent could not be taken -- the role is outside the curated taxonomy, or no comparable path was
+found. Absent is not zero and not "no distance to travel": reason from the role titles themselves
+and from any web grounding given, and say so through a lower confidence. Never assume a transition
+is small merely because its size could not be measured.
+
+Judge on three things and nothing else:
+1. TIMELINE FIT -- how long this transition actually takes people, against the months stated.
+2. ADVANCEMENT PACE -- how many levels of seniority the move spans, against the months stated.
+3. DOMAIN DIFFICULTY -- whether it crosses into a different field, profession, or licence/
+   credential regime, and what that costs in time.
+
+Return ONLY this JSON object and nothing else:
+{"realistic": true|false,
+ "typical_months_min": <integer>,
+ "typical_months_max": <integer>,
+ "nearer_role": "<a real job title>" or null,
+ "confidence": "low"|"medium"|"high"}
+
+Rules:
+- "typical_months_min"/"typical_months_max": how long this transition takes people who make it,
+  ignoring the stated timeline. Always give both.
+- "realistic" is true when a motivated person in this situation has a genuine chance of reaching
+  the STATED target within the STATED timeline. It is false when the stated timeline is a small
+  fraction of the typical duration, when the move spans several seniority levels far faster than
+  people advance, or when it requires years of training, licensing or re-qualification that do not
+  fit.
+- "nearer_role" must be null when "realistic" is true.
+- "nearer_role" must be a real, specific job title when "realistic" is false. It must be a genuine
+  step FROM the current role TOWARD the stated target -- in the target's field when the move is a
+  field change, on the way up when it is a promotion -- and reachable within roughly the stated
+  timeline. It must NOT be the stated target itself, must NOT be the current role, and must NOT be
+  a vague placeholder ("your next role", "a more senior position", "N/A").
+- "confidence" is "high" only when both roles are well known to you and the timeline evidence is
+  clear; "low" when you are inferring a transition between roles you can only guess at."""
+
+
+# --------------------------------------------------------------------------
+# Output -- strict schema
+# --------------------------------------------------------------------------
+
+
+class RealismVerdict(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    realistic: bool
+    typical_months_min: int = Field(ge=1, le=600)
+    typical_months_max: int = Field(ge=1, le=600)
+    nearer_role: Optional[str] = None
+    confidence: str
+
+    @field_validator("confidence")
+    @classmethod
+    def _confidence_vocab(cls, v: str) -> str:
+        val = str(v or "").strip().lower()
+        if val not in ("low", "medium", "high"):
+            raise ValueError("must be one of: low, medium, high")
+        return val
+
+    @field_validator("nearer_role")
+    @classmethod
+    def _blank_is_null(cls, v: Optional[str]) -> Optional[str]:
+        text = str(v or "").strip()
+        return text or None
+
+
+def parse_realism_verdict(
+    text: str,
+    *,
+    target_role: str,
+    current_role: str,
+) -> Tuple[bool, Optional[RealismVerdict], List[str]]:
+    """``parse_and_validate`` for ``complete_with_schema_reflection``.
+
+    The extra rules past the Pydantic schema are the ones that decide whether
+    the answer is *usable*, and they are checked here so a failure is fed back
+    to the model as a correction rather than silently discarded downstream. In
+    particular ``nearer_role`` has to survive ``_is_usable_nearer_step``,
+    because since bfb7dbe that string is what the whole card set gets re-scored
+    against -- a nonsense suggestion is no longer cosmetic.
+    """
+    try:
+        raw = extract_json_object(text)
+    except Exception as exc:  # malformed / no JSON at all
+        return False, None, [f"response was not a JSON object: {exc}"]
+    if not isinstance(raw, dict):
+        return False, None, ["response was not a JSON object"]
+    try:
+        verdict = RealismVerdict.model_validate(raw)
+    except ValidationError as exc:
+        return False, None, format_validation_errors(exc)
+
+    errors: List[str] = []
+    if verdict.typical_months_max < verdict.typical_months_min:
+        errors.append("typical_months_max: must be >= typical_months_min")
+    if verdict.realistic:
+        if verdict.nearer_role:
+            errors.append("nearer_role: must be null when realistic is true")
+    else:
+        if not verdict.nearer_role:
+            errors.append("nearer_role: required (a real job title) when realistic is false")
+        elif not _is_usable_nearer_step(verdict.nearer_role, target_role, current_role):
+            errors.append(
+                "nearer_role: must not be the stated target role, the current role, or a "
+                "placeholder -- give a different, genuinely nearer job title"
+            )
+        elif _titles_effectively_equal(verdict.nearer_role, target_role):
+            errors.append(
+                "nearer_role: is effectively the same title as the stated target -- give a "
+                "genuinely nearer job title"
+            )
+    if errors:
+        return False, None, errors
+    return True, verdict, []
+
+
+# --------------------------------------------------------------------------
+# Cache I/O
+# --------------------------------------------------------------------------
+
+
+async def _cache_get(key: RealismCacheKey) -> Optional[RealismVerdict]:
+    try:
+        from ..db import get_pool
+
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT realistic, typical_months_min, typical_months_max,
+                       nearer_role, confidence
+                FROM aspiration_realism_verdict
+                WHERE normalized_current_title = $1
+                  AND normalized_target_title = $2
+                  AND timeline_band = $3
+                  AND prompt_version = $4
+                """,
+                key.normalized_current_title,
+                key.normalized_target_title,
+                key.timeline_band,
+                key.prompt_version,
+            )
+    except Exception as exc:  # no pool, no table, unreachable DB
+        emit_json(log, logging.DEBUG, "realism.cache_unavailable", op="get", error=str(exc))
+        return None
+    if row is None:
+        return None
+    try:
+        return RealismVerdict(
+            realistic=bool(row["realistic"]),
+            typical_months_min=int(row["typical_months_min"] or 1),
+            typical_months_max=int(row["typical_months_max"] or 1),
+            nearer_role=row["nearer_role"],
+            confidence=str(row["confidence"]),
+        )
+    except ValidationError:
+        return None
+
+
+async def _cache_put(key: RealismCacheKey, verdict: RealismVerdict, *, model: str) -> None:
+    try:
+        from ..db import get_pool
+
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO aspiration_realism_verdict (
+                    normalized_current_title, normalized_target_title, timeline_band,
+                    prompt_version, realistic, typical_months_min, typical_months_max,
+                    nearer_role, confidence, model, raw_response
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+                ON CONFLICT (normalized_current_title, normalized_target_title,
+                             timeline_band, prompt_version) DO NOTHING
+                """,
+                key.normalized_current_title,
+                key.normalized_target_title,
+                key.timeline_band,
+                key.prompt_version,
+                bool(verdict.realistic),
+                int(verdict.typical_months_min),
+                int(verdict.typical_months_max),
+                verdict.nearer_role,
+                verdict.confidence,
+                model,
+                json.dumps(verdict.model_dump()),
+            )
+    except Exception as exc:
+        emit_json(log, logging.DEBUG, "realism.cache_unavailable", op="put", error=str(exc))
+
+
+# --------------------------------------------------------------------------
+# Verdict -> payload
+# --------------------------------------------------------------------------
+
+
+def apply_verdict(
+    base: Dict[str, Any],
+    verdict: RealismVerdict,
+    *,
+    profile: ProfileFields,
+    settings: Settings,
+) -> Dict[str, Any]:
+    """Overlay the model's decision onto the deterministic payload.
+
+    Only the fields the verdict actually speaks to are replaced. Everything
+    else -- the goal summary, the success-rate band, the signals block -- stays
+    as the deterministic scorer produced it, so the payload keeps the same shape
+    whichever path produced it.
+
+    The numeric ``aspirationRealismScore`` is clamped to the side of the
+    configured trigger that matches the verdict. It is a display artifact here,
+    not the decision, and a screen reading "score 46" above "your goal is not
+    realistic" is the kind of self-contradiction this whole change is about.
+    The clamp is derived from ``aspiration_realism_trigger_score``; it does not
+    introduce another hand-picked number.
+    """
+    out = dict(base)
+    trigger = float(settings.aspiration_realism_trigger_score)
+    stated_target = (profile.target_role or "").strip()
+
+    out["realismDecidedBy"] = "llm"
+    out["realismConfidence"] = verdict.confidence
+
+    # A same-role "goal" is a structural fact, not a judgement: the deterministic
+    # path forces the reality check for it and the model does not get a vote.
+    same_role = bool(base.get("edgeScenario") == "same_role_no_forward_progress")
+
+    requires = (not verdict.realistic) or same_role
+    out["requiresRealityCheck"] = requires
+
+    score = float(base.get("aspirationRealismScore") or 0)
+    if requires:
+        out["aspirationRealismScore"] = int(max(0.0, min(score, trigger - 10.0)))
+    else:
+        out["aspirationRealismScore"] = int(min(100.0, max(score, trigger + 20.0)))
+
+    out["typicalTimelineLabel"] = format_months_as_timeline_label(
+        verdict.typical_months_min, verdict.typical_months_max
+    )
+
+    if not requires:
+        out["edgeScenario"] = None
+        out["headline"] = "Your goal looks grounded — here's the data"
+    elif not same_role and not base.get("edgeScenario"):
+        # The model found an overreach the deterministic scorer's edge picker
+        # did not flag (Sec 1.2 is exactly this case). Name it rather than
+        # returning a fired reality check with no reason attached.
+        out["edgeScenario"] = "unrealistic_timeline"
+        out["headline"] = "Your goal is ambitious, here's what the data says"
+    elif not same_role:
+        out["headline"] = "Your goal is ambitious, here's what the data says"
+
+    if verdict.nearer_role and requires:
+        level = lookup_level(verdict.nearer_role)
+        title = level.canonical_title if level is not None else verdict.nearer_role
+        out["realisticNearestStep"] = title
+        out["nearerStepResolved"] = level is not None
+        if level is None:
+            # Offered, but flagged. An unresolvable suggestion silently adopted
+            # as the new target is how the endless Reality Check loop happened
+            # before (see the _DOMAIN_GROUPS incident comment in
+            # bff_trajectory_catalog.py), and since bfb7dbe it would also drive
+            # the card re-target. retarget_cards_to_nearer_goal declines to
+            # re-score when the step does not resolve, and this flag is how a
+            # caller can tell that apart from no suggestion at all.
+            emit_json(
+                log,
+                logging.INFO,
+                "realism.nearer_role_unresolved",
+                nearer_role=verdict.nearer_role[:80],
+            )
+        out["realisticNearestStepCaption"] = (
+            "a more attainable next step from your current level"
+        )
+        out["suggestedNearTermTargets"] = [
+            {
+                "title": title,
+                "timelineLabel": format_months_as_timeline_label(
+                    verdict.typical_months_min, verdict.typical_months_max
+                ),
+                "catalogTrajectoryId": None,
+                "rationale": "A realistic nearer step toward "
+                + (stated_target or "your stated goal"),
+                "resolvedToTaxonomyLevel": level is not None,
+            }
+        ]
+    elif not requires:
+        out["nearerStepResolved"] = None
+
+    return out
+
+
+# --------------------------------------------------------------------------
+# Entry point
+# --------------------------------------------------------------------------
+
+
+def _model_id(settings: Settings) -> str:
+    provider = (settings.llm_chat_provider or "mock").lower()
+    if provider in ("gemini", "vertex", "google"):
+        return f"{provider}/{settings.gemini_chat_model}"
+    if provider == "ollama":
+        return f"ollama/{settings.ollama_chat_model}"
+    return provider
+
+
+async def _grounding_for(profile: ProfileFields, roles: ResolvedRoles) -> str:
+    """Exa snippets on the resolved canonical title, or '' on any failure.
+
+    Only ever reached on a cache miss, so the search cost is bounded by the
+    number of novel shapes, not by request volume.
+    """
+    try:
+        from .trajectory_reflexion import (
+            _gather_target_role_grounding,
+            _resolved_target_titles,
+        )
+
+        canonical, aliases = _resolved_target_titles(profile)
+        return await _gather_target_role_grounding(
+            (profile.target_role or "").strip(),
+            (profile.industry or "").strip(),
+            canonical_title=canonical,
+            aliases=aliases,
+        )
+    except Exception as exc:
+        emit_json(log, logging.WARNING, "realism.grounding_failed", error=str(exc))
+        return ""
+
+
+async def decide_aspiration_realism(
+    profile: ProfileFields,
+    catalog_items: Sequence[TrajectorySearchItem] | None = None,
+    *,
+    settings: Settings | None = None,
+) -> Dict[str, Any]:
+    """The ``realityCheck`` payload, decided by the LLM where one is available.
+
+    Always returns a payload. The deterministic scorer runs first and
+    unconditionally: it supplies the floor and every field the verdict does not
+    speak to, so an LLM error, timeout, schema exhaustion or missing provider
+    degrades to exactly today's answer rather than to no answer.
+    """
+    cfg = settings or get_settings()
+    items = list(catalog_items or [])
+    base = assess_aspiration_realism(profile, catalog_items=items, settings=cfg)
+    base.setdefault("realismDecidedBy", "deterministic")
+
+    if not bool(getattr(cfg, "aspiration_realism_llm_enabled", True)):
+        return base
+    # Deliberately reads the ``cfg`` that was passed in rather than calling
+    # ``llm_available()``, which consults the process-global settings: a caller
+    # that hands in a Settings object (tests, and the per-environment overrides)
+    # must get the provider it named, not the ambient one.
+    if (cfg.llm_chat_provider or "mock").lower() == "mock":
+        return base
+    if not (profile.current_role or "").strip() or not (profile.target_role or "").strip():
+        # Nothing to judge. The deterministic path already handles the empty
+        # case, and a prompt with "unstated" on both ends is not a question.
+        return base
+
+    stated_months = parse_timeline_to_months(profile.target_timeline)
+    key = cache_key_for(profile, stated_months)
+
+    cached = await _cache_get(key)
+    if cached is not None:
+        emit_json(
+            log,
+            logging.INFO,
+            "realism.cache_hit",
+            timeline_band=key.timeline_band,
+            realistic=cached.realistic,
+        )
+        out = apply_verdict(base, cached, profile=profile, settings=cfg)
+        out["realismCacheHit"] = True
+        return out
+
+    roles = resolve_roles_for_profile(profile)
+    grounding = await _grounding_for(profile, roles)
+    inputs = build_realism_inputs(profile, roles, items, grounding=grounding)
+
+    messages = [
+        {"role": "system", "content": _SYSTEM},
+        {"role": "user", "content": render_inputs_block(inputs) + "\n\nReturn the JSON verdict."},
+    ]
+
+    def _parse(text: str):
+        return parse_realism_verdict(
+            text,
+            target_role=profile.target_role or "",
+            current_role=profile.current_role or "",
+        )
+
+    try:
+        verdict, meta = await complete_with_schema_reflection(
+            get_chat_provider(),
+            messages,
+            _parse,
+            temperature=0.0,
+            event_prefix="realism.schema_reflect",
+            max_output_tokens=400,
+        )
+    except SchemaReflectionExhausted as exc:
+        emit_json(
+            log,
+            logging.WARNING,
+            "realism.llm_unusable",
+            reason="schema_exhausted",
+            attempts=exc.attempts,
+        )
+        return base
+    except Exception as exc:
+        emit_json(log, logging.WARNING, "realism.llm_unusable", reason=str(exc)[:200])
+        return base
+
+    assert isinstance(verdict, RealismVerdict)
+    await _cache_put(key, verdict, model=_model_id(cfg))
+    emit_json(
+        log,
+        logging.INFO,
+        "realism.decided",
+        realistic=verdict.realistic,
+        confidence=verdict.confidence,
+        attempts=meta.attempts,
+        timeline_band=key.timeline_band,
+        had_grounding=bool(grounding),
+        seniority_gap=inputs.seniority_gap,
+    )
+    out = apply_verdict(base, verdict, profile=profile, settings=cfg)
+    out["realismCacheHit"] = False
+    return out
