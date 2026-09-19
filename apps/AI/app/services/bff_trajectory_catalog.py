@@ -1568,15 +1568,28 @@ def compose_requested_and_catalog_cards(
     catalog: List[Tuple[TrajectorySearchItem, float]],
     legs_by_id: Mapping[str, DualFitScore] | None = None,
 ) -> List[Dict[str, Any]]:
-    """Requested AI path at 100% first, then distinct nearby curated cards.
+    """The requested AI path plus distinct nearby curated cards, ordered by score.
 
     ``legs_by_id`` (keyed by ``str(trajectory_id)``) is optional additive
     detail: when supplied, each card carries the three-leg breakdown behind its
     ``matchScorePct``. Omitting it changes no existing key's value.
+
+    "Best match" is awarded by SCORE, not by position. It used to be
+    ``index == 0``, which meant the generated card, since it is appended first.
+    That was safe only while the generated card was forced to
+    ``matchScorePct = 100``; this release removed that force (see the comment
+    below), so the number is real and beatable, and a 70% card could carry the
+    badge above a 75% one -- a card contradicting its own number. The ordering
+    rule is ``dual_fit_sort_key``, the same one
+    ``retarget_cards_to_nearer_goal`` applies, so the two paths cannot drift.
     """
     legs_by_id = legs_by_id or {}
     catalog = filter_catalog_by_stated_domain(catalog, profile)
     out: List[Dict[str, Any]] = []
+    # Parallel to `out`: the three-leg breakdown each card was scored with, or
+    # None when the legs were not supplied. Held alongside rather than looked up
+    # from the card because the card dict does not carry its trajectory id.
+    out_duals: List[DualFitScore | None] = []
     used_ids: set[str] = set()
     for item, score in requested:
         # Was score=100.0 and then matchScorePct=100 again. Under the three-leg
@@ -1597,6 +1610,7 @@ def compose_requested_and_catalog_cards(
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
         out.append(card)
+        out_duals.append(legs_by_id.get(str(item.trajectory_id)))
         used_ids.add(str(item.trajectory_id))
     accepted_catalog_items: List[TrajectorySearchItem] = []
     for item, score in catalog:
@@ -1624,13 +1638,32 @@ def compose_requested_and_catalog_cards(
                 legs=legs_by_id.get(tid),
             )
         )
+        out_duals.append(legs_by_id.get(tid))
         accepted_catalog_items.append(item)
         used_ids.add(tid)
         if len(out) >= MAX_PATH_CARDS:
             break
-    for index, card in enumerate(out):
-        card["isBestMatch"] = index == 0
-    return out
+
+    def _key(pair: Tuple[int, Dict[str, Any]]):
+        index, card = pair
+        dual = out_duals[index]
+        if dual is None:
+            # No leg breakdown for this card -- fall back to the displayed
+            # score, and sort after every card that does have legs, so a card
+            # with no evidence never displaces one that has it. Same
+            # degradation rule as retarget_cards_to_nearer_goal's _key.
+            return (
+                len(MATCH_TIERS),
+                -float(card.get("matchScorePct") or 0.0),
+                0.0,
+                str(card.get("pathName") or ""),
+            )
+        return dual_fit_sort_key(dual, str(card.get("pathName") or ""))
+
+    ordered = [card for _, card in sorted(enumerate(out), key=_key)]
+    for position, card in enumerate(ordered):
+        card["isBestMatch"] = position == 0
+    return ordered
 
 
 def _path_card_title(item: TrajectorySearchItem, profile: ProfileFields) -> str:

@@ -436,3 +436,81 @@ def test_path_card_keeps_user_start_role() -> None:
     )
     assert cards[0]["pathName"].startswith("Fashion Designer")
     assert "Assistant Manager" not in cards[0]["pathName"]
+
+
+def test_best_match_follows_the_score_not_the_position() -> None:
+    """The badge must land on the highest-scoring card, not the first appended.
+
+    The generated card is appended before the catalog cards. That was only safe
+    while the generated card was forced to ``matchScorePct = 100``; this release
+    scores it for real, so it is beatable. Without an explicit sort a 70% card
+    carries "Best match" above a 75% one -- a card contradicting its own number,
+    which is the exact class this work exists to eliminate.
+    """
+    from app.services.bff_trajectory_catalog import DualFitScore
+
+    generated = make_trajectory_item(
+        trajectory_id="traj_gen",
+        title="SDE to Engineering Manager",
+        start_title="SDE",
+        target_title="Engineering Manager",
+        document={"difficulty": "challenging"},
+    )
+    curated = make_trajectory_item(
+        trajectory_id="traj_cur",
+        title="SDE to Engineering Manager",
+        start_title="Software Development Engineer",
+        target_title="Engineering Manager (People)",
+        document={"source_attribution": ["Expert review"], "difficulty": "moderate"},
+    )
+    profile = ProfileFields(current_role="SDE", target_role="Engineering Manager")
+
+    legs = {
+        "traj_gen": DualFitScore(
+            role_fit=100.0, skill_fit=40.0, combined_fit=70.0, match_tier="exact"
+        ),
+        "traj_cur": DualFitScore(
+            role_fit=100.0, skill_fit=50.0, combined_fit=75.0, match_tier="exact"
+        ),
+    }
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(generated, 70.0)],
+        catalog=[(curated, 75.0)],
+        legs_by_id=legs,
+    )
+    assert len(cards) == 2, [c["catalogTrajectoryId"] for c in cards]
+    assert cards[0]["catalogTrajectoryId"] == "traj_cur"
+    assert cards[0]["isBestMatch"] is True
+    assert cards[1]["catalogTrajectoryId"] == "traj_gen"
+    assert cards[1]["isBestMatch"] is False
+    # The badge and the number agree -- that is the whole property.
+    assert cards[0]["matchScorePct"] >= cards[1]["matchScorePct"]
+
+
+def test_best_match_falls_back_to_score_when_legs_are_absent() -> None:
+    """With no leg breakdown, order by the displayed score. Same degradation
+    rule retarget_cards_to_nearer_goal uses: no evidence never outranks some."""
+    generated = make_trajectory_item(
+        trajectory_id="traj_gen",
+        title="SDE to Engineering Manager",
+        start_title="SDE",
+        target_title="Engineering Manager",
+    )
+    curated = make_trajectory_item(
+        trajectory_id="traj_cur",
+        title="SDE to Engineering Manager",
+        start_title="Software Development Engineer",
+        target_title="Engineering Manager (People)",
+        document={"source_attribution": ["Expert review"]},
+    )
+    profile = ProfileFields(current_role="SDE", target_role="Engineering Manager")
+    cards = compose_requested_and_catalog_cards(
+        profile,
+        requested=[(generated, 61.0)],
+        catalog=[(curated, 88.0)],
+    )
+    assert len(cards) == 2, [c["catalogTrajectoryId"] for c in cards]
+    assert cards[0]["catalogTrajectoryId"] == "traj_cur"
+    assert cards[0]["isBestMatch"] is True
+    assert cards[1]["isBestMatch"] is False
