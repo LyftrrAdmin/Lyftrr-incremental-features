@@ -215,6 +215,44 @@ def test_catalog_duration_is_only_used_when_a_row_actually_matched() -> None:
     assert grounded.catalog_typical_months_max == 36
 
 
+def test_mappable_rungs_are_offered_when_a_leg_resolves_and_omitted_when_none_does() -> None:
+    """Vocabulary, not pressure.
+
+    Live, the first R1 answer was "Tech Lead" -- defensible, unmappable, and
+    therefore unable to carry the card re-target, which put "aim at Tech Lead"
+    back above an 81% best match for the goal just called unrealistic. The list
+    exists so a mappable answer is available; it must be absent when neither
+    leg resolves, because there is then nothing to offer and nothing to imply.
+    """
+    load_taxonomy_from_json()
+    reachable = ProfileFields(
+        current_role="Junior Software Engineer",
+        target_role="Chief Technology Officer",
+        years_experience=1,
+        target_timeline="2 years",
+    )
+    rungs = build_realism_inputs(
+        reachable, resolve_roles_for_profile(reachable), []
+    ).mappable_rungs
+    assert rungs, "both legs resolve; the rungs between them are known"
+    assert "Chief Technology Officer" not in rungs, "the target is not a rung on the way"
+    assert "Engineering Manager" in rungs
+    assert "Senior Software Engineer" not in rungs, (
+        "the current IC ladder is not on the way to a management target -- offering it got "
+        "exactly that answer back and collapsed the S3 card set to tier=different_track"
+    )
+
+    unplaceable = ProfileFields(
+        current_role="Registered Nurse",
+        target_role="Investment Banker",
+        years_experience=3,
+        target_timeline="2 years",
+    )
+    inputs = build_realism_inputs(unplaceable, resolve_roles_for_profile(unplaceable), [])
+    assert inputs.mappable_rungs == ()
+    assert "can already map" not in render_inputs_block(inputs)
+
+
 def test_render_omits_grounding_when_there_is_none() -> None:
     block = render_inputs_block(RealismInputs(current_title="A", target_title="B"))
     assert "Web grounding" not in block
@@ -235,9 +273,16 @@ def test_render_omits_grounding_when_there_is_none() -> None:
         ('{"realistic": false, "typical_months_min": 96, "typical_months_max": 180,'
          ' "nearer_role": null, "confidence": "high"}', "nearer_role: required"),
         ('{"realistic": false, "typical_months_min": 96, "typical_months_max": 180,'
-         ' "nearer_role": "Chief Technology Officer", "confidence": "high"}', "nearer_role: must not be"),
+         ' "nearer_role": "Chief Technology Officer", "confidence": "high"}',
+         "is effectively the stated target"),
         ('{"realistic": false, "typical_months_min": 96, "typical_months_max": 180,'
-         ' "nearer_role": "your next role", "confidence": "high"}', "nearer_role: must not be"),
+         ' "nearer_role": "your next role", "confidence": "high"}', "placeholder"),
+        # Measured live: the model's first R1 answer. A real promotion, but the
+        # current title with the seniority word dropped -- and re-targeting the
+        # cards onto it would score them against the role the Riser is in.
+        ('{"realistic": false, "typical_months_min": 96, "typical_months_max": 180,'
+         ' "nearer_role": "Software Engineer", "confidence": "high"}',
+         "is a rephrasing of the current role"),
         ('{"realistic": true, "typical_months_min": 96, "typical_months_max": 180,'
          ' "nearer_role": "Engineering Manager", "confidence": "high"}', "must be null when realistic"),
         ('{"realistic": false, "typical_months_min": 180, "typical_months_max": 96,'

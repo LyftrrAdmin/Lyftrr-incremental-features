@@ -155,7 +155,64 @@ class RealismInputs:
     years_experience: Optional[int] = None
     years_experience_band: Optional[str] = None
     industry: Optional[str] = None
+    mappable_rungs: Tuple[str, ...] = ()
     grounding: str = ""
+
+
+MAX_MAPPABLE_RUNGS = 10
+
+
+def mappable_rungs(roles: ResolvedRoles) -> Tuple[str, ...]:
+    """Curated rungs that lie between the start and the target, if any resolved.
+
+    Measured live: for ``Junior Software Engineer -> Chief Technology Officer``
+    the model's nearer role was "Tech Lead" -- a defensible answer, and one the
+    taxonomy cannot place. Since bfb7dbe a nearer role that does not resolve
+    cannot carry the card re-target, so the Riser was told to aim at Tech Lead
+    above an 81% best match for the CTO goal just called unrealistic: the exact
+    self-contradiction that change fixed.
+
+    The cure is vocabulary, not pressure. Nothing in the prompt said which
+    titles the product can map, so this hands over the rungs that sit on the
+    way and leaves the judgement alone -- the model may still name something
+    else, and a pair where neither leg resolves (the Sec 1.2 case) gets no list
+    at all, which is correct: there is nothing to offer and nothing to imply.
+    """
+    from .aspiration_realism import _levels_on_track
+
+    start, target = roles.start, roles.target
+    out: List[str] = []
+    seen: set[str] = set()
+
+    def add(levels: Sequence[Any]) -> None:
+        for lv in levels:
+            title = str(lv.canonical_title or "").strip()
+            key = title.lower()
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            out.append(title)
+
+    if target is not None:
+        # The target's OWN track only. A promotion on an unrelated track brings
+        # nobody closer to the stated aspiration -- the point
+        # _near_term_entry_points_on_target_track already makes -- and since
+        # bfb7dbe it is worse than useless: the cards get re-scored against the
+        # nearer goal, so an off-track suggestion turns every card into
+        # tier=different_track. Measured: offering the IC ladder alongside the
+        # management one for Junior SWE -> CTO got "Senior Software Engineer"
+        # back and collapsed the S3 card set from 50%/31% to 31%/0%.
+        on_target_track = [
+            lv for lv in _levels_on_track(target.track_id) if lv.ordinal < target.ordinal
+        ]
+        if start is not None and start.track_id == target.track_id:
+            on_target_track = [lv for lv in on_target_track if lv.ordinal > start.ordinal]
+        add(on_target_track)
+    elif start is not None:
+        # The target did not resolve, so the track it belongs to is unknown and
+        # the current ladder is the only thing the taxonomy can speak about.
+        add([lv for lv in _levels_on_track(start.track_id) if lv.ordinal > start.ordinal])
+    return tuple(out[:MAX_MAPPABLE_RUNGS])
 
 
 def build_realism_inputs(
@@ -216,6 +273,7 @@ def build_realism_inputs(
         ),
         years_experience_band=band,
         industry=(profile.industry or "").strip() or None,
+        mappable_rungs=mappable_rungs(roles),
         grounding=grounding or "",
     )
 
@@ -260,6 +318,11 @@ def render_inputs_block(inputs: RealismInputs) -> str:
     if inputs.years_experience_band is None:
         add("Years of experience (approximate)", inputs.years_experience)
     add("Industry", inputs.industry)
+    if inputs.mappable_rungs:
+        lines.append(
+            "Rungs on the way that this product can already map to a concrete path: "
+            + ", ".join(inputs.mappable_rungs)
+        )
 
     block = "\n".join(lines)
     if inputs.grounding.strip():
@@ -300,9 +363,18 @@ Rules:
 - "nearer_role" must be null when "realistic" is true.
 - "nearer_role" must be a real, specific job title when "realistic" is false. It must be a genuine
   step FROM the current role TOWARD the stated target -- in the target's field when the move is a
-  field change, on the way up when it is a promotion -- and reachable within roughly the stated
-  timeline. It must NOT be the stated target itself, must NOT be the current role, and must NOT be
-  a vague placeholder ("your next role", "a more senior position", "N/A").
+  field change, on the rung the target's ladder actually runs through when it is a promotion --
+  and reachable within roughly the stated timeline.
+- "nearer_role" must NOT be the stated target itself, and must NOT be a rephrasing of the CURRENT
+  role. Adding or removing a seniority word is a rephrasing, not a step: for a "Junior Accountant"
+  aiming at "Chief Financial Officer", "Accountant" is not an answer -- name the rung that is
+  actually on the way, such as "Finance Manager". Do not return a vague placeholder ("your next
+  role", "a more senior position", "N/A") either.
+- When a list of rungs "this product can already map to a concrete path" is given, PREFER one of
+  those titles for "nearer_role" if one genuinely fits -- a suggestion off that list can be turned
+  into a real plan, one off it cannot. It is a preference, not a constraint: if none of them is
+  honestly the right next step, name the right one anyway. It must never change your "realistic"
+  judgement.
 - "confidence" is "high" only when both roles are well known to you and the timeline evidence is
   clear; "low" when you are inferring a transition between roles you can only guess at."""
 
@@ -369,17 +441,34 @@ def parse_realism_verdict(
         if verdict.nearer_role:
             errors.append("nearer_role: must be null when realistic is true")
     else:
-        if not verdict.nearer_role:
+        step = verdict.nearer_role
+        if not step:
             errors.append("nearer_role: required (a real job title) when realistic is false")
-        elif not _is_usable_nearer_step(verdict.nearer_role, target_role, current_role):
+        elif _titles_effectively_equal(step, current_role):
+            # Named separately from the target/placeholder case because it is a
+            # different mistake and needs different feedback. Live, the model's
+            # first answer for Junior Software Engineer -> CTO was "Software
+            # Engineer": a real promotion, but the current title with the
+            # seniority word removed, so _is_usable_nearer_step's loose
+            # containment rule rejects it -- correctly, since re-targeting the
+            # cards onto it would score them against the role the Riser is
+            # already in. A generic "must not be the target or the current
+            # role" message left the model to guess which half it had broken.
             errors.append(
-                "nearer_role: must not be the stated target role, the current role, or a "
-                "placeholder -- give a different, genuinely nearer job title"
+                f"nearer_role: {step!r} is a rephrasing of the current role "
+                f"({current_role!r}) -- adding or dropping a seniority word is not a step. "
+                "Give a materially different title that sits between the current role and "
+                "the stated target on the way there."
             )
-        elif _titles_effectively_equal(verdict.nearer_role, target_role):
+        elif _titles_effectively_equal(step, target_role):
             errors.append(
-                "nearer_role: is effectively the same title as the stated target -- give a "
-                "genuinely nearer job title"
+                f"nearer_role: {step!r} is effectively the stated target itself -- give a "
+                "genuinely nearer job title, reachable within roughly the stated timeline."
+            )
+        elif not _is_usable_nearer_step(step, target_role, current_role):
+            errors.append(
+                "nearer_role: must be a real, specific job title, not a placeholder such as "
+                "'your next role' or 'N/A'"
             )
     if errors:
         return False, None, errors
@@ -671,7 +760,14 @@ async def decide_aspiration_realism(
             _parse,
             temperature=0.0,
             event_prefix="realism.schema_reflect",
-            max_output_tokens=400,
+            # A single bounded judgement, not multi-step reasoning -- low
+            # thinking depth, for latency on a blocking request path (same
+            # rationale as _llm_domain_match). The token cap is generous
+            # relative to the ~60-token answer because thinking tokens are
+            # drawn from the same budget: at 400 the response came back as a
+            # truncated, unparseable JSON string live.
+            thinking_level="low",
+            max_output_tokens=1200,
         )
     except SchemaReflectionExhausted as exc:
         emit_json(
