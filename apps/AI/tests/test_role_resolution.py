@@ -501,7 +501,12 @@ def test_a_near_tie_escalates() -> None:
     resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
     req = adjudication_request_for("Group Product Manager", _ranked_for(skills, 10), resolved=resolved)
     assert req is not None
-    assert req.reason in ("near_tie", "fuzzy_medium", "cross_track")
+    # The precedence order (cross_track, then near_tie, then fuzzy_medium) is a
+    # tested property: this fixture's top two sit in the same track and the
+    # resolution method isn't a medium-confidence fuzzy alias, so only
+    # near_tie can fire. An "in (...)" over the whole reason enum would pass
+    # no matter which branch actually ran.
+    assert req.reason == "near_tie"
     ids = [c.level_id for c in req.candidates]
     assert "product_management.director" in ids
     assert "product_management.pm" in ids
@@ -571,4 +576,92 @@ def test_disabling_the_flag_stops_all_escalation() -> None:
         ) is None
     finally:
         os.environ.pop("ROLE_RESOLUTION_ADJUDICATE_ENABLED", None)
+        get_settings.cache_clear()
+
+
+def test_deterministic_answer_is_always_in_the_shortlist() -> None:
+    """Reproduces the shipped bug: the shortlist can omit the deterministic answer.
+
+    ``resolve_role_with_skills`` ranks confined to the alias's own track
+    (``rank_track = alias_level.track_id``), but a caller may pass an
+    unconfined ranking -- exactly what an unhinted skills ranking looks like.
+    "Enginering Manager" (a typo) resolves via the fuzzy tier to
+    ``engineering_management.em``, but an unconfined skills ranking on a
+    plain engineering profile puts four IC engineering levels ahead of it and
+    drops it off the shortlist entirely. Adjudicating that shortlist would be
+    guaranteed to relocate an engineering-management title onto an IC
+    engineer -- the exact failure class ``test_role_synthesis_isolation.py``
+    exists to catch.
+    """
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ENGINEERING_SKILLS
+    resolved = resolve_role_with_skills(
+        "Enginering Manager", skills, years_experience=9, is_current_leg=True
+    )
+    assert resolved is not None
+    assert resolved.level.level_id == "engineering_management.em"
+    assert resolved.method == "fuzzy_alias"
+
+    keys = frozenset(resolve_profile_skill_keys(tuple(skills)))
+    unconfined = _rank_levels_by_skills(keys, years_experience=9)
+    # Confirms this reproduces the bug: the deterministic level is not even in
+    # the unconfined ranking, let alone its top candidates.
+    assert all(lvl.level_id != resolved.level.level_id for lvl, _raw, _rank in unconfined)
+
+    req = adjudication_request_for("Enginering Manager", unconfined, resolved=resolved)
+    assert req is not None
+    ids = [c.level_id for c in req.candidates]
+    assert resolved.level.level_id in ids
+
+
+def test_cross_track_margin_window_is_pinned() -> None:
+    """Pins the 5-10 point window ``role_resolution_adjudicate_cross_track_margin`` opens.
+
+    Re-running the frozen 128-case set with the setting forced to 0 produces
+    an identical escalation count -- every real cross-track escalation also
+    falls inside the narrow near-tie margin, so nothing in the fixture data
+    exercises this window. Pin it directly with a synthetic ranking instead
+    of hunting for a real case.
+    """
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+    from app.services.taxonomy.types import LevelRecord, TrackRecord
+
+    track_a = TrackRecord(track_id="synthetic_track_a", display_name="Synthetic Track A")
+    track_b = TrackRecord(track_id="synthetic_track_b", display_name="Synthetic Track B")
+    top = LevelRecord(
+        level_id="synthetic_track_a.l1",
+        track_id="synthetic_track_a",
+        ordinal=1,
+        canonical_title="Synthetic Track A Level 1",
+        track=track_a,
+        seniority_rank=3,
+    )
+    runner_up = LevelRecord(
+        level_id="synthetic_track_b.l1",
+        track_id="synthetic_track_b",
+        ordinal=1,
+        canonical_title="Synthetic Track B Level 1",
+        track=track_b,
+        seniority_rank=3,
+    )
+    # Gap of 7.0: strictly between the near-tie margin (5.0) and the
+    # cross-track margin (10.0) at their defaults, so only cross_track can
+    # fire -- if the margin were inert, this would escalate regardless of
+    # where it is set, which is exactly what the second half checks.
+    ranked = [(top, 80.0, 80.0), (runner_up, 73.0, 73.0)]
+
+    req = adjudication_request_for("Synthetic Title", ranked, resolved=None)
+    assert req is not None
+    assert req.reason == "cross_track"
+
+    import os
+
+    os.environ["ROLE_RESOLUTION_ADJUDICATE_CROSS_TRACK_MARGIN"] = "5"
+    get_settings.cache_clear()
+    try:
+        assert adjudication_request_for("Synthetic Title", ranked, resolved=None) is None
+    finally:
+        os.environ.pop("ROLE_RESOLUTION_ADJUDICATE_CROSS_TRACK_MARGIN", None)
         get_settings.cache_clear()

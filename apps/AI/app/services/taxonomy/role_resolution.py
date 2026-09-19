@@ -404,6 +404,16 @@ def adjudication_request_for(
 
     Returns ``None`` when the deterministic answer stands, which must be the
     common case: on the measured sample 8 of 10 titles never reach the LLM.
+
+    Resolution confidence is deliberately NOT a gate here, outside the
+    ``fuzzy_medium`` check. ``near_tie`` and ``cross_track`` are computed
+    purely from the skills ranking, so a high-confidence resolution can still
+    escalate (measured: "Senior Data Scientist", `alias_exact_normalized`,
+    confidence `high`, escalates on a 3.0-point skills gap). That is
+    intentional: a confident resolution whose skills evidence points somewhere
+    else is exactly the case worth a second opinion, and the deterministic
+    pick stays the failure floor either way (see ``deterministic_level_id``
+    below and Task 4).
     """
     cfg = get_settings()
     if not cfg.role_resolution_adjudicate_enabled:
@@ -437,6 +447,36 @@ def adjudication_request_for(
     # cross-track gap under the narrow margin satisfies both predicates.
     reason = "cross_track" if cross_track else ("near_tie" if near_tie else "fuzzy_medium")
     limit = max(2, int(cfg.role_resolution_adjudicate_max_candidates))
+    selected = list(ranked[:limit])
+
+    # `ranked` and the resolution that produced `resolved` are not guaranteed
+    # to be the same universe. resolve_role_with_skills confines its own
+    # ranking to the alias's track (rank_track = alias_level.track_id above),
+    # but a caller may pass an unconfined ranking -- exactly what happens when
+    # a fuzzy/typo title resolves within one track while the skills evidence
+    # ranks highest in a completely different one (measured: "Enginering
+    # Manager" resolves to engineering_management.em, but an unconfined
+    # skills ranking on an engineering profile puts four IC engineering
+    # levels ahead of it, and it drops off the shortlist entirely). Since
+    # AdjudicationRequest.candidates is the ONLY permissible answer set, a
+    # shortlist that cannot express "the deterministic answer was right"
+    # does not adjudicate -- it forces a relocation, guaranteed wrong when
+    # the deterministic tier was in fact correct. Guarantee the deterministic
+    # level is always a selectable candidate, using the score the
+    # deterministic tier actually assigned it (never a score from `ranked`,
+    # which may not even contain this level).
+    if resolved is not None and resolved.level.level_id not in {
+        lvl.level_id for lvl, _raw, _rank in selected
+    }:
+        selected = selected[: limit - 1] + [(resolved.level, resolved.score, resolved.score)]
+
+    # Sort by score descending unconditionally -- not only on the inject path
+    # above -- so the exposed order always matches the "best first" contract.
+    # _rank_levels_by_skills sorts on the prior-boosted ranking_score (index
+    # 2), but candidates here expose raw score (index 1); with a non-zero
+    # function_prior_track_id those two orderings can disagree.
+    selected.sort(key=lambda row: -row[1])
+
     candidates = tuple(
         AdjudicationCandidate(
             level_id=lvl.level_id,
@@ -450,7 +490,7 @@ def adjudication_request_for(
             ),
             score=round(float(raw), 3),
         )
-        for lvl, raw, _rank in ranked[:limit]
+        for lvl, raw, _rank in selected
     )
     return AdjudicationRequest(
         title=title.strip(),
