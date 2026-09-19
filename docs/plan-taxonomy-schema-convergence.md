@@ -18,11 +18,23 @@ SQL migrations in `infra/sql/` (AI service).
 
 ## Global Constraints
 
-- **Create a NEW branch off `develop`. Do NOT work on `ai-hotfix`.** That branch is constrained to
-  `apps/AI/` only (a dev is merging AI components in isolation) and this plan modifies
-  `apps/backend/`. Start with:
+- **The two tasks live on DIFFERENT branches.** They are independent — neither consumes anything
+  from the other — and each belongs where its numbering and tooling are correct.
+
+  | | branch | why |
+  |---|---|---|
+  | Task 1 (backend) | `fix/taxonomy-schema-convergence`, off `develop` | `ai-hotfix` is restricted to `apps/AI/` for an isolated merge; this touches `apps/backend/` |
+  | Task 2 (`infra/sql`) | **`ai-hotfix`** | see below |
+
+  Task 2 must go on `ai-hotfix`, not `develop`. On `develop`, `infra/sql` stops at `012`, so the
+  next free number there is `013` — which **collides** with `ai-hotfix`'s existing
+  `013_role_track_ladder_kind.sql`. `develop` also still has the hardcoded migration list in
+  `apps/AI/docker-entrypoint.sh`; the discovery rewrite exists only on `ai-hotfix`. Numbering the
+  migration `021` and relying on discovery is only correct there.
+
+  A worktree keeps both checked out at once:
   ```bash
-  git checkout develop && git pull --ff-only && git checkout -b fix/taxonomy-schema-convergence
+  git worktree add -b fix/taxonomy-schema-convergence ../Lyftrr-schema-convergence develop
   ```
 - **Do not edit `apps/backend/src/db/migrations/0076_baseline_questionnaire_role_taxonomy_catchup.sql`.**
   It is already applied in every environment that has run migrations. Mutating an applied migration
@@ -564,7 +576,7 @@ and aborts the migrate job mid-run, which is what migration 015 hit."
 - [ ] `infra/sql/021` is a no-op on the local database over three consecutive runs, row counts unchanged
 - [ ] `infra/sql/021` adds all five constraints to a Drizzle-shaped database and sweeps the orphan and duplicate
 - [ ] `bash -n apps/AI/docker-entrypoint.sh` passes and `021` is discovered without a script edit
-- [ ] Branch is **not** `ai-hotfix`
+- [ ] Task 1 committed on `fix/taxonomy-schema-convergence`; Task 2 committed on `ai-hotfix`
 
 ## Deploy notes
 
