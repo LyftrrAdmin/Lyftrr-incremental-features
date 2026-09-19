@@ -218,7 +218,49 @@ offered as a *near-term* step.
    adjudication measures **~8.3 s**; the timeout is 30 s against a **175 s** worker budget, and
    repeats are served from cache.
 
-## 6. Decisions taken
+## 6. Re-run after the whole-branch review fixes
+
+Everything in sections 1–5 was measured **before** the whole-branch review landed. Eight commits
+followed, two of which change card output directly: `isBestMatch` is now awarded by score rather than
+by append position, and a fired reality check now carries a `catalogTrajectoryId` forward onto its
+suggested near-term target. So the scenarios were re-run with all three caches cleared again.
+
+**Result: no regressions.** Five of six are byte-identical.
+
+| | before the fixes | after |
+|---|---|---|
+| S1 | 70 % / 47 %, no reality check | identical |
+| S2 | 19 % / 19 %, re-targeted to Marketing Manager | identical |
+| S3 | 50 % / 12 %, re-targeted to Engineering Manager | identical |
+| S4 | 81 %, no reality check | identical |
+| S5 | 62 %, *"Investment Banking Associate (Healthcare & Life Sciences)"* | **81 %, *"Investment Banker"*** |
+| S6 | 73 %, no reality check | identical |
+
+**S5's change is generation variance, not behaviour.** Its catalogue row does not exist until the
+request runs — the purge removes it, so each run mints a fresh one with a different title, a
+different document and therefore a different score. Its verdict is unchanged: still unrealistic,
+still `resolved=False` on the nearer step, still no re-target. The `catalogTrajectoryId` fix cannot
+help there, correctly: there is no trajectory to attach when the suggested role resolves to no
+taxonomy level at all.
+
+Both underlying mechanisms confirmed live:
+
+```
+adjudication   product manager    -> product_management.pm    high     vertex/gemini-3.8-flash
+               software engineer  -> product_ic_eng.sde_2     medium   vertex/gemini-3.8-flash
+
+nearer step shorter than its goal, all three reality checks:
+  CMO                24-36 months   vs typical  96-144
+  CTO                36-60 months   vs typical 108-168
+  Investment Banker  12-24 months   vs typical  36-54
+```
+
+**One fix remains unexercised by any live scenario.** `isBestMatch` sorting by score is correct in
+all six runs, but none of them stresses it — no scenario produces a generated card scoring *below* a
+catalogue row, which is the case the fix exists for. It is covered by a unit test only. Producing a
+live case would need a catalogue richer than the nine curated rows this harness runs against.
+
+## 7. Decisions taken
 
 **Adjudication ships ON** (`role_resolution_adjudicate_enabled=true`), to be judged on evidence
 rather than argument. It agreed with the deterministic answer in all four live cases, so its value
@@ -234,7 +276,7 @@ If `agreed=true` on effectively every escalation, the hop is buying nothing and 
 it off — on **both** `lyftrr-ai` and `lyftrr-ai-celery`. A rising `floored` rate with
 `reason="timeout"` means the 30 s bound needs revisiting, not that the feature is broken.
 
-## 7. Deploy notes
+## 8. Deploy notes
 
 Migrations **016–020** must run via `lyftrr-ai-migrate` before the AI service deploys.
 `docker-entrypoint.sh` now discovers migrations by numeric prefix rather than applying a hardcoded
