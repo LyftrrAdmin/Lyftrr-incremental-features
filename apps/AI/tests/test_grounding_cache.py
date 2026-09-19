@@ -227,3 +227,164 @@ async def test_gathering_target_role_grounding_routes_through_the_memo() -> None
     first_round_query_count = len(calls)
     assert first_round_query_count in (2, 3, 4)
     assert len(calls) == first_round_query_count, "the second call re-issued searches"
+
+
+# --- Redis layer ---------------------------------------------------------
+
+
+class FakeRedis:
+    """Minimal async stand-in. ``fail_on`` forces the fail-soft paths."""
+
+    def __init__(self, fail_on: set[str] | None = None) -> None:
+        self.store: dict[str, str] = {}
+        self.sets: list[tuple[str, str, int]] = []
+        self.fail_on = fail_on or set()
+
+    async def get(self, key: str) -> str | None:
+        if "get" in self.fail_on:
+            raise RuntimeError("redis down")
+        return self.store.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        if "set" in self.fail_on:
+            raise RuntimeError("redis down")
+        self.store[key] = value
+        self.sets.append((key, value, ex or 0))
+
+
+@pytest.fixture
+def fake_redis(monkeypatch):
+    from app.services import grounding_cache as gc
+
+    client = FakeRedis()
+
+    async def _client():
+        return client
+
+    monkeypatch.setattr(gc, "_client", _client)
+    return client
+
+
+@pytest.mark.asyncio
+async def test_a_redis_hit_does_not_call_fetch(fake_redis) -> None:
+    from app.services.grounding_cache import cached_role_grounding, grounding_cache_key
+
+    fake_redis.store[grounding_cache_key("EM", "Tech")] = "CACHED"
+    calls = []
+
+    async def fetch() -> str:
+        calls.append(1)
+        return "FRESH"
+
+    with new_request_scope():
+        assert await cached_role_grounding("EM", "Tech", fetch=fetch) == "CACHED"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_miss_fetches_and_writes_with_the_configured_ttl(fake_redis) -> None:
+    from app.config import get_settings
+    from app.services.grounding_cache import cached_role_grounding
+
+    async def fetch() -> str:
+        return "FRESH"
+
+    with new_request_scope():
+        assert await cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+    assert len(fake_redis.sets) == 1
+    _key, value, ttl = fake_redis.sets[0]
+    assert value == "FRESH"
+    assert ttl == get_settings().grounding_cache_ttl_seconds
+
+
+@pytest.mark.asyncio
+async def test_an_empty_result_is_never_written(fake_redis) -> None:
+    from app.services.grounding_cache import cached_role_grounding
+
+    async def fetch() -> str:
+        return ""
+
+    with new_request_scope():
+        assert await cached_role_grounding("EM", "Tech", fetch=fetch) == ""
+    assert fake_redis.sets == []
+
+
+@pytest.mark.asyncio
+async def test_a_read_failure_still_returns_a_correct_result(monkeypatch) -> None:
+    """Redis being down costs latency, never correctness."""
+    from app.services import grounding_cache as gc
+
+    client = FakeRedis(fail_on={"get"})
+
+    async def _client():
+        return client
+
+    monkeypatch.setattr(gc, "_client", _client)
+
+    async def fetch() -> str:
+        return "FRESH"
+
+    with new_request_scope():
+        assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+
+@pytest.mark.asyncio
+async def test_a_write_failure_is_swallowed(monkeypatch) -> None:
+    from app.services import grounding_cache as gc
+
+    client = FakeRedis(fail_on={"set"})
+
+    async def _client():
+        return client
+
+    monkeypatch.setattr(gc, "_client", _client)
+
+    async def fetch() -> str:
+        return "FRESH"
+
+    with new_request_scope():
+        assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+
+@pytest.mark.asyncio
+async def test_no_client_at_all_still_returns_a_result(monkeypatch) -> None:
+    """There is no Redis in local dev. The path must not raise."""
+    from app.services import grounding_cache as gc
+
+    async def _client():
+        raise RuntimeError("Error 11001 connecting to redis:6379")
+
+    monkeypatch.setattr(gc, "_client", _client)
+
+    async def fetch() -> str:
+        return "FRESH"
+
+    with new_request_scope():
+        assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+
+@pytest.mark.asyncio
+async def test_disabling_the_cache_bypasses_redis_but_keeps_the_memo(fake_redis, monkeypatch) -> None:
+    from app.services import grounding_cache as gc
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("GROUNDING_CACHE_ENABLED", "false")
+    get_settings.cache_clear()
+    try:
+        calls = []
+
+        async def fetch() -> str:
+            calls.append(1)
+            return "FRESH"
+
+        with new_request_scope():
+            await gc.cached_role_grounding("EM", "Tech", fetch=fetch)
+            await gc.cached_role_grounding("EM", "Tech", fetch=fetch)
+
+        assert len(calls) == 1, "the request memo must still collapse the duplicate"
+        assert fake_redis.sets == [], "redis must not be touched when disabled"
+    finally:
+        monkeypatch.delenv("GROUNDING_CACHE_ENABLED", raising=False)
+        get_settings.cache_clear()

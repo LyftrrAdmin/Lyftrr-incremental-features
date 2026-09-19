@@ -320,6 +320,14 @@ class Settings(BaseSettings):
     #
     # Set to 1.0 to disable the gate (any overlap counts, the old behaviour).
     role_resolution_min_skill_discrimination: float = 0.34
+    # Web grounding for a target role is fetched by BOTH the realism decider and
+    # the reflexion judge, with the same queries on the same canonical title.
+    # Redis rather than a table -- the opposite of aspiration_realism_verdict
+    # (018) and for the opposite reason: a verdict is a judgement about a stable
+    # shape and must never flip on refresh, while snippets are web content that
+    # goes stale. The TTL is the point.
+    grounding_cache_enabled: bool = True
+    grounding_cache_ttl_seconds: int = 604800  # 7 days
     # How much a cross-track skill match must beat the in-track hint by to be
     # accepted (percentage points) — falls back to role_resolution.py's own
     # _CROSS_TRACK_MARGIN_DEFAULT (10.0) when unset.

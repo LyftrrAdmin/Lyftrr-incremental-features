@@ -18,13 +18,66 @@ import asyncio
 import contextvars
 import hashlib
 import logging
+import os
 from contextlib import contextmanager
 from typing import Awaitable, Callable, Dict, Iterator, Optional
+
+import redis.asyncio as aioredis
+
+from ..config import get_settings
+from ..observability import emit_json
 
 log = logging.getLogger("app.grounding_cache")
 
 KEY_PREFIX = "lyftrr:ground:"
 KEY_VERSION = "v1"
+
+_redis: Optional[aioredis.Redis] = None
+
+
+def _redis_url() -> str:
+    raw = (os.environ.get("REDIS_URL") or "").strip()
+    if raw:
+        return raw
+    return get_settings().redis_url.strip() or "redis://localhost:6379/0"
+
+
+async def _client() -> aioredis.Redis:
+    global _redis
+    if _redis is None:
+        _redis = aioredis.from_url(_redis_url(), decode_responses=True)
+    return _redis
+
+
+async def _redis_get(key: str) -> Optional[str]:
+    try:
+        client = await _client()
+        return await client.get(key)
+    except Exception as exc:
+        emit_json(log, logging.DEBUG, "grounding.cache_read_failed", key=key, error=str(exc))
+        return None
+
+
+async def _redis_set(key: str, value: str, *, ttl: int) -> None:
+    try:
+        client = await _client()
+        await client.set(key, value, ex=ttl)
+    except Exception as exc:
+        emit_json(log, logging.DEBUG, "grounding.cache_write_failed", key=key, error=str(exc))
+
+
+async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> str:
+    cfg = get_settings()
+    if not cfg.grounding_cache_enabled:
+        return await fetch()
+    hit = await _redis_get(key)
+    if hit:
+        emit_json(log, logging.INFO, "grounding.cache_hit", key=key)
+        return hit
+    value = await fetch()
+    if value:
+        await _redis_set(key, value, ttl=max(60, int(cfg.grounding_cache_ttl_seconds)))
+    return value
 
 #: Per-request memo. ``None`` means "no request scope is open" -- callers
 #: outside a request (scripts, Celery tasks) must still work, and must NOT
@@ -88,14 +141,14 @@ async def cached_role_grounding(
     key = grounding_cache_key(canonical_title, industry)
     scope = _scope.get()
     if scope is None:
-        return await fetch()
+        return await _through_redis(key, fetch=fetch)
 
     task = scope.get(key)
     if task is None:
         # A Task rather than the string: realism and reflexion can be in flight
         # concurrently, and the second must await the first rather than start a
         # second set of searches.
-        task = asyncio.create_task(fetch())
+        task = asyncio.create_task(_through_redis(key, fetch=fetch))
         scope[key] = task
     else:
         log.debug("grounding_cache.memo_hit", extra={"key": key})
