@@ -957,6 +957,20 @@ def _find_existing_catalog_match_for_request(
             continue
         if min_fit > 0 and float(score) < min_fit:
             continue
+        # Domain check -- previously missing entirely here. Title similarity
+        # alone isn't safe grounds for reuse on a large, uncurated remote
+        # catalog with a lot of loosely-tagged or LLM-generated rows: a
+        # candidate can fuzzy-match the stated request's wording while being
+        # from an unrelated field, and this function would hand it straight
+        # back as the headline "requested" card with `source: "ai"` --
+        # which, unlike a genuinely fresh LLM generation, then also skips
+        # reflexion's own `enforce_similar_options_related_to_target` re-check
+        # (that rule explicitly exempts `source == "ai"` cards, trusting them
+        # as freshly verified). Reusing the exact same domain gate every other
+        # catalog card already has to pass (`filter_catalog_by_stated_domain`)
+        # closes that gap with no new logic to maintain in parallel.
+        if not filter_catalog_by_stated_domain([(item, score)], profile):
+            continue
         return item, score
     return None
 
@@ -996,6 +1010,49 @@ def compose_requested_and_catalog_cards(
         card["matchScorePct"] = 100
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
+        # Anchor the headline/requested card's title to what the Riser
+        # actually typed, but don't just echo it verbatim -- `profile.
+        # current_role`/`target_role` are the raw, often lowercase/typo'd
+        # strings straight off the intake form (e.g. "ai engineer", "data
+        # scientist"), and the pipeline's own item.start_title/target_title
+        # normally supplies the corrected casing/spelling for the SAME role
+        # (e.g. "AI Engineer"). Only when that internal title has drifted to
+        # a genuinely DIFFERENT role do we override it. Confirmed live
+        # (manager-reported): "Marketing Analyst -> Marketing Manager" came
+        # back with a Best Match card titled "... to Head of Marketing" and
+        # two "similar" cards both titled "... to Chief Marketing Officer" --
+        # not a single card actually said "Marketing Manager", even though
+        # nothing was rejected by reflexion (it never touches this card --
+        # see enforce_similar_options_related_to_target's isBestMatch/source
+        # exemption). A first attempt at fixing this forced the literal
+        # stated string in unconditionally, which regressed the normal,
+        # far more common case: it started showing raw, uncorrected text like
+        # "data scientist to ai engineer" instead of "Data Scientist to AI
+        # Engineer". Fuzzy-matching the pipeline's title against the stated
+        # one cleanly tells the two situations apart -- a same-role casing/
+        # spelling fix scores 93-100 (WRatio) in testing, while a genuinely
+        # different title like "Head of Marketing" for a "Marketing Manager"
+        # request scores ~66 -- so 85 is a safe cutoff between them. Only the
+        # requested/best-match card is handled here -- catalog "similar path"
+        # cards below keep their own real titles, since those are
+        # legitimately different, nearby alternatives, not the literal
+        # request.
+        stated_current = (profile.current_role or "").strip()
+        stated_target = (profile.target_role or "").strip()
+        if stated_current and stated_target:
+            item_start = (item.start_title or "").strip()
+            item_target = (item.target_title or "").strip()
+            display_current = (
+                item_start
+                if item_start and _best_wratio(stated_current, [item_start]) >= 85
+                else stated_current.title()
+            )
+            display_target = (
+                item_target
+                if item_target and _best_wratio(stated_target, [item_target]) >= 85
+                else stated_target.title()
+            )
+            card["pathName"] = f"{display_current} to {display_target}"[:120]
         out.append(card)
         used_ids.add(str(item.trajectory_id))
     accepted_catalog_items: List[TrajectorySearchItem] = []
