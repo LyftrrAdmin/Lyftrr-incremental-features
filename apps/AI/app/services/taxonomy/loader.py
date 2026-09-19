@@ -88,16 +88,23 @@ def _parse_taxonomy_payload(raw: dict[str, Any]) -> None:
             raw_rank = lv.get("seniority_rank")
             if raw_rank is not None:
                 seniority_rank: int | None = int(raw_rank)
-            elif is_synth:
-                # For synthetic levels `ordinal` is an allocation counter, so an
-                # absent rank must stay unknown rather than become a comparable.
-                seniority_rank = None
             else:
-                # Curated ladders: ordinal already IS seniority. Mirrors the
-                # `WHERE is_synthetic = false` arm of migration 014, and keeps
-                # the shipped JSON taxonomy (which carries no seniority_rank)
-                # behaving exactly as it does today.
-                seniority_rank = ordinal
+                # Unknown, for curated and synthetic alike. NEVER `ordinal`.
+                #
+                # This used to fall back to `ordinal` for curated levels, on the
+                # belief that "for curated ladders ordinal already IS seniority"
+                # -- mirroring the arm of migration 014 that has since been
+                # deleted for the same reason. `ordinal` is per-track and
+                # restarts at 1 in every track, so that default made an
+                # Engineering Manager read as senior as a fresh graduate in the
+                # JSON fallback path, exactly as it did in Postgres.
+                #
+                # Every curated level in the shipped taxonomy/v1/taxonomy.json
+                # now carries an explicit seniority_rank, so nothing real
+                # degrades. A fixture that omits the field honestly reads as
+                # unknown seniority, which is what LevelRecord.seniority_rank
+                # documents and what classify_movement already handles.
+                seniority_rank = None
             rec = LevelRecord(
                 level_id=level_id,
                 track_id=track.track_id,

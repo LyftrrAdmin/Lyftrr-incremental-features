@@ -45,12 +45,17 @@ def test_seniority_rank_is_read_independently_of_ordinal() -> None:
     assert cmo.seniority_rank > mgr.seniority_rank
 
 
-def test_curated_level_without_explicit_rank_falls_back_to_ordinal() -> None:
-    """Mirrors migration 014: for curated levels, ordinal already IS seniority.
+def test_curated_level_without_explicit_rank_is_unknown_not_ordinal() -> None:
+    """INVERTED. This test previously asserted the opposite -- that a curated
+    level with no explicit rank falls back to `ordinal` -- mirroring the arm of
+    migration 014 that has since been deleted.
 
-    Without this the shipped JSON taxonomy (which has no seniority_rank) would
-    load every curated level as unknown-seniority and switch filter_vertical
-    into exact-identity-only mode.
+    That fallback was the same defect as 014's, in the JSON path: `ordinal` is
+    per-track and restarts at 1 in every track, so it made an Engineering
+    Manager read as senior as a fresh graduate. Every curated level in the
+    shipped taxonomy now carries an explicit `seniority_rank` (migration 016 and
+    taxonomy/v1/taxonomy.json), so the fallback protects nothing and only
+    manufactures a wrong comparable. Absent means unknown.
     """
     _parse_taxonomy_payload(
         {
@@ -68,7 +73,8 @@ def test_curated_level_without_explicit_rank_falls_back_to_ordinal() -> None:
     )
     rec = get_level_by_id("t.a")
     assert rec is not None
-    assert rec.seniority_rank == 2
+    assert rec.ordinal == 2
+    assert rec.seniority_rank is None
 
 
 def test_synthetic_level_without_explicit_rank_is_none_not_ordinal() -> None:

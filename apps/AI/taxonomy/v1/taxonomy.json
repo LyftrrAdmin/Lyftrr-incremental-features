@@ -10,6 +10,7 @@
         {
           "level_id": "product_ic_eng.sde_1",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Software Engineer I",
           "aliases": [
             "SDE-1", "SDE 1", "SDE1", "SDE I", "SDE-I", "sde1", "sd1", "sd e 1",
@@ -22,6 +23,7 @@
         {
           "level_id": "product_ic_eng.sde_2",
           "ordinal": 2,
+          "seniority_rank": 3,
           "canonical_title": "Senior Software Engineer",
           "aliases": [
             "SDE-2", "SDE 2", "SDE2", "SDE II", "SDE-II", "sde2", "sd2",
@@ -32,6 +34,7 @@
         {
           "level_id": "product_ic_eng.sde_3",
           "ordinal": 3,
+          "seniority_rank": 4,
           "canonical_title": "Staff Engineer",
           "aliases": [
             "SDE-3", "SDE 3", "SDE3", "SDE III", "Staff Software Engineer",
@@ -41,6 +44,7 @@
         {
           "level_id": "product_ic_eng.sde_4",
           "ordinal": 4,
+          "seniority_rank": 5,
           "canonical_title": "Principal Engineer",
           "aliases": [
             "SDE-4", "SDE 4", "SDE4", "Distinguished Engineer", "Principal Software Engineer",
@@ -59,6 +63,7 @@
         {
           "level_id": "engineering_management.em",
           "ordinal": 1,
+          "seniority_rank": 4,
           "canonical_title": "Engineering Manager",
           "aliases": [
             "EM", "Engineering Manager", "Software Development Manager", "Dev Manager",
@@ -76,6 +81,7 @@
         {
           "level_id": "product_management.pm",
           "ordinal": 1,
+          "seniority_rank": 3,
           "canonical_title": "Product Manager",
           "aliases": [
             "PM", "Product Manager", "Product Owner", "Technical Product Manager",
@@ -93,6 +99,7 @@
         {
           "level_id": "program_management.pmo",
           "ordinal": 1,
+          "seniority_rank": 3,
           "canonical_title": "Program Manager",
           "aliases": [
             "PMO", "Program Manager", "Program Owner", "Technical Program Manager", "TPM"
@@ -109,6 +116,7 @@
         {
           "level_id": "analytics_ic.analyst",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Data Analyst",
           "aliases": [
             "Data Analyst", "Business Analyst (Analytics)", "BI Analyst",
@@ -118,6 +126,7 @@
         {
           "level_id": "analytics_ic.data_scientist",
           "ordinal": 2,
+          "seniority_rank": 2,
           "canonical_title": "Data Scientist",
           "aliases": [
             "Data Scientist", "ML Engineer (entry)", "Applied Scientist",
@@ -135,6 +144,7 @@
         {
           "level_id": "it_services_ic.systems_engineer",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Systems Engineer",
           "aliases": [
             "Systems Engineer", "IT Analyst", "Full Stack Developer"
@@ -143,6 +153,7 @@
         {
           "level_id": "it_services_ic.product_engineer",
           "ordinal": 2,
+          "seniority_rank": 2,
           "canonical_title": "Software Engineer",
           "aliases": [
             "Software Engineer", "Product Engineer", "Platform Engineer",

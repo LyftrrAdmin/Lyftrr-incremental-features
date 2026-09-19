@@ -189,8 +189,10 @@ def test_schema_accepts_a_well_formed_level() -> None:
         ),
         pytest.param({"canonical_title": "L" * 81}, "longer than 80", id="schema_title_81_chars"),
         pytest.param({"function_slug": "Legal Ops"}, "function_slug", id="schema_bad_function_slug"),
-        pytest.param({"ordinal_hint": 6}, "outside 1..5", id="schema_ordinal_six"),
-        pytest.param({"ordinal_hint": 0}, "outside 1..5", id="schema_ordinal_zero"),
+        # The band is 1-8 since prompt v2; 6 (director) is now a legal value,
+        # so the out-of-range cases move to 9 and 0.
+        pytest.param({"seniority_rank": 9}, "outside 1..8", id="schema_seniority_nine"),
+        pytest.param({"seniority_rank": 0}, "outside 1..8", id="schema_seniority_zero"),
         pytest.param({"canonical_title": "   "}, "must not be empty", id="schema_blank_title"),
     ],
 )
@@ -1079,10 +1081,10 @@ def test_the_prompt_names_every_field_the_schema_requires() -> None:
 def test_the_prompt_states_the_numeric_ranges_the_schema_enforces() -> None:
     from app.services.taxonomy.prompts import ROLE_SYNTHESIS_SYSTEM
 
-    # min_proficiency 0-3 and ordinal_hint 1-5 are both rejected outside range
-    # rather than clamped, so the prompt has to say so.
+    # min_proficiency 0-3 and seniority_rank 1-8 are both rejected outside
+    # range rather than clamped, so the prompt has to say so.
     assert "0-3" in ROLE_SYNTHESIS_SYSTEM
-    assert "1-5" in ROLE_SYNTHESIS_SYSTEM
+    assert "1-8" in ROLE_SYNTHESIS_SYSTEM
     assert "5 to 8" in ROLE_SYNTHESIS_SYSTEM
 
 

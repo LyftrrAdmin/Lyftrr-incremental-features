@@ -55,23 +55,25 @@ def test_every_seniority_phrase_is_recognised(phrase: str, ordinal: int) -> None
 
 
 @pytest.mark.parametrize(
-    "raw,expected_base,expected_ordinal",
+    "raw,expected_base,expected_rank",
     [
         ("Software Engineer I", "software engineer", 1),
         ("Software Engineer II", "software engineer", 2),
-        ("SDE-3", "sde", 3),
-        ("Principal Engineer", "engineer", 4),
+        ("SDE-3", "sde", 4),
+        ("Principal Engineer", "engineer", 5),
         ("Entry Level Engineer", "engineer", 1),
         ("New Grad Developer", "developer", 1),
         # Only the first marker is removed — the remainder still matches the
         # "Staff Engineer" alias downstream.
-        ("Senior Staff Engineer", "staff engineer", 2),
+        ("Senior Staff Engineer", "staff engineer", 3),
         ("Software Development Engineer", "software development engineer", None),
         ("Product Manager", "product manager", None),
     ],
 )
-def test_strip_seniority(raw: str, expected_base: str, expected_ordinal: int | None) -> None:
-    assert strip_seniority(raw) == (expected_base, expected_ordinal)
+def test_strip_seniority(raw: str, expected_base: str, expected_rank: int | None) -> None:
+    """The second element is a rung on the GLOBAL 1-8 seniority band, not a
+    track-local ordinal: "Staff" is 4 and "Principal" is 5 on that band."""
+    assert strip_seniority(raw) == (expected_base, expected_rank)
 
 
 def test_suffix_survives_stripping_so_adjacent_levels_stay_distinct() -> None:

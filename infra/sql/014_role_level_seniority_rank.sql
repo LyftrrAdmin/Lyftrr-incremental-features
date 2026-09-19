@@ -10,11 +10,26 @@
 ALTER TABLE role_levels
   ADD COLUMN IF NOT EXISTS seniority_rank INTEGER;
 
--- Curated levels: ordinal already is seniority.
-UPDATE role_levels
-   SET seniority_rank = ordinal
- WHERE COALESCE(is_synthetic, false) = false
-   AND seniority_rank IS NULL;
+-- Curated levels are NOT backfilled here. This migration originally carried an
+-- `UPDATE ... SET seniority_rank = ordinal WHERE is_synthetic = false` arm, on
+-- the belief that "for curated ladders ordinal already is seniority". It is
+-- not: `ordinal` restarts at 1 in EVERY track, so that arm made an Engineering
+-- Manager (engineering_management ordinal 1) exactly as senior as a fresh
+-- graduate (product_ic_eng ordinal 1) and three rungs junior to a Principal
+-- Engineer. Harmless while horizontal moves were unbounded; load-bearing from
+-- the moment filter_horizontal gained a seniority bound.
+--
+-- The arm is DELETED rather than overridden by the migration that fixes it
+-- (016_role_level_seniority_global_band.sql). 014 has never run in production,
+-- and an override would leave the wrong value merely overwritten instead of
+-- unreachable: a database bootstrapped through 014 and stopped before 016 --
+-- a partial checkpoint restore, a hand-run migration, a fixture that applies
+-- "the seniority migration" -- would silently receive track-local values,
+-- which is a wrong answer that looks like a right one.
+--
+-- 016 sets all 11 curated ranks explicitly, on the global 1-8 band. Curated
+-- rows are left NULL by this migration; NULL means unknown seniority, which
+-- every caller already handles by skipping the comparison.
 
 -- Synthetic levels: recover the hint the LLM already produced.
 --

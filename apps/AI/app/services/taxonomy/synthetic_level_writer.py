@@ -107,7 +107,7 @@ async def _allocate_ordinal(conn: Any, *, track_id: str) -> int:
     ordinal 1). Allocating ``max(ordinal) + 1`` inside the advisory lock
     satisfies the constraint by construction.
 
-    The *seniority* signal lives in ``role_level_synthesis.ordinal_hint`` and in
+    The *seniority* signal lives in ``SynthesizedLevel.seniority_rank`` and in
     the ``min_proficiency`` values the questionnaire actually reads. This is safe
     only because synthetic levels are excluded from skills ranking and the fuzzy
     tier, both of which do read ``ordinal`` as seniority -- see
@@ -389,7 +389,7 @@ async def write_synthetic_level(
             track_id=track_id,
             ordinal=ordinal,
             canonical_title=synthesized.canonical_title,
-            seniority_rank=synthesized.ordinal_hint,
+            seniority_rank=synthesized.seniority_rank,
         )
         created_skills = await _write_skills(conn, synthesized=synthesized)
         await _write_level_skills(conn, level_id=level_id, synthesized=synthesized)

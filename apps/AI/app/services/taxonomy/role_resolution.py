@@ -66,6 +66,13 @@ _UNHINTED_MIN_SCORE_DEFAULT = 55.0
 
 
 def _yoe_ordinal_hint(years_experience: int | None) -> int | None:
+    """Years of experience -> a rung on the global 1-8 seniority band.
+
+    Caps at 5 on purpose. Bands 6-8 (director, VP, C-level) are organisational
+    scope, not tenure: twenty years of experience is evidence of a Principal
+    Engineer, never of a VP. Letting tenure reach the top of a track is exactly
+    how a 16-year Engineering Manager would land in the CTO seat.
+    """
     if years_experience is None or years_experience < 0:
         return None
     if years_experience <= 2:
@@ -80,10 +87,19 @@ def _yoe_ordinal_hint(years_experience: int | None) -> int | None:
 
 
 def _yoe_bonus(level: LevelRecord, years_experience: int | None) -> float:
+    """Reward a level whose SENIORITY is close to what the stated YoE implies.
+
+    Reads ``seniority_rank``, never ``ordinal``: ordinal is a per-track
+    allocation key assigned in synthesis insertion order, so scoring against it
+    rewarded whichever level happened to be written first.
+    """
     hint = _yoe_ordinal_hint(years_experience)
     if hint is None:
         return 0.0
-    delta = abs(level.ordinal - hint)
+    if level.seniority_rank is None:
+        # Unknown seniority is missing evidence, not a poor match.
+        return 0.0
+    delta = abs(level.seniority_rank - hint)
     if delta == 0:
         return _YOE_BONUS_MAX
     if delta == 1:
@@ -235,10 +251,29 @@ def _rank_levels_by_skills(
     return ranked
 
 
-def _level_in_track_by_ordinal(track_id: str, ordinal: int | None) -> LevelRecord | None:
-    """Pick the level in ``track_id`` at ``ordinal``, clamped to the track.
+def _level_in_track_by_seniority(track_id: str, wanted: int | None) -> LevelRecord | None:
+    """Pick the level in ``track_id`` whose seniority is NEAREST ``wanted``.
 
-    Single-level tracks (EM, PM, PMO) absorb every seniority token this way.
+    ``wanted`` is a rung on the global 1-8 band, from a seniority word in the
+    title ("Senior ...", via ``SENIORITY_ORDINALS``) or from years of experience
+    (``_yoe_ordinal_hint``). Single-level tracks absorb every seniority token
+    this way, which is the point.
+
+    Two things changed here, and both matter once a track holds exec levels:
+
+    * It selected on ``ordinal``, which is a per-track *allocation* key, not a
+      seniority. A synthesized track allocates ordinals in insertion order, so
+      the pick was arbitrary there; and on the curated management ladder, where
+      ordinal and seniority now genuinely differ, it was simply wrong.
+    * It fell back to ``levels[-1]`` -- the TOP of the track -- when no level
+      matched exactly. With a track that runs Manager -> Director -> VP -> CTO,
+      a seniority hint of 5 matches nothing and would hand back the CTO seat.
+      Sixteen years of experience is not a C-level appointment.
+
+    Nearest wins; a tie goes to the LOWER rank. Over-promotion is the failure
+    mode this whole change exists to remove, so the tie-break leans the safe
+    way. Levels with unknown seniority are skipped: they cannot be compared, and
+    guessing is what got us here.
     """
     from .loader import get_taxonomy
 
@@ -250,18 +285,15 @@ def _level_in_track_by_ordinal(track_id: str, ordinal: int | None) -> LevelRecor
             if not isinstance(lv, dict):
                 continue
             found = get_level_by_id(str(lv.get("level_id") or ""))
-            if found is not None:
+            if found is not None and found.seniority_rank is not None:
                 levels.append(found)
     if not levels:
         return None
-    levels.sort(key=lambda lvl: lvl.ordinal)
-    if ordinal is None:
+    levels.sort(key=lambda lvl: (lvl.seniority_rank, lvl.level_id))
+    if wanted is None:
         return levels[0]
-    wanted = max(levels[0].ordinal, min(int(ordinal), levels[-1].ordinal))
-    for lvl in levels:
-        if lvl.ordinal == wanted:
-            return lvl
-    return levels[-1]
+    target = int(wanted)
+    return min(levels, key=lambda lvl: (abs(lvl.seniority_rank - target), lvl.seniority_rank))
 
 
 def _fuzzy_track_match(
@@ -318,12 +350,14 @@ def _fuzzy_track_match(
     if best_ratio < min_ratio or best_ratio - runner_up < margin:
         return None
 
-    ordinal = ordinal_token if ordinal_token is not None else _yoe_ordinal_hint(years_experience)
-    if ordinal is None:
+    wanted_rank = (
+        ordinal_token if ordinal_token is not None else _yoe_ordinal_hint(years_experience)
+    )
+    if wanted_rank is None:
         # Nothing said anything about seniority, so trust the level whose alias
         # actually matched rather than dropping to the bottom of the track.
         return best_level, best_ratio
-    level = _level_in_track_by_ordinal(best_track, ordinal)
+    level = _level_in_track_by_seniority(best_track, wanted_rank)
     if level is None:
         return None
     return level, best_ratio
