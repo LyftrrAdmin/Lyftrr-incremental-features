@@ -9,6 +9,63 @@ from app.services.taxonomy.role_adjudicator import parse_adjudication_verdict
 ALLOWED = frozenset({"product_management.director", "product_management.pm"})
 
 
+@pytest.fixture(autouse=True)
+def no_real_db(monkeypatch):
+    """No test in this file may reach the real Postgres-backed verdict cache.
+
+    ``adjudicate`` -> ``_cache_get_safe`` -> ``_cache_get`` -> ``get_pool()``
+    reads ``role_resolution_adjudication`` in the local docker Postgres that
+    ``apps/AI/.env`` points ``DATABASE_URL`` at. Several tests in this file
+    (e.g. ``test_no_chat_provider_returns_none``,
+    ``test_an_off_shortlist_answer_triggers_a_second_attempt``) call
+    ``adjudicate()`` without patching the cache, so unpatched they hit that
+    real database: a row left behind by an earlier run, or by a hand-run
+    verification script, changes the outcome of a later run. On a machine
+    with no database reachable, ``_cache_get_safe`` swallows the connection
+    error and returns ``None``, so the same bug is invisible there and looks
+    like an ordinary flake wherever it does surface. It also writes:
+    ``_cache_put`` persists verdicts from test runs into that real table.
+
+    This mirrors the ``no_real_redis`` fixture in ``test_grounding_cache.py``:
+    patch the module-level seam every path goes through so no test can reach
+    the real backend by default, while a test that explicitly monkeypatches
+    ``_cache_get``, ``_cache_get_safe``, or ``_cache_put`` itself still wins --
+    pytest runs autouse fixtures before the test body, and a test's own
+    ``monkeypatch.setattr`` calls happen later, during the body, so the last
+    write to the attribute is always the test's own.
+
+    Default behaviour is a cache miss on read and a no-op on write -- an
+    unpatched test behaves exactly as if the cache were cold and empty, never
+    as if it were broken. A raising default would silently exercise the
+    fail-soft path (the ``except Exception`` in ``_cache_get_safe``/
+    ``_cache_put``) on every test in the file instead of leaving it untested,
+    which is a different bug than the one this fixture fixes.
+
+    Belt and suspenders: also patch ``app.db.get_pool`` itself to raise. Since
+    ``_cache_get``/``_cache_put`` do ``from ...db import get_pool`` inside the
+    function body, this binds to the current attribute on ``app.db`` at call
+    time, so it is a structural guard against the real pool ever being
+    reached -- not just a timing argument, which a fast ``ENETUNREACH`` could
+    make look passing while the underlying bug survived.
+    """
+
+    async def _pool_unreachable():
+        raise AssertionError("no_real_db: real Postgres pool reached in a test")
+
+    monkeypatch.setattr("app.db.get_pool", _pool_unreachable)
+
+    from app.services.taxonomy import role_adjudicator as ra
+
+    async def _cache_get_default(_normalized_title, _fingerprint):
+        return None
+
+    async def _cache_put_default(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(ra, "_cache_get", _cache_get_default)
+    monkeypatch.setattr(ra, "_cache_put", _cache_put_default)
+
+
 def test_a_level_on_the_shortlist_is_accepted() -> None:
     text = json.dumps(
         {"level_id": "product_management.pm", "confidence": "high", "reason": "first-line scope"}
