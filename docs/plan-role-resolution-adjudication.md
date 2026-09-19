@@ -1,12 +1,12 @@
-# Role Resolution Adjudication Implementation Plan
+﻿# Role Resolution Adjudication Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** When the deterministic role resolver cannot separate two or three candidate levels, have an LLM
 pick from that shortlist instead of letting a 1.76-point margin decide.
 
-**Architecture:** The deterministic tiers (`alias_exact` → `alias_exact_normalized` → `fuzzy_alias` →
-`skill_overlap` → unresolved) keep deciding. A pure, synchronous gate (Task 1) detects a genuine near-tie
+**Architecture:** The deterministic tiers (`alias_exact` â†’ `alias_exact_normalized` â†’ `fuzzy_alias` â†’
+`skill_overlap` â†’ unresolved) keep deciding. A pure, synchronous gate (Task 1) detects a genuine near-tie
 and builds a bounded shortlist; an adjudicator (Task 2) asks the LLM to pick one `level_id` **from that
 list or none**; a verdict cache (Task 3) makes it one call per novel ambiguous shape; an async layer
 (Task 4) wires it in with the deterministic pick as the failure floor. `resolve_profile_roles` stays
@@ -27,19 +27,25 @@ migrations in `infra/sql/`), Vertex Gemini via `app/llm/factory.py`.
   ```
   Expected output: `0`
 - **Working directory for all commands:** `C:\Dev\Lyftrr\apps\AI`
-- **Python interpreter** (there is no venv in the repo — `python` on PATH lacks `rapidfuzz`):
-  ```
-  C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\venv\Scripts\python.exe
-  ```
-  Referred to below as `$v`.
-- **Always set mock providers before running pytest:**
+- **Run tests through the starter script** â€” it resolves the interpreter and sets every required
+  override:
   ```powershell
-  $env:LLM_CHAT_PROVIDER="mock"; $env:LLM_EMBEDDING_PROVIDER="mock"
-  $env:LLM_TRACING_ENABLED="false"; $env:TRAJECTORY_REFLEXION_ENABLED="false"
+  cd C:\Dev\Lyftrr\apps\AI
+  ./scripts/dev-test.ps1                              # whole suite, mocked
+  ./scripts/dev-test.ps1 tests/test_x.py -v           # args pass through to pytest
+  ./scripts/dev-test.ps1 -Live tests/test_x.py        # real providers, real money
   ```
-  Without these the suite makes **real billed Vertex calls** and takes ~13 minutes instead of ~20s.
+  Why it exists, and why you should not hand-roll the commands:
+  - **Providers.** `apps/AI/.env` sets `LLM_CHAT_PROVIDER=vertex` and pytest loads it, so a bare
+    `pytest` makes **real billed Vertex calls** and takes ~13 minutes instead of ~25 seconds. Four
+    overrides are needed, not three â€” `TRAJECTORY_REFLEXION_ENABLED=false` is separate because
+    reflexion calls Exa, which the LLM mock does not intercept.
+  - **Interpreter.** There is no venv committed to this repo and `python` on PATH lacks the
+    dependencies. The script resolves one in order: `$env:LYFTRR_AI_PYTHON`, then `apps/AI/.venv`,
+    then any Claude scratchpad venv on this machine (newest first), then `python`. It fails with
+    instructions rather than running against the wrong interpreter. Set `LYFTRR_AI_PYTHON` to pin it.
 - **Baseline test state: 6 pre-existing failures** (`test_bff_llm_fallback`,
-  `test_bff_path_card_projection` ×2, `test_duckduckgo_provider`, `test_focus_curation`,
+  `test_bff_path_card_projection` Ã—2, `test_duckduckgo_provider`, `test_focus_curation`,
   `test_milestone_llm_fallback`). Record the exact pass count before you start. Do **not** fix the 6.
 - **Next free migration number is `020`.** `infra/sql/` already contains duplicate `008_*`/`010_*`
   prefixes; do not add more collisions.
@@ -64,16 +70,16 @@ migrations in `infra/sql/`), Vertex Gemini via `app/llm/factory.py`.
 |---|---|---|
 | `apps/AI/app/services/taxonomy/role_resolution.py` | *pure* gate: build a shortlist and decide whether the deterministic answer is safe. No LLM, no I/O. | 1 |
 | `apps/AI/app/config.py` | `role_resolution_adjudicate_enabled`, `_margin`, `_max_candidates` | 1 |
-| `apps/AI/app/services/taxonomy/role_adjudicator.py` | *create* — prompt, strict schema, shortlist-bounded validation (T2); cache (T3); async entry point and floor (T4) | 2, 3, 4 |
-| `apps/AI/tests/test_role_adjudicator.py` | *create* — adjudicator unit tests | 2, 3, 4 |
-| `infra/sql/020_role_resolution_adjudication.sql` | *create* — verdict cache table | 3 |
+| `apps/AI/app/services/taxonomy/role_adjudicator.py` | *create* â€” prompt, strict schema, shortlist-bounded validation (T2); cache (T3); async entry point and floor (T4) | 2, 3, 4 |
+| `apps/AI/tests/test_role_adjudicator.py` | *create* â€” adjudicator unit tests | 2, 3, 4 |
+| `infra/sql/020_role_resolution_adjudication.sql` | *create* â€” verdict cache table | 3 |
 | `apps/AI/docker-entrypoint.sh` | add `020_...sql` to the hardcoded list | 3 |
 | `apps/AI/app/services/bff_trajectory_catalog.py` | await the adjudicated resolver on the trajectory path | 4 |
-| `docs/role-resolution-adjudication-results.md` | *create* — live acceptance results | 5 |
+| `docs/role-resolution-adjudication-results.md` | *create* â€” live acceptance results | 5 |
 
 ---
 
-## Task 1: The escalation gate — pure, synchronous, no LLM
+## Task 1: The escalation gate â€” pure, synchronous, no LLM
 
 **Why:** The adjudicator must be reached **only** on a genuine near-tie; on the measured sample that is 2
 of 10 titles, and a confident resolution must stay free. Building the gate first with no LLM attached
@@ -236,10 +242,9 @@ def test_disabling_the_flag_stops_all_escalation() -> None:
 - [ ] **Step 3: Run the tests to verify they fail**
 
 ```powershell
-$v = "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\venv\Scripts\python.exe"
 cd C:\Dev\Lyftrr\apps\AI
 $env:LLM_CHAT_PROVIDER="mock"; $env:LLM_EMBEDDING_PROVIDER="mock"; $env:LLM_TRACING_ENABLED="false"
-& $v -m pytest tests/test_role_resolution.py -v -p no:randomly -k adjudicat
+./scripts/dev-test.ps1 tests/test_role_resolution.py -v -p no:randomly -k adjudicat
 ```
 
 Expected: `ImportError: cannot import name 'adjudication_request_for'`
@@ -337,7 +342,7 @@ already present (`Optional` is not currently imported; `Dict, Iterable, List, Li
 - [ ] **Step 5: Run the tests to verify they pass**
 
 ```powershell
-& $v -m pytest tests/test_role_resolution.py -v -p no:randomly -k adjudicat
+./scripts/dev-test.ps1 tests/test_role_resolution.py -v -p no:randomly -k adjudicat
 ```
 
 Expected: `6 passed`
@@ -345,11 +350,11 @@ Expected: `6 passed`
 - [ ] **Step 6: Prove inertness on the frozen cases**
 
 ```powershell
-& $v -m pytest tests/test_role_synthesis_isolation.py -q -p no:randomly
+./scripts/dev-test.ps1 tests/test_role_synthesis_isolation.py -q -p no:randomly
 ```
 
 Expected: PASS. All **128** frozen resolution cases unchanged. Nothing in this task alters resolution
-output — the gate only *reports* — so any failure here means the gate has side effects and must be fixed,
+output â€” the gate only *reports* â€” so any failure here means the gate has side effects and must be fixed,
 not accommodated.
 
 - [ ] **Step 7: Count how many frozen cases would escalate, and report the number**
@@ -359,14 +364,14 @@ Write a throwaway script in the scratchpad that loads the same eval cases
 many return non-`None`. Print the count and the first ten titles.
 
 **Report the count.** A margin wide enough to escalate most titles would still pass Step 6 while costing
-an LLM call on every request — that is the failure this step exists to catch. If more than ~20% of the
+an LLM call on every request â€” that is the failure this step exists to catch. If more than ~20% of the
 128 escalate, stop and report it rather than lowering the margin yourself.
 
 - [ ] **Step 8: Full suite, then commit**
 
 ```powershell
 $env:TRAJECTORY_REFLEXION_ENABLED="false"
-& $v -m pytest -q -p no:randomly
+./scripts/dev-test.ps1 -q -p no:randomly
 ```
 
 Expected: 6 failed, baseline + 6 passed.
@@ -378,7 +383,7 @@ git commit -m "feat(taxonomy): detect ambiguous role resolutions"
 
 ---
 
-## Task 2: The adjudicator — prompt, strict schema, shortlist-bounded validation
+## Task 2: The adjudicator â€” prompt, strict schema, shortlist-bounded validation
 
 **Why:** The model must pick from the shortlist or decline. A free-text answer would put an arbitrary
 string where a `level_id` belongs, which is how the unresolvable-`nearer_role` problem happened in the
@@ -513,7 +518,7 @@ async def test_no_chat_provider_returns_none(monkeypatch) -> None:
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```powershell
-& $v -m pytest tests/test_role_adjudicator.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_role_adjudicator.py -v -p no:randomly
 ```
 
 Expected: `ModuleNotFoundError: No module named 'app.services.taxonomy.role_adjudicator'`
@@ -684,14 +689,14 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
     return verdict
 ```
 
-Note: `adjudicate` does not pass the profile's skills/YoE yet — Task 4 adds them once the async layer
+Note: `adjudicate` does not pass the profile's skills/YoE yet â€” Task 4 adds them once the async layer
 has the profile in hand. The prompt already describes them, and an absent field is omitted rather than
 faked.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```powershell
-& $v -m pytest tests/test_role_adjudicator.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_role_adjudicator.py -v -p no:randomly
 ```
 
 Expected: `8 passed`
@@ -712,11 +717,11 @@ ambiguous shape globally rather than one per request. `aspiration_realism_verdic
 established pattern.
 
 The shortlist is part of the key because the same title against a different candidate set is a different
-question — a taxonomy that gains a level must not serve an answer chosen from the old list.
+question â€” a taxonomy that gains a level must not serve an answer chosen from the old list.
 
 **Files:**
 - Create: `infra/sql/020_role_resolution_adjudication.sql`
-- Modify: `apps/AI/docker-entrypoint.sh` — **same commit**
+- Modify: `apps/AI/docker-entrypoint.sh` â€” **same commit**
 - Modify: `apps/AI/app/services/taxonomy/role_adjudicator.py`
 - Modify: `apps/AI/tests/test_role_adjudicator.py`
 
@@ -784,7 +789,7 @@ comm -23 /tmp/a.txt /tmp/b.txt
 ```
 
 Expected output: only `008_taxonomy_and_trajectory_skill_links.sql`, `010_trajectory_activities.sql` and
-`bootstrap-pgvector.sql` — all three are known dead files (008 was superseded by 015; 010 duplicates
+`bootstrap-pgvector.sql` â€” all three are known dead files (008 was superseded by 015; 010 duplicates
 Drizzle's `0024_trajectory_activities.sql`).
 
 - [ ] **Step 3: Apply it locally and confirm idempotency**
@@ -842,7 +847,7 @@ async def test_a_cache_failure_does_not_break_adjudication(monkeypatch) -> None:
 - [ ] **Step 5: Run to verify they fail**, then implement
 
 ```powershell
-& $v -m pytest tests/test_role_adjudicator.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_role_adjudicator.py -v -p no:randomly
 ```
 
 Add to `role_adjudicator.py`:
@@ -965,7 +970,7 @@ git commit -m "feat(taxonomy): cache adjudication verdicts by shape"
 
 ## Task 4: Wire it in, with the deterministic pick as the floor
 
-**Why:** `resolve_profile_roles` must stay synchronous, pure and offline — its docstring says so and much
+**Why:** `resolve_profile_roles` must stay synchronous, pure and offline â€” its docstring says so and much
 depends on it. Making it async would push `await` into every caller and every test for a path skipped in
 the common case, and would bury the deterministic floor inside a coroutine where it cannot be exercised
 without an event loop. This is the same shape the realism work used (`a8149d0..c28acaa`).
@@ -1074,7 +1079,7 @@ from .types import ResolvedRoles
 ```
 
 Extend `_render_request` so the person's own evidence reaches the model. An absent field is **omitted**,
-never written as "unknown" — the same rule the realism inputs follow:
+never written as "unknown" â€” the same rule the realism inputs follow:
 
 ```python
 def _render_request(
@@ -1195,14 +1200,14 @@ Expected: `13 passed` in the file.
 
 In `apps/AI/app/services/bff_trajectory_catalog.py`, find `resolve_roles_for_profile` and add an async
 sibling that awaits `resolve_profile_roles_adjudicated` with the same arguments. Use it from
-`generate_paths_payload_for_profile` only. Leave the sync `resolve_roles_for_profile` in place —
+`generate_paths_payload_for_profile` only. Leave the sync `resolve_roles_for_profile` in place â€”
 `probe_*.py` scripts and several tests call it directly.
 
 - [ ] **Step 5: Full suite and scope check**
 
 ```powershell
 $env:TRAJECTORY_REFLEXION_ENABLED="false"
-& $v -m pytest -q -p no:randomly
+./scripts/dev-test.ps1 -q -p no:randomly
 ```
 
 Expected: 6 failed, baseline + 13 passed.
@@ -1233,9 +1238,9 @@ Real providers, seeded harness, **no mock overrides**. Every criterion must be m
 | # | Criterion | How to check |
 |---|---|---|
 | A1 | `Group Product Manager` is adjudicated and the chosen level is defensible against the three candidates | run it; record the verdict, the reason, and whether it agreed with the deterministic pick |
-| A2 | `Product Manager` (66-point margin) makes **no** LLM call | count `taxonomy.adjudicated` events — expect zero |
+| A2 | `Product Manager` (66-point margin) makes **no** LLM call | count `taxonomy.adjudicated` events â€” expect zero |
 | A3 | A management title whose alias is removed does not land in the IC track | temporarily delete the `Engineering Manager` alias rows, resolve, restore |
-| A4 | Repeating a scenario is a cache hit — 0 chat calls | run A1 twice; second run makes no provider call |
+| A4 | Repeating a scenario is a cache hit â€” 0 chat calls | run A1 twice; second run makes no provider call |
 | A5 | With the LLM forced to fail, the deterministic pick still resolves | set `LLM_CHAT_PROVIDER` to an invalid value |
 | A6 | A `level_id` outside the shortlist is rejected, not stored | stub a provider returning an off-list id; assert the row count in `role_resolution_adjudication` does not grow |
 | A7 | All 128 frozen cases unchanged | `pytest tests/test_role_synthesis_isolation.py` |
@@ -1244,8 +1249,9 @@ Real providers, seeded harness, **no mock overrides**. Every criterion must be m
 - [ ] **Step 2: Run the regression guards**
 
 ```powershell
-& $v "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\probe_s3_realism.py"
-& $v "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\probe_marketing_match.py"
+& $python scripts/probes/probe_s3_realism.py
+./scripts/dev-test.ps1 -Live  # or run a probe directly:
+& $python scripts/probes/probe_marketing_match.py
 ```
 
 Expected, unchanged:
@@ -1253,7 +1259,7 @@ Expected, unchanged:
 - Marketing: `77.5 / 46.9 / 43.8`, both CMO rows rejected
 
 Both asks are unambiguous, so adjudication must not touch them. **If these move, the gate is firing where
-it should not** — report it rather than adjusting the numbers.
+it should not** â€” report it rather than adjusting the numbers.
 
 - [ ] **Step 3: Report provider-call volume**
 
@@ -1280,5 +1286,5 @@ gcloud run jobs execute lyftrr-ai-migrate --wait
 ```
 
 `role_resolution_adjudicate_enabled` defaults to `True` in code. To ship it dark, set
-`ROLE_RESOLUTION_ADJUDICATE_ENABLED=false` on **both** `lyftrr-ai` and `lyftrr-ai-celery` — setting one
+`ROLE_RESOLUTION_ADJUDICATE_ENABLED=false` on **both** `lyftrr-ai` and `lyftrr-ai-celery` â€” setting one
 and forgetting the other has silently broken the AI path before (CLAUDE.md hard rule 4).

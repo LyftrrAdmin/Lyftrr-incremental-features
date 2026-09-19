@@ -1,4 +1,4 @@
-# Grounding De-duplication Implementation Plan
+﻿# Grounding De-duplication Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -6,10 +6,10 @@
 request and then across requests.
 
 **Architecture:** `aspiration_realism_llm._grounding_for` calls
-`trajectory_reflexion._gather_target_role_grounding` directly — the same function, the same 2–4 Exa
-queries, the same canonical title — and reflexion then calls it again itself. `search/factory.py`'s
+`trajectory_reflexion._gather_target_role_grounding` directly â€” the same function, the same 2â€“4 Exa
+queries, the same canonical title â€” and reflexion then calls it again itself. `search/factory.py`'s
 `lru_cache` caches the *provider object*, not results, so both run. A new `grounding_cache` module adds
-two layers: a request-scoped memo (Task 1) and a TTL'd Redis layer (Task 2). Pure subtraction — no new
+two layers: a request-scoped memo (Task 1) and a TTL'd Redis layer (Task 2). Pure subtraction â€” no new
 LLM call, strictly fewer provider calls.
 
 **Tech Stack:** Python 3.12, asyncio, `contextvars`, `redis.asyncio`, pytest + pytest-asyncio.
@@ -24,22 +24,26 @@ LLM call, strictly fewer provider calls.
   ```
   Expected output: `0`
 - **Working directory for all commands:** `C:\Dev\Lyftrr\apps\AI`
-- **Python interpreter** (there is no venv in the repo — `python` on PATH lacks `rapidfuzz`):
-  ```
-  C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\venv\Scripts\python.exe
-  ```
-  Referred to below as `$v`. In PowerShell: `$v = "C:\Users\...\python.exe"`
-- **Always set mock providers before running pytest.** `apps/AI/.env` sets `LLM_CHAT_PROVIDER=vertex` and
-  pytest loads it; without these overrides the suite makes **real billed Vertex calls** and takes ~13
-  minutes instead of ~20 seconds. Reflexion uses a *separate* provider (Exa) that the LLM mock does not
-  cover, hence the fourth override:
+- **Run tests through the starter script** â€” it resolves the interpreter and sets every required
+  override:
   ```powershell
-  $env:LLM_CHAT_PROVIDER="mock"; $env:LLM_EMBEDDING_PROVIDER="mock"
-  $env:LLM_TRACING_ENABLED="false"; $env:TRAJECTORY_REFLEXION_ENABLED="false"
+  cd C:\Dev\Lyftrr\apps\AI
+  ./scripts/dev-test.ps1                              # whole suite, mocked
+  ./scripts/dev-test.ps1 tests/test_x.py -v           # args pass through to pytest
+  ./scripts/dev-test.ps1 -Live tests/test_x.py        # real providers, real money
   ```
+  Why it exists, and why you should not hand-roll the commands:
+  - **Providers.** `apps/AI/.env` sets `LLM_CHAT_PROVIDER=vertex` and pytest loads it, so a bare
+    `pytest` makes **real billed Vertex calls** and takes ~13 minutes instead of ~25 seconds. Four
+    overrides are needed, not three â€” `TRAJECTORY_REFLEXION_ENABLED=false` is separate because
+    reflexion calls Exa, which the LLM mock does not intercept.
+  - **Interpreter.** There is no venv committed to this repo and `python` on PATH lacks the
+    dependencies. The script resolves one in order: `$env:LYFTRR_AI_PYTHON`, then `apps/AI/.venv`,
+    then any Claude scratchpad venv on this machine (newest first), then `python`. It fails with
+    instructions rather than running against the wrong interpreter. Set `LYFTRR_AI_PYTHON` to pin it.
 - **Baseline test state: 6 pre-existing failures.** Record the exact pass count before you start and
-  compare against your own measurement, not against a number written here. Do **not** fix the 6 — they pre-date this work (`test_bff_llm_fallback`,
-  `test_bff_path_card_projection` ×2, `test_duckduckgo_provider`, `test_focus_curation`,
+  compare against your own measurement, not against a number written here. Do **not** fix the 6 â€” they pre-date this work (`test_bff_llm_fallback`,
+  `test_bff_path_card_projection` Ã—2, `test_duckduckgo_provider`, `test_focus_curation`,
   `test_milestone_llm_fallback`). Your changes must not increase the count.
 - **Every new AI setting must be declared on the pydantic `Settings` class** in `apps/AI/app/config.py`.
   `Settings` uses `extra="ignore"`, so an undeclared env key is silently ignored and the feature runs on
@@ -55,8 +59,8 @@ LLM call, strictly fewer provider calls.
 
 | File | Responsibility | Task |
 |---|---|---|
-| `apps/AI/app/services/grounding_cache.py` | *create* — request-scoped memo (T1), then Redis + TTL (T2). Single responsibility: "fetch this role's grounding at most once." | 1, 2 |
-| `apps/AI/tests/test_grounding_cache.py` | *create* — unit tests for both layers | 1, 2 |
+| `apps/AI/app/services/grounding_cache.py` | *create* â€” request-scoped memo (T1), then Redis + TTL (T2). Single responsibility: "fetch this role's grounding at most once." | 1, 2 |
+| `apps/AI/tests/test_grounding_cache.py` | *create* â€” unit tests for both layers | 1, 2 |
 | `apps/AI/app/services/trajectory_reflexion.py` | `_gather_target_role_grounding` routes through the cache; its signature and return contract are unchanged | 1 |
 | `apps/AI/app/services/bff_trajectory_catalog.py` | open the request scope around `generate_paths_payload_for_profile` | 1 |
 | `apps/AI/app/config.py` | `grounding_cache_enabled`, `grounding_cache_ttl_seconds` | 2 |
@@ -66,8 +70,8 @@ LLM call, strictly fewer provider calls.
 
 ## Task 1: Fetch a role's grounding at most once per request
 
-**Why:** Measured across the 18-run scenario exercise: **113 Exa searches**. S6 — the *easiest* scenario,
-both legs resolved, no reality check — used **43 of them**. A request-scoped memo removes the duplicate
+**Why:** Measured across the 18-run scenario exercise: **113 Exa searches**. S6 â€” the *easiest* scenario,
+both legs resolved, no reality check â€” used **43 of them**. A request-scoped memo removes the duplicate
 with no infrastructure and no staleness risk, and unlike the Redis layer it still works when Redis is
 down, which is exactly when you least want double the search volume.
 
@@ -79,7 +83,7 @@ down, which is exactly when you least want double the search volume.
 
 **Interfaces:**
 - Produces:
-  - `new_request_scope() -> ContextManager[None]` — installs a fresh per-request memo.
+  - `new_request_scope() -> ContextManager[None]` â€” installs a fresh per-request memo.
   - `async cached_role_grounding(canonical_title: str, industry: str, *, fetch: Callable[[], Awaitable[str]]) -> str`
   - `grounding_cache_key(canonical_title: str, industry: str) -> str`
 - Task 2 consumes all three unchanged and inserts a Redis layer *inside* `cached_role_grounding`.
@@ -236,13 +240,12 @@ def test_the_key_is_prefixed_for_pattern_deletion() -> None:
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```powershell
-$v = "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\venv\Scripts\python.exe"
 cd C:\Dev\Lyftrr\apps\AI
 $env:LLM_CHAT_PROVIDER="mock"; $env:LLM_EMBEDDING_PROVIDER="mock"; $env:LLM_TRACING_ENABLED="false"
-& $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_grounding_cache.py -v -p no:randomly
 ```
 
-Expected: collection error — `ModuleNotFoundError: No module named 'app.services.grounding_cache'`
+Expected: collection error â€” `ModuleNotFoundError: No module named 'app.services.grounding_cache'`
 
 - [ ] **Step 3: Write the implementation**
 
@@ -345,7 +348,7 @@ async def cached_role_grounding(
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```powershell
-& $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_grounding_cache.py -v -p no:randomly
 ```
 
 Expected: all tests in the file pass.
@@ -417,7 +420,7 @@ In `apps/AI/app/services/bff_trajectory_catalog.py`, add to the imports:
 from .grounding_cache import new_request_scope
 ```
 
-Wrap the body of `generate_paths_payload_for_profile` (line ~2592) — this is the single entry point
+Wrap the body of `generate_paths_payload_for_profile` (line ~2592) â€” this is the single entry point
 that covers both the realism call and the reflexion pass:
 
 ```python
@@ -433,11 +436,11 @@ async def generate_paths_payload_for_profile(
 
 ```powershell
 $env:TRAJECTORY_REFLEXION_ENABLED="false"
-& $v -m pytest -q -p no:randomly
+./scripts/dev-test.ps1 -q -p no:randomly
 ```
 
 Expected: the same 6 failures named in Global Constraints and no others. Do not assert on the pass
-count — it moves whenever anyone adds a test, and a stale number invites someone to "fix" a healthy
+count â€” it moves whenever anyone adds a test, and a stale number invites someone to "fix" a healthy
 suite to match the plan.
 If any *other* test fails, stop and report it; do not adjust the test.
 
@@ -448,7 +451,7 @@ searches. Do **not** set the mock overrides for this step.
 
 ```powershell
 cd C:\Dev\Lyftrr\apps\AI
-& $v "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\probe_s3_realism.py"
+& $python scripts/probes/probe_s3_realism.py
 ```
 
 Count searches by patching `app.search.factory.get_reflexion_search_provider`'s returned provider with
@@ -459,13 +462,13 @@ behaviour instead: `cached_role_grounding` calls `fetch` directly when no scope 
 exactly the pre-change path. So:
 
 - **before** = run with the `new_request_scope()` wrapper in `generate_paths_payload_for_profile`
-  temporarily commented out (no scope open → every caller fetches)
+  temporarily commented out (no scope open â†’ every caller fetches)
 - **after** = run with it in place
 
 Restore the line immediately after measuring, and confirm with `git diff` that nothing else moved.
 
 **Report both numbers.** The expected shape is roughly halved on a request where both callers fire. If
-it is not halved, say so and stop — do not adjust anything to reach the expected number.
+it is not halved, say so and stop â€” do not adjust anything to reach the expected number.
 
 - [ ] **Step 9: Commit**
 
@@ -483,7 +486,7 @@ git commit -m "perf(trajectory): search a role's grounding once per request"
 Risers. `lyftrr-ai` and `lyftrr-ai-celery` are separate services on independently-scaled Cloud Run
 instances, so an in-process cache would miss most of the time and go cold on every revision.
 
-Redis rather than a Postgres table — deliberately the opposite of `aspiration_realism_verdict` (018). A
+Redis rather than a Postgres table â€” deliberately the opposite of `aspiration_realism_verdict` (018). A
 realism verdict is a judgement about a stable shape and must never flip on refresh, so it has no expiry.
 Grounding snippets are web content and an *input* to a decision; they go stale, so the TTL is the point.
 
@@ -493,11 +496,11 @@ Grounding snippets are web content and an *input* to a decision; they go stale, 
 - Modify: `apps/AI/tests/test_grounding_cache.py`
 
 **Interfaces:**
-- Consumes from Task 1: `cached_role_grounding`, `grounding_cache_key`, `new_request_scope` — all
+- Consumes from Task 1: `cached_role_grounding`, `grounding_cache_key`, `new_request_scope` â€” all
   signatures unchanged.
 - Produces: `Settings.grounding_cache_enabled: bool = True`,
   `Settings.grounding_cache_ttl_seconds: int = 604800` (7 days).
-- Lookup order becomes: memo → Redis → `fetch`.
+- Lookup order becomes: memo â†’ Redis â†’ `fetch`.
 
 - [ ] **Step 1: Add the settings**
 
@@ -683,7 +686,7 @@ async def test_disabling_the_cache_bypasses_redis_but_keeps_the_memo(fake_redis,
 - [ ] **Step 3: Run the tests to verify they fail**
 
 ```powershell
-& $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_grounding_cache.py -v -p no:randomly
 ```
 
 Expected: the 7 new tests fail with `AttributeError: module 'app.services.grounding_cache' has no attribute '_client'`
@@ -692,11 +695,11 @@ Expected: the 7 new tests fail with `AttributeError: module 'app.services.ground
 
 > **Corrected after review.** This step originally (a) told you to paste `_redis_url()`/`_client()`
 > from `app/derivation/cache.py` and (b) logged cache failures at `DEBUG`. Both were wrong and were
-> overridden. Use `app/redis_client.py`'s shared client — a second module-global pool against the same
+> overridden. Use `app/redis_client.py`'s shared client â€” a second module-global pool against the same
 > Redis means any later change to TLS, timeouts or pool size has two homes. And log read/write failures
 > at **WARNING**, not DEBUG: Cloud Run runs above DEBUG, so an unreachable Redis would be invisible
 > while every lookup fell through to live web search on both consumers, for every Riser, indefinitely.
-> `grounding.cache_hit` belongs at DEBUG — a healthy cache must not be the noisiest thing in the log.
+> `grounding.cache_hit` belongs at DEBUG â€” a healthy cache must not be the noisiest thing in the log.
 >
 > If you refactor the client seam, note that `tests/test_grounding_cache.py` patches `_client` as
 > resolved *inside* `grounding_cache`. Replacing that with a direct import silently stops the fake
@@ -772,7 +775,7 @@ Then change the two `fetch()` call sites inside `cached_role_grounding` to go th
 - [ ] **Step 5: Run the tests to verify they pass**
 
 ```powershell
-& $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
+./scripts/dev-test.ps1 tests/test_grounding_cache.py -v -p no:randomly
 ```
 
 Expected: all tests in the file pass.
@@ -781,7 +784,7 @@ Expected: all tests in the file pass.
 
 ```powershell
 $env:TRAJECTORY_REFLEXION_ENABLED="false"
-& $v -m pytest -q -p no:randomly
+./scripts/dev-test.ps1 -q -p no:randomly
 ```
 
 Expected: the same 6 failures named in Global Constraints and no others.
@@ -792,7 +795,7 @@ Local Redis is not running, so this exercises the production failure path for re
 fake. Run a live scenario with real providers (no mock overrides):
 
 ```powershell
-& $v "C:\Users\varun\AppData\Local\Temp\claude\C--Dev-Lyftrr\19a5d600-cb31-4642-bac8-db7fb1525903\scratchpad\probe_s3_realism.py"
+& $python scripts/probes/probe_s3_realism.py
 ```
 
 Expected: completes with correct cards and reality check, and logs
@@ -825,8 +828,8 @@ prefixes:
 
 ```
 8. Never full-flush Redis. Caches by prefix: `lyftrr:deriv:*` (milestone derivation, 30-day TTL), `lyftrr:actions:*`
-   (action authoring), `lyftrr:bars:*` (questionnaire anchors — ~30s per skill to regenerate; keep), `lyftrr:ragjob:*`
-   (job state; keep), `lyftrr:ground:*` (target-role web grounding, 7-day TTL — **safe to delete**: pure web content,
+   (action authoring), `lyftrr:bars:*` (questionnaire anchors â€” ~30s per skill to regenerate; keep), `lyftrr:ragjob:*`
+   (job state; keep), `lyftrr:ground:*` (target-role web grounding, 7-day TTL â€” **safe to delete**: pure web content,
    losing it costs one round of Exa calls and nothing else).
    Delete by pattern with `SCAN` + `xargs -r`, count first.
 ```
@@ -845,7 +848,7 @@ git commit -m "docs: document the lyftrr:ground:* cache prefix"
 - [ ] Full suite shows the same 6 failures named in Global Constraints and no others
 - [ ] Task 1 Step 8's before/after Exa counts reported
 - [ ] Live run completes with Redis absent, logging the failure rather than raising
-- [ ] `git diff --name-only $(git merge-base develop HEAD)..HEAD | grep -E "^(apps/frontend|apps/backend|libs)/" | wc -l` → `0`
+- [ ] `git diff --name-only $(git merge-base develop HEAD)..HEAD | grep -E "^(apps/frontend|apps/backend|libs)/" | wc -l` â†’ `0`
 
-**No migration and no deploy step.** This plan adds no table and no env var that must be set — both new
+**No migration and no deploy step.** This plan adds no table and no env var that must be set â€” both new
 settings default to working behaviour. Nothing here needs to be enabled after deploy.
