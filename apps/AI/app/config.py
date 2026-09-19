@@ -254,6 +254,16 @@ class Settings(BaseSettings):
         default=3.0,
         validation_alias="ASPIRATION_REALISM_DOMAIN_SWITCH_MIN_YEARS",
     )
+    # Realism is decided by the LLM, with the three thresholds above demoted to
+    # a failure floor (see docs/realism-llm-decision-spec.md and
+    # services/aspiration_realism_llm.py). On by default because the
+    # deterministic scorer gets Sec 1.2 backwards -- two unresolvable roles
+    # score ~46 and never fire -- and because the path already degrades to that
+    # scorer on any LLM error. Turning it OFF is the rollback.
+    aspiration_realism_llm_enabled: bool = Field(
+        default=True,
+        validation_alias="ASPIRATION_REALISM_LLM_ENABLED",
+    )
     # SPLADE sparse retrieval (requires pgvector sparsevec + torch at runtime).
     splade_enabled: bool = False
     splade_model: str = "naver/splade-cocondenser-ensembledistil"
