@@ -688,9 +688,22 @@ Expected: the 7 new tests fail with `AttributeError: module 'app.services.ground
 
 - [ ] **Step 4: Implement the Redis layer**
 
-In `apps/AI/app/services/grounding_cache.py`, add the imports and client (mirroring
-`app/derivation/cache.py`, which establishes the client pattern, the `lyftrr:<area>:` prefix convention
-and the fail-soft contract):
+> **Corrected after review.** This step originally (a) told you to paste `_redis_url()`/`_client()`
+> from `app/derivation/cache.py` and (b) logged cache failures at `DEBUG`. Both were wrong and were
+> overridden. Use `app/redis_client.py`'s shared client — a second module-global pool against the same
+> Redis means any later change to TLS, timeouts or pool size has two homes. And log read/write failures
+> at **WARNING**, not DEBUG: Cloud Run runs above DEBUG, so an unreachable Redis would be invisible
+> while every lookup fell through to live web search on both consumers, for every Riser, indefinitely.
+> `grounding.cache_hit` belongs at DEBUG — a healthy cache must not be the noisiest thing in the log.
+>
+> If you refactor the client seam, note that `tests/test_grounding_cache.py` patches `_client` as
+> resolved *inside* `grounding_cache`. Replacing that with a direct import silently stops the fake
+> intercepting, and because the code is fail-soft the tests still PASS while testing nothing.
+
+In `apps/AI/app/services/grounding_cache.py`, add the imports and a thin `_client()` that delegates to
+the shared helper in `app/redis_client.py` (which follows `app/derivation/cache.py`'s original pattern:
+`REDIS_URL` env override falling back to `get_settings().redis_url`, lazy
+`aioredis.from_url(..., decode_responses=True)`, module-global singleton):
 
 ```python
 import os
@@ -724,7 +737,7 @@ async def _redis_get(key: str) -> Optional[str]:
         client = await _client()
         return await client.get(key)
     except Exception as exc:
-        emit_json(log, logging.DEBUG, "grounding.cache_read_failed", key=key, error=str(exc))
+        emit_json(log, logging.WARNING, "grounding.cache_read_failed", key=key, error=str(exc))
         return None
 
 
@@ -733,7 +746,7 @@ async def _redis_set(key: str, value: str, *, ttl: int) -> None:
         client = await _client()
         await client.set(key, value, ex=ttl)
     except Exception as exc:
-        emit_json(log, logging.DEBUG, "grounding.cache_write_failed", key=key, error=str(exc))
+        emit_json(log, logging.WARNING, "grounding.cache_write_failed", key=key, error=str(exc))
 
 
 async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> str:
@@ -742,7 +755,7 @@ async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> st
         return await fetch()
     hit = await _redis_get(key)
     if hit:
-        emit_json(log, logging.INFO, "grounding.cache_hit", key=key)
+        emit_json(log, logging.DEBUG, "grounding.cache_hit", key=key)
         return hit
     value = await fetch()
     if value:
