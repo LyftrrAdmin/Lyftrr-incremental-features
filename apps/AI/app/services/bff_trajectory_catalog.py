@@ -498,6 +498,18 @@ def _identity_with_tier(
             # ask, which IS the ask for scoring purposes.
             base = 100.0
             tier = MATCH_TIER_EXACT
+        # Being on the ASKED-FOR track is itself evidence, and it cannot be
+        # worth less than not being on it. Both decays are linear and the
+        # seniority scale now spans eight bands, so either of them can run past
+        # 100 points in the ordinary case (a four-rung overshoot at 35/rung
+        # clamps to zero) and score a role on the Riser's own ladder BELOW an
+        # unrelated function -- which is never true. Floor every same-track
+        # verdict at the different-track constant.
+        #
+        # This does not soften the filter/identity invariant (§4.3): the first
+        # rung the filter REJECTS is two above the ask, which is 30 here, still
+        # far under ``trajectory_identity_min_carded``.
+        base = max(base, float(s.trajectory_identity_wrong_track_score))
     else:
         base = float(s.trajectory_identity_wrong_track_score)
         tier = MATCH_TIER_DIFFERENT_TRACK

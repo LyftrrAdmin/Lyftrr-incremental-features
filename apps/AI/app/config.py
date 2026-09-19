@@ -186,12 +186,41 @@ class Settings(BaseSettings):
     # read as a bad match, and nothing reading as a bad match should have been
     # shortlisted. test_bff_three_leg_score.py asserts the invariant directly;
     # raising the overshoot window without lowering the floor turns it red.
+    #
+    # DELIBERATELY UNCHANGED by the 1-8 seniority re-base. This step and
+    # ``trajectory_identity_min_carded`` are calibrated against
+    # ``trajectory_max_target_overshoot_levels`` (1), not against the width of
+    # the band: however many rungs the scale has, only ONE of overshoot ever
+    # reaches a card, and 100 - 1*35 = 65 is exactly the floor. Widening the
+    # band changes nothing here. The undershoot step below is the one that had
+    # to move, because undershoot has no such window.
     trajectory_identity_overshoot_step: float = Field(
         default=35.0,
         validation_alias="TRAJECTORY_IDENTITY_OVERSHOOT_STEP",
     )
+    # CALIBRATED TO THE GLOBAL 1-8 SENIORITY BAND (1 entry, 2 mid, 3 senior,
+    # 4 staff/lead, 5 principal/sr-mgr, 6 director, 7 VP, 8 C-level), which
+    # 1cb7930 / a4b80f4 re-based ``seniority_rank`` onto. The old 25 was chosen
+    # when the range was a track-local 1-4: on the 8-band it made an
+    # Engineering Manager (4) against a CTO ask (8) cost 4*25 = 100 and score
+    # ZERO, so the product displayed the very role its own reality check had
+    # just recommended as a 0% match.
+    #
+    # 10 is bounded from ABOVE by ``trajectory_identity_wrong_track_score``:
+    # the widest undershoot the band admits is 7 rungs (entry vs C-level) and
+    # even that candidate is on the ladder the Riser asked about, so it must
+    # outrank a role on a different track -- 100 - 7*10 = 30 > 20. It is
+    # bounded from BELOW by having to stay meaningfully separating: EM vs CTO
+    # reads 60, Senior SWE (3) vs Principal (5) and Staff (4) vs Director (6)
+    # both read 80. Stopping short stays a partial answer, ordered beneath the
+    # ask, never mistaken for a non-answer.
+    #
+    # Unlike the overshoot step this is NOT coupled to
+    # ``trajectory_max_target_overshoot_levels``: undershoot is deliberately
+    # unbounded by the movement filters (``filter_horizontal`` bounds overshoot
+    # only), so this step alone has to carry the whole distance.
     trajectory_identity_undershoot_step: float = Field(
-        default=25.0,
+        default=10.0,
         validation_alias="TRAJECTORY_IDENTITY_UNDERSHOOT_STEP",
     )
     trajectory_identity_wrong_track_score: float = Field(

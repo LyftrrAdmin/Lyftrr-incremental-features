@@ -71,6 +71,23 @@ FIN_MANAGER = _level("finance.manager", 3, "Finance Manager", _FINANCE)
 FIN_ANALYST = _level("finance.analyst", 2, "Finance Analyst", _FINANCE)
 UNRANKED = _level("marketing.growth_lead", None, "Growth Lead")
 
+# The global 1-8 seniority band, one track, every rung populated. The marketing
+# ladder above stops at 5 and cannot express the distances the re-based scale
+# now admits (an Engineering Manager at 4 against a CTO ask at 8), which is
+# exactly where the identity constants were miscalibrated.
+_ENGINEERING = TrackRecord(
+    track_id="engineering", display_name="Engineering", function="Engineering"
+)
+SDE1 = _level("eng.sde1", 1, "Junior Software Engineer", _ENGINEERING)
+SDE2 = _level("eng.sde2", 2, "Software Engineer", _ENGINEERING)
+SENIOR = _level("eng.senior", 3, "Senior Software Engineer", _ENGINEERING)
+STAFF = _level("eng.staff", 4, "Staff Software Engineer", _ENGINEERING)
+EM = _level("eng.em", 4, "Engineering Manager", _ENGINEERING)
+PRINCIPAL = _level("eng.principal", 5, "Principal Engineer", _ENGINEERING)
+DIRECTOR = _level("eng.director", 6, "Director of Engineering", _ENGINEERING)
+VP_ENG = _level("eng.vp", 7, "VP of Engineering", _ENGINEERING)
+CTO = _level("eng.cto", 8, "Chief Technology Officer", _ENGINEERING)
+
 _LADDER = {
     lv.level_id: lv
     for lv in (
@@ -82,6 +99,15 @@ _LADDER = {
         FIN_MANAGER,
         FIN_ANALYST,
         UNRANKED,
+        SDE1,
+        SDE2,
+        SENIOR,
+        STAFF,
+        EM,
+        PRINCIPAL,
+        DIRECTOR,
+        VP_ENG,
+        CTO,
     )
 }
 
@@ -147,6 +173,81 @@ def test_identity_decays_per_rung_of_undershoot() -> None:
     assert float(s.trajectory_identity_undershoot_step) < float(
         s.trajectory_identity_overshoot_step
     )
+
+
+def test_undershoot_on_the_eight_band_reads_as_a_stepping_stone_not_a_zero() -> None:
+    """The constants must be calibrated to the range they are applied to.
+
+    ``seniority_rank`` was re-based from a track-local 1-4 onto a global 1-8
+    band (1 entry ... 8 C-level) in 1cb7930 / a4b80f4; the identity constants
+    that CONSUME that scale were chosen when four rungs was the whole ladder.
+    At the old 25/rung an Engineering Manager (4) against a CTO ask (8) cost
+    100 points and scored 0 -- the system displayed the very role its own
+    reality check had just recommended as a 0% match.
+
+    A candidate several rungs below the ask is a legitimate stepping stone. It
+    must read as LOWER than the ask, never as a non-answer.
+    """
+    em_vs_cto = _identity(
+        _row("t", start="eng.sde1", target="eng.em"), start=SDE1, target=CTO
+    )
+    ssw_vs_principal = _identity(
+        _row("t", start="eng.sde1", target="eng.senior"), start=SDE1, target=PRINCIPAL
+    )
+    staff_vs_director = _identity(
+        _row("t", start="eng.sde1", target="eng.staff"), start=SDE1, target=DIRECTOR
+    )
+    assert em_vs_cto == pytest.approx(60.0)
+    assert ssw_vs_principal == pytest.approx(80.0)
+    assert staff_vs_director == pytest.approx(80.0)
+
+
+def test_the_deepest_possible_undershoot_still_beats_an_off_track_role() -> None:
+    """The 8-band's widest undershoot is 7 rungs (entry vs C-level). Even that
+    candidate is ON the ladder the Riser asked about, so it must not fall below
+    ``trajectory_identity_wrong_track_score`` -- the value reserved for a role
+    on a different track entirely. This is what bounds the undershoot step from
+    above: step * 7 must stay under 100 - wrong_track_score."""
+    s = bff.get_settings()
+    deepest = _identity(
+        _row("t", start="eng.sde1", target="eng.sde1"), start=SDE1, target=CTO
+    )
+    assert deepest == pytest.approx(30.0)
+    assert deepest > float(s.trajectory_identity_wrong_track_score)
+    assert 7 * float(s.trajectory_identity_undershoot_step) < 100.0 - float(
+        s.trajectory_identity_wrong_track_score
+    )
+
+
+def test_a_far_overshoot_on_the_same_track_never_falls_under_the_off_track_floor() -> None:
+    """The same miscalibration, on the other side of the ask.
+
+    At 35 a rung, a four-rung overshoot (a CTO row answering an Engineering
+    Manager ask) costs 140 and clamps to ZERO -- scoring a role on the Riser's
+    own ladder BELOW a role in an unrelated function, which is never true. On
+    the old track-local 1-4 scale the widest overshoot was three rungs and this
+    barely bit; on the 1-8 band it is reachable in the ordinary case.
+
+    Being on the asked-for track is itself evidence. It cannot be worth less
+    than being off it. The floor does NOT disturb the filter invariant below:
+    the first REJECTED rung (two above) still scores 30, well under the
+    ``identity_min_carded`` floor of 65.
+    """
+    s = bff.get_settings()
+    floor = float(s.trajectory_identity_wrong_track_score)
+    far_over = _identity(
+        _row("t", start="eng.sde1", target="eng.cto"), start=SDE1, target=EM
+    )
+    off_track = _identity(
+        _row("t", start="marketing.analyst", target="finance.manager")
+    )
+    assert far_over == pytest.approx(floor)
+    assert far_over >= off_track
+    two_over = _identity(
+        _row("t", start="eng.sde1", target="eng.director"), start=SDE1, target=STAFF
+    )
+    assert two_over == pytest.approx(30.0)
+    assert two_over < float(s.trajectory_identity_min_carded)
 
 
 def test_identity_reaches_a_genuinely_low_value_off_track() -> None:

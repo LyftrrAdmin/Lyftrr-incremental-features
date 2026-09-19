@@ -415,3 +415,103 @@ Same harness and profile as §4. Ordering and tiers must hold; `traj_mk_analyst_
 Readiness for the exact match must rise above its flat-default value. **The resolution diff must show
 no `level_id` or `method` changes** — §6.3 exists to guarantee that, so any change there means the
 circularity leaked.
+
+## 7. The 0% recommendation — identity constants on the 8-band, and the nearer goal as the effective target
+
+One screen, contradicting itself. `Junior Software Engineer → Chief Technology Officer, 2 years`:
+
+```
+Reality check:  requiresRealityCheck=true, score 28, "10-15 years",
+                realisticNearestStep = "Engineering Manager"
+
+ 81%  Junior Software Engineer to Chief Technology Officer   [BEST MATCH]  10-15 years  tier='exact'
+  0%  Junior Software Engineer to Engineering Manager                      2-4 years    tier='below_ask'
+```
+
+The role the reality check has just recommended is displayed at 0%, beside an 81% best match for the goal
+the same payload calls unrealistic. Two independent defects meet here and both are fixed below.
+
+### 7.1 The identity constants were calibrated to a range that no longer exists
+
+`1cb7930` / `a4b80f4` re-based `seniority_rank` from a track-local 1–4 onto one global 1–8 band
+(1 entry · 2 mid · 3 senior · 4 staff/lead · 5 principal/sr-mgr · 6 director · 7 VP · 8 C-level). The
+constants that *consume* that scale were not retuned. Both identity decays are linear in rungs, so
+doubling the reachable distance doubled what they can charge:
+
+| | before | after | why |
+|---|---|---|---|
+| `trajectory_identity_undershoot_step` | 25 | **10** | 4 rungs (EM 4 vs CTO 8) cost 100 → identity **0** |
+| `trajectory_identity_overshoot_step` | 35 | **35** (unchanged) | coupled to `max_target_overshoot_levels`, not to the band width |
+| `trajectory_identity_wrong_track_score` | 20 | **20** (unchanged) | now also the floor for same-track verdicts |
+| `trajectory_identity_min_carded` | 65 | **65** (unchanged) | = 100 − 1 × 35, see §4.3 |
+
+**Overshoot and `min_carded` are deliberately untouched.** They are calibrated against
+`trajectory_max_target_overshoot_levels` (still 1), not against how many rungs the scale has: however
+wide the band, only *one* rung of overshoot ever reaches a card, and `100 − 1 × 35 = 65` is exactly the
+floor the §4.3 invariant asserts. Widening the band changes nothing on that side. Changing either would
+have moved the marketing harness, which is the regression guard for this work.
+
+**Undershoot at 10/rung** is bounded from *above* by the different-track constant: the widest undershoot
+the band admits is 7 rungs (entry vs C-level), and that candidate is still on the ladder the Riser asked
+about, so it must outrank a role in an unrelated function — `100 − 7 × 10 = 30 > 20`. It is bounded from
+*below* by having to keep separating. On the named pairs:
+
+| pair | rungs below | before | after |
+|---|---|---|---|
+| Engineering Manager (4) vs CTO (8) | 4 | **0.0** | **60.0** |
+| Senior SWE (3) vs Principal (5) | 2 | 50.0 | 80.0 |
+| Staff (4) vs Director (6) | 2 | 50.0 | 80.0 |
+| entry (1) vs C-level (8), the widest | 7 | 0.0 | 30.0 |
+
+### 7.2 Same-track identity is floored at the different-track constant
+
+The identical miscalibration exists on the overshoot side, and re-targeting (§7.3) makes it live: once the
+cards are scored against Engineering Manager, the retained CTO card is a **four-rung overshoot**, costs
+140, and clamps to zero — a role on the Riser's own ladder scoring below one in an unrelated function.
+That is never true. Being on the asked-for track is evidence in itself.
+
+So every same-track verdict — either direction — is floored at `trajectory_identity_wrong_track_score`.
+This does not soften §4.3: the first rung the filter *rejects* is two above the ask, which is 30, still far
+under the 65 `identity_min_carded` floor. The invariant test is unchanged and stays green.
+
+### 7.3 When the reality check fires, the nearer goal becomes the effective target
+
+The product decision, and what actually resolves the contradiction. When `requiresRealityCheck` is true and
+the reality check has produced a **usable** `realisticNearestStep` (`_is_usable_nearer_step` — a placeholder
+such as `'N/A'` or `'your next role'` is never an effective target), the cards are re-scored and re-ordered
+against *that* role. The original ask is retained as long-term context, not as the matching target.
+
+**Ordering.** Realism cannot simply run first: `assess_aspiration_realism(profile, catalog_items=merged_items)`
+grounds its timeline estimate in the rows `_build_path_cards_with_merged` produced. So the pass is two-phase:
+
+1. match against the stated target (unchanged);
+2. run realism — and reflexion — with those rows as grounding;
+3. if it fired with a usable nearer step that resolves to a taxonomy level, **re-score and re-order the
+   already-retrieved candidates** against the nearer goal.
+
+**No second retrieval.** A nearer goal is by construction on the way to the original target, so the right
+candidates are usually already in the set — the Engineering Manager row was. That assumption is *measured*
+rather than assumed: when the re-targeted set contains no candidate resolving to the nearer goal, the pass
+emits `bff.paths.retarget_no_candidate` so the rate at which a second retrieval would actually be needed is
+observable before one is built.
+
+**Degradations, both to the original scoring.** If the nearer step is unusable, or does not resolve to a
+taxonomy level, identity against it cannot be computed at all — the payload keeps the stated-target scoring
+unchanged and records no re-target. Silence is not acceptable in either direction, so both emit an event.
+
+**Visibility.** Re-targeting is never inferable only from the numbers. `realityCheck.effectiveTarget` names
+the role the cards were scored against, `realityCheck.retargetedToNearerGoal` is the boolean, and every card
+carries `scoredAgainst` (a role title). The frontend need not consume them yet.
+
+**The original ask stays reachable.** A Riser told to aim for Engineering Manager still sees the CTO path —
+as a four-rung overshoot of the effective target (identity floored at 20 by §7.2), present and selectable,
+no longer the best match.
+
+### 7.4 Acceptance
+
+* the S3 card list carries no 0% card, and the recommended nearer goal is not the lowest-scoring card;
+* with re-targeting, Engineering Manager is the best match and CTO is present but not best;
+* **the marketing harness is unchanged** — `Marketing Analyst → Marketing Manager` triggers no reality
+  check, so manager 77.5 / head 46.9 / gap 30.6 must not move. If those numbers shift, the re-target path is
+  firing when it should not;
+* the §4.3 filter/identity invariant test stays green.
