@@ -48,7 +48,14 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from ..config import Settings, get_settings
 from ..llm.factory import get_chat_provider
@@ -79,7 +86,7 @@ log = logging.getLogger("app.aspiration_realism_llm")
 #: Bumped whenever ``_SYSTEM`` or the rendered input block changes shape. It is
 #: part of the cache primary key, so a bump invalidates by construction rather
 #: than by a manual purge.
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # v2 adds nearer_role_months_min/max (019)
 
 
 # --------------------------------------------------------------------------
@@ -350,11 +357,18 @@ Return ONLY this JSON object and nothing else:
  "typical_months_min": <integer>,
  "typical_months_max": <integer>,
  "nearer_role": "<a real job title>" or null,
+ "nearer_role_months_min": <integer> or null,
+ "nearer_role_months_max": <integer> or null,
  "confidence": "low"|"medium"|"high"}
 
 Rules:
 - "typical_months_min"/"typical_months_max": how long this transition takes people who make it,
   ignoring the stated timeline. Always give both.
+- "nearer_role_months_min"/"nearer_role_months_max": how long it takes to reach "nearer_role"
+  FROM THE CURRENT ROLE -- not to reach the stated target. Give both whenever "nearer_role" is set,
+  and null when it is null. This is the whole point of suggesting a nearer step, so it must be
+  SHORTER than "typical_months_min"/"typical_months_max": if the step you are naming takes just as
+  long as the full goal, it is not a nearer step and you should name a closer one instead.
 - "realistic" is true when a motivated person in this situation has a genuine chance of reaching
   the STATED target within the STATED timeline. It is false when the stated timeline is a small
   fraction of the typical duration, when the move spans several seniority levels far faster than
@@ -391,7 +405,39 @@ class RealismVerdict(BaseModel):
     typical_months_min: int = Field(ge=1, le=600)
     typical_months_max: int = Field(ge=1, le=600)
     nearer_role: Optional[str] = None
+    # The nearer role's OWN horizon, from the current role. Optional because a
+    # realistic verdict has no nearer role, and because a model that omits the
+    # pair must leave the caption absent rather than have the aspiration's
+    # months silently stand in for it -- which is the defect this pair exists to
+    # end. See 019_realism_nearer_role_months.sql.
+    nearer_role_months_min: Optional[int] = Field(default=None, ge=1, le=600)
+    nearer_role_months_max: Optional[int] = Field(default=None, ge=1, le=600)
     confidence: str
+
+    @model_validator(mode="after")
+    def _nearer_months_are_coherent(self) -> "RealismVerdict":
+        lo, hi = self.nearer_role_months_min, self.nearer_role_months_max
+        if self.nearer_role is None:
+            # No step, no horizon for it. Drop anything the model volunteered
+            # rather than carry months that belong to nothing.
+            self.nearer_role_months_min = None
+            self.nearer_role_months_max = None
+            return self
+        if lo is None or hi is None:
+            # Half a range is not a range.
+            self.nearer_role_months_min = None
+            self.nearer_role_months_max = None
+            return self
+        if lo > hi:
+            self.nearer_role_months_min, self.nearer_role_months_max = hi, lo
+        # A "nearer" step that takes at least as long as the full goal is not
+        # nearer. Drop the range instead of rejecting the whole verdict: the
+        # realistic/unrealistic judgement is the load-bearing part and is still
+        # usable, and an absent caption is honest where a wrong one is not.
+        if self.nearer_role_months_min >= self.typical_months_max:
+            self.nearer_role_months_min = None
+            self.nearer_role_months_max = None
+        return self
 
     @field_validator("confidence")
     @classmethod
@@ -489,7 +535,8 @@ async def _cache_get(key: RealismCacheKey) -> Optional[RealismVerdict]:
             row = await conn.fetchrow(
                 """
                 SELECT realistic, typical_months_min, typical_months_max,
-                       nearer_role, confidence
+                       nearer_role, nearer_role_months_min, nearer_role_months_max,
+                       confidence
                 FROM aspiration_realism_verdict
                 WHERE normalized_current_title = $1
                   AND normalized_target_title = $2
@@ -512,6 +559,8 @@ async def _cache_get(key: RealismCacheKey) -> Optional[RealismVerdict]:
             typical_months_min=int(row["typical_months_min"] or 1),
             typical_months_max=int(row["typical_months_max"] or 1),
             nearer_role=row["nearer_role"],
+            nearer_role_months_min=row["nearer_role_months_min"],
+            nearer_role_months_max=row["nearer_role_months_max"],
             confidence=str(row["confidence"]),
         )
     except ValidationError:
@@ -529,8 +578,9 @@ async def _cache_put(key: RealismCacheKey, verdict: RealismVerdict, *, model: st
                 INSERT INTO aspiration_realism_verdict (
                     normalized_current_title, normalized_target_title, timeline_band,
                     prompt_version, realistic, typical_months_min, typical_months_max,
-                    nearer_role, confidence, model, raw_response
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+                    nearer_role, nearer_role_months_min, nearer_role_months_max,
+                    confidence, model, raw_response
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
                 ON CONFLICT (normalized_current_title, normalized_target_title,
                              timeline_band, prompt_version) DO NOTHING
                 """,
@@ -542,6 +592,8 @@ async def _cache_put(key: RealismCacheKey, verdict: RealismVerdict, *, model: st
                 int(verdict.typical_months_min),
                 int(verdict.typical_months_max),
                 verdict.nearer_role,
+                verdict.nearer_role_months_min,
+                verdict.nearer_role_months_max,
                 verdict.confidence,
                 model,
                 json.dumps(verdict.model_dump()),
@@ -631,15 +683,29 @@ def apply_verdict(
                 "realism.nearer_role_unresolved",
                 nearer_role=verdict.nearer_role[:80],
             )
+        # The nearer step's OWN horizon, never the aspiration's. Building this
+        # from typical_months_* captioned "Engineering Manager" as 10-15 years
+        # on a 2-year ask -- identical to typicalTimelineLabel, and longer than
+        # the goal it is a step toward. When the model does not supply the pair
+        # (or supplies one that is not actually nearer, which the verdict
+        # validator drops) the label is OMITTED: no caption beats a wrong one,
+        # and the frontend renders the step without it.
+        nearer_lo = verdict.nearer_role_months_min
+        nearer_hi = verdict.nearer_role_months_max
+        nearer_label = (
+            format_months_as_timeline_label(nearer_lo, nearer_hi)
+            if nearer_lo is not None and nearer_hi is not None
+            else ""
+        )
         out["realisticNearestStepCaption"] = (
-            "a more attainable next step from your current level"
+            f"a more attainable next step from your current level — typically {nearer_label}"
+            if nearer_label
+            else "a more attainable next step from your current level"
         )
         out["suggestedNearTermTargets"] = [
             {
                 "title": title,
-                "timelineLabel": format_months_as_timeline_label(
-                    verdict.typical_months_min, verdict.typical_months_max
-                ),
+                "timelineLabel": nearer_label,
                 "catalogTrajectoryId": None,
                 "rationale": "A realistic nearer step toward "
                 + (stated_target or "your stated goal"),

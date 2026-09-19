@@ -598,3 +598,60 @@ async def test_a_cache_hit_makes_no_call_and_returns_the_same_verdict() -> None:
     assert second["realisticNearestStep"] == first["realisticNearestStep"]
     assert second["typicalTimelineLabel"] == first["typicalTimelineLabel"]
     assert second["aspirationRealismScore"] == first["aspirationRealismScore"]
+
+
+# --- The nearer step's own horizon (D2) ----------------------------------
+# suggestedNearTermTargets[].timelineLabel was built from typical_months_*,
+# the months for the FULL ASPIRATION. Live, that captioned "Engineering
+# Manager" as 10-15 years on a 2-year ask and "Marketing Analytics Manager"
+# as 8-12 years -- identical to typicalTimelineLabel every time, and longer
+# than the goal each was supposedly a nearer step toward.
+
+
+def _verdict(**kw):
+    from app.services.aspiration_realism_llm import RealismVerdict
+
+    base = dict(
+        realistic=False,
+        typical_months_min=120,
+        typical_months_max=180,
+        nearer_role="Engineering Manager",
+        confidence="high",
+    )
+    base.update(kw)
+    return RealismVerdict(**base)
+
+
+def test_nearer_role_months_are_kept_when_they_are_actually_nearer() -> None:
+    v = _verdict(nearer_role_months_min=24, nearer_role_months_max=36)
+    assert v.nearer_role_months_min == 24
+    assert v.nearer_role_months_max == 36
+
+
+def test_nearer_role_months_are_dropped_when_not_nearer_than_the_goal() -> None:
+    """A step that takes as long as the full goal is not a step."""
+    v = _verdict(nearer_role_months_min=180, nearer_role_months_max=240)
+    assert v.nearer_role_months_min is None
+    assert v.nearer_role_months_max is None
+
+
+def test_half_a_range_is_not_a_range() -> None:
+    v = _verdict(nearer_role_months_min=24, nearer_role_months_max=None)
+    assert v.nearer_role_months_min is None
+    assert v.nearer_role_months_max is None
+
+
+def test_an_inverted_range_is_repaired_not_rejected() -> None:
+    v = _verdict(nearer_role_months_min=36, nearer_role_months_max=24)
+    assert (v.nearer_role_months_min, v.nearer_role_months_max) == (24, 36)
+
+
+def test_a_realistic_verdict_carries_no_nearer_horizon() -> None:
+    v = _verdict(
+        realistic=True,
+        nearer_role=None,
+        nearer_role_months_min=24,
+        nearer_role_months_max=36,
+    )
+    assert v.nearer_role_months_min is None
+    assert v.nearer_role_months_max is None

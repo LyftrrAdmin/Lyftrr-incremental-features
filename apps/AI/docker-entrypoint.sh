@@ -52,6 +52,7 @@ for f in \
   016_role_level_seniority_global_band.sql \
   017_exec_role_levels.sql \
   018_aspiration_realism_verdict.sql
+  019_realism_nearer_role_months.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then
