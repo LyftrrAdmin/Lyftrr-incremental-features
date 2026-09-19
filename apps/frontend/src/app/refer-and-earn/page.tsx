@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { RoleAwareLink } from '@/components/ui/RoleAwareLink';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -252,12 +253,12 @@ export default function ReferAndEarnPage() {
                     Invite friends &amp; earn reward together.
                   </p>
                 </div>
-                <Link
+                <RoleAwareLink
                   href="/invite-friends"
                   className="flex h-[37px] shrink-0 items-center justify-center gap-2 rounded-[10px] bg-auth-btn px-5 font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
                 >
                   + Invite Friends
-                </Link>
+                </RoleAwareLink>
               </div>
 
               <section

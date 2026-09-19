@@ -102,13 +102,13 @@ export function LifterCard({
       <div className="mt-4 flex gap-2">
         <Link
           href={viewProfileHref}
-          className="flex flex-1 items-center justify-center rounded-[10px] bg-dash-view-profile-bg font-outfit text-sm text-dash-view-profile-text transition-opacity hover:opacity-90"
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-dash-view-profile-bg font-outfit text-[16px] text-dash-view-profile-text transition-opacity hover:opacity-90"
         >
           View Profile
         </Link>
         <Link
           href={bookSessionHref}
-          className="flex flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-sm text-white transition-opacity hover:opacity-90"
+          className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-auth-btn font-outfit text-[16px] text-white transition-opacity hover:opacity-90"
         >
           Book Session
         </Link>

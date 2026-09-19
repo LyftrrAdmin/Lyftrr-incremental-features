@@ -6,6 +6,7 @@ import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import QRCode from 'qrcode';
 import { useAuth, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { RoleAwareLink } from '@/components/ui/RoleAwareLink';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -209,9 +210,9 @@ export default function InviteFriendsPage() {
               Home
             </Link>
             <span className="mx-1">&gt;&gt;</span>
-            <Link href="/refer-and-earn" className="transition-colors hover:text-white">
+            <RoleAwareLink href="/refer-and-earn" className="transition-colors hover:text-white">
               Refer &amp; Earn
-            </Link>
+            </RoleAwareLink>
             <span className="mx-1">&gt;&gt;</span>
             <span>Invite Friends</span>
           </p>

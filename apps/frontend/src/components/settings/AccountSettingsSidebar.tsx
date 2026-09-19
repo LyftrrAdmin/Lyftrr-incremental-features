@@ -1,7 +1,8 @@
 'use client';
 
+import { Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 
 const ACCOUNT_SETTINGS_NAV = [
@@ -65,9 +66,14 @@ const NAV_ITEM_ACTIVE_TEXT_CLASS =
 const NAV_ITEM_INACTIVE_TEXT_CLASS =
   'box-border flex h-[24px] w-full items-center text-[16px] font-[300] leading-[24px] tracking-[0] text-dash-filter-label transition-colors [font-family:var(--font-outfit)] hover:text-white';
 
-export function AccountSettingsSidebar({ className }: { className?: string }) {
+function AccountSettingsSidebarInner({ className }: { className?: string }) {
   const pathname = usePathname();
   const { user } = useUser();
+  // Forwarded onto every link below so a dual-role Lifter navigating within
+  // this sidebar (Profile -> Notifications -> ...) keeps the role context
+  // that got them here, instead of falling back to the Riser topbar
+  // mid-flow. Set by LifterTopBar's own links into this family.
+  const roleParam = useSearchParams().get('role');
   const isRiserOnly = user?.publicMetadata?.userType === 'riser';
   const isLifterOnly = user?.publicMetadata?.userType === 'lifter';
 
@@ -92,21 +98,30 @@ export function AccountSettingsSidebar({ className }: { className?: string }) {
       <nav className="flex flex-col gap-[10px] px-[19px] py-6">
         {visibleNav.map((navItem) => {
           const active = isActive(pathname, navItem.href);
+          const href = roleParam ? `${navItem.href}?role=${roleParam}` : navItem.href;
           if (active) {
             return (
-              <Link key={navItem.label} href={navItem.href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
+              <Link key={navItem.label} href={href} className={NAV_ITEM_ACTIVE_SHELL_CLASS}>
                 <span className={NAV_ITEM_ACTIVE_TEXT_CLASS}>{navItem.label}</span>
               </Link>
             );
           }
 
           return (
-            <Link key={navItem.label} href={navItem.href} className={NAV_ITEM_INACTIVE_CLASS}>
+            <Link key={navItem.label} href={href} className={NAV_ITEM_INACTIVE_CLASS}>
               <span className={NAV_ITEM_INACTIVE_TEXT_CLASS}>{navItem.label}</span>
             </Link>
           );
         })}
       </nav>
     </aside>
+  );
+}
+
+export function AccountSettingsSidebar({ className }: { className?: string }) {
+  return (
+    <Suspense fallback={<aside className={className ?? ACCOUNT_SETTINGS_SIDEBAR_SHELL_CLASS} aria-label="Account settings" />}>
+      <AccountSettingsSidebarInner className={className} />
+    </Suspense>
   );
 }

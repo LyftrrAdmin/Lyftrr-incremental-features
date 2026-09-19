@@ -47,6 +47,9 @@ export const userProfileResponseSchema = z.object({
   // Platform-wide kill switch (config.DELETE_ACCOUNT_ENABLED) for the
   // self-serve Delete Account control — clients must hide it entirely when false.
   isDeleteEnabled: z.boolean(),
+  // Platform-wide kill switch (config.SELF_ACCOUNT_RESET_ENABLED) for the
+  // self-serve Reset Account control — clients must hide it entirely when false.
+  isResetEnabled: z.boolean(),
   roleResolution: z
     .object({
       current: z

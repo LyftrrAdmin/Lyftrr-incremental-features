@@ -164,6 +164,9 @@ class Settings(BaseSettings):
     trajectory_action_authoring_enabled: bool = False
     derivation_taxonomy_version: str = "v1"
     derivation_cache_ttl_seconds: int = 2_592_000
+    # Stage-detail split: stages 1..N get full LLM derivation; stages > N are
+    # light (deterministic, zero LLM calls). Large value = all detailed (rollback).
+    trajectory_detailed_stage_count: int = 2
     # Grounded salary extraction for LLM catalog fallback
     trajectory_grounded_salary_enabled: bool = True
     # Interactive BFF generate-paths: skip web-search grounding by default.

@@ -5,6 +5,7 @@ import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useEffect, useState } from 'react';
 import { useAuth, useClerk, useUser } from '@/lib/clerk-react';
 import { AccountTopBar } from '@/components/ui/AccountTopBar';
+import { RoleAwareLink } from '@/components/ui/RoleAwareLink';
 import {
   AccountSettingsSidebar,
   ACCOUNT_SETTINGS_SIDEBAR_FLOW_CLASS,
@@ -233,14 +234,14 @@ export default function SettingsProfilePage() {
                   )}
 
                   <div className="relative w-full flex-1 overflow-hidden rounded-[24px] bg-black/10 p-5 sm:p-6 lg:rounded-[40px] lg:p-8">
-                    <Link
+                    <RoleAwareLink
                       href="/settings/profile/edit"
                       className="absolute right-5 top-5 z-10 flex items-center gap-2 rounded-[10px] bg-auth-btn px-4 py-2 font-outfit text-sm text-white sm:right-6 sm:top-6 lg:right-8 lg:top-8"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src="/images/edit-icon.png" alt="" className="h-4 w-4 object-contain" aria-hidden />
                       Edit
-                    </Link>
+                    </RoleAwareLink>
 
                     <div className="flex max-w-[calc(100%-96px)] flex-wrap items-center gap-3">
                       <h2 className="font-outfit text-xl font-medium text-white lg:text-[30px]">{profile.name}</h2>
@@ -444,6 +445,7 @@ export default function SettingsProfilePage() {
                 </div>
               )}
 
+              {(profile.isResetEnabled || profile.isDeleteEnabled) && (
               <section className="rounded-[24px] border border-accent-red/30 bg-dash-panel-bg p-6 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] sm:p-8 lg:rounded-[30px]">
                 <div className="mb-1 flex items-center gap-2">
                   <h3 className="font-outfit text-lg font-semibold text-accent-red lg:text-2xl">Danger zone</h3>
@@ -453,49 +455,54 @@ export default function SettingsProfilePage() {
                     </span>
                   )}
                 </div>
-                <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
-                  Resets all your career data — trajectories, profile, preferences, and consents. Your
-                  login and email are preserved. This cannot be undone.
-                </p>
 
-                {resetError && (
-                  <p className="mt-3 font-outfit text-sm text-accent-red" role="alert">
-                    {resetError}
-                  </p>
-                )}
-
-                {!confirmReset ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(true)}
-                    className="mt-4 rounded-[10px] border border-accent-red/50 px-4 py-2 font-outfit text-sm font-medium text-accent-red transition-colors hover:bg-accent-red/10"
-                  >
-                    Reset account
-                  </button>
-                ) : (
-                  <div className="mt-4 space-y-3">
-                    <p className="font-outfit text-sm font-medium text-accent-red">
-                      Are you sure? All career data will be permanently deleted.
+                {profile.isResetEnabled && (
+                  <>
+                    <p className="mt-3 font-outfit text-sm leading-relaxed text-dash-text-body-muted">
+                      Resets all your career data — trajectories, profile, preferences, and consents. Your
+                      login and email are preserved. This cannot be undone.
                     </p>
-                    <div className="flex gap-3">
+
+                    {resetError && (
+                      <p className="mt-3 font-outfit text-sm text-accent-red" role="alert">
+                        {resetError}
+                      </p>
+                    )}
+
+                    {!confirmReset ? (
                       <button
                         type="button"
-                        disabled={resetting}
-                        onClick={() => void handleReset()}
-                        className="rounded-[10px] bg-accent-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        onClick={() => setConfirmReset(true)}
+                        className="mt-4 rounded-[10px] border border-accent-red/50 px-4 py-2 font-outfit text-sm font-medium text-accent-red transition-colors hover:bg-accent-red/10"
                       >
-                        {resetting ? 'Resetting…' : 'Yes, reset my account'}
+                        Reset account
                       </button>
-                      <button
-                        type="button"
-                        disabled={resetting}
-                        onClick={() => setConfirmReset(false)}
-                        className="rounded-[10px] border border-dash-panel-border px-4 py-2 font-outfit text-sm text-dash-text-body-muted transition-colors hover:text-auth-text disabled:opacity-50"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
+                    ) : (
+                      <div className="mt-4 space-y-3">
+                        <p className="font-outfit text-sm font-medium text-accent-red">
+                          Are you sure? All career data will be permanently deleted.
+                        </p>
+                        <div className="flex gap-3">
+                          <button
+                            type="button"
+                            disabled={resetting}
+                            onClick={() => void handleReset()}
+                            className="rounded-[10px] bg-accent-red px-4 py-2 font-outfit text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                          >
+                            {resetting ? 'Resetting…' : 'Yes, reset my account'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={resetting}
+                            onClick={() => setConfirmReset(false)}
+                            className="rounded-[10px] border border-dash-panel-border px-4 py-2 font-outfit text-sm text-dash-text-body-muted transition-colors hover:text-auth-text disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {profile.isDeleteEnabled && (
@@ -551,6 +558,7 @@ export default function SettingsProfilePage() {
                   </div>
                 )}
               </section>
+              )}
             </div>
           )}
         </div>
