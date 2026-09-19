@@ -30,12 +30,26 @@ def compute_profile_input_hash(
     never matched and the cache never hit. The key order below is therefore part
     of the cross-service contract -- changing it invalidates every cached
     resolution, and must be changed on both sides together.
+
+    ``skill_proficiency`` is accepted but deliberately NOT hashed: the payload
+    carries a constant ``{}`` for it. See the comment at the ``skillProficiency``
+    entry below. Parity with Node holds for every field the payload contains --
+    including this one, because both sides emit the same empty object.
     """
     ordered = [
         ("currentRole", (current_role or "").strip().lower()),
         ("targetRole", (target_role or "").strip().lower()),
         ("skillKeys", sorted(skill_keys)),
-        ("skillProficiency", dict(skill_proficiency or {})),
+        # Hardcoded empty, NOT `skill_proficiency`. Node hardcodes this empty at
+        # apps/backend/src/services/role-resolution.utils.ts:95, so hashing the
+        # profile's real proficiency map here guarantees a permanent cache MISS
+        # for exactly the users who carry an assessed BARS value -- the ones with
+        # the most data. A miss is silent and uncounted. The parameter stays in
+        # the signature because callers pass it and because it feeds
+        # `resolve_profile_roles` on the miss path; it just must not reach the
+        # digest. The two sides must start populating it together, in one
+        # release, or not at all.
+        ("skillProficiency", {}),
         ("yearsExperience", years_experience),
         ("resolveTarget", resolve_target),
         ("industry", (industry or "").strip().lower()),

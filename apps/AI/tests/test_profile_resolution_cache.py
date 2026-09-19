@@ -125,7 +125,14 @@ def test_hash_matches_node_with_empty_proficiency() -> None:
     )
 
 
-def test_hash_matches_node_with_real_proficiency() -> None:
+def test_hash_matches_node_when_python_has_real_proficiency() -> None:
+    """Node ALWAYS sends ``skillProficiency: {}`` (role-resolution.utils.ts:95).
+
+    A profile carrying an assessed BARS value must therefore still hash to what
+    Node computes for the same profile -- i.e. against an empty map. Hashing the
+    real map here is what made the cache permanently cold for exactly the users
+    with the most data.
+    """
     args = dict(
         current_role="Senior Software Engineer",
         target_role="Staff Engineer",
@@ -137,11 +144,18 @@ def test_hash_matches_node_with_real_proficiency() -> None:
     )
     prof = {"python": 2, "system_design": 3}
     assert compute_profile_input_hash(skill_proficiency=prof, **args) == _node_hash(
-        skill_proficiency=prof, **args
+        skill_proficiency={}, **args
     )
 
 
-def test_proficiency_changes_the_hash() -> None:
+def test_proficiency_does_not_change_the_hash() -> None:
+    """THE property that was broken: with and without proficiency must agree.
+
+    Node hardcodes the map empty, so any dependence on it here is a guaranteed
+    cache miss rather than a correctness signal. If this ever starts failing,
+    the backend must have started populating `skillProficiency` -- change both
+    sides in one release, never one alone.
+    """
     args = dict(
         current_role="Senior Software Engineer",
         target_role="Staff Engineer",
@@ -151,9 +165,11 @@ def test_proficiency_changes_the_hash() -> None:
         industry="",
         professional_function="",
     )
-    a = compute_profile_input_hash(skill_proficiency={"python": 1}, **args)
-    b = compute_profile_input_hash(skill_proficiency={"python": 3}, **args)
-    assert a != b
+    without = compute_profile_input_hash(skill_proficiency=None, **args)
+    empty = compute_profile_input_hash(skill_proficiency={}, **args)
+    low = compute_profile_input_hash(skill_proficiency={"python": 1}, **args)
+    high = compute_profile_input_hash(skill_proficiency={"python": 3}, **args)
+    assert without == empty == low == high
 
 
 def test_hash_matches_node_with_non_ascii_input() -> None:
@@ -171,14 +187,14 @@ def test_hash_matches_node_with_non_ascii_input() -> None:
     )
     prof = {"système_design": 2, "python": 3}
     assert compute_profile_input_hash(skill_proficiency=prof, **args) == _node_hash(
-        skill_proficiency=prof, **args
+        skill_proficiency={}, **args
     )
 
 
-def test_cache_rejected_when_profile_gains_proficiency() -> None:
-    """A cache entry whose stored hash was computed without proficiency must
-    be rejected once the profile now carries proficiency, since the hash
-    recomputed for the lookup will differ from what is stored."""
+def test_cache_survives_a_profile_gaining_proficiency() -> None:
+    """A cache entry written before the profile had any assessed proficiency
+    must still HIT once proficiency arrives. Node's payload does not carry the
+    map, so acquiring a BARS value cannot invalidate a Node-written entry."""
     load_taxonomy_from_json()
     stale_hash = compute_profile_input_hash(
         current_role="Senior Engineer",
@@ -205,7 +221,8 @@ def test_cache_rejected_when_profile_gains_proficiency() -> None:
         resolve_target=True,
         skill_proficiency={"python": 3, "system_design": 2},
     )
-    assert roles is None
+    assert roles is not None
+    assert roles.start is not None and roles.start.level_id == "product_ic_eng.sde_2"
 
 
 def test_bff_profile_passes_proficiency_into_resolution() -> None:
