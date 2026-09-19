@@ -46,7 +46,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import (
     BaseModel,
@@ -199,13 +199,29 @@ def mappable_rungs(roles: ResolvedRoles) -> Tuple[str, ...]:
     at all, which is correct: there is nothing to offer and nothing to imply.
     """
     from .aspiration_realism import _levels_on_track
+    from .movement_classify import level_seniority
 
     start, target = roles.start, roles.target
     out: List[str] = []
     seen: set[str] = set()
 
+    # Order by seniority_rank, NEVER by LevelRecord.ordinal. On a synthesized
+    # ladder ordinal is an allocation counter in synthesis insertion order
+    # (synthetic_level_writer._allocate_ordinal), so comparing it misorders the
+    # ladder -- and this function exists precisely for the unresolvable-target
+    # case that lands on synthesized ladders. The prompt tells the model to
+    # PREFER a rung from this list, so a mis-ordered list steers it to a wrong
+    # rung. A level whose rank is unknown is skipped, the same degradation rule
+    # the movement filters apply: no seniority evidence never stands in for
+    # some.
+    target_rank = level_seniority(target)
+    start_rank = level_seniority(start)
+
     def add(levels: Sequence[Any]) -> None:
-        for lv in levels:
+        # Sorted by seniority too: `out` is truncated to MAX_MAPPABLE_RUNGS, so
+        # the order decides WHICH rungs the model is offered, not just how they
+        # read. _levels_on_track returns ordinal order.
+        for lv in sorted(levels, key=lambda l: (level_seniority(l) or 0)):
             title = str(lv.canonical_title or "").strip()
             key = title.lower()
             if not title or key in seen:
@@ -223,15 +239,31 @@ def mappable_rungs(roles: ResolvedRoles) -> Tuple[str, ...]:
         # management one for Junior SWE -> CTO got "Senior Software Engineer"
         # back and collapsed the S3 card set from 50%/31% to 31%/0%.
         on_target_track = [
-            lv for lv in _levels_on_track(target.track_id) if lv.ordinal < target.ordinal
+            lv
+            for lv in _levels_on_track(target.track_id)
+            if level_seniority(lv) is not None
+            and target_rank is not None
+            and level_seniority(lv) < target_rank
         ]
         if start is not None and start.track_id == target.track_id:
-            on_target_track = [lv for lv in on_target_track if lv.ordinal > start.ordinal]
+            on_target_track = [
+                lv
+                for lv in on_target_track
+                if start_rank is not None and level_seniority(lv) > start_rank
+            ]
         add(on_target_track)
     elif start is not None:
         # The target did not resolve, so the track it belongs to is unknown and
         # the current ladder is the only thing the taxonomy can speak about.
-        add([lv for lv in _levels_on_track(start.track_id) if lv.ordinal > start.ordinal])
+        add(
+            [
+                lv
+                for lv in _levels_on_track(start.track_id)
+                if level_seniority(lv) is not None
+                and start_rank is not None
+                and level_seniority(lv) > start_rank
+            ]
+        )
     return tuple(out[:MAX_MAPPABLE_RUNGS])
 
 
@@ -620,12 +652,53 @@ async def _cache_put(key: RealismCacheKey, verdict: RealismVerdict, *, model: st
 # --------------------------------------------------------------------------
 
 
+def _catalog_id_for_step(
+    step_title: str,
+    base: Dict[str, Any],
+    catalog_items: Sequence[TrajectorySearchItem],
+) -> Optional[str]:
+    """The trajectory id behind a suggested nearer step, when one exists.
+
+    The deterministic scorer builds ``suggestedNearTermTargets`` from catalog
+    rows and each entry carries a REAL ``catalogTrajectoryId``
+    (aspiration_realism.py, the ``scored.append`` block). ``apply_verdict`` used
+    to replace that whole list with a single LLM-titled entry whose id was
+    hardcoded ``None`` -- so on the LLM path, which is the production path,
+    EVERY fired reality check handed the Riser a suggestion with no trajectory
+    behind it and nothing to click through to.
+
+    Two lookups, cheapest first:
+
+    1. a base suggestion whose title is effectively the same step (the common
+       case -- the model usually names the rung the scorer already found);
+    2. failing that, a catalog row whose TARGET title is that step.
+
+    ``None`` when neither matches, which is honest: the model named a step the
+    catalog does not cover.
+    """
+    step = (step_title or "").strip()
+    if not step:
+        return None
+    for row in base.get("suggestedNearTermTargets") or []:
+        if not isinstance(row, Mapping):
+            continue
+        tid = row.get("catalogTrajectoryId")
+        if tid and _titles_effectively_equal(str(row.get("title") or ""), step):
+            return str(tid)
+    for item in catalog_items:
+        target_title = (item.target_title or "").strip()
+        if target_title and _titles_effectively_equal(target_title, step):
+            return str(item.trajectory_id)
+    return None
+
+
 def apply_verdict(
     base: Dict[str, Any],
     verdict: RealismVerdict,
     *,
     profile: ProfileFields,
     settings: Settings,
+    catalog_items: Sequence[TrajectorySearchItem] = (),
 ) -> Dict[str, Any]:
     """Overlay the model's decision onto the deterministic payload.
 
@@ -719,7 +792,8 @@ def apply_verdict(
             {
                 "title": title,
                 "timelineLabel": nearer_label,
-                "catalogTrajectoryId": None,
+                # Carried forward, not discarded. See _catalog_id_for_step.
+                "catalogTrajectoryId": _catalog_id_for_step(title, base, catalog_items),
                 "rationale": "A realistic nearer step toward "
                 + (stated_target or "your stated goal"),
                 "resolvedToTaxonomyLevel": level is not None,
@@ -812,7 +886,7 @@ async def decide_aspiration_realism(
             timeline_band=key.timeline_band,
             realistic=cached.realistic,
         )
-        out = apply_verdict(base, cached, profile=profile, settings=cfg)
+        out = apply_verdict(base, cached, profile=profile, settings=cfg, catalog_items=items)
         out["realismCacheHit"] = True
         return out
 
@@ -874,6 +948,6 @@ async def decide_aspiration_realism(
         had_grounding=bool(grounding),
         seniority_gap=inputs.seniority_gap,
     )
-    out = apply_verdict(base, verdict, profile=profile, settings=cfg)
+    out = apply_verdict(base, verdict, profile=profile, settings=cfg, catalog_items=items)
     out["realismCacheHit"] = False
     return out

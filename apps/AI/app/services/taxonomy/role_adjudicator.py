@@ -410,14 +410,16 @@ async def _adjudicated_leg(
     docstring), and this returns ``leg`` unchanged without ever touching the
     model.
 
-    "Never raises" covers the ranking/shortlist computation
-    (``_rank_levels_by_skills``, ``adjudication_request_for``) as well as the
-    model call -- all three sit inside the same ``try`` below, so a ranking
-    failure floors exactly like a provider failure. Previously only the
-    ``adjudicate`` call was guarded; a ranking exception would have propagated
-    to the caller and relied on the outer guard in
-    ``generate_paths_payload_for_profile`` instead of this function's own
-    contract.
+    "Never raises" covers EVERY statement after the blank-title check: the
+    ranking/shortlist computation (``_rank_levels_by_skills``,
+    ``adjudication_request_for``), the model call, the ``get_level_by_id``
+    hydration of the verdict, and the ``emit_json`` calls. They all sit inside
+    the one ``try`` below, so each floors exactly like a provider failure.
+    Two rounds of narrowing were needed to make the claim true: first only the
+    ``adjudicate`` call was guarded, then only the shortlist computation as
+    well, leaving ``get_level_by_id`` and three ``emit_json`` calls outside --
+    and ``resolve_profile_roles_adjudicated``'s docstring leans on this
+    guarantee, so a leak here is not local.
     """
     if not (title or "").strip():
         return leg
@@ -429,51 +431,55 @@ async def _adjudicated_leg(
         verdict = await adjudicate(
             req, skill_keys=tuple(sorted(profile_keys)), years_experience=years_experience
         )
+        if verdict is None:
+            # No chat provider configured -- same floor, different cause.
+            emit_json(
+                log,
+                logging.INFO,
+                "taxonomy.adjudicate.floored",
+                title=title[:80],
+                reason="no_provider",
+            )
+            return leg
+        if verdict.level_id is None:
+            # "None of these fits" is a real answer. Unresolved is a state the
+            # pipeline handles; a confidently wrong level is not. This is NOT a
+            # floor -- it is the model overriding the deterministic pick on
+            # purpose -- so it does not emit taxonomy.adjudicate.floored.
+            return None
+        resolved_level = get_level_by_id(verdict.level_id)
+        if resolved_level is None:
+            # The verdict named a level_id that isn't loaded (should be
+            # unreachable -- parse_adjudication_verdict already restricts to the
+            # shortlist -- but a stale cache row could outlive a taxonomy edit).
+            # Floor rather than trust an ID nothing can hydrate.
+            emit_json(
+                log,
+                logging.WARNING,
+                "taxonomy.adjudicate.floored",
+                title=title[:80],
+                reason="unknown_level_id",
+                level_id=verdict.level_id,
+            )
+            return leg
+        return resolved_level
     except Exception as exc:
-        # Any failure -- provider error, timeout, schema exhaustion -- floors to
-        # the deterministic pick. Never unresolved-by-failure: a degraded answer
-        # is today's answer, not a worse one.
-        emit_json(
-            log,
-            logging.WARNING,
-            "taxonomy.adjudicate.floored",
-            title=title[:80],
-            reason="exception",
-            error=str(exc),
-        )
+        # Any failure -- provider error, timeout, schema exhaustion, a taxonomy
+        # lookup against a half-loaded registry, even a broken log sink -- floors
+        # to the deterministic pick. Never unresolved-by-failure: a degraded
+        # answer is today's answer, not a worse one.
+        try:
+            emit_json(
+                log,
+                logging.WARNING,
+                "taxonomy.adjudicate.floored",
+                title=title[:80],
+                reason="exception",
+                error=str(exc),
+            )
+        except Exception:  # pragma: no cover - the log sink itself is broken
+            pass
         return leg
-    if verdict is None:
-        # No chat provider configured -- same floor, different cause.
-        emit_json(
-            log,
-            logging.INFO,
-            "taxonomy.adjudicate.floored",
-            title=title[:80],
-            reason="no_provider",
-        )
-        return leg
-    if verdict.level_id is None:
-        # "None of these fits" is a real answer. Unresolved is a state the
-        # pipeline handles; a confidently wrong level is not. This is NOT a
-        # floor -- it is the model overriding the deterministic pick on
-        # purpose -- so it does not emit taxonomy.adjudicate.floored.
-        return None
-    resolved_level = get_level_by_id(verdict.level_id)
-    if resolved_level is None:
-        # The verdict named a level_id that isn't loaded (should be
-        # unreachable -- parse_adjudication_verdict already restricts to the
-        # shortlist -- but a stale cache row could outlive a taxonomy edit).
-        # Floor rather than trust an ID nothing can hydrate.
-        emit_json(
-            log,
-            logging.WARNING,
-            "taxonomy.adjudicate.floored",
-            title=title[:80],
-            reason="unknown_level_id",
-            level_id=verdict.level_id,
-        )
-        return leg
-    return resolved_level
 
 
 async def resolve_profile_roles_adjudicated(

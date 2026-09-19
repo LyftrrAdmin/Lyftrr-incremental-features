@@ -700,3 +700,82 @@ def test_cache_key_titles_are_capped() -> None:
     )
     assert len(key.normalized_current_title) <= mod.MAX_TITLE_CHARS
     assert len(key.normalized_target_title) <= mod.MAX_TITLE_CHARS
+
+
+def test_apply_verdict_carries_the_catalog_id_forward() -> None:
+    """A fired reality check must not hand the Riser a dead suggestion.
+
+    The deterministic scorer builds suggestedNearTermTargets from catalog rows,
+    each with a real catalogTrajectoryId. apply_verdict used to replace the
+    whole list with a single LLM-titled entry whose id was hardcoded None -- and
+    since the LLM path is the production path, EVERY fired reality check shipped
+    a suggestion with no trajectory behind it. Observed as the S5 defect.
+    """
+    from app.services.aspiration_realism_llm import RealismVerdict, apply_verdict
+
+    base = {
+        "aspirationRealismScore": 46,
+        "requiresRealityCheck": False,
+        "suggestedNearTermTargets": [
+            {
+                "title": "Engineering Manager",
+                "timelineLabel": "2-3 years",
+                "catalogTrajectoryId": "traj_em_real",
+                "rationale": "Catalog path target achievable sooner than the long-term goal",
+            }
+        ],
+    }
+    verdict = RealismVerdict(
+        realistic=False,
+        typical_months_min=120,
+        typical_months_max=180,
+        nearer_role="Engineering Manager",
+        nearer_role_months_min=24,
+        nearer_role_months_max=36,
+        confidence="high",
+    )
+    out = apply_verdict(
+        base,
+        verdict,
+        profile=ProfileFields(current_role="SDE-1", target_role="Chief Technology Officer"),
+        settings=Settings(llm_chat_provider="mock"),
+    )
+    suggestions = out["suggestedNearTermTargets"]
+    assert len(suggestions) == 1
+    assert suggestions[0]["catalogTrajectoryId"] == "traj_em_real"
+
+
+def test_apply_verdict_looks_the_id_up_in_the_catalog() -> None:
+    """When no base suggestion names the step, fall back to a catalog row whose
+    TARGET title is that step. Only a step nothing covers gets None."""
+    from app.services.aspiration_realism_llm import RealismVerdict, apply_verdict
+    from tests.conftest import make_trajectory_item
+
+    base = {"aspirationRealismScore": 46, "suggestedNearTermTargets": []}
+    items = [
+        make_trajectory_item(
+            trajectory_id="traj_from_catalog",
+            title="SDE to Engineering Manager",
+            start_title="SDE-1",
+            target_title="Engineering Manager",
+        )
+    ]
+    verdict = RealismVerdict(
+        realistic=False,
+        typical_months_min=120,
+        typical_months_max=180,
+        nearer_role="Engineering Manager",
+        nearer_role_months_min=24,
+        nearer_role_months_max=36,
+        confidence="high",
+    )
+    profile = ProfileFields(current_role="SDE-1", target_role="Chief Technology Officer")
+    settings = Settings(llm_chat_provider="mock")
+
+    out = apply_verdict(base, verdict, profile=profile, settings=settings, catalog_items=items)
+    assert out["suggestedNearTermTargets"][0]["catalogTrajectoryId"] == "traj_from_catalog"
+
+    # A step nothing covers stays honest about it.
+    uncovered = verdict.model_copy(update={"nearer_role": "Principal Astronaut"})
+    out2 = apply_verdict(base, uncovered, profile=profile, settings=settings, catalog_items=items)
+    assert out2["suggestedNearTermTargets"][0]["catalogTrajectoryId"] is None
