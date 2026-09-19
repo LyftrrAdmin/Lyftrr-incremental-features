@@ -427,14 +427,33 @@ def adjudication_request_for(
     cross_margin = float(cfg.role_resolution_adjudicate_cross_track_margin)
     # raw_score (index 1), never ranking_score (index 2): the latter carries the
     # function prior, which would mask a genuine tie.
-    top_score, second_score = ranked[0][1], ranked[1][1]
+    #
+    # BUG FIX: this used to read ranked[0][1]/ranked[1][1] POSITIONALLY,
+    # assuming `ranked` is sorted raw-score descending. It is not --
+    # _rank_levels_by_skills sorts by ranking_score (index 2), which carries
+    # the function-prior bonus (see resolve_profile_roles' professional_function
+    # -> function_prior_track_id). With a non-zero prior, the position-0 raw
+    # score can be LOWER than position-1's, making `gap` negative and firing
+    # near_tie on what is actually a wide raw separation. Task 4 is the first
+    # real caller and resolve_profile_roles is exactly the path that produces
+    # a prior, so this is no longer a latent bug. Sort a copy by raw score so
+    # the gap is always computed on the true top-two, independent of whatever
+    # order the prior-boosted ranking put them in.
+    raw_ranked = sorted(ranked, key=lambda row: -row[1])
+    top_score, second_score = raw_ranked[0][1], raw_ranked[1][1]
     gap = top_score - second_score
     near_tie = gap < margin
     # Cross-track is a WIDER window, not an unconditional trigger. Without the
     # margin term this fires whenever the runner-up happens to sit in another
     # track however distant -- "Product Manager" wins by 66.14 points over
     # analytics_ic.analyst and would escalate, which criterion A2 forbids.
-    cross_track = (ranked[0][0].track_id != ranked[1][0].track_id) and gap < cross_margin
+    #
+    # Uses the same raw-ordered top two as `gap` above, for the same reason:
+    # the prior-boosted `ranked` order can put a same-track runner-up ahead of
+    # a genuinely closer cross-track raw score, silently disabling this check.
+    cross_track = (
+        raw_ranked[0][0].track_id != raw_ranked[1][0].track_id
+    ) and gap < cross_margin
     fuzzy_medium = (
         resolved is not None
         and resolved.method == "fuzzy_alias"

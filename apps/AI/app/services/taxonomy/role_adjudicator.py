@@ -31,7 +31,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from typing import List, Optional, Tuple
+from dataclasses import replace
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
@@ -42,7 +43,15 @@ from ..llm_schema_reflect import (
     complete_with_schema_reflection,
     format_validation_errors,
 )
-from .role_resolution import AdjudicationRequest
+from ..skills.loader import resolve_profile_skill_keys
+from .loader import get_level_by_id
+from .role_resolution import (
+    AdjudicationRequest,
+    _rank_levels_by_skills,
+    adjudication_request_for,
+    resolve_profile_roles,
+)
+from .types import LevelRecord, ResolvedLevel, ResolvedRoles
 
 log = logging.getLogger("app.taxonomy.role_adjudicator")
 
@@ -233,8 +242,27 @@ async def _cache_put(
         )
 
 
-def _render_request(req: AdjudicationRequest) -> str:
-    lines = [f"TITLE: {_sanitize_title(req.title)}", "", "CANDIDATE LEVELS:"]
+def _render_request(
+    req: AdjudicationRequest,
+    *,
+    skill_keys: Sequence[str] = (),
+    years_experience: Optional[int] = None,
+) -> str:
+    lines = [f"TITLE: {_sanitize_title(req.title)}", ""]
+    # The person's own evidence -- an absent field is OMITTED, never rendered
+    # as "unknown": a model told "years of experience: unknown" treats that as
+    # a fact about the person ("this person's tenure is unknowable") rather
+    # than as "the caller didn't pass one", which skews low-YoE candidates.
+    person: List[str] = []
+    if skill_keys:
+        person.append(f"- skills: {', '.join(sorted(skill_keys))}")
+    if years_experience is not None:
+        person.append(f"- years of experience: {years_experience}")
+    if person:
+        lines.append("PERSON:")
+        lines.extend(person)
+        lines.append("")
+    lines.append("CANDIDATE LEVELS:")
     # req.candidates arrives sorted best-raw-score-first -- that order encodes
     # the very score this prompt withholds (see module docstring), and LLMs
     # have documented position bias over enumerated options. Re-sort into a
@@ -253,11 +281,20 @@ def _render_request(req: AdjudicationRequest) -> str:
     return "\n".join(lines)
 
 
-async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
+async def adjudicate(
+    req: AdjudicationRequest,
+    *,
+    skill_keys: Sequence[str] = (),
+    years_experience: Optional[int] = None,
+) -> Optional[AdjudicationVerdict]:
     """Ask the model to pick. ``None`` when no provider is configured.
 
     Raises ``SchemaReflectionExhausted`` when the model cannot produce a valid
     answer; the caller floors to the deterministic pick.
+
+    ``skill_keys``/``years_experience`` are the person's own evidence for the
+    PERSON block of the prompt (see ``_render_request``); both are optional
+    and simply omitted when absent.
     """
     if not req.candidates:
         # No shortlist means no permissible non-null answer: every attempt
@@ -288,7 +325,13 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
     allowed = frozenset(c.level_id for c in req.candidates)
     messages = [
         {"role": "system", "content": _SYSTEM},
-        {"role": "user", "content": _render_request(req) + "\n\nReturn the JSON verdict."},
+        {
+            "role": "user",
+            "content": _render_request(
+                req, skill_keys=skill_keys, years_experience=years_experience
+            )
+            + "\n\nReturn the JSON verdict.",
+        },
     ]
     verdict, meta = await complete_with_schema_reflection(
         chat,
@@ -326,3 +369,120 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
     )
     await _cache_put(normalized, fingerprint, verdict, model=getattr(chat, "model_id", "unknown"))
     return verdict
+
+
+async def _adjudicated_leg(
+    title: str,
+    leg: Optional[LevelRecord],
+    resolution: Optional[ResolvedLevel],
+    *,
+    profile_keys: frozenset,
+    years_experience: Optional[int],
+) -> Optional[LevelRecord]:
+    """One leg, adjudicated if ambiguous. Never raises.
+
+    ``leg``/``resolution`` are the deterministic tier's own answer for this
+    title -- the failure floor. ``adjudication_request_for`` decides whether
+    this title is even ambiguous enough to escalate; most are not (see its
+    docstring), and this returns ``leg`` unchanged without ever touching the
+    model.
+    """
+    if not (title or "").strip():
+        return leg
+    ranked = _rank_levels_by_skills(profile_keys, years_experience=years_experience)
+    req = adjudication_request_for(title, ranked, resolved=resolution)
+    if req is None:
+        return leg
+    try:
+        verdict = await adjudicate(
+            req, skill_keys=tuple(sorted(profile_keys)), years_experience=years_experience
+        )
+    except Exception as exc:
+        # Any failure -- provider error, timeout, schema exhaustion -- floors to
+        # the deterministic pick. Never unresolved-by-failure: a degraded answer
+        # is today's answer, not a worse one.
+        emit_json(
+            log,
+            logging.WARNING,
+            "taxonomy.adjudicate.floored",
+            title=title[:80],
+            reason="exception",
+            error=str(exc),
+        )
+        return leg
+    if verdict is None:
+        # No chat provider configured -- same floor, different cause.
+        emit_json(
+            log,
+            logging.INFO,
+            "taxonomy.adjudicate.floored",
+            title=title[:80],
+            reason="no_provider",
+        )
+        return leg
+    if verdict.level_id is None:
+        # "None of these fits" is a real answer. Unresolved is a state the
+        # pipeline handles; a confidently wrong level is not. This is NOT a
+        # floor -- it is the model overriding the deterministic pick on
+        # purpose -- so it does not emit taxonomy.adjudicate.floored.
+        return None
+    resolved_level = get_level_by_id(verdict.level_id)
+    if resolved_level is None:
+        # The verdict named a level_id that isn't loaded (should be
+        # unreachable -- parse_adjudication_verdict already restricts to the
+        # shortlist -- but a stale cache row could outlive a taxonomy edit).
+        # Floor rather than trust an ID nothing can hydrate.
+        emit_json(
+            log,
+            logging.WARNING,
+            "taxonomy.adjudicate.floored",
+            title=title[:80],
+            reason="unknown_level_id",
+            level_id=verdict.level_id,
+        )
+        return leg
+    return resolved_level
+
+
+async def resolve_profile_roles_adjudicated(
+    current_role: str,
+    target_role: str,
+    *,
+    skill_keys: Sequence[str] = (),
+    years_experience: Optional[int] = None,
+    skill_proficiency: Optional[Mapping[str, int]] = None,
+    industry: Optional[str] = None,
+    professional_function: Optional[str] = None,
+) -> ResolvedRoles:
+    """``resolve_profile_roles`` plus adjudication of ambiguous legs.
+
+    The sync resolver runs first and unconditionally, so it remains the floor
+    and can still be exercised without an event loop -- ``resolve_profile_roles``
+    itself stays synchronous, pure and offline; this is an async layer ABOVE
+    it, never a replacement.
+    """
+    roles = resolve_profile_roles(
+        current_role,
+        target_role,
+        skill_keys=skill_keys,
+        years_experience=years_experience,
+        skill_proficiency=skill_proficiency,
+        industry=industry,
+        professional_function=professional_function,
+    )
+    profile_keys = frozenset(resolve_profile_skill_keys(tuple(skill_keys)))
+    start = await _adjudicated_leg(
+        current_role,
+        roles.start,
+        roles.start_resolution,
+        profile_keys=profile_keys,
+        years_experience=years_experience,
+    )
+    target = await _adjudicated_leg(
+        target_role,
+        roles.target,
+        roles.target_resolution,
+        profile_keys=profile_keys,
+        years_experience=years_experience,
+    )
+    return replace(roles, start=start, target=target)

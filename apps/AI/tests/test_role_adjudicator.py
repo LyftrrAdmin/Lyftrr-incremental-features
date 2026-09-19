@@ -373,3 +373,99 @@ async def test_a_cache_miss_writes_the_verdict_to_the_cache(monkeypatch) -> None
     assert verdict.level_id == "product_management.pm"
     assert len(put_calls) == 1
     assert put_calls[0][2] == verdict
+
+
+@pytest.mark.asyncio
+async def test_an_llm_failure_floors_to_the_deterministic_pick(monkeypatch) -> None:
+    """Never unresolved-by-failure. A degraded answer is today's answer."""
+    from app.services.taxonomy import role_adjudicator as ra
+    from app.services.llm_schema_reflect import SchemaReflectionExhausted
+
+    async def boom(_req, **_kwargs):
+        raise SchemaReflectionExhausted("exhausted")
+
+    monkeypatch.setattr(ra, "adjudicate", boom)
+    roles = await ra.resolve_profile_roles_adjudicated(
+        "Group Product Manager",
+        "VP Product",
+        skill_keys=("product_management", "team_leadership", "strategic_thinking"),
+        years_experience=10,
+    )
+    assert roles.start is not None, "the deterministic pick must survive an LLM failure"
+
+
+@pytest.mark.asyncio
+async def test_an_unambiguous_title_never_calls_the_model(monkeypatch) -> None:
+    from app.services.taxonomy import role_adjudicator as ra
+
+    called = []
+
+    async def spy(req, **_kwargs):
+        called.append(req)
+        return None
+
+    monkeypatch.setattr(ra, "adjudicate", spy)
+    roles = await ra.resolve_profile_roles_adjudicated(
+        "SDE-1",
+        "Staff Engineer",
+        skill_keys=("python", "javascript", "problem_solving"),
+        years_experience=2,
+    )
+    assert roles.start is not None
+    assert roles.start.level_id == "product_ic_eng.sde_1"
+    assert called == [], "an exact alias must not reach the adjudicator"
+
+
+@pytest.mark.asyncio
+async def test_a_null_verdict_returns_the_leg_to_unresolved(monkeypatch) -> None:
+    from app.services.taxonomy import role_adjudicator as ra
+    from app.services.taxonomy.role_adjudicator import AdjudicationVerdict
+
+    async def declines(_req, **_kwargs):
+        return AdjudicationVerdict(level_id=None, confidence="low", reason="none fit")
+
+    monkeypatch.setattr(ra, "adjudicate", declines)
+    roles = await ra.resolve_profile_roles_adjudicated(
+        "Group Product Manager",
+        "VP Product",
+        skill_keys=("product_management", "team_leadership", "strategic_thinking"),
+        years_experience=10,
+    )
+    assert roles.start is None
+
+
+def test_gap_is_computed_on_raw_score_not_ranking_position() -> None:
+    """Regression for the latent bug documented in Task 4: with a non-zero
+    function prior, ``ranked`` is sorted by the prior-boosted ranking_score
+    (index 2), not by raw score (index 1). The old ``gap = ranked[0][1] -
+    ranked[1][1]`` therefore assumed an ordering it did not have, and could go
+    negative -- firing ``near_tie`` on a genuinely WIDE raw separation.
+
+    Constructed here directly on ``ranked`` tuples rather than by driving
+    ``_rank_levels_by_skills`` through a real prior, so the assertion is about
+    ``adjudication_request_for``'s own gap arithmetic, not about reproducing a
+    particular prior bonus magnitude.
+    """
+    from app.services.taxonomy.loader import get_level_by_id
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    # Two real levels on different tracks. `level_b` is boosted (by a
+    # hypothetical function prior) to rank first even though its RAW score is
+    # 40 points behind `level_a`'s.
+    level_a = get_level_by_id("product_ic_eng.sde_1")
+    level_b = get_level_by_id("product_management.pm")
+    assert level_a is not None and level_b is not None
+    assert level_a.track_id != level_b.track_id
+
+    ranked = [
+        (level_b, 50.0, 60.0),  # ranking_score 60 (50 raw + 10 prior bonus) -- ranks first
+        (level_a, 90.0, 90.0),  # highest RAW score, but ranks second
+    ]
+
+    req = adjudication_request_for("Ambiguous Title", ranked, resolved=None)
+
+    # Raw gap is 90 - 50 = 40, far past both the near_tie margin (5) and the
+    # cross_track margin (10) even though the two levels are on different
+    # tracks -- so this must NOT escalate. Under the old positional bug,
+    # gap = 50 - 90 = -40, which is < margin and incorrectly escalates.
+    assert req is None

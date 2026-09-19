@@ -301,6 +301,37 @@ def resolve_roles_for_profile(profile: ProfileFields):
     )
 
 
+async def resolve_roles_for_profile_async(profile: ProfileFields) -> ResolvedRoles:
+    """Async sibling of ``resolve_roles_for_profile`` -- adjudicates ambiguous legs.
+
+    ``resolve_roles_for_profile`` stays exactly as it is: it is called
+    directly by several tests and by ``scripts/probes/*.py``, and the
+    deterministic resolver it wraps must stay synchronous, pure and offline
+    (see ``role_resolution.resolve_profile_roles``'s docstring). This is a
+    separate async entry point ABOVE it, not a replacement, used only from
+    ``generate_paths_payload_for_profile`` -- the live trajectory path.
+
+    Calls ``resolve_profile_roles_adjudicated`` directly (title-in,
+    ``ResolvedRoles``-out) rather than going through the Node-hash cache
+    (``resolve_roles_with_cache``): that cache hydrates a level_id keyed on
+    the DETERMINISTIC input hash, which has no slot for "an LLM adjudicated
+    this" and would otherwise silently discard the adjudicated verdict on the
+    next request with the same hash.
+    """
+    from .taxonomy.role_adjudicator import resolve_profile_roles_adjudicated
+
+    years = profile.years_experience if profile.years_experience > 0 else None
+    return await resolve_profile_roles_adjudicated(
+        profile.current_role,
+        profile.target_role,
+        skill_keys=profile.skills,
+        years_experience=years,
+        skill_proficiency=profile.skill_proficiency,
+        industry=profile.industry or None,
+        professional_function=profile.professional_function or None,
+    )
+
+
 def build_profile_search_query(p: ProfileFields) -> str:
     parts: List[str] = []
     current = p.current_role.strip()
@@ -2259,8 +2290,19 @@ async def _try_llm_catalog_fallback(
 
 async def _build_path_cards_with_merged(
     profile: ProfileFields,
+    *,
+    roles: ResolvedRoles | None = None,
 ) -> Tuple[List[Dict[str, Any]], List[TrajectorySearchItem]]:
-    """Build path cards and return the catalog items used for grounding."""
+    """Build path cards and return the catalog items used for grounding.
+
+    ``roles``, when passed, overrides the internal ``resolve_roles_for_profile``
+    call below with an already-resolved ``ResolvedRoles`` -- this is how
+    ``generate_paths_payload_for_profile`` threads the adjudicated resolution
+    (``resolve_roles_for_profile_async``) into the gate/movement scoring.
+    Defaults to ``None`` so every other caller (tests, probes,
+    ``generate_path_cards_for_profile``) keeps the deterministic-only
+    behaviour unchanged.
+    """
     settings = get_settings()
     merged: List[Tuple[TrajectorySearchItem, float]] = []
     rejected_titles: List[str] = []
@@ -2288,7 +2330,7 @@ async def _build_path_cards_with_merged(
     )
     gate_dual: DualFitScore | None = None
     if merged:
-        roles = resolve_roles_for_profile(profile)
+        roles = roles if roles is not None else resolve_roles_for_profile(profile)
         movement = _stated_movement(profile, roles)
         gate_dual = score_trajectory_dual_fit(
             profile,
@@ -2446,6 +2488,8 @@ def retarget_cards_to_nearer_goal(
     paths: List[Dict[str, Any]],
     catalog_items: List[TrajectorySearchItem],
     reality_check: Dict[str, Any] | None,
+    *,
+    roles: ResolvedRoles | None = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Phase two: when the reality check fires, match against the NEARER goal.
 
@@ -2511,7 +2555,7 @@ def retarget_cards_to_nearer_goal(
         )
         return cards, rc
 
-    roles = resolve_roles_for_profile(profile)
+    roles = roles if roles is not None else resolve_roles_for_profile(profile)
     start_level = roles.start
     movement = classify_movement(start_level, nearer_level)
     transition = movement_to_transition_type(
@@ -2607,7 +2651,20 @@ async def generate_paths_payload_for_profile(
     from .trajectory_reflexion import apply_reflexion
 
     with new_request_scope():
-        paths, merged_items = await _build_path_cards_with_merged(profile)
+        # Adjudicate ambiguous legs once, up front, and thread the result into
+        # both scoring call sites below. Any failure here (provider error,
+        # unexpected exception in the async layer itself) floors to `None`,
+        # which makes both call sites fall back to their own internal
+        # `resolve_roles_for_profile(profile)` call -- the exact
+        # pre-adjudication behaviour. resolve_profile_roles_adjudicated
+        # already floors LLM failures to the deterministic pick internally;
+        # this is a second, outer floor for anything above that layer.
+        try:
+            roles = await resolve_roles_for_profile_async(profile)
+        except Exception:
+            log.exception("bff_trajectory.adjudication_failed")
+            roles = None
+        paths, merged_items = await _build_path_cards_with_merged(profile, roles=roles)
         # The LLM decides; the deterministic scorer supplies the raw inputs and the
         # failure floor. See services/aspiration_realism_llm.py -- this always
         # returns a payload, degrading to `assess_aspiration_realism` unchanged.
@@ -2631,7 +2688,7 @@ async def generate_paths_payload_for_profile(
         # Riser will actually be shown, not an intermediate one.
         try:
             paths, reality_check = retarget_cards_to_nearer_goal(
-                profile, paths, merged_items, reality_check
+                profile, paths, merged_items, reality_check, roles=roles
             )
         except Exception:
             log.exception("bff_trajectory.retarget_failed")
