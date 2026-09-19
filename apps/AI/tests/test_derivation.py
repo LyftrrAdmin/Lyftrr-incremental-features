@@ -116,6 +116,7 @@ async def test_enrich_milestones_payload_adds_skills_and_tags() -> None:
         mock_settings.return_value.trajectory_derivation_enabled = True
         mock_settings.return_value.derivation_taxonomy_version = "v1"
         mock_settings.return_value.llm_chat_provider = "mock"
+        mock_settings.return_value.trajectory_detailed_stage_count = 2
         with patch(
             "app.derivation.pipeline.get_cached_derivation",
             new=AsyncMock(return_value=None),
@@ -173,6 +174,7 @@ async def test_enrich_uses_cache_on_hit() -> None:
     with patch("app.derivation.pipeline.get_settings") as mock_settings:
         mock_settings.return_value.trajectory_derivation_enabled = True
         mock_settings.return_value.derivation_taxonomy_version = "v1"
+        mock_settings.return_value.trajectory_detailed_stage_count = 2
         with patch(
             "app.derivation.pipeline.get_cached_derivation",
             new=AsyncMock(return_value=cached),
