@@ -348,7 +348,7 @@ async def cached_role_grounding(
 & $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
 ```
 
-Expected: `9 passed`
+Expected: `8 passed`
 
 - [ ] **Step 5: Route `_gather_target_role_grounding` through the cache**
 
@@ -436,7 +436,7 @@ $env:TRAJECTORY_REFLEXION_ENABLED="false"
 & $v -m pytest -q -p no:randomly
 ```
 
-Expected: `6 failed, 943 passed` — the same 6 named in Global Constraints, plus the 9 new tests.
+Expected: `6 failed, 942 passed` — the same 6 named in Global Constraints, plus the 8 new tests.
 If any *other* test fails, stop and report it; do not adjust the test.
 
 - [ ] **Step 8: Measure it live and report the numbers**
@@ -769,7 +769,7 @@ Then change the two `fetch()` call sites inside `cached_role_grounding` to go th
 & $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
 ```
 
-Expected: `16 passed`
+Expected: `15 passed` (8 from Task 1 + 7 new)
 
 - [ ] **Step 6: Run the full suite**
 
@@ -778,7 +778,7 @@ $env:TRAJECTORY_REFLEXION_ENABLED="false"
 & $v -m pytest -q -p no:randomly
 ```
 
-Expected: `6 failed, 950 passed`
+Expected: `6 failed, 949 passed`
 
 - [ ] **Step 7: Verify fail-soft against the real, absent local Redis**
 
@@ -836,7 +836,7 @@ git commit -m "docs: document the lyftrr:ground:* cache prefix"
 
 ## Done criteria
 
-- [ ] Full suite at `6 failed, 950 passed` — the same 6 named in Global Constraints
+- [ ] Full suite at `6 failed, 949 passed` — the same 6 named in Global Constraints
 - [ ] Task 1 Step 8's before/after Exa counts reported
 - [ ] Live run completes with Redis absent, logging the failure rather than raising
 - [ ] `git diff --name-only $(git merge-base develop HEAD)..HEAD | grep -E "^(apps/frontend|apps/backend|libs)/" | wc -l` → `0`
