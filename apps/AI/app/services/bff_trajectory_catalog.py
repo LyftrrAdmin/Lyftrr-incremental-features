@@ -71,8 +71,10 @@ from .skills.loader import (
 )
 from .taxonomy.loader import (
     expand_aliases_for_levels,
+    lookup_level,
     resolve_profile_roles,
 )
+from .taxonomy.types import ResolvedRoles
 from .taxonomy.role_level_skills_loader import (
     get_level_skill_expectations,
     score_expectation_coverage,
@@ -2411,6 +2413,150 @@ async def _build_path_cards_with_merged(
     return out, [item for item, _ in top]
 
 
+def retarget_cards_to_nearer_goal(
+    profile: ProfileFields,
+    paths: List[Dict[str, Any]],
+    catalog_items: List[TrajectorySearchItem],
+    reality_check: Dict[str, Any] | None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Phase two: when the reality check fires, match against the NEARER goal.
+
+    The defect this exists for is one screen contradicting itself -- a reality
+    check that says "aim for Engineering Manager" printed above an 81% best
+    match for the CTO goal it has just called unrealistic, with the Engineering
+    Manager card last. Once the system has recommended a nearer role, that role
+    is what the cards should be measured against; the stated ask is retained as
+    long-term context, not as the matching target. See spec Sec 7.3.
+
+    WHY THIS IS A SECOND PASS rather than simply running realism first: realism
+    is grounded in the retrieved rows (``assess_aspiration_realism(profile,
+    catalog_items=...)`` reads them for its timeline estimate), so it cannot run
+    before matching. Match against the stated target, run realism on those rows,
+    then re-score.
+
+    RE-SCORES, DOES NOT RE-RETRIEVE. A nearer goal is by construction on the way
+    to the stated one, so its candidates are usually already in the set. That is
+    an assumption, so it is measured: when no candidate resolves to the nearer
+    goal, ``bff.paths.retarget_no_candidate`` is emitted, and the rate at which
+    a second retrieval would actually be needed becomes observable before one is
+    built.
+
+    Returns ``(paths, reality_check)``. Every degradation returns the ORIGINAL
+    scoring, unchanged, and says so in the payload -- never silently.
+    """
+    rc: Dict[str, Any] = dict(reality_check or {})
+    stated = (profile.target_role or "").strip()
+    cards = [dict(c) for c in paths]
+    for card in cards:
+        card.setdefault("scoredAgainst", stated)
+        card["scoredAgainst"] = stated
+    if reality_check is not None:
+        rc.setdefault("statedTarget", stated)
+        rc["retargetedToNearerGoal"] = False
+
+    if not rc or not bool(rc.get("requiresRealityCheck")):
+        return cards, rc
+
+    from .aspiration_realism import _is_usable_nearer_step
+
+    nearest = str(rc.get("realisticNearestStep") or "").strip()
+    if not _is_usable_nearer_step(nearest, stated, profile.current_role or ""):
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.retarget_skipped",
+            reason="unusable_nearer_step",
+        )
+        return cards, rc
+
+    nearer_level = lookup_level(nearest)
+    if nearer_level is None:
+        # Identity IS a level comparison. With no level for the nearer goal
+        # there is nothing to compute it against, so the stated-target scoring
+        # stands -- the documented degradation (spec Sec 7.3), reported rather
+        # than inferred from an unchanged payload.
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.retarget_skipped",
+            reason="nearer_step_unresolved",
+        )
+        return cards, rc
+
+    roles = resolve_roles_for_profile(profile)
+    start_level = roles.start
+    movement = classify_movement(start_level, nearer_level)
+    transition = movement_to_transition_type(
+        movement, ResolvedRoles(start=start_level, target=nearer_level)
+    )
+    items_by_id = {str(i.trajectory_id): i for i in catalog_items}
+
+    rescored: Dict[int, DualFitScore] = {}
+    for index, card in enumerate(cards):
+        item = items_by_id.get(str(card.get("catalogTrajectoryId") or ""))
+        if item is None:
+            # A stub or otherwise row-less card: nothing to re-score against.
+            continue
+        dual = score_trajectory_dual_fit(
+            profile,
+            item,
+            expected_transition=transition,
+            target_level=nearer_level,
+            start_level=start_level,
+            fit=card.get("fitPct"),
+        )
+        rescored[index] = dual
+        card["matchScorePct"] = int(round(max(0.0, min(100.0, dual.combined_fit))))
+        card["identityPct"] = _leg_pct(dual.role_fit)
+        card["readinessPct"] = _leg_pct(dual.skill_fit)
+        card["fitPct"] = _leg_pct(dual.fit)
+        card["matchTier"] = dual.match_tier
+        card["readinessSource"] = dual.skill_fit_source
+        card["scoredAgainst"] = nearer_level.canonical_title
+
+    if not any(d.match_tier == MATCH_TIER_EXACT for d in rescored.values()):
+        emit_json(
+            log,
+            logging.INFO,
+            "bff.paths.retarget_no_candidate",
+            nearer_goal_level_id=nearer_level.level_id,
+            card_count=len(cards),
+            rescored_count=len(rescored),
+        )
+
+    def _key(pair: Tuple[int, Dict[str, Any]]):
+        index, card = pair
+        dual = rescored.get(index)
+        if dual is None:
+            # No level evidence against the nearer goal -- sorts after every
+            # card that has some, never displacing one that does.
+            return (
+                len(MATCH_TIERS),
+                -float(card.get("matchScorePct") or 0.0),
+                0.0,
+                str(card.get("pathName") or ""),
+            )
+        return dual_fit_sort_key(dual, str(card.get("pathName") or ""))
+
+    ordered = [card for _, card in sorted(enumerate(cards), key=_key)]
+    for position, card in enumerate(ordered):
+        card["isBestMatch"] = position == 0
+
+    rc["retargetedToNearerGoal"] = True
+    rc["effectiveTarget"] = nearer_level.canonical_title
+    rc["effectiveTargetLevelId"] = nearer_level.level_id
+    emit_json(
+        log,
+        logging.INFO,
+        "bff.paths.retargeted_to_nearer_goal",
+        nearer_goal_level_id=nearer_level.level_id,
+        stated_target_level_id=roles.target.level_id if roles.target else None,
+        rescored_count=len(rescored),
+        best_match_tier=ordered[0].get("matchTier") if ordered else None,
+    )
+    return ordered, rc
+
+
 async def generate_path_cards_for_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     paths, _ = await _build_path_cards_with_merged(profile)
     return paths
@@ -2447,6 +2593,16 @@ async def generate_paths_payload_for_profile(
         paths, reality_check = result.paths, result.reality_check
     except Exception:
         log.exception("bff_trajectory.reflexion_failed")
+    # Phase two. Deliberately AFTER reflexion: reflexion is what finalises the
+    # reality check (it can fill or replace ``realisticNearestStep`` from the
+    # web-search path), and re-targeting must run against the nearest step the
+    # Riser will actually be shown, not an intermediate one.
+    try:
+        paths, reality_check = retarget_cards_to_nearer_goal(
+            profile, paths, merged_items, reality_check
+        )
+    except Exception:
+        log.exception("bff_trajectory.retarget_failed")
     return {"paths": paths, "realityCheck": reality_check}
 
 
