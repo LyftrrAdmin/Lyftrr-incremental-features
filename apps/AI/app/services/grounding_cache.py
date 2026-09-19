@@ -1,0 +1,91 @@
+"""Fetch a target role's web grounding at most once.
+
+Two callers ground the SAME canonical title on the same request:
+``aspiration_realism_llm._grounding_for`` calls
+``trajectory_reflexion._gather_target_role_grounding`` directly, and reflexion
+calls it again itself. ``search/factory.py``'s ``lru_cache`` caches the provider
+OBJECT, not results, so both sets of searches go out.
+
+This module holds the "at most once" contract. Task 2 adds a Redis layer inside
+``cached_role_grounding``; the request-scoped memo stays in front of it, because
+the memo is the half that still works when Redis is down -- which is exactly when
+doubling search volume hurts most.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import hashlib
+import logging
+from contextlib import contextmanager
+from typing import Awaitable, Callable, Dict, Iterator, Optional
+
+log = logging.getLogger("app.grounding_cache")
+
+KEY_PREFIX = "lyftrr:ground:"
+KEY_VERSION = "v1"
+
+#: Per-request memo. ``None`` means "no request scope is open" -- callers
+#: outside a request (scripts, Celery tasks) must still work, and must NOT
+#: populate a process-global cache that never expires.
+_scope: contextvars.ContextVar[Optional[Dict[str, "asyncio.Task[str]"]]] = contextvars.ContextVar(
+    "grounding_scope", default=None
+)
+
+
+@contextmanager
+def new_request_scope() -> Iterator[None]:
+    """Install a fresh memo for the duration of one request."""
+    token = _scope.set({})
+    try:
+        yield
+    finally:
+        _scope.reset(token)
+
+
+def grounding_cache_key(canonical_title: str, industry: str) -> str:
+    """Key on the semantic unit, not on the generated query list.
+
+    Keying on the queries would invalidate every entry the next time their
+    phrasing is tuned, for no gain: the queries are a pure function of these
+    two fields.
+    """
+    unit = f"{(canonical_title or '').strip().casefold()}|{(industry or '').strip().casefold()}"
+    digest = hashlib.sha256(unit.encode("utf-8")).hexdigest()[:16]
+    return f"{KEY_PREFIX}{KEY_VERSION}:{digest}"
+
+
+async def cached_role_grounding(
+    canonical_title: str,
+    industry: str,
+    *,
+    fetch: Callable[[], Awaitable[str]],
+) -> str:
+    """Return grounding for this role, calling ``fetch`` at most once per key."""
+    key = grounding_cache_key(canonical_title, industry)
+    scope = _scope.get()
+    if scope is None:
+        return await fetch()
+
+    task = scope.get(key)
+    if task is None:
+        # A Task rather than the string: realism and reflexion can be in flight
+        # concurrently, and the second must await the first rather than start a
+        # second set of searches.
+        task = asyncio.create_task(fetch())
+        scope[key] = task
+
+    try:
+        # shield so that one caller being cancelled does not cancel the fetch
+        # the other caller is waiting on.
+        value = await asyncio.shield(task)
+    except Exception:
+        scope.pop(key, None)
+        raise
+
+    if not value:
+        # Never pin a failure for the rest of the request. '' is what the search
+        # path returns when every query failed.
+        scope.pop(key, None)
+    return value

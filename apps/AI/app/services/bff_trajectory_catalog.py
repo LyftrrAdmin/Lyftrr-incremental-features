@@ -31,6 +31,7 @@ from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
 from .career_intent import apply_stated_career_move, filter_catalog_by_salary_dip
+from .grounding_cache import new_request_scope
 from .embedding_retrieval import (
     fetch_nearest_trajectory_ids_by_embedding,
     fetch_trajectory_similarity_by_ids,
@@ -2605,35 +2606,36 @@ async def generate_paths_payload_for_profile(
     from .aspiration_realism_llm import decide_aspiration_realism
     from .trajectory_reflexion import apply_reflexion
 
-    paths, merged_items = await _build_path_cards_with_merged(profile)
-    # The LLM decides; the deterministic scorer supplies the raw inputs and the
-    # failure floor. See services/aspiration_realism_llm.py -- this always
-    # returns a payload, degrading to `assess_aspiration_realism` unchanged.
-    reality_check = await decide_aspiration_realism(profile, catalog_items=merged_items)
-    try:
-        result = await apply_reflexion(
-            profile,
-            {"paths": paths, "realityCheck": reality_check},
-            # The catalog rows behind the cards. Reflexion's Rule 1 judge reads
-            # each row's own start_title/target_title; the card's pathName and
-            # whyThisPath are presentation fields and must not decide
-            # correctness (see check_target_relatedness).
-            merged_items,
-        )
-        paths, reality_check = result.paths, result.reality_check
-    except Exception:
-        log.exception("bff_trajectory.reflexion_failed")
-    # Phase two. Deliberately AFTER reflexion: reflexion is what finalises the
-    # reality check (it can fill or replace ``realisticNearestStep`` from the
-    # web-search path), and re-targeting must run against the nearest step the
-    # Riser will actually be shown, not an intermediate one.
-    try:
-        paths, reality_check = retarget_cards_to_nearer_goal(
-            profile, paths, merged_items, reality_check
-        )
-    except Exception:
-        log.exception("bff_trajectory.retarget_failed")
-    return {"paths": paths, "realityCheck": reality_check}
+    with new_request_scope():
+        paths, merged_items = await _build_path_cards_with_merged(profile)
+        # The LLM decides; the deterministic scorer supplies the raw inputs and the
+        # failure floor. See services/aspiration_realism_llm.py -- this always
+        # returns a payload, degrading to `assess_aspiration_realism` unchanged.
+        reality_check = await decide_aspiration_realism(profile, catalog_items=merged_items)
+        try:
+            result = await apply_reflexion(
+                profile,
+                {"paths": paths, "realityCheck": reality_check},
+                # The catalog rows behind the cards. Reflexion's Rule 1 judge reads
+                # each row's own start_title/target_title; the card's pathName and
+                # whyThisPath are presentation fields and must not decide
+                # correctness (see check_target_relatedness).
+                merged_items,
+            )
+            paths, reality_check = result.paths, result.reality_check
+        except Exception:
+            log.exception("bff_trajectory.reflexion_failed")
+        # Phase two. Deliberately AFTER reflexion: reflexion is what finalises the
+        # reality check (it can fill or replace ``realisticNearestStep`` from the
+        # web-search path), and re-targeting must run against the nearest step the
+        # Riser will actually be shown, not an intermediate one.
+        try:
+            paths, reality_check = retarget_cards_to_nearer_goal(
+                profile, paths, merged_items, reality_check
+            )
+        except Exception:
+            log.exception("bff_trajectory.retarget_failed")
+        return {"paths": paths, "realityCheck": reality_check}
 
 
 def _inr_median_to_career_value(salary_block: Any) -> int:

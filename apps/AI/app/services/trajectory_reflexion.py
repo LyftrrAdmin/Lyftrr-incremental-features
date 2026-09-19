@@ -59,6 +59,7 @@ from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from ..search.factory import get_reflexion_search_provider
 from ..search.format import format_snippets_for_llm
+from .grounding_cache import cached_role_grounding
 from .json_extract import extract_json_object
 
 log = logging.getLogger("app.trajectory_reflexion")
@@ -840,6 +841,10 @@ async def _gather_target_role_grounding(
 ) -> str:
     """Run 2-4 searches concurrently and return formatted snippets, or ''.
 
+    Routed through ``grounding_cache`` so that realism and this module do not
+    each pay for the same queries -- they call this with the same canonical
+    title on the same request.
+
     Searches the RESOLVED canonical title when the target resolved in the
     taxonomy, with the level's aliases as alternates, and only falls back to
     the user's raw string when it did not. The raw string is whatever the
@@ -850,6 +855,29 @@ async def _gather_target_role_grounding(
     Mirrors ``grounding/salary_facts.py``'s ``gather_grounded_salary_facts``
     parallel-search pattern.
     """
+
+    async def _fetch() -> str:
+        return await _gather_target_role_grounding_uncached(
+            target_role,
+            industry,
+            canonical_title=canonical_title,
+            aliases=aliases,
+        )
+
+    return await cached_role_grounding(
+        (canonical_title or "").strip() or target_role,
+        industry,
+        fetch=_fetch,
+    )
+
+
+async def _gather_target_role_grounding_uncached(
+    target_role: str,
+    industry: str,
+    *,
+    canonical_title: str = "",
+    aliases: Sequence[str] = (),
+) -> str:
     provider = get_reflexion_search_provider()
     if provider is None:
         return ""
