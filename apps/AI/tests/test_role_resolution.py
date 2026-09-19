@@ -370,12 +370,11 @@ def test_wrong_dropdown_no_longer_vetoes_the_current_role() -> None:
 
 # --- Skill discrimination gate -------------------------------------------
 # A skill may only serve as evidence of WHICH level someone is at if it
-# actually narrows the field. Before this gate, neither term of
-# _score_level_skills required overlap at all: unstated skills were scored at
-# UNSTATED_PROFICIENCY_DEFAULT and _yoe_bonus was added regardless, so every
-# level scored > 0 for every profile and the caller resolved off the top of a
-# ranking carrying no information. Measured: a single junk skill ranked 10
-# levels, byte-identical to a purely clinical profile.
+# actually narrows the field. score_expectation_coverage is correct on its own
+# -- it skips expectations the profile does not hold -- but _score_level_skills
+# adds _yoe_bonus on top regardless of overlap, so every level scored > 0 for
+# every profile and years of experience alone ranked them. Measured: a single
+# junk skill ranked 10 levels, byte-identical to a purely clinical profile.
 
 
 def test_a_profile_with_no_recognised_skills_ranks_nothing() -> None:

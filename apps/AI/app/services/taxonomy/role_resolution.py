@@ -312,13 +312,13 @@ def _rank_levels_by_skills(
             if not expectations:
                 continue
             # A level may only be ranked on evidence the profile actually
-            # supplies. Neither term of _score_level_skills requires overlap:
-            # score_expectation_coverage scores an unstated skill at
-            # UNSTATED_PROFICIENCY_DEFAULT (absence read as presence-at-default)
-            # and _yoe_bonus is added to every level regardless. Without this
-            # guard EVERY level scores > 0 for EVERY profile, so the `score > 0`
-            # test below filters nothing and the caller resolves off the top of
-            # a ranking that carries no information.
+            # supplies. score_expectation_coverage is correct on its own -- it
+            # skips any expectation the profile does not hold (`skill_key not in
+            # keys`), so zero overlap scores zero. But _score_level_skills adds
+            # _yoe_bonus on top REGARDLESS of overlap, so a level with no
+            # matching skill at all still scores > 0 and the `score > 0` test
+            # below filters nothing. Years of experience alone then ranked
+            # levels, and the caller resolved off the top of that ranking.
             #
             # Measured before this guard: a single junk skill
             # ({"zzzz_not_a_real_skill"}) ranked 10 levels, byte-identical to a
