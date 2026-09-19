@@ -706,30 +706,21 @@ the shared helper in `app/redis_client.py` (which follows `app/derivation/cache.
 `aioredis.from_url(..., decode_responses=True)`, module-global singleton):
 
 ```python
-import os
-
-import redis.asyncio as aioredis
-
 from ..config import get_settings
 from ..observability import emit_json
+from ..redis_client import get_shared_client
 ```
 
 ```python
-_redis: Optional[aioredis.Redis] = None
+async def _client():
+    """Indirection kept ON PURPOSE -- do not inline this.
 
-
-def _redis_url() -> str:
-    raw = (os.environ.get("REDIS_URL") or "").strip()
-    if raw:
-        return raw
-    return get_settings().redis_url.strip() or "redis://localhost:6379/0"
-
-
-async def _client() -> aioredis.Redis:
-    global _redis
-    if _redis is None:
-        _redis = aioredis.from_url(_redis_url(), decode_responses=True)
-    return _redis
+    tests/test_grounding_cache.py patches this name as resolved INSIDE this
+    module. Calling get_shared_client() directly from _redis_get/_redis_set
+    would stop the fake intercepting, and because the code below is fail-soft
+    the tests would keep PASSING while silently exercising a real Redis.
+    """
+    return await get_shared_client()
 
 
 async def _redis_get(key: str) -> Optional[str]:
