@@ -4,10 +4,7 @@ import json
 
 import pytest
 
-from app.services.taxonomy.role_adjudicator import (
-    AdjudicationVerdict,
-    parse_adjudication_verdict,
-)
+from app.services.taxonomy.role_adjudicator import parse_adjudication_verdict
 
 ALLOWED = frozenset({"product_management.director", "product_management.pm"})
 
@@ -95,3 +92,80 @@ async def test_no_chat_provider_returns_none(monkeypatch) -> None:
         reason="near_tie",
     )
     assert await ra.adjudicate(req) is None
+
+
+class _FakeChat:
+    """Minimal ChatProvider: returns each of ``responses`` in turn, recording
+    every call so the test can assert the re-prompt loop actually ran."""
+
+    def __init__(self, responses) -> None:
+        self._responses = list(responses)
+        self.calls: list[list[dict]] = []
+
+    async def complete(self, messages, **kwargs):
+        self.calls.append(messages)
+        return self._responses[len(self.calls) - 1]
+
+
+@pytest.mark.asyncio
+async def test_an_off_shortlist_answer_triggers_a_second_attempt(monkeypatch) -> None:
+    """A6: an off-shortlist level_id must cause another attempt, not merely
+    get rejected by the parser. Exercises the full adjudicate() body -- the
+    allowed derivation, _render_request, the argument order into
+    complete_with_schema_reflection, and the 2-tuple unpack -- none of which
+    any other test reaches past the ``chat is None`` early return."""
+    from app.services.taxonomy import role_adjudicator as ra
+    from app.services.taxonomy.role_resolution import (
+        AdjudicationCandidate,
+        AdjudicationRequest,
+    )
+
+    off_shortlist = json.dumps(
+        {"level_id": "engineering_management.em", "confidence": "high", "reason": "wrong"}
+    )
+    valid = json.dumps(
+        {"level_id": "product_management.pm", "confidence": "high", "reason": "first-line scope"}
+    )
+    fake_chat = _FakeChat([off_shortlist, valid])
+    monkeypatch.setattr(ra, "get_chat_provider", lambda: fake_chat)
+
+    req = AdjudicationRequest(
+        title="Group Product Manager",
+        candidates=(
+            AdjudicationCandidate("product_management.director", "Director", "product_management", 6, (), 36.3),
+            AdjudicationCandidate("product_management.pm", "Product Manager", "product_management", 4, (), 34.6),
+        ),
+        deterministic_level_id="product_management.director",
+        reason="near_tie",
+    )
+    verdict = await ra.adjudicate(req)
+    assert verdict is not None
+    assert verdict.level_id == "product_management.pm"
+    assert len(fake_chat.calls) == 2
+
+
+def test_render_request_hides_the_deterministic_id_and_scores() -> None:
+    """The module's core invariant: neither deterministic_level_id nor any
+    candidate score may reach the prompt (FIX 2's regression guard)."""
+    from app.services.taxonomy.role_adjudicator import _render_request
+    from app.services.taxonomy.role_resolution import (
+        AdjudicationCandidate,
+        AdjudicationRequest,
+    )
+
+    req = AdjudicationRequest(
+        title="Group Product Manager",
+        candidates=(
+            AdjudicationCandidate("product_management.director", "Director", "product_management", 6, (), 36.3),
+            AdjudicationCandidate("product_management.pm", "Product Manager", "product_management", 4, (), 34.6),
+        ),
+        # Deliberately NOT one of the two candidates above, so its absence
+        # from the rendered text is unambiguous rather than a coincidence of
+        # also being a legitimate candidate level_id.
+        deterministic_level_id="product_management.vp",
+        reason="near_tie",
+    )
+    rendered = _render_request(req)
+    assert "product_management.vp" not in rendered
+    assert "36.3" not in rendered
+    assert "34.6" not in rendered

@@ -49,11 +49,13 @@ log = logging.getLogger("app.taxonomy.role_adjudicator")
 PROMPT_VERSION = "v1"
 
 MAX_REASON_CHARS = 200
+MAX_TITLE_CHARS = 200
 
 _SYSTEM = """You map a job title to one role level from a fixed list.
 
-You are given a person's title and 2-5 CANDIDATE LEVELS that an automated resolver could not tell
-apart. Decide which candidate best describes the work this person actually does.
+You are given a person's title and a short list of CANDIDATE LEVELS (at least 2) that an
+automated resolver could not tell apart. Decide which candidate best describes the work this
+person actually does.
 
 Return ONLY this JSON object and nothing else:
 {"level_id": "<one of the candidate level_id values>" or null,
@@ -126,9 +128,23 @@ def parse_adjudication_verdict(
     return True, verdict, []
 
 
+def _sanitize_title(title: str) -> str:
+    """Strip newlines and cap length so a hostile/oversized title cannot forge
+    a fake ``CANDIDATE LEVELS:`` block or blow out prompt cost (FIX 6)."""
+    collapsed = " ".join(str(title or "").split())
+    return collapsed[:MAX_TITLE_CHARS]
+
+
 def _render_request(req: AdjudicationRequest) -> str:
-    lines = [f"TITLE: {req.title}", "", "CANDIDATE LEVELS:"]
-    for c in req.candidates:
+    lines = [f"TITLE: {_sanitize_title(req.title)}", "", "CANDIDATE LEVELS:"]
+    # req.candidates arrives sorted best-raw-score-first -- that order encodes
+    # the very score this prompt withholds (see module docstring), and LLMs
+    # have documented position bias over enumerated options. Re-sort into a
+    # stable, score-independent order (level_id ascending) before rendering
+    # so rank cannot smuggle the score back in. Do NOT change
+    # AdjudicationRequest.candidates itself -- its incoming order is a
+    # separate contract the failure floor and Task 1's tests depend on.
+    for c in sorted(req.candidates, key=lambda c: c.level_id):
         skills = ", ".join(c.core_skills) or "(none recorded)"
         rank = "unknown" if c.seniority_rank is None else str(c.seniority_rank)
         # Deliberately no score field here -- see the module docstring.
@@ -145,6 +161,14 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
     Raises ``SchemaReflectionExhausted`` when the model cannot produce a valid
     answer; the caller floors to the deterministic pick.
     """
+    if not req.candidates:
+        # No shortlist means no permissible non-null answer: every attempt
+        # would be rejected by parse_adjudication_verdict and the reflection
+        # loop would burn its full billed-call budget reaching exhaustion for
+        # nothing. The gate makes this unreachable today, but adjudicate is a
+        # public async entry point Task 4 will call directly.
+        return None
+
     chat = get_chat_provider()
     if chat is None:
         return None
@@ -159,6 +183,20 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
         messages,
         lambda text: parse_adjudication_verdict(text, allowed_level_ids=allowed),
         event_prefix="taxonomy.adjudicate",
+        # Bounded classification, one shortlist in, one level_id out -- same
+        # precedent as aspiration_realism_llm.py. Matters more here than
+        # there: Task 3 caches verdicts, so whichever sample lands first on a
+        # given request shape is frozen for every future request with that
+        # shape. temperature=0.0 keeps that first sample the deterministic
+        # one instead of a coin flip that becomes permanent.
+        temperature=0.0,
+        # Same rationale as aspiration_realism_llm.py: a single bounded
+        # judgement doesn't need deep thinking, and this call sits on a
+        # blocking path behind the backend's 20s abort. The verdict schema
+        # here is three short fields (level_id, confidence, reason), same
+        # order of magnitude as that call's ~60-token answer.
+        thinking_level="low",
+        max_output_tokens=1200,
     )
     emit_json(
         log,
@@ -169,6 +207,9 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
         chose=verdict.level_id,
         deterministic=req.deterministic_level_id,
         agreed=(verdict.level_id == req.deterministic_level_id),
-        attempts=getattr(meta, "attempts", None),
+        # meta is always a SchemaReflectMeta and always has `attempts`;
+        # getattr(..., None) would hide a real AttributeError behind a
+        # silent None in the one field used to measure reflection cost.
+        attempts=meta.attempts,
     )
     return verdict
