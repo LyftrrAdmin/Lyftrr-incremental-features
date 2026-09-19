@@ -17,6 +17,7 @@ harness, not here.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, patch
 
@@ -655,3 +656,47 @@ def test_a_realistic_verdict_carries_no_nearer_horizon() -> None:
     )
     assert v.nearer_role_months_min is None
     assert v.nearer_role_months_max is None
+
+
+# ---------------------------------------------------------------------------
+# Cache observability and key bounds
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_cache_unavailable_is_logged_at_warning(caplog) -> None:
+    """A dead verdict cache must be visible without turning DEBUG on.
+
+    `app.main` pins the `app.*` tree at Settings.log_level (INFO by default), so
+    a DEBUG record here is unreachable in every environment. That matters: if
+    migration 018 has not run, or the pool never initialised, every request pays
+    a full Gemini call while producing no signal at all. The event is exceptional
+    by definition, so it is a WARNING.
+    """
+    from app.services import aspiration_realism_llm as mod
+
+    key = mod.cache_key_for(
+        ProfileFields(current_role="SDE-1", target_role="Staff Engineer"), 24
+    )
+    with patch("app.db.get_pool", AsyncMock(side_effect=RuntimeError("no pool"))):
+        with caplog.at_level(logging.DEBUG, logger="app"):
+            assert await mod._cache_get(key) is None
+
+    records = [r for r in caplog.records if "realism.cache_unavailable" in r.getMessage()]
+    assert records, "the dead-cache event was not emitted at all"
+    assert all(r.levelno >= logging.WARNING for r in records), [
+        (r.levelname, r.getMessage()) for r in records
+    ]
+
+
+def test_cache_key_titles_are_capped() -> None:
+    """Both titles live in migration 018's btree PRIMARY KEY, whose index tuple
+    tops out at 2704 bytes. Uncapped, a long pair makes the INSERT raise inside
+    `_cache_put`'s blanket except -- a permanent, silent cache miss."""
+    from app.services import aspiration_realism_llm as mod
+
+    key = mod.cache_key_for(
+        ProfileFields(current_role="Senior " * 400, target_role="Principal " * 400), 24
+    )
+    assert len(key.normalized_current_title) <= mod.MAX_TITLE_CHARS
+    assert len(key.normalized_target_title) <= mod.MAX_TITLE_CHARS

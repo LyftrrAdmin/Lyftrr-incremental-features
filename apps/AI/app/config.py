@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     )
 
     database_url: str = ""
+    # Level of the `app.*` logger tree, applied in main._configure_app_logging.
+    # A declared field, not an ad-hoc os.environ read: Settings uses
+    # extra="ignore", so an undeclared LOG_LEVEL in .env would be swallowed
+    # silently and the setting would never take effect. Set LOG_LEVEL=DEBUG to
+    # reach the cache-hit / fuzzy-title diagnostics, which are DEBUG by design.
+    log_level: str = "INFO"
     # CORS: comma-separated origins, or * in dev
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     # Swappable LLM (not used for Phase 1 search)

@@ -25,11 +25,17 @@ def _configure_app_logging() -> None:
 
     Uvicorn attaches handlers only to ``uvicorn.*``; ``app.*`` INFO records would otherwise
     disappear (root often has no INFO handler). Application logs then show next to uvicorn lines.
+
+    The level comes from ``Settings.log_level`` (env ``LOG_LEVEL``, default INFO) so DEBUG
+    diagnostics -- grounding cache hits, fuzzy-title level resolution -- are reachable in a
+    live environment without a code change. An unrecognised value falls back to INFO rather
+    than raising: a typo in an env var must not stop the service booting.
     """
     log = logging.getLogger("app")
     if log.handlers:
         return
-    log.setLevel(logging.INFO)
+    level = logging.getLevelName(str(get_settings().log_level or "INFO").strip().upper())
+    log.setLevel(level if isinstance(level, int) else logging.INFO)
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(
         logging.Formatter("%(levelname)s [%(name)s] %(message)s"),

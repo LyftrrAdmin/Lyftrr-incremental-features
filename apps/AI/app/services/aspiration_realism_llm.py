@@ -119,6 +119,15 @@ def timeline_band(months: Optional[int]) -> str:
     return "97m+"
 
 
+# Both normalized titles sit in migration 018's btree PRIMARY KEY. A btree index
+# tuple cannot exceed 2704 bytes, so two uncapped titles totalling more than that
+# make the INSERT raise -- and `_cache_put`'s blanket `except` swallows it, leaving
+# an LLM round trip on every single request for that title shape, forever, with no
+# error surfaced. 200 characters is the cap migration 020 already uses for the
+# adjudication cache key; keep the two in step.
+MAX_TITLE_CHARS = 200
+
+
 @dataclass(frozen=True)
 class RealismCacheKey:
     normalized_current_title: str
@@ -129,8 +138,12 @@ class RealismCacheKey:
 
 def cache_key_for(profile: ProfileFields, stated_months: Optional[int]) -> RealismCacheKey:
     return RealismCacheKey(
-        normalized_current_title=_normalize_title_for_comparison(profile.current_role or ""),
-        normalized_target_title=_normalize_title_for_comparison(profile.target_role or ""),
+        normalized_current_title=_normalize_title_for_comparison(profile.current_role or "")[
+            :MAX_TITLE_CHARS
+        ],
+        normalized_target_title=_normalize_title_for_comparison(profile.target_role or "")[
+            :MAX_TITLE_CHARS
+        ],
         timeline_band=timeline_band(stated_months),
     )
 
@@ -549,7 +562,7 @@ async def _cache_get(key: RealismCacheKey) -> Optional[RealismVerdict]:
                 key.prompt_version,
             )
     except Exception as exc:  # no pool, no table, unreachable DB
-        emit_json(log, logging.DEBUG, "realism.cache_unavailable", op="get", error=str(exc))
+        emit_json(log, logging.WARNING, "realism.cache_unavailable", op="get", error=str(exc))
         return None
     if row is None:
         return None
@@ -599,7 +612,7 @@ async def _cache_put(key: RealismCacheKey, verdict: RealismVerdict, *, model: st
                 json.dumps(verdict.model_dump()),
             )
     except Exception as exc:
-        emit_json(log, logging.DEBUG, "realism.cache_unavailable", op="put", error=str(exc))
+        emit_json(log, logging.WARNING, "realism.cache_unavailable", op="put", error=str(exc))
 
 
 # --------------------------------------------------------------------------

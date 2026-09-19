@@ -203,7 +203,7 @@ async def _cache_get_safe(normalized_title: str, fingerprint: str) -> Optional[A
         return await _cache_get(normalized_title, fingerprint)
     except Exception as exc:
         emit_json(
-            log, logging.DEBUG, "taxonomy.adjudicate.cache_unavailable", op="get", error=str(exc)
+            log, logging.WARNING, "taxonomy.adjudicate.cache_unavailable", op="get", error=str(exc)
         )
         return None
 
@@ -240,7 +240,7 @@ async def _cache_put(
             )
     except Exception as exc:
         emit_json(
-            log, logging.DEBUG, "taxonomy.adjudicate.cache_unavailable", op="put", error=str(exc)
+            log, logging.WARNING, "taxonomy.adjudicate.cache_unavailable", op="put", error=str(exc)
         )
 
 
