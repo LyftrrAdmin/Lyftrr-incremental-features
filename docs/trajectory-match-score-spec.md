@@ -61,19 +61,46 @@ A path that is not what was asked for presents as a 70% match.
 
 ## 2. Design
 
-Three legs, each answering a different question, each able to reach a low value.
+Three legs, each answering a different question, each able to reach a low value. **Two of them are
+blended into the displayed score; the third orders candidates within a tier.**
 
-| Leg | Question | Source | Status |
-|-----|----------|--------|--------|
-| **Identity** | Is this the transition I asked for? | taxonomy level relationship | replaces the string base when levels resolve |
-| **Readiness** | How close am I to being able to do it? | `role_level_skills` coverage | exists (`score_expectation_coverage`) |
-| **Fit** | Of the valid paths, which suits me? | vector similarity on `embedding_text` | computed today, never wired in |
+| Leg | Question | Source | Role |
+|-----|----------|--------|------|
+| **Identity** | Is this the transition I asked for? | taxonomy level relationship | blended (weight `wi`) |
+| **Readiness** | How close am I to being able to do it? | `role_level_skills` coverage | blended (weight `wr`) |
+| **Fit** | Of the paths that ARE the transition I asked for, which suits me? | vector similarity on `embedding_text` | **within-tier ordering signal, not blended** |
 
-`combined = (wi·identity + wr·readiness + wf·fit) / Σ(weights of present legs)`
+```
+matchScorePct = combined = (wi·identity + wr·readiness) / Σ(weights of present legs)
+sort key      = (matchTier rank, −combined, −fit, title)
+```
 
-Defaults `wi=0.5`, `wr=0.3`, `wf=0.2`, all configurable. A leg that is `None` drops out and the
-remaining weights renormalise — an absent leg is absence of evidence, never evidence of a poor fit.
-This is the rule `blend_dual_fit` already applies to `skill_fit`.
+Defaults `wi=0.5`, `wr=0.3`, both configurable. **There is deliberately no `wf` / `TRAJECTORY_FIT_WEIGHT`.**
+A leg that is `None` drops out and the remaining weights renormalise — an absent leg is absence of
+evidence, never evidence of a poor fit. This is the rule `blend_dual_fit` already applies to
+`skill_fit`.
+
+The two rules together encode design decision **D1, identity-first**: the stated ask outranks
+preference, always. Tier is the primary sort term, so fit can never lift a one-rung overshoot above
+an exact match no matter how strongly the Riser's ambition text leans that way.
+
+### 2.0 Why fit is not blended (the global blend was tried, and was wrong)
+
+The first implementation (`12a9fee`) blended all three legs globally at `0.5 / 0.3 / 0.2`. That
+contradicts this document's own framing — *taxonomy = identity, vector = fit-**within**-identity* —
+and the contradiction is measurable, not theoretical. Evidence is recorded in §2.4. The short form:
+
+Fit measures suitability **within** an identity. Averaging it across candidates that hold
+**different** identities mixes two incomparable questions and, arithmetically, drags them together:
+fit is near-flat across a candidate set (it is answering "does this person's ambition sound like
+this text?", which is similar for every plausible route), while identity spans 80 points. A
+near-flat term in a weighted mean is a *compressor* — it pulls every candidate toward the set mean
+and away from the separation identity had already established.
+
+The fix is not to delete the leg. The inversion test in §2.4 shows it reads genuine preference and
+is the only leg that responds to `career_ambition` at all. The fix is to apply it where its
+question is the right one: **within a tier**, where identity and readiness are constant by
+construction and it is the only thing left that can discriminate.
 
 ### 2.1 Identity leg
 
@@ -110,9 +137,64 @@ Unchanged from the current implementation: `score_expectation_coverage` against 
 level, with the capped document-bag fallback (`DOCUMENT_SKILL_FIT_CAP`) when the level is unknown,
 and `None` when the profile has no resolved skill keys.
 
-### 2.3 Fit leg
+### 2.3 Fit leg — a within-tier ordering signal
 
 Cosine similarity between a **title-free** profile fit query and the row's stored `embedding`.
+
+**It is not a term in `matchScorePct`.** It is the third term of the sort key, behind tier and the
+blend, and it is reported on the card as `fitPct` for transparency — so a card's position among its
+equal-scoring siblings is explainable rather than arbitrary.
+
+**Why within-tier is exactly where it belongs.** `matchTier == "exact"` means the candidate's
+`target_level_id` **is** the resolved target. Every row in that tier therefore shares the target
+level; identity is computed from that level relationship and readiness from that level's
+expectations, so every row in the tier has **identical identity and identical readiness**.
+`combined` ties by construction, and fit is the only term that can order them. The same argument
+holds for each of the other tiers: rows in `two_or_more_levels_above` that share a target level tie
+on the blend too (measured: `cmo_a` / `cmo_b`, §2.4). This is the exact case the leg was introduced
+for in §1.3 — "the only thing that can separate a performance-marketing route from a brand route" —
+and it is now the only case in which the leg acts.
+
+A missing fit (mock provider, no stored vector) sorts as `−1`, so a row with no fit evidence never
+displaces one that has it. It never affects `combined`, so its absence changes no displayed number.
+
+### 2.4 Evidence: the A/B that removed the weight, and the inversion test that kept the leg
+
+Both measured on the live local harness with real Vertex providers, real embeddings, and the real
+`retrieve_merged_paths_with_context` path. Probes: `probe_marketing_match.py`,
+`probe_fit_inversion.py`, `probe_fit_within_tier.py`.
+
+**A/B — the global blend compresses.** Same request (Marketing Analyst → Marketing Manager, 2 years),
+only the fit weight changed:
+
+| `TRAJECTORY_FIT_WEIGHT` | manager | head | gap |
+|---|---|---|---|
+| 0.2 (the global blend) | 75.3 | 49.8 | **25.5** |
+| 0 (fit not blended) | 77.5 | 46.9 | **30.6** |
+
+Dropping the leg from the blend **widens** the displayed separation by 5.1 points. The cause is
+arithmetic, not a fixture artefact: fit scores the two candidates similarly (76.55 vs 71.91) while
+identity separates them by 35, so the near-flat leg pulls both toward the middle.
+
+**Inversion — the leg itself is sound.** Everything held constant, only `career_ambition` flipped
+from analytics-oriented to brand-oriented:
+
+| Row | analytics ambition | brand ambition | Δ |
+|---|---|---|---|
+| manager (analytics text) | 76.55 | 70.50 | −6.04 |
+| head (brand text) | 71.91 | 75.03 | +3.12 |
+| cmo_a (exec text) | 70.26 | 75.76 | +5.50 |
+| cmo_b (long exec text) | 64.91 | 73.77 | +8.86 |
+
+head-minus-manager swing **+9.17**; the ordering fully inverts. Monotone in the right direction, and
+fit is the **only** leg that responds to `career_ambition` at all — identity and readiness are
+structurally blind to it. So the leg is kept, and applied within a tier.
+
+**After the change, live.** Manager 77.50 (identity 100, readiness 40), head 46.88 (identity 65,
+readiness 16.67), gap **30.62**, manager first. Within-tier: `cmo_a` / `cmo_b` share
+`synthetic_marketing.chief_marketing_officer`, tie at 18.75 on identity, readiness and the blend,
+and fit alone orders them (70.26 > 64.91). Cross-tier: under the brand ambition fit prefers head
+(75.03 > 70.50) and manager **still** ranks first — preference does not overturn the stated ask.
 
 The fit query is built from ambition, stated preferences, industry, timeline and skill *character*
 — and deliberately **excludes role titles**, because titles are consumed by the identity leg and
@@ -122,7 +204,8 @@ including them flattens similarity across every candidate for the same transitio
 `provider.embed([retrieval_q, fit_q])` call, so this adds a vector but not a request.
 
 `fit = None` when embeddings are unavailable (mock provider, no embedding configured, the row has no
-stored `embedding`, or the embed call fails). It then drops out of the blend per §2.
+stored `embedding`, or the embed call fails). It then sorts last within its tier per §2.3, and
+changes no displayed number.
 
 ---
 
@@ -132,8 +215,11 @@ stored `embedding`, or the embed call fails). It then drops out of the blend per
 - A one-rung overshoot lands near 65 on identity rather than 93, so it no longer presents as a
   near-match.
 - The vector finally discriminates between same-transition candidates, which is the only thing that
-  can separate a performance-marketing route from a brand route for a given person.
+  can separate a performance-marketing route from a brand route for a given person — and it does so
+  **where that comparison is meaningful** (within a tier), rather than by averaging across
+  candidates whose identities differ.
 - `combined` becomes interpretable per leg, and each leg is independently loggable.
+- Ordering is one rule in one place (`dual_fit_sort_key`), applied at both sort sites.
 
 ---
 
@@ -157,9 +243,17 @@ ProfileFields(current_role="Marketing Analyst", target_role="Marketing Manager",
 | A4 | Manager ranks first |
 | A5 | Every leg is present in the observability payload, with its source |
 | A6 | Suite failure count stays at the 9 pre-existing; pass count rises |
+| A7 | **Within-tier ordering.** Two rows sharing a target level tie on identity, readiness and `combined`, and fit alone orders them, in the direction of their fit values |
+| A8 | **Cross-tier ordering is fit-immune.** Under an ambition whose fit prefers the one-rung overshoot, the exact-tier match still ranks first |
 
 A2a/A2b together are the criteria that matter. Today the pair is 88.0 / 70.6 — a 17-point spread.
 The target is 100 / 65, a 35-point spread.
+
+A7 and A8 are what prove the corrected design, and they are the criteria that would have caught the
+global blend: A8 is unenforceable while fit is a weighted term, because a large enough fit advantage
+can always overturn an identity deficit. Last measured: A1–A4 met at 77.50 / 46.88, gap 30.62;
+A7 met on `cmo_a` / `cmo_b` (tie at 18.75, fit 70.26 > 64.91, order matches); A8 met under the brand
+ambition (fit prefers head 75.03 > 70.50, manager still first). See §2.4.
 
 **No filtering threshold changes.** `trajectory_max_target_overshoot_levels` stays at 1, so a one-rung
 overshoot continues to be shortlisted and carded exactly as it is today. The requirement is
@@ -200,6 +294,13 @@ Therefore:
 - Live end-to-end validation of leg 3 needs real embeddings backfilled onto the fixture rows. Out of
   scope here; recorded as a follow-up.
 
+**Follow-up now closed.** Embeddings have since been backfilled onto the marketing fixture rows, so
+the fit leg *is* exercised live — that is what produced the A/B and inversion evidence in §2.4, and
+what makes A7/A8 measurable rather than mock-only. Note that A1–A4 remain **unaffected** by the fit
+leg's presence by construction now: fit is not in `combined`, so the live numbers are the same
+whether or not embeddings are available. That is a property of the corrected design, not a
+coincidence — and it is why the §4.1 constraint no longer binds.
+
 ---
 
 ## 4.2 The LLM-generated card
@@ -219,7 +320,8 @@ and the number carries no information in the common case. It also makes a genera
 unbeatable by a curated path that genuinely suits the Riser better.
 
 **Required:** score the generated card through the same three legs, with identity pinned to 100
-(earned, not asserted) and readiness/fit computed normally. It should still rank first for the
+(earned, not asserted) and readiness/fit computed normally — readiness into the blend, fit onto the
+card and the sort key. It should still rank first for the
 stated ask — identity at 100 versus ~65 for a one-rung overshoot is decisive — without claiming
 readiness it has not measured.
 
