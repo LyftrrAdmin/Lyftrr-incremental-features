@@ -56,8 +56,12 @@ async def _run_retry(retrieved: MergedRetrieval) -> Dict[str, Any]:
         "app.services.bff_trajectory_catalog.compose_requested_and_catalog_cards",
         return_value=[{"pathName": "x"}],
     ), patch(
-        "app.services.aspiration_realism.assess_aspiration_realism",
-        return_value=SimpleNamespace(),
+        # Realism is now decided one layer up (aspiration_realism_llm), which
+        # wraps the deterministic scorer rather than replacing it. Stubbed here
+        # for the same reason it always was: this test is about the retry's
+        # near-miss hints, not about the reality check.
+        "app.services.aspiration_realism_llm.decide_aspiration_realism",
+        new=AsyncMock(return_value=SimpleNamespace()),
     ):
         await _retry_generation_with_feedback(_profile(), reason="off_target")
 

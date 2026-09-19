@@ -1160,7 +1160,7 @@ async def _retry_generation_with_feedback(
     it. Falls back to the original payload on any failure -- a failed retry
     must never be worse than no retry.
     """
-    from .aspiration_realism import assess_aspiration_realism
+    from .aspiration_realism_llm import decide_aspiration_realism
     from .bff_trajectory_catalog import (
         _build_path_cards_with_merged,
         _try_llm_catalog_fallback,
@@ -1201,12 +1201,12 @@ async def _retry_generation_with_feedback(
         # Retry failed to produce anything usable -- fall back to a fresh
         # full build rather than surfacing an empty result.
         paths, merged_items = await _build_path_cards_with_merged(profile)
-        reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
+        reality_check = await decide_aspiration_realism(profile, catalog_items=merged_items)
         return paths, reality_check, merged_items
 
     paths = compose_requested_and_catalog_cards(profile, requested=requested, catalog=merged)
     catalog_items = [item for item, _ in merged]
-    reality_check = assess_aspiration_realism(profile, catalog_items=catalog_items)
+    reality_check = await decide_aspiration_realism(profile, catalog_items=catalog_items)
     # The regenerated "requested" rows are included so the post-retry
     # relatedness re-check can still judge the ROW behind the new headline
     # card, not its rendered title.

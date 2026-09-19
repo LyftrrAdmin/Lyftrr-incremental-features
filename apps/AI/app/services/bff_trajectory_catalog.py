@@ -2575,11 +2575,14 @@ async def generate_paths_payload_for_profile(
     headline path is genuinely about the target role when
     ``settings.trajectory_reflexion_enabled`` is on.
     """
-    from .aspiration_realism import assess_aspiration_realism
+    from .aspiration_realism_llm import decide_aspiration_realism
     from .trajectory_reflexion import apply_reflexion
 
     paths, merged_items = await _build_path_cards_with_merged(profile)
-    reality_check = assess_aspiration_realism(profile, catalog_items=merged_items)
+    # The LLM decides; the deterministic scorer supplies the raw inputs and the
+    # failure floor. See services/aspiration_realism_llm.py -- this always
+    # returns a payload, degrading to `assess_aspiration_realism` unchanged.
+    reality_check = await decide_aspiration_realism(profile, catalog_items=merged_items)
     try:
         result = await apply_reflexion(
             profile,
