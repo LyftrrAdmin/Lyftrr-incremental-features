@@ -18,6 +18,7 @@ from app.services.bff_trajectory_catalog import (
     score_trajectory_dual_fit,
 )
 from app.services.taxonomy.role_level_skills_loader import (
+    UNSTATED_PROFICIENCY_DEFAULT,
     LevelSkillExpectation,
     score_expectation_coverage,
 )
@@ -101,18 +102,39 @@ def _patch_expectations(monkeypatch: pytest.MonkeyPatch, table: dict) -> None:
 
 
 def test_expectation_coverage_weights_core_above_nice_to_have() -> None:
-    # communication (core, w=2) matched, data_analysis (nice, w=1) matched,
-    # stakeholder_mgmt (core, w=2) missing -> 3/5.
+    # Unstated proficiency now defaults to 1, so both held skills sit UNDER the
+    # required 2 and take half credit: communication (core, w=2) -> 1.0,
+    # data_analysis (nice, w=1) -> 0.5, stakeholder_mgmt (core, w=2) missing.
+    # 1.5/5 = 30.0. Core still outweighs nice-to-have, which is what this asserts.
     assert score_expectation_coverage(
         {"data_analysis", "excel", "communication"}, _MANAGER
-    ) == pytest.approx(60.0)
+    ) == pytest.approx(30.0)
 
 
 def test_expectation_coverage_half_credit_under_required_proficiency() -> None:
-    # Only communication is held, at BARS 2 against a required 3 -> half of 2/6.
+    # Only communication is held, at the unstated default 1 against a required
+    # 3 -> half of 2/6. Unchanged by the default move: 2 and 1 are both under 3.
     assert score_expectation_coverage(
         {"data_analysis", "excel", "communication"}, _HEAD
     ) == pytest.approx(100.0 / 6.0)
+
+
+def test_expectation_coverage_unstated_proficiency_defaults_to_one() -> None:
+    """A claimed skill with no assessed proficiency is worth partial credit.
+
+    2 over-credits (everyone satisfies a min_proficiency=2 expectation for
+    free); 0 gives no credit for a skill the person says they hold. 1 is the
+    honest middle, and it is the SAME default ``skill_readiness`` applies.
+    """
+    keys = {"communication", "stakeholder_mgmt", "data_analysis"}
+    assert UNSTATED_PROFICIENCY_DEFAULT == 1
+    explicit = score_expectation_coverage(
+        keys, _MANAGER, skill_proficiency={k: UNSTATED_PROFICIENCY_DEFAULT for k in keys}
+    )
+    implicit = score_expectation_coverage(keys, _MANAGER, skill_proficiency={})
+    assert implicit == pytest.approx(explicit)
+    # All three held at 1 against min 2 -> half of everything.
+    assert implicit == pytest.approx(50.0)
 
 
 def test_expectation_coverage_none_when_nothing_to_score() -> None:
@@ -188,7 +210,8 @@ def test_skill_leg_reads_target_level_from_document_when_column_empty(
             document={"target_level_id": "marketing_manager"},
         ),
     )
-    assert dual.skill_fit == pytest.approx(60.0)
+    # 1.5/5 — see test_expectation_coverage_weights_core_above_nice_to_have.
+    assert dual.skill_fit == pytest.approx(30.0)
 
 
 def test_document_bag_fallback_when_target_level_unknown(

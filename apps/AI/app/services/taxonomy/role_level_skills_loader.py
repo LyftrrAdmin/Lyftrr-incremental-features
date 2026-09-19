@@ -27,6 +27,25 @@ class LevelSkillExpectation:
 CORE_WEIGHT = 2.0
 NICE_WEIGHT = 1.0
 
+# Proficiency assumed for a skill the profile CLAIMS but carries no assessed
+# BARS value for (0–3 scale).
+#
+# Both readers of that field must use this one value. They did not: the scoring
+# leg below defaulted to 2 and ``skill_readiness._proficiency_map`` defaulted to
+# 0 for the same input, so the same profile read as "working proficiency" in one
+# module and "none" in the other.
+#
+# 1, not 2 or 0. At 2 every expectation with ``min_proficiency<=2`` is satisfied
+# for free and only ``min_proficiency=3`` rows can ever discriminate, so the
+# apparent signal comes from the threshold rather than from the person -- a
+# seniority tax, not a measurement. At 0 a skill the person explicitly claims
+# earns nothing. 1 is the honest middle: some credit (half, via the under-
+# threshold branch), not assumed working proficiency.
+#
+# ``skill_readiness`` imports this name; keep it that way rather than repeating
+# the literal, or the two conventions will drift apart again.
+UNSTATED_PROFICIENCY_DEFAULT = 1
+
 
 def score_expectation_coverage(
     profile_keys: Iterable[str],
@@ -39,8 +58,9 @@ def score_expectation_coverage(
     Returns 0–100, or ``None`` when there is nothing to score (no expectations,
     or every expectation carries zero weight). Core expectations count double a
     nice-to-have; a profile key present but under the required BARS proficiency
-    counts half. Proficiency defaults to 2 when the profile does not state one,
-    matching role resolution's assumption that a claimed skill is working-level.
+    counts half. A claimed key with no assessed proficiency reads as
+    ``UNSTATED_PROFICIENCY_DEFAULT`` (1) — see that constant for why, and note
+    ``skill_readiness`` applies the same one.
 
     This is the single implementation behind both ``role_resolution._score_level_skills``
     (which adds a YoE bonus on top) and the trajectory dual-fit skill leg, so the
@@ -57,7 +77,7 @@ def score_expectation_coverage(
         total_weight += w
         if exp.skill_key not in keys:
             continue
-        actual = prof_map.get(exp.skill_key, 2)
+        actual = prof_map.get(exp.skill_key, UNSTATED_PROFICIENCY_DEFAULT)
         required = max(0, min(3, exp.min_proficiency))
         if actual >= required:
             matched_weight += w
