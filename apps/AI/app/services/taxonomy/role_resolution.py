@@ -141,6 +141,84 @@ def _infer_track_id(
     return None
 
 
+_MIN_SKILL_DISCRIMINATION_DEFAULT = 0.34
+
+# Keyed on the set of levels the shares were computed from, so an expectations
+# reload (invalidate_role_level_skills_cache) cannot serve stale shares.
+_SKILL_LEVEL_SHARE_CACHE: Dict[frozenset[str], Dict[str, float]] = {}
+
+
+# A share is a statistic about the vocabulary, and a statistic needs a sample.
+# Below this many levels the gate is meaningless -- with one level loaded every
+# skill in it has a share of 1.0 and NOTHING would be discriminating -- so it
+# stands down rather than rejecting everything. This is the sparse-taxonomy and
+# partially-loaded-cache case, not a tuning knob.
+_MIN_POOL_FOR_DISCRIMINATION = 8
+
+
+def _curated_levels_with_skills() -> frozenset[str]:
+    """The levels the skills ranking actually draws from."""
+    from .role_level_skills_loader import all_levels_with_skills
+
+    return frozenset(
+        lid
+        for lid in all_levels_with_skills()
+        if not getattr(get_level_by_id(lid), "is_synthetic", False)
+    )
+
+
+def _skill_level_shares() -> Mapping[str, float]:
+    """Share of levels-with-expectations that list each skill key."""
+    from .role_level_skills_loader import level_skill_keys
+
+    # Measured over the SAME pool _rank_levels_by_skills ranks over, which
+    # excludes synthetic levels. Using every level would make a skill's share
+    # depend on how many synthetic levels happen to be loaded, so synthesizing
+    # an unrelated role could push a skill across the threshold and silently
+    # change an unrelated resolution -- caught by
+    # test_role_synthesis_isolation's frozen cases, which is what that test is
+    # for. The denominator must not move for reasons outside the pool.
+    level_ids = _curated_levels_with_skills()
+    cached = _SKILL_LEVEL_SHARE_CACHE.get(level_ids)
+    if cached is not None:
+        return cached
+    shares: Dict[str, float] = {}
+    total = len(level_ids)
+    if total:
+        counts: Dict[str, int] = {}
+        for lid in level_ids:
+            for key in level_skill_keys(lid):
+                counts[key] = counts.get(key, 0) + 1
+        shares = {key: n / total for key, n in counts.items()}
+    _SKILL_LEVEL_SHARE_CACHE.clear()
+    _SKILL_LEVEL_SHARE_CACHE[level_ids] = shares
+    return shares
+
+
+def _is_discriminating_skill(skill_key: str) -> bool:
+    """True when holding ``skill_key`` narrows WHICH level someone is at.
+
+    A skill listed by most levels is background vocabulary. It is perfectly real
+    and often "core", but it carries no information about the rung, so it must
+    not be able to resolve one on its own.
+    """
+    configured = get_settings().role_resolution_min_skill_discrimination
+    max_share = float(
+        configured if configured is not None else _MIN_SKILL_DISCRIMINATION_DEFAULT
+    )
+    if max_share >= 1.0:
+        return True
+    if len(_curated_levels_with_skills()) < _MIN_POOL_FOR_DISCRIMINATION:
+        return True
+    share = _skill_level_shares().get(skill_key)
+    if share is None:
+        # No level lists it, so it cannot have pulled a level into the ranking
+        # in the first place. Treat it as non-evidence rather than as maximally
+        # rare -- "rare" and "absent from the vocabulary" are not the same.
+        return False
+    return share <= max_share
+
+
 def _score_level_skills(
     profile_keys: frozenset[str],
     expectations: Tuple[LevelSkillExpectation, ...],
@@ -232,6 +310,44 @@ def _rank_levels_by_skills(
                 continue
             expectations = get_level_skill_expectations(level_id)
             if not expectations:
+                continue
+            # A level may only be ranked on evidence the profile actually
+            # supplies. Neither term of _score_level_skills requires overlap:
+            # score_expectation_coverage scores an unstated skill at
+            # UNSTATED_PROFICIENCY_DEFAULT (absence read as presence-at-default)
+            # and _yoe_bonus is added to every level regardless. Without this
+            # guard EVERY level scores > 0 for EVERY profile, so the `score > 0`
+            # test below filters nothing and the caller resolves off the top of
+            # a ranking that carries no information.
+            #
+            # Measured before this guard: a single junk skill
+            # ({"zzzz_not_a_real_skill"}) ranked 10 levels, byte-identical to a
+            # purely clinical profile ({patient_care, triage, phlebotomy}) --
+            # which is how a Registered Nurse acquired
+            # start_level_id=engineering_management.em in the catalogue.
+            #
+            # Dropping to no skills-based candidate is the CORRECT outcome for a
+            # profile the taxonomy has no vocabulary for: the caller then falls
+            # back to title/alias resolution or leaves the leg unresolved, and
+            # unresolved is a state the pipeline handles. A confident wrong level
+            # is not.
+            overlap = profile_keys & {exp.skill_key for exp in expectations}
+            if not overlap:
+                continue
+            # ...and the overlap must actually NARROW the field. A skill held by
+            # most levels is background vocabulary: it says the person works,
+            # not which rung they are on. Without this, generic tokens alone
+            # resolve a level -- measured, a profile of
+            # {communication, time_management, patient_care} ranked
+            # program_management.pmo at 48.9, clearing
+            # role_resolution_skill_min_score (35.0) on nothing but
+            # `communication` and `time_management`, while `patient_care` -- the
+            # only skill that identifies a nurse -- matched no level at all.
+            #
+            # Importance is no substitute for this test: the most universal
+            # skills in the live taxonomy (stakeholder_mgmt 13/21,
+            # communication 9/21) are declared "core".
+            if not any(_is_discriminating_skill(key) for key in overlap):
                 continue
             score = _score_level_skills(
                 profile_keys,

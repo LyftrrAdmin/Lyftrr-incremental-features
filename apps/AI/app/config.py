@@ -307,6 +307,19 @@ class Settings(BaseSettings):
     role_level_skills_source: str = "postgres"
     role_level_skills_json_path: str = ""
     role_resolution_skill_min_score: float = 35.0
+    # A skill may only serve as EVIDENCE OF WHICH LEVEL someone is at if it
+    # actually narrows the field. Expressed as the maximum share of levels a
+    # skill may appear in and still count: at 0.34, a skill in more than a third
+    # of levels is treated as background vocabulary, not a signal.
+    #
+    # Measured on the live taxonomy (21 levels with expectations):
+    # stakeholder_mgmt 13/21, team_leadership 9/21, communication 9/21 — none of
+    # which tell you anything about WHICH role — against python 3/21 and
+    # system_design 4/21, which do. Note importance is no guide here:
+    # stakeholder_mgmt and communication are both declared "core".
+    #
+    # Set to 1.0 to disable the gate (any overlap counts, the old behaviour).
+    role_resolution_min_skill_discrimination: float = 0.34
     # How much a cross-track skill match must beat the in-track hint by to be
     # accepted (percentage points) — falls back to role_resolution.py's own
     # _CROSS_TRACK_MARGIN_DEFAULT (10.0) when unset.

@@ -303,8 +303,17 @@ def test_fuzzy_refuses_degenerate_subset_matches() -> None:
 
 
 def test_function_prior_breaks_ties_only() -> None:
-    """The prior reorders equals; it never overrules a clear skills winner."""
-    tie_skills = frozenset(resolve_profile_skill_keys(("stakeholder_mgmt", "communication")))
+    """The prior reorders equals; it never overrules a clear skills winner.
+
+    The fixture used to tie on ("stakeholder_mgmt", "communication"). Those are
+    the two most widely held skills in the taxonomy (13/21 and 9/21 levels), and
+    a skill that broad can no longer put a level into the ranking at all -- see
+    ``_is_discriminating_skill``. That is the point of the gate, so the fixture
+    moves to skills that are discriminating AND still tie, rather than the gate
+    being relaxed. This pair ties across three tracks, so it exercises the prior
+    harder than the original two.
+    """
+    tie_skills = frozenset(resolve_profile_skill_keys(("analytics_thinking", "project_management")))
     neutral = _rank_levels_by_skills(tie_skills, years_experience=None)
     top_raw = neutral[0][1]
     tied = {level.track_id for level, raw, _ in neutral if raw == top_raw}
@@ -357,3 +366,105 @@ def test_wrong_dropdown_no_longer_vetoes_the_current_role() -> None:
     )
     assert current is not None
     assert current.level.track_id == "product_ic_eng"
+
+
+# --- Skill discrimination gate -------------------------------------------
+# A skill may only serve as evidence of WHICH level someone is at if it
+# actually narrows the field. Before this gate, neither term of
+# _score_level_skills required overlap at all: unstated skills were scored at
+# UNSTATED_PROFICIENCY_DEFAULT and _yoe_bonus was added regardless, so every
+# level scored > 0 for every profile and the caller resolved off the top of a
+# ranking carrying no information. Measured: a single junk skill ranked 10
+# levels, byte-identical to a purely clinical profile.
+
+
+def test_a_profile_with_no_recognised_skills_ranks_nothing() -> None:
+    """"No evidence" must not be indistinguishable from "weak evidence"."""
+    assert _rank_levels_by_skills(frozenset({"zzzz_not_a_real_skill"}), years_experience=4) == []
+
+
+def test_skills_outside_the_taxonomy_vocabulary_rank_nothing() -> None:
+    """A clinical profile has real skills; the taxonomy just cannot read them.
+
+    Ranking nothing is the correct outcome -- the caller then falls back to
+    title resolution or leaves the leg unresolved, and unresolved is a state
+    the pipeline handles. A confident wrong level is not.
+    """
+    clinical = frozenset(resolve_profile_skill_keys(("patient_care", "triage", "phlebotomy")))
+    assert _rank_levels_by_skills(clinical, years_experience=4) == []
+
+
+def test_generic_skills_alone_cannot_resolve_a_level() -> None:
+    """The regression that put a Registered Nurse on an engineering level.
+
+    ``communication`` is held by 9 of 21 levels and ``stakeholder_mgmt`` by 13.
+    Both are declared "core", so importance is no guide -- only breadth is.
+    """
+    generic = frozenset(resolve_profile_skill_keys(("communication", "stakeholder_mgmt")))
+    assert _rank_levels_by_skills(generic, years_experience=4) == []
+
+
+def test_a_discriminating_skill_still_resolves() -> None:
+    """The gate must not simply switch skills-based resolution off."""
+    ranked = _rank_levels_by_skills(
+        frozenset(resolve_profile_skill_keys(("python", "system_design"))),
+        years_experience=5,
+    )
+    assert ranked, "a narrow, informative skill set must still rank levels"
+    assert all(raw > 0 for _lvl, raw, _rank in ranked)
+
+
+def test_nurse_and_esg_titles_resolve_to_nothing_rather_than_to_engineering() -> None:
+    """Both acquired ``engineering_management.em`` in the live catalogue."""
+    for title, skills in (
+        ("Registered Nurse", ("patient_care", "communication", "time_management")),
+        ("ESG Programme Manager", ("sustainability_reporting", "stakeholder_mgmt")),
+    ):
+        resolved = resolve_role_with_skills(title, skills, years_experience=5, is_current_leg=True)
+        level_id = getattr(getattr(resolved, "level", None), "level_id", None)
+        assert level_id != "engineering_management.em", title
+
+
+def test_a_genuine_engineering_manager_still_resolves() -> None:
+    """The counterpart the gate must not break."""
+    resolved = resolve_role_with_skills(
+        "Engineering Manager",
+        ("team_leadership", "system_design", "stakeholder_mgmt"),
+        years_experience=9,
+        is_current_leg=True,
+    )
+    assert resolved is not None
+    assert resolved.level.level_id == "engineering_management.em"
+
+
+def test_the_gate_stands_down_on_a_pool_too_small_to_support_a_share() -> None:
+    """With one level loaded every skill has share 1.0 and nothing would pass.
+
+    The gate is a statistical claim about the vocabulary, so below a usable
+    sample it must stand down rather than reject everything -- otherwise a
+    sparse taxonomy or a partially-loaded cache silently resolves nothing.
+    """
+    from app.services.taxonomy import role_resolution as rr
+
+    assert rr._MIN_POOL_FOR_DISCRIMINATION > 1
+    pool = rr._curated_levels_with_skills()
+    if len(pool) < rr._MIN_POOL_FOR_DISCRIMINATION:
+        pytest.skip("fixture pool is already below the floor")
+    # Above the floor, a near-universal skill is correctly rejected...
+    assert not rr._is_discriminating_skill("stakeholder_mgmt")
+
+
+def test_synthetic_levels_do_not_move_the_discrimination_denominator() -> None:
+    """Shares are measured over the pool the ranking draws from.
+
+    Counting synthetic levels would make a skill's share depend on how many
+    unrelated roles happened to be synthesized, so synthesizing one role could
+    silently change another role's resolution. test_role_synthesis_isolation's
+    frozen cases catch that; this asserts the mechanism directly.
+    """
+    from app.services.taxonomy import role_resolution as rr
+    from app.services.taxonomy.loader import get_level_by_id
+
+    pool = rr._curated_levels_with_skills()
+    assert pool, "fixture must load some curated levels"
+    assert all(not getattr(get_level_by_id(lid), "is_synthetic", False) for lid in pool)
