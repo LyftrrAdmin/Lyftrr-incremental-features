@@ -145,6 +145,13 @@ In `apps/AI/app/config.py`, immediately after `role_resolution_min_skill_discrim
     # Measured: Group Product Manager separates director from pm by 1.76 with
     # vp_product 3.00 behind, while Product Manager wins by 66.14.
     role_resolution_adjudicate_margin: float = 5.0
+    # Cross-track ambiguity gets a WIDER window than within-track. Choosing the
+    # wrong track sends the whole page into the wrong professional domain;
+    # choosing the wrong rung within the right track is a smaller, recoverable
+    # error. 10.0 is not a new number -- it mirrors _CROSS_TRACK_MARGIN_DEFAULT
+    # in role_resolution.py, which already prices a cross-track override at
+    # about what the function prior grants.
+    role_resolution_adjudicate_cross_track_margin: float = 10.0
     role_resolution_adjudicate_max_candidates: int = 5
 ```
 
@@ -189,6 +196,25 @@ def test_a_near_tie_escalates() -> None:
     ids = [c.level_id for c in req.candidates]
     assert "product_management.director" in ids
     assert "product_management.pm" in ids
+
+
+def test_a_distant_cross_track_runner_up_does_not_escalate() -> None:
+    """Different track is not by itself ambiguity.
+
+    Product Manager beats analytics_ic.analyst by 66 points. The runner-up
+    being in another track says nothing when the gap is that wide, and
+    escalating it would put an LLM call on a confidently-resolved title --
+    criterion A2.
+    """
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "stakeholder_mgmt", "analytics_thinking")
+    ranked = _ranked_for(skills, 6)
+    assert len(ranked) >= 2
+    assert ranked[0][0].track_id != ranked[1][0].track_id, "fixture no longer cross-track"
+    assert (ranked[0][1] - ranked[1][1]) > 10.0, "fixture no longer a wide gap"
+    resolved = resolve_role_with_skills("Product Manager", skills, years_experience=6)
+    assert adjudication_request_for("Product Manager", ranked, resolved=resolved) is None
 
 
 def test_the_shortlist_is_bounded_and_ordered_best_first() -> None:
@@ -300,9 +326,17 @@ def adjudication_request_for(
         return None
 
     margin = float(cfg.role_resolution_adjudicate_margin)
+    cross_margin = float(cfg.role_resolution_adjudicate_cross_track_margin)
+    # raw_score (index 1), never ranking_score (index 2): the latter carries the
+    # function prior, which would mask a genuine tie.
     top_score, second_score = ranked[0][1], ranked[1][1]
-    near_tie = (top_score - second_score) < margin
-    cross_track = ranked[0][0].track_id != ranked[1][0].track_id
+    gap = top_score - second_score
+    near_tie = gap < margin
+    # Cross-track is a WIDER window, not an unconditional trigger. Without the
+    # margin term this fires whenever the runner-up happens to sit in another
+    # track however distant -- "Product Manager" wins by 66.14 points over
+    # analytics_ic.analyst and would escalate, which criterion A2 forbids.
+    cross_track = (ranked[0][0].track_id != ranked[1][0].track_id) and gap < cross_margin
     fuzzy_medium = (
         resolved is not None
         and resolved.method == "fuzzy_alias"
@@ -311,7 +345,9 @@ def adjudication_request_for(
     if not (near_tie or cross_track or fuzzy_medium):
         return None
 
-    reason = "near_tie" if near_tie else ("cross_track" if cross_track else "fuzzy_medium")
+    # cross_track first: it is the more specific classification, and a
+    # cross-track gap under the narrow margin satisfies both predicates.
+    reason = "cross_track" if cross_track else ("near_tie" if near_tie else "fuzzy_medium")
     limit = max(2, int(cfg.role_resolution_adjudicate_max_candidates))
     candidates = tuple(
         AdjudicationCandidate(
