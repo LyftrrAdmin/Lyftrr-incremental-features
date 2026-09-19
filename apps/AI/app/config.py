@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     )
 
     database_url: str = ""
-    # Level of the `app.*` logger tree, applied in main._configure_app_logging.
+    # Level of the `app.*` logger tree, applied by logging_setup.configure_app_logging
+    # (called from both app.main and app.celery_app).
     # A declared field, not an ad-hoc os.environ read: Settings uses
     # extra="ignore", so an undeclared LOG_LEVEL in .env would be swallowed
     # silently and the setting would never take effect. Set LOG_LEVEL=DEBUG to

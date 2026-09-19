@@ -1,5 +1,3 @@
-import logging
-import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .db import close_pool, get_pool
+from .logging_setup import configure_app_logging
 from .services.rag_job_store import close_store_redis
 from .middleware.correlation import CorrelationContextMiddleware
 from .middleware.request_logging import RequestLoggingMiddleware
@@ -20,30 +19,7 @@ from .routers import (
 )
 
 
-def _configure_app_logging() -> None:
-    """Wire ``app.*`` loggers to stderr.
-
-    Uvicorn attaches handlers only to ``uvicorn.*``; ``app.*`` INFO records would otherwise
-    disappear (root often has no INFO handler). Application logs then show next to uvicorn lines.
-
-    The level comes from ``Settings.log_level`` (env ``LOG_LEVEL``, default INFO) so DEBUG
-    diagnostics -- grounding cache hits, fuzzy-title level resolution -- are reachable in a
-    live environment without a code change. An unrecognised value falls back to INFO rather
-    than raising: a typo in an env var must not stop the service booting.
-    """
-    log = logging.getLogger("app")
-    if log.handlers:
-        return
-    level = logging.getLevelName(str(get_settings().log_level or "INFO").strip().upper())
-    log.setLevel(level if isinstance(level, int) else logging.INFO)
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(
-        logging.Formatter("%(levelname)s [%(name)s] %(message)s"),
-    )
-    log.addHandler(handler)
-
-
-_configure_app_logging()
+configure_app_logging()
 
 
 @asynccontextmanager

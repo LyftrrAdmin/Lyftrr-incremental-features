@@ -779,3 +779,47 @@ def test_apply_verdict_looks_the_id_up_in_the_catalog() -> None:
     uncovered = verdict.model_copy(update={"nearer_role": "Principal Astronaut"})
     out2 = apply_verdict(base, uncovered, profile=profile, settings=settings, catalog_items=items)
     assert out2["suggestedNearTermTargets"][0]["catalogTrajectoryId"] is None
+
+
+def test_apply_verdict_rejects_a_loosely_matching_catalog_row() -> None:
+    """A catalog row whose target title merely CONTAINS the step's title must
+    not be attached as the step's catalogTrajectoryId.
+
+    ``_titles_effectively_equal`` is a substring match with a 6-character
+    minimum -- it is meant to catch the "same role, reworded" case, not to
+    stand in for genuine title equality. Using it to pick a catalog row for
+    the nearer-step id meant "Engineering Manager" matched a row targeting
+    "Senior Engineering Manager" and carried that row's id forward: the Riser
+    is shown "Engineering Manager" as the nearer step but handed a trajectory
+    that actually leads to the more senior "Senior Engineering Manager" role.
+    A wrong id is worse than None here because it is clickable.
+    """
+    from app.services.aspiration_realism_llm import RealismVerdict, apply_verdict
+    from tests.conftest import make_trajectory_item
+
+    base = {"aspirationRealismScore": 46, "suggestedNearTermTargets": []}
+    items = [
+        make_trajectory_item(
+            trajectory_id="traj_senior_em",
+            title="SDE to Senior Engineering Manager",
+            start_title="SDE-1",
+            target_title="Senior Engineering Manager",
+            # Deliberately not the level "Engineering Manager" resolves to, so
+            # the target_level_id leg also does not falsely match.
+            target_level_id="lvl_senior_engineering_manager",
+        )
+    ]
+    verdict = RealismVerdict(
+        realistic=False,
+        typical_months_min=120,
+        typical_months_max=180,
+        nearer_role="Engineering Manager",
+        nearer_role_months_min=24,
+        nearer_role_months_max=36,
+        confidence="high",
+    )
+    profile = ProfileFields(current_role="SDE-1", target_role="Chief Technology Officer")
+    settings = Settings(llm_chat_provider="mock")
+
+    out = apply_verdict(base, verdict, profile=profile, settings=settings, catalog_items=items)
+    assert out["suggestedNearTermTargets"][0]["catalogTrajectoryId"] is None

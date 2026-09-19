@@ -656,6 +656,8 @@ def _catalog_id_for_step(
     step_title: str,
     base: Dict[str, Any],
     catalog_items: Sequence[TrajectorySearchItem],
+    *,
+    target_level_id: Optional[str] = None,
 ) -> Optional[str]:
     """The trajectory id behind a suggested nearer step, when one exists.
 
@@ -667,13 +669,28 @@ def _catalog_id_for_step(
     EVERY fired reality check handed the Riser a suggestion with no trajectory
     behind it and nothing to click through to.
 
-    Two lookups, cheapest first:
+    Lookups, cheapest and strongest first:
 
     1. a base suggestion whose title is effectively the same step (the common
-       case -- the model usually names the rung the scorer already found);
-    2. failing that, a catalog row whose TARGET title is that step.
+       case -- the model usually names the rung the scorer already found).
+       These entries were produced for this profile already, so reusing their
+       id is safe even under a loose match.
+    2. failing that, a catalog row whose resolved ``target_level_id`` is the
+       taxonomy level the step itself resolved to (via ``lookup_level`` at the
+       call site). This is the strongest available signal for "this catalog
+       row is genuinely about the same role", because it compares taxonomy
+       identity rather than surface text.
+    3. failing that (the step did not resolve to a level), a catalog row whose
+       TARGET title is EXACTLY the step title, normalized. Exact, not the
+       substring-with-a-6-character-minimum ``_titles_effectively_equal``: that
+       helper is loose enough to match "Manager" against "Product Manager", or
+       "Engineering Manager" against "Senior Engineering Manager", handing the
+       Riser a trajectory for a different, usually more senior, role than the
+       one they were shown. A wrong id is worse than ``None`` here because it
+       is clickable -- the person acts on a path that is not the step they
+       were shown.
 
-    ``None`` when neither matches, which is honest: the model named a step the
+    ``None`` when nothing matches, which is honest: the model named a step the
     catalog does not cover.
     """
     step = (step_title or "").strip()
@@ -685,10 +702,16 @@ def _catalog_id_for_step(
         tid = row.get("catalogTrajectoryId")
         if tid and _titles_effectively_equal(str(row.get("title") or ""), step):
             return str(tid)
-    for item in catalog_items:
-        target_title = (item.target_title or "").strip()
-        if target_title and _titles_effectively_equal(target_title, step):
-            return str(item.trajectory_id)
+    if target_level_id:
+        for item in catalog_items:
+            if item.target_level_id and str(item.target_level_id) == str(target_level_id):
+                return str(item.trajectory_id)
+    step_norm = _normalize_title_for_comparison(step)
+    if step_norm:
+        for item in catalog_items:
+            target_title = (item.target_title or "").strip()
+            if target_title and _normalize_title_for_comparison(target_title) == step_norm:
+                return str(item.trajectory_id)
     return None
 
 
@@ -793,7 +816,12 @@ def apply_verdict(
                 "title": title,
                 "timelineLabel": nearer_label,
                 # Carried forward, not discarded. See _catalog_id_for_step.
-                "catalogTrajectoryId": _catalog_id_for_step(title, base, catalog_items),
+                "catalogTrajectoryId": _catalog_id_for_step(
+                    title,
+                    base,
+                    catalog_items,
+                    target_level_id=level.level_id if level is not None else None,
+                ),
                 "rationale": "A realistic nearer step toward "
                 + (stated_target or "your stated goal"),
                 "resolvedToTaxonomyLevel": level is not None,
