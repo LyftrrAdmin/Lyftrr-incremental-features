@@ -18,7 +18,6 @@ import asyncio
 import contextvars
 import hashlib
 import logging
-import os
 from contextlib import contextmanager
 from typing import Awaitable, Callable, Dict, Iterator, Optional
 
@@ -26,27 +25,23 @@ import redis.asyncio as aioredis
 
 from ..config import get_settings
 from ..observability import emit_json
+from ..redis_client import get_shared_client
 
 log = logging.getLogger("app.grounding_cache")
 
 KEY_PREFIX = "lyftrr:ground:"
 KEY_VERSION = "v1"
 
-_redis: Optional[aioredis.Redis] = None
-
-
-def _redis_url() -> str:
-    raw = (os.environ.get("REDIS_URL") or "").strip()
-    if raw:
-        return raw
-    return get_settings().redis_url.strip() or "redis://localhost:6379/0"
-
 
 async def _client() -> aioredis.Redis:
-    global _redis
-    if _redis is None:
-        _redis = aioredis.from_url(_redis_url(), decode_responses=True)
-    return _redis
+    """Thin indirection over the shared client.
+
+    Kept as a module-level seam (rather than calling ``get_shared_client``
+    directly at each call site) so tests can monkeypatch ``gc._client`` to a
+    fake, exactly as they did before this module shared its client with
+    ``derivation/cache.py``.
+    """
+    return await get_shared_client()
 
 
 async def _redis_get(key: str) -> Optional[str]:
@@ -54,7 +49,7 @@ async def _redis_get(key: str) -> Optional[str]:
         client = await _client()
         return await client.get(key)
     except Exception as exc:
-        emit_json(log, logging.DEBUG, "grounding.cache_read_failed", key=key, error=str(exc))
+        emit_json(log, logging.WARNING, "grounding.cache_read_failed", key=key, error=str(exc))
         return None
 
 
@@ -63,7 +58,7 @@ async def _redis_set(key: str, value: str, *, ttl: int) -> None:
         client = await _client()
         await client.set(key, value, ex=ttl)
     except Exception as exc:
-        emit_json(log, logging.DEBUG, "grounding.cache_write_failed", key=key, error=str(exc))
+        emit_json(log, logging.WARNING, "grounding.cache_write_failed", key=key, error=str(exc))
 
 
 async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> str:
@@ -72,7 +67,7 @@ async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> st
         return await fetch()
     hit = await _redis_get(key)
     if hit:
-        emit_json(log, logging.INFO, "grounding.cache_hit", key=key)
+        emit_json(log, logging.DEBUG, "grounding.cache_hit", key=key)
         return hit
     value = await fetch()
     if value:

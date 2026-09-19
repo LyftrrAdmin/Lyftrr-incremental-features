@@ -4,33 +4,19 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from typing import Optional
 
-import redis.asyncio as aioredis
-
 from ..config import get_settings
+from ..redis_client import get_shared_client
 from .schemas import MilestoneDerivation
 
 log = logging.getLogger("app.derivation.cache")
 
 KEY_PREFIX = "lyftrr:deriv:"
 
-_redis: Optional[aioredis.Redis] = None
 
-
-def _redis_url() -> str:
-    raw = (os.environ.get("REDIS_URL") or "").strip()
-    if raw:
-        return raw
-    return get_settings().redis_url.strip() or "redis://localhost:6379/0"
-
-
-async def _client() -> aioredis.Redis:
-    global _redis
-    if _redis is None:
-        _redis = aioredis.from_url(_redis_url(), decode_responses=True)
-    return _redis
+async def _client():
+    return await get_shared_client()
 
 
 def derivation_cache_key(
