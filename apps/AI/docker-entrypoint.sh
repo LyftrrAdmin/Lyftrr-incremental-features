@@ -47,7 +47,8 @@ for f in \
   011_synthetic_role_levels.sql \
   012_questionnaire_target_level.sql \
   013_role_track_ladder_kind.sql \
-  014_role_level_seniority_rank.sql
+  014_role_level_seniority_rank.sql \
+  015_orphaned_taxonomy_objects.sql
 do
   p="$MIG_DIR/$f"
   if [ -f "$p" ]; then
