@@ -142,6 +142,16 @@ def shortlist_fingerprint(req: AdjudicationRequest) -> str:
 
     Sorted so the same title against the same candidate set is the same
     question regardless of what order the ranking happened to produce.
+
+    Covers candidate IDENTITY only (the set of level_ids), not candidate
+    CONTENT: the prompt also renders canonical_title, track_id,
+    seniority_rank and core_skills for each candidate (see _render_request),
+    none of which feed this hash. Editing a level in place -- renaming it,
+    re-ranking it, rewriting its core skills -- leaves the fingerprint (and
+    therefore the cache key) unchanged and keeps serving a verdict chosen
+    against the old descriptions. That is intentional scope, not a gap to
+    close here: a taxonomy content edit must bump PROMPT_VERSION to
+    invalidate cached verdicts, the same lever a prompt wording change uses.
     """
     joined = "|".join(sorted(c.level_id for c in req.candidates))
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
@@ -257,7 +267,14 @@ async def adjudicate(req: AdjudicationRequest) -> Optional[AdjudicationVerdict]:
         # public async entry point Task 4 will call directly.
         return None
 
-    normalized = req.title.strip().casefold()
+    # The cache key must not be looser than the prompt's own normalization,
+    # or the table stores duplicate rows for byte-identical prompts (e.g.
+    # internal double-spacing) and, worse, an untruncated multi-thousand-
+    # character title can exceed the Postgres btree index row limit and
+    # silently fail to cache on every request. _sanitize_title is exactly
+    # the normalization _render_request applies to the title before it
+    # reaches the model, so reuse it here rather than a weaker local rule.
+    normalized = _sanitize_title(req.title).casefold()
     fingerprint = shortlist_fingerprint(req)
     cached = await _cache_get_safe(normalized, fingerprint)
     if cached is not None:

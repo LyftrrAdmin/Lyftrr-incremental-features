@@ -197,8 +197,16 @@ def test_the_fingerprint_depends_on_the_candidate_set() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_cache_failure_does_not_break_adjudication(monkeypatch) -> None:
-    """No pool, no table, unreachable DB -- answer anyway."""
+async def test_cache_get_safe_swallows_a_cache_failure(monkeypatch) -> None:
+    """No pool, no table, unreachable DB -- _cache_get_safe answers with
+    None rather than raising. Renamed from
+    test_a_cache_failure_does_not_break_adjudication: that name claimed
+    adjudicate() coverage this test never exercised (it never calls
+    adjudicate). adjudicate() itself is exercised by the cache-hit/miss
+    tests below, which is where a real cache-failure-during-adjudicate
+    scenario belongs conceptually -- but a broken _cache_get_safe is exactly
+    what those already cover via monkeypatching it directly, so no separate
+    test is added here."""
     from app.services.taxonomy import role_adjudicator as ra
 
     async def boom(*_a, **_k):
@@ -206,3 +214,105 @@ async def test_a_cache_failure_does_not_break_adjudication(monkeypatch) -> None:
 
     monkeypatch.setattr(ra, "_cache_get", boom)
     assert await ra._cache_get_safe("t", "f") is None
+
+
+def _adjudication_request():
+    from app.services.taxonomy.role_resolution import (
+        AdjudicationCandidate,
+        AdjudicationRequest,
+    )
+
+    return AdjudicationRequest(
+        title="Group Product Manager",
+        candidates=(
+            AdjudicationCandidate("product_management.director", "Director", "product_management", 6, (), 36.3),
+            AdjudicationCandidate("product_management.pm", "Product Manager", "product_management", 4, (), 34.6),
+        ),
+        deterministic_level_id="product_management.director",
+        reason="near_tie",
+    )
+
+
+class _RaisingChat:
+    """A chat provider whose complete() raises if invoked at all. Used to
+    prove a cache hit never reaches the LLM -- failing loudly beats a call
+    counter, which only fails quietly if someone forgets to assert on it."""
+
+    async def complete(self, *_a, **_k):
+        raise AssertionError("get_chat_provider().complete() must not be called on a cache hit")
+
+
+@pytest.mark.asyncio
+async def test_a_cache_hit_skips_the_llm_entirely(monkeypatch) -> None:
+    """FIX 1.1: a cache hit must short-circuit before get_chat_provider() is
+    even consulted. If the lookup were deleted, moved below
+    get_chat_provider(), or the hit branch dropped, this test fails."""
+    from app.services.taxonomy import role_adjudicator as ra
+
+    cached_verdict = ra.AdjudicationVerdict(
+        level_id="product_management.pm", confidence="high", reason="cached"
+    )
+
+    async def fake_cache_get_safe(_normalized, _fingerprint):
+        return cached_verdict
+
+    def explode():
+        raise AssertionError("get_chat_provider() must not be called on a cache hit")
+
+    monkeypatch.setattr(ra, "_cache_get_safe", fake_cache_get_safe)
+    monkeypatch.setattr(ra, "get_chat_provider", explode)
+
+    verdict = await ra.adjudicate(_adjudication_request())
+    assert verdict is cached_verdict
+
+
+@pytest.mark.asyncio
+async def test_a_cached_null_verdict_round_trips_as_a_hit(monkeypatch) -> None:
+    """FIX 1.2: a cached "none of these fits" answer is exactly as much of a
+    hit as a cached level_id, and is the case a future `if cached:`
+    truthiness guard would silently break (AdjudicationVerdict(level_id=None)
+    is falsy-adjacent in intent but must still short-circuit)."""
+    from app.services.taxonomy import role_adjudicator as ra
+
+    null_verdict = ra.AdjudicationVerdict(level_id=None, confidence="low", reason="none match")
+
+    async def fake_cache_get_safe(_normalized, _fingerprint):
+        return null_verdict
+
+    monkeypatch.setattr(ra, "_cache_get_safe", fake_cache_get_safe)
+    monkeypatch.setattr(ra, "get_chat_provider", lambda: _RaisingChat())
+
+    verdict = await ra.adjudicate(_adjudication_request())
+    assert verdict is not None
+    assert verdict.level_id is None
+    assert verdict.confidence == "low"
+
+
+@pytest.mark.asyncio
+async def test_a_cache_miss_writes_the_verdict_to_the_cache(monkeypatch) -> None:
+    """FIX 1.3: a miss must drive a real LLM call and persist the result via
+    _cache_put, with the same verdict that was returned to the caller."""
+    from app.services.taxonomy import role_adjudicator as ra
+
+    valid = json.dumps(
+        {"level_id": "product_management.pm", "confidence": "high", "reason": "first-line scope"}
+    )
+    fake_chat = _FakeChat([valid])
+    put_calls: list[tuple] = []
+
+    async def fake_cache_get_safe(_normalized, _fingerprint):
+        return None
+
+    async def fake_cache_put(normalized, fingerprint, verdict, *, model):
+        put_calls.append((normalized, fingerprint, verdict, model))
+
+    monkeypatch.setattr(ra, "_cache_get_safe", fake_cache_get_safe)
+    monkeypatch.setattr(ra, "get_chat_provider", lambda: fake_chat)
+    monkeypatch.setattr(ra, "_cache_put", fake_cache_put)
+
+    verdict = await ra.adjudicate(_adjudication_request())
+
+    assert verdict is not None
+    assert verdict.level_id == "product_management.pm"
+    assert len(put_calls) == 1
+    assert put_calls[0][2] == verdict
