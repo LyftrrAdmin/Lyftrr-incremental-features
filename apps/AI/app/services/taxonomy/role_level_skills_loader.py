@@ -47,29 +47,61 @@ NICE_WEIGHT = 1.0
 UNSTATED_PROFICIENCY_DEFAULT = 1
 
 
+def unassessed_proficiency_baseline(
+    current_level_expectations: Tuple["LevelSkillExpectation", ...] | None,
+) -> Dict[str, int]:
+    """Per-skill proficiency to assume for a CLAIMED but unassessed skill.
+
+    A holder of a role is expected to meet that role's ``min_proficiency`` for
+    every skill the role lists, so once the Riser's CURRENT level is resolved it
+    is better evidence about their unassessed skills than a flat constant is.
+
+    Every value is floored at ``UNSTATED_PROFICIENCY_DEFAULT``: a skill the
+    current role does not list is NOT dropped, it falls back to the floor. That
+    is deliberate — a skill the Riser holds that their current role does not
+    require is often the most load-bearing signal in a pivot (a data analyst who
+    has already done cashflow analysis), and excluding it would erase exactly
+    the evidence that makes the pivot plausible.
+    """
+    out: Dict[str, int] = {}
+    for exp in current_level_expectations or ():
+        prof = max(0, min(3, int(exp.min_proficiency)))
+        out[exp.skill_key] = max(UNSTATED_PROFICIENCY_DEFAULT, prof)
+    return out
+
+
 def score_expectation_coverage(
     profile_keys: Iterable[str],
     expectations: Tuple["LevelSkillExpectation", ...],
     *,
     skill_proficiency: Mapping[str, int] | None = None,
+    current_level_expectations: Tuple["LevelSkillExpectation", ...] | None = None,
 ) -> Optional[float]:
     """Weighted, proficiency-aware coverage of ``expectations`` by ``profile_keys``.
 
     Returns 0–100, or ``None`` when there is nothing to score (no expectations,
     or every expectation carries zero weight). Core expectations count double a
     nice-to-have; a profile key present but under the required BARS proficiency
-    counts half. A claimed key with no assessed proficiency reads as
-    ``UNSTATED_PROFICIENCY_DEFAULT`` (1) — see that constant for why, and note
-    ``skill_readiness`` applies the same one.
+    counts half.
+
+    The ROLE side of the comparison (``min_proficiency``) is never defaulted —
+    it is real data. The only invention is on the PERSON's side, for a skill
+    they claim but carry no assessed BARS value for. ``current_level_expectations``
+    supplies the Riser's resolved CURRENT level so that invention can be an
+    inference instead of a constant (see ``unassessed_proficiency_baseline``).
+    Omit it and every unassessed claimed key reads as the flat
+    ``UNSTATED_PROFICIENCY_DEFAULT`` (1), which is what role resolution must do
+    — see ``role_resolution._score_level_skills``.
 
     This is the single implementation behind both ``role_resolution._score_level_skills``
-    (which adds a YoE bonus on top) and the trajectory dual-fit skill leg, so the
-    two can never drift apart.
+    (which adds a YoE bonus on top) and the trajectory dual-fit readiness leg, so the
+    two can never drift apart on anything but that one deliberate difference.
     """
     if not expectations:
         return None
     keys = profile_keys if isinstance(profile_keys, (set, frozenset)) else set(profile_keys)
     prof_map = skill_proficiency or {}
+    baseline = unassessed_proficiency_baseline(current_level_expectations)
     total_weight = 0.0
     matched_weight = 0.0
     for exp in expectations:
@@ -77,7 +109,10 @@ def score_expectation_coverage(
         total_weight += w
         if exp.skill_key not in keys:
             continue
-        actual = prof_map.get(exp.skill_key, UNSTATED_PROFICIENCY_DEFAULT)
+        actual = prof_map.get(
+            exp.skill_key,
+            baseline.get(exp.skill_key, UNSTATED_PROFICIENCY_DEFAULT),
+        )
         required = max(0, min(3, exp.min_proficiency))
         if actual >= required:
             matched_weight += w

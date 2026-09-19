@@ -137,6 +137,14 @@ def _score_level_skills(
     # role_level_skills_loader so the trajectory dual-fit skill leg scores the
     # same data the same way. Only the YoE bonus and the 0.0-on-nothing-to-score
     # contract are resolution-specific and stay here.
+    #
+    # DELIBERATELY NO ``current_level_expectations`` HERE -- do not "unify" this
+    # with the trajectory readiness leg, which does pass it. Resolution is what
+    # PRODUCES the current level; inferring the profile's unassessed proficiency
+    # from the resolved level while resolving it would be circular, and the
+    # level a candidate is being scored against would feed its own score. The
+    # two call sites differ on purpose (spec §6.3). Resolution keeps the flat
+    # ``UNSTATED_PROFICIENCY_DEFAULT`` floor.
     base = score_expectation_coverage(
         profile_keys,
         expectations,

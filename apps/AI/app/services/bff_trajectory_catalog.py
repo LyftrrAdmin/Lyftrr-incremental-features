@@ -578,6 +578,8 @@ def _trajectory_skill_fit(
     profile: ProfileFields,
     item: TrajectorySearchItem,
     profile_keys: set[str],
+    *,
+    start_level=None,
 ) -> tuple[float | None, str | None]:
     """Skill leg (0–100) and the metric that produced it.
 
@@ -585,9 +587,20 @@ def _trajectory_skill_fit(
     must stay None: a profile with nothing resolved has no skill evidence, and
     inventing a 0 there would punish every candidate equally while dragging the
     blend down.
+
+    ``start_level`` is the Riser's RESOLVED CURRENT level. Its own
+    ``role_level_skills`` row states what proficiency a holder of that role is
+    expected to have, which is better evidence about a claimed-but-unassessed
+    skill than a flat constant. This is the call site that DOES pass
+    ``current_level_expectations``; ``role_resolution._score_level_skills``
+    deliberately does not, because resolution produces this level and feeding it
+    back in would be circular (spec §6.3). Do not unify them.
     """
     if not profile_keys:
         return None, None
+    current_expectations = get_level_skill_expectations(
+        getattr(start_level, "level_id", None)
+    )
     # Column first -- the backfill writes career_trajectories.target_level_id,
     # not the document JSONB, so a document-only read loses the level on every
     # backfilled row. Same precedence as movement_classify.
@@ -599,6 +612,7 @@ def _trajectory_skill_fit(
             profile_keys,
             expectations,
             skill_proficiency=profile.skill_proficiency,
+            current_level_expectations=current_expectations,
         )
         if level_fit is not None:
             return level_fit, "expectations"
@@ -706,7 +720,9 @@ def score_trajectory_dual_fit(
         )
         role_fit_source = "title_fallback"
     profile_keys = _profile_resolved_skill_keys(profile)
-    skill_fit, skill_fit_source = _trajectory_skill_fit(profile, item, profile_keys)
+    skill_fit, skill_fit_source = _trajectory_skill_fit(
+        profile, item, profile_keys, start_level=start_level
+    )
     fit_value = None if fit is None else max(0.0, min(100.0, float(fit)))
     combined = blend_fit_legs(role_fit, skill_fit, fit_value)
     return DualFitScore(
@@ -725,6 +741,7 @@ def score_generated_path_fit(
     profile: ProfileFields,
     item: TrajectorySearchItem,
     *,
+    start_level=None,
     fit: float | None = None,
 ) -> DualFitScore:
     """Three-leg score for an LLM-generated card, identity pinned to 100.
@@ -746,7 +763,9 @@ def score_generated_path_fit(
     one-rung overshoot is decisive.
     """
     profile_keys = _profile_resolved_skill_keys(profile)
-    skill_fit, skill_fit_source = _trajectory_skill_fit(profile, item, profile_keys)
+    skill_fit, skill_fit_source = _trajectory_skill_fit(
+        profile, item, profile_keys, start_level=start_level
+    )
     fit_value = None if fit is None else max(0.0, min(100.0, float(fit)))
     return DualFitScore(
         role_fit=100.0,
@@ -2105,7 +2124,7 @@ async def _try_llm_catalog_fallback(
         # A generated path IS the stated transition by construction, so its
         # identity leg is 100 -- earned, not asserted. Readiness and fit are
         # measured like any other row; see score_generated_path_fit.
-        dual = score_generated_path_fit(profile, item)
+        dual = score_generated_path_fit(profile, item, start_level=roles.start)
         emit_json(
             log,
             logging.INFO,

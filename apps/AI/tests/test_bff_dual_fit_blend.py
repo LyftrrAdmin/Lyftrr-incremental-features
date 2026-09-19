@@ -294,7 +294,7 @@ def test_overshoot_penalty_on_role_leg_now_changes_ordering(
     )
     # Identical skill legs, as measured on the live fixture before RC8.
     monkeypatch.setattr(
-        bff, "_trajectory_skill_fit", lambda p, i, keys: (50.0, "expectations")
+        bff, "_trajectory_skill_fit", lambda p, i, keys, **kw: (50.0, "expectations")
     )
 
     profile = _profile()
@@ -437,3 +437,161 @@ def test_skill_fit_source_labels_each_regime(monkeypatch: pytest.MonkeyPatch) ->
     none_case = score_trajectory_dual_fit(profile=no_skills, item=backfilled)
     assert none_case.skill_fit is None
     assert none_case.skill_fit_source is None
+
+
+# --- unassessed proficiency inferred from the resolved current level --------
+#
+# The comparison in ``score_expectation_coverage`` is ``actual`` (PERSON) vs
+# ``required`` (ROLE). ``required`` is real data and is never defaulted; only
+# ``actual`` was invented, as a flat constant, for a skill the profile CLAIMS
+# but carries no assessed BARS value for. Once the Riser's current level is
+# resolved, that level's own expectations are better evidence than a constant.
+
+
+_ANALYST = (
+    LevelSkillExpectation("data_analysis", "core", 2),
+    LevelSkillExpectation("excel", "core", 2),
+    LevelSkillExpectation("communication", "nice_to_have", 1),
+)
+
+
+class _FakeLevel:
+    def __init__(self, level_id: str) -> None:
+        self.level_id = level_id
+
+
+def test_unassessed_proficiency_inferred_from_current_level() -> None:
+    """A claimed skill the CURRENT role requires at 2 reads as 2, not as 1.
+
+    Against ``_MANAGER`` (total weight 5): communication is claimed and the
+    analyst level only wants it at 1, so it stays under the manager's required
+    2 and takes half of w=2; stakeholder_mgmt is unclaimed and earns nothing;
+    data_analysis is claimed and the analyst level requires it at 2, so it now
+    MEETS the manager's 2 and takes the full w=1 instead of half. 2.0/5 = 40.0
+    against the flat default's 1.5/5 = 30.0.
+    """
+    keys = {"data_analysis", "excel", "communication"}
+    flat = score_expectation_coverage(keys, _MANAGER)
+    inferred = score_expectation_coverage(
+        keys, _MANAGER, current_level_expectations=_ANALYST
+    )
+    assert flat == pytest.approx(30.0)
+    assert inferred == pytest.approx(40.0)
+
+
+def test_inference_does_not_lift_a_level_that_wants_everything_higher() -> None:
+    """Head of Marketing wants 3 everywhere; inferred 1-2 is still under it.
+
+    This is the half of the effect that matters: the exact match rises and the
+    one-rung overshoot does not, so the spread widens rather than everything
+    inflating together.
+    """
+    keys = {"data_analysis", "excel", "communication"}
+    assert score_expectation_coverage(
+        keys, _HEAD, current_level_expectations=_ANALYST
+    ) == pytest.approx(score_expectation_coverage(keys, _HEAD))
+
+
+def test_assessed_proficiency_still_wins_over_the_inference() -> None:
+    """A real measurement is never overridden by an inference, in either direction."""
+    keys = {"data_analysis", "excel", "communication"}
+    assert score_expectation_coverage(
+        keys,
+        _MANAGER,
+        skill_proficiency={"data_analysis": 0},
+        current_level_expectations=_ANALYST,
+    ) == pytest.approx(score_expectation_coverage(keys, _MANAGER, skill_proficiency={"data_analysis": 0}))
+    assert score_expectation_coverage(
+        keys,
+        _MANAGER,
+        skill_proficiency={"communication": 3},
+        current_level_expectations=_ANALYST,
+    ) == pytest.approx(60.0)
+
+
+def test_skill_outside_the_current_level_keeps_the_floor_not_exclusion() -> None:
+    """A skill the current role does not list must NOT be dropped.
+
+    A skill the Riser holds that their current role does not require is often
+    the most load-bearing signal in a pivot -- a data analyst moving into
+    finance who has already done cashflow analysis. Excluding it would erase
+    exactly the evidence that makes the pivot plausible, so it falls back to
+    the flat floor and keeps its half credit.
+    """
+    keys = {"cashflow_analysis"}
+    target = (LevelSkillExpectation("cashflow_analysis", "core", 2),)
+    # ``_ANALYST`` says nothing about cashflow_analysis.
+    assert score_expectation_coverage(
+        keys, target, current_level_expectations=_ANALYST
+    ) == pytest.approx(50.0)
+
+
+def test_inference_is_floored_at_the_flat_default() -> None:
+    """A current level that requires 0 must not score BELOW the flat floor."""
+    keys = {"communication"}
+    target = (LevelSkillExpectation("communication", "core", 1),)
+    zero_level = (LevelSkillExpectation("communication", "core", 0),)
+    assert score_expectation_coverage(
+        keys, target, current_level_expectations=zero_level
+    ) == pytest.approx(100.0)
+
+
+def test_no_current_level_keeps_the_flat_default() -> None:
+    """Current level unresolved -> flat floor for every unassessed skill."""
+    keys = {"data_analysis", "excel", "communication"}
+    assert score_expectation_coverage(
+        keys, _MANAGER, current_level_expectations=None
+    ) == pytest.approx(30.0)
+    assert score_expectation_coverage(
+        keys, _MANAGER, current_level_expectations=()
+    ) == pytest.approx(30.0)
+    assert UNSTATED_PROFICIENCY_DEFAULT == 1
+
+
+def test_readiness_leg_uses_the_resolved_start_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End of the wire: ``start_level`` reaches the scorer through dual fit."""
+    _patch_expectations(
+        monkeypatch,
+        {"marketing_analyst": _ANALYST, "marketing_manager": _MANAGER},
+    )
+    item = make_trajectory_item(
+        trajectory_id="t",
+        title="Marketing Analyst to Marketing Manager",
+        start_title="Marketing Analyst",
+        target_title="Marketing Manager",
+        target_level_id="marketing_manager",
+    )
+    without = score_trajectory_dual_fit(_profile(), item)
+    with_start = score_trajectory_dual_fit(
+        _profile(), item, start_level=_FakeLevel("marketing_analyst")
+    )
+    assert without.skill_fit == pytest.approx(30.0)
+    assert with_start.skill_fit == pytest.approx(40.0)
+    assert with_start.skill_fit_source == "expectations"
+
+
+def test_role_resolution_keeps_the_flat_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§6.3: resolution must NOT infer from the level it is resolving.
+
+    Resolution is what PRODUCES the current level, so scoring a candidate level
+    using that level's own expectations as the profile's proficiency would be
+    circular -- every level would score itself. The two call sites differ on
+    purpose; this test is what stops someone "unifying" them.
+    """
+    from app.services.taxonomy import role_resolution
+
+    # Behavioural, not textual: the level being scored here IS ``_ANALYST``. If
+    # resolution inferred the profile's unassessed proficiency from the level
+    # under test, every expectation would be met by construction and this would
+    # read 100.0 -- the level would score itself.
+    scored = role_resolution._score_level_skills(
+        frozenset({"data_analysis", "excel", "communication"}),
+        _ANALYST,
+        level=None,  # type: ignore[arg-type]
+        years_experience=None,
+    )
+    # data_analysis 1<2 half (1.0), excel 1<2 half (1.0), communication 1>=1
+    # full (1.0) -> 3.0/5 = 60.0. Inference would have made this 100.0.
+    assert scored == pytest.approx(60.0)
