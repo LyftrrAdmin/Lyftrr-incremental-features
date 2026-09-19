@@ -466,6 +466,18 @@ def adjudication_request_for(
     # cross-track gap under the narrow margin satisfies both predicates.
     reason = "cross_track" if cross_track else ("near_tie" if near_tie else "fuzzy_medium")
     limit = max(2, int(cfg.role_resolution_adjudicate_max_candidates))
+    # NOTE: the ambiguity decision above (near_tie/cross_track) is made on
+    # `raw_ranked` -- the top two by RAW score. The shortlist actually offered
+    # to the model, `selected`, is sliced from `ranked` -- the top N by
+    # PRIOR-BOOSTED ranking_score. These are not the same ordering whenever a
+    # function prior is in play, so the two levels judged "ambiguous" (the
+    # raw-sorted top two) are NOT guaranteed to both land in `selected`: a
+    # prior can push one of them out of the top `limit` by ranking_score even
+    # though it was one of the two raw-closest. This is a real, bounded quirk,
+    # not a bug to close here -- it is bounded because the deterministic level
+    # is always force-injected below when the ranking would otherwise omit it,
+    # so the floor is always selectable regardless of which raw-tied candidate
+    # the ranking_score cut left out.
     selected = list(ranked[:limit])
 
     # `ranked` and the resolution that produced `resolved` are not guaranteed

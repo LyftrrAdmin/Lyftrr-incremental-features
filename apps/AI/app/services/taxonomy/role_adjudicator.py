@@ -28,6 +28,7 @@ depending on which candidate it is attached to.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -36,6 +37,7 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from ...config import get_settings
 from ...llm.factory import get_chat_provider
 from ...observability import emit_json
 from ..json_extract import extract_json_object
@@ -376,7 +378,7 @@ async def _adjudicated_leg(
     leg: Optional[LevelRecord],
     resolution: Optional[ResolvedLevel],
     *,
-    profile_keys: frozenset,
+    profile_keys: frozenset[str],
     years_experience: Optional[int],
 ) -> Optional[LevelRecord]:
     """One leg, adjudicated if ambiguous. Never raises.
@@ -386,14 +388,23 @@ async def _adjudicated_leg(
     this title is even ambiguous enough to escalate; most are not (see its
     docstring), and this returns ``leg`` unchanged without ever touching the
     model.
+
+    "Never raises" covers the ranking/shortlist computation
+    (``_rank_levels_by_skills``, ``adjudication_request_for``) as well as the
+    model call -- all three sit inside the same ``try`` below, so a ranking
+    failure floors exactly like a provider failure. Previously only the
+    ``adjudicate`` call was guarded; a ranking exception would have propagated
+    to the caller and relied on the outer guard in
+    ``generate_paths_payload_for_profile`` instead of this function's own
+    contract.
     """
     if not (title or "").strip():
         return leg
-    ranked = _rank_levels_by_skills(profile_keys, years_experience=years_experience)
-    req = adjudication_request_for(title, ranked, resolved=resolution)
-    if req is None:
-        return leg
     try:
+        ranked = _rank_levels_by_skills(profile_keys, years_experience=years_experience)
+        req = adjudication_request_for(title, ranked, resolved=resolution)
+        if req is None:
+            return leg
         verdict = await adjudicate(
             req, skill_keys=tuple(sorted(profile_keys)), years_experience=years_experience
         )
@@ -460,6 +471,29 @@ async def resolve_profile_roles_adjudicated(
     and can still be exercised without an event loop -- ``resolve_profile_roles``
     itself stays synchronous, pure and offline; this is an async layer ABOVE
     it, never a replacement.
+
+    The two legs are independent (different titles, different shortlists), so
+    they run CONCURRENTLY via ``asyncio.gather`` rather than one after the
+    other -- this used to await start then target sequentially, ahead of
+    retrieval, realism and reflexion, which meant a slow provider charged this
+    step's latency twice for no reason.
+
+    The whole step is bounded by ``asyncio.wait_for`` at
+    ``role_resolution_adjudicate_timeout_seconds`` (see config.py for why that
+    value is 6.0 -- it has to leave room under the backend's 20s abort for
+    retrieval, realism and reflexion, all of which run AFTER this). On timeout
+    both legs floor to their deterministic pick, same outcome as any other
+    per-leg adjudication failure, and ``taxonomy.adjudicate.floored`` is
+    emitted with ``reason="timeout"``.
+
+    ``_adjudicated_leg`` never raises (see its own docstring) -- every
+    provider/ranking failure is caught and floored INSIDE that function. So a
+    failure in one leg cannot surface as an exception out of the other leg's
+    ``gather`` slot; each leg's outcome (adjudicated verdict or floored pick)
+    is independent of the other's success or failure. ``return_exceptions=True``
+    is still passed to ``asyncio.gather`` as a second line of defence, so that
+    invariant would hold even if a future edit broke ``_adjudicated_leg``'s
+    own guarantee.
     """
     roles = resolve_profile_roles(
         current_role,
@@ -471,18 +505,60 @@ async def resolve_profile_roles_adjudicated(
         professional_function=professional_function,
     )
     profile_keys = frozenset(resolve_profile_skill_keys(tuple(skill_keys)))
-    start = await _adjudicated_leg(
-        current_role,
-        roles.start,
-        roles.start_resolution,
-        profile_keys=profile_keys,
-        years_experience=years_experience,
-    )
-    target = await _adjudicated_leg(
-        target_role,
-        roles.target,
-        roles.target_resolution,
-        profile_keys=profile_keys,
-        years_experience=years_experience,
-    )
+    timeout_seconds = float(get_settings().role_resolution_adjudicate_timeout_seconds)
+
+    async def _leg(title: str, leg: Optional[LevelRecord], resolution: Optional[ResolvedLevel]) -> Optional[LevelRecord]:
+        return await _adjudicated_leg(
+            title,
+            leg,
+            resolution,
+            profile_keys=profile_keys,
+            years_experience=years_experience,
+        )
+
+    try:
+        start, target = await asyncio.wait_for(
+            asyncio.gather(
+                _leg(current_role, roles.start, roles.start_resolution),
+                _leg(target_role, roles.target, roles.target_resolution),
+                return_exceptions=True,
+            ),
+            timeout=timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        emit_json(
+            log,
+            logging.WARNING,
+            "taxonomy.adjudicate.floored",
+            title=f"{current_role[:80]} / {target_role[:80]}",
+            reason="timeout",
+            timeout_seconds=timeout_seconds,
+        )
+        return roles
+
+    # return_exceptions=True means a leg that somehow still raised comes back
+    # as an exception object rather than aborting the other leg's result --
+    # floor that leg exactly like any other adjudication failure rather than
+    # discarding the sibling leg's successful verdict.
+    if isinstance(start, BaseException):
+        emit_json(
+            log,
+            logging.WARNING,
+            "taxonomy.adjudicate.floored",
+            title=current_role[:80],
+            reason="exception",
+            error=str(start),
+        )
+        start = roles.start
+    if isinstance(target, BaseException):
+        emit_json(
+            log,
+            logging.WARNING,
+            "taxonomy.adjudicate.floored",
+            title=target_role[:80],
+            reason="exception",
+            error=str(target),
+        )
+        target = roles.target
+
     return replace(roles, start=start, target=target)

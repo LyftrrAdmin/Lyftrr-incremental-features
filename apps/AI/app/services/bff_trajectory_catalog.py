@@ -317,6 +317,32 @@ async def resolve_roles_for_profile_async(profile: ProfileFields) -> ResolvedRol
     the DETERMINISTIC input hash, which has no slot for "an LLM adjudicated
     this" and would otherwise silently discard the adjudicated verdict on the
     next request with the same hash.
+
+    FIX 3 (deliberate, documented cache bypass -- read before "fixing" this):
+    this is not just a CPU-cost tradeoff. Bypassing the cache has two real
+    consequences, both accepted:
+
+    1. Within one request, ``_build_path_cards_with_merged`` /
+       ``retrieve_merged_paths_with_context`` resolve roles via the
+       SYNCHRONOUS, cache-backed ``resolve_roles_for_profile``, while THIS
+       function resolves fresh, every time. The two ``ResolvedRoles`` values
+       can disagree within a single request. That is acceptable only because
+       adjudication's reach is scoped to ``retarget_cards_to_nearer_goal``
+       (see ``_build_path_cards_with_merged``'s docstring) -- the two
+       resolutions never both drive the same visible number.
+    2. ``resolve_roles_for_cached_profile`` (the cache hit path) fabricates
+       ``ResolvedLevel(confidence="high", method="alias_exact")`` for every
+       cache hit, regardless of how the level was originally resolved. That
+       method/confidence combination can NEVER satisfy the ``fuzzy_medium``
+       trigger in ``adjudication_request_for``. So if this function routed
+       through the cache, a request whose roles happen to be cache-hydrated
+       would structurally never escalate to adjudication on that trigger --
+       silently and by construction, not by any policy decision. Resolving
+       fresh here is what keeps the escalation rate meaningful.
+
+    Net: the divergence between what retrieval sees and what retarget sees is
+    real, is intentional, and is bounded by the scoping decision above -- not
+    an inconsistency to reconcile by routing this through the cache.
     """
     from .taxonomy.role_adjudicator import resolve_profile_roles_adjudicated
 
@@ -2296,9 +2322,26 @@ async def _build_path_cards_with_merged(
     """Build path cards and return the catalog items used for grounding.
 
     ``roles``, when passed, overrides the internal ``resolve_roles_for_profile``
-    call below with an already-resolved ``ResolvedRoles`` -- this is how
-    ``generate_paths_payload_for_profile`` threads the adjudicated resolution
-    (``resolve_roles_for_profile_async``) into the gate/movement scoring.
+    call below that feeds ``gate_dual``/``movement`` -- but that override is
+    LOGGING-ONLY on this path. ``gate_dual`` is consumed solely by the
+    ``bff.fallback_gate`` ``emit_json`` call below; it never reaches a card.
+    The per-card scores the Riser actually sees come from ``legs_by_id``,
+    populated by ``retrieve_merged_paths_with_context``, which re-resolves
+    roles deterministically (via ``resolve_roles_for_profile`` inside that
+    function, unconditionally) BEFORE this override site runs -- so the
+    override here cannot reach them; the deterministic resolution has already
+    shadowed it.
+
+    The one place an adjudicated ``roles`` value is user-visible is
+    ``retarget_cards_to_nearer_goal``, which receives it separately from
+    ``generate_paths_payload_for_profile``. That is a deliberate scoping
+    decision, not an oversight: threading ``roles`` into
+    ``retrieve_merged_paths_with_context`` itself is the change that WOULD
+    make adjudication affect card scores, and it was scoped out so
+    adjudication's blast radius stays limited to the reality-check re-target
+    path for now. Do not "fix" this by rediscovering it as a bug -- see FIX 1
+    in the adjudication task notes.
+
     Defaults to ``None`` so every other caller (tests, probes,
     ``generate_path_cards_for_profile``) keeps the deterministic-only
     behaviour unchanged.
@@ -2515,6 +2558,16 @@ def retarget_cards_to_nearer_goal(
 
     Returns ``(paths, reality_check)``. Every degradation returns the ORIGINAL
     scoring, unchanged, and says so in the payload -- never silently.
+
+    ``roles``, when passed by ``generate_paths_payload_for_profile``, is the
+    output of ``resolve_roles_for_profile_async`` -- freshly (and possibly
+    LLM-adjudicated) resolved, NOT the cache-backed roles that
+    ``retrieve_merged_paths_with_context`` used to score the same cards
+    earlier in the request. This IS the one call site where that divergence
+    is user-visible (see ``resolve_roles_for_profile_async``'s docstring,
+    FIX 3): the ``start_level`` used below to classify movement and re-score
+    every card can differ from the ``start_level`` the initial card scores
+    were computed against, by design.
     """
     rc: Dict[str, Any] = dict(reality_check or {})
     stated = (profile.target_role or "").strip()
@@ -2651,14 +2704,39 @@ async def generate_paths_payload_for_profile(
     from .trajectory_reflexion import apply_reflexion
 
     with new_request_scope():
-        # Adjudicate ambiguous legs once, up front, and thread the result into
-        # both scoring call sites below. Any failure here (provider error,
-        # unexpected exception in the async layer itself) floors to `None`,
-        # which makes both call sites fall back to their own internal
-        # `resolve_roles_for_profile(profile)` call -- the exact
-        # pre-adjudication behaviour. resolve_profile_roles_adjudicated
-        # already floors LLM failures to the deterministic pick internally;
-        # this is a second, outer floor for anything above that layer.
+        # Adjudicate ambiguous legs once, up front. `roles` is passed to BOTH
+        # call sites below, but its reach differs between them:
+        #  - `_build_path_cards_with_merged` only lets it affect `gate_dual`/
+        #    `movement`, which are logging-only on this path (see that
+        #    function's docstring) -- the deterministic resolution inside
+        #    `retrieve_merged_paths_with_context` has already produced the
+        #    roles that score every card by the time this `roles` value could
+        #    matter.
+        #  - `retarget_cards_to_nearer_goal` is the ONE call site where this
+        #    `roles` value is user-visible: it drives the nearer-goal
+        #    comparison that rewrites `matchScorePct`/`matchTier` on the cards
+        #    shown to the Riser. This is a deliberate scoping decision (see
+        #    FIX 1/FIX 3 in the adjudication task notes), not an oversight --
+        #    adjudication's blast radius is scoped to the reality-check
+        #    re-target path only, for now.
+        # Any failure here (provider error, unexpected exception in the async
+        # layer itself) floors `roles` to `None`, which makes both call sites
+        # fall back to their own internal `resolve_roles_for_profile(profile)`
+        # call -- the exact pre-adjudication behaviour.
+        # resolve_profile_roles_adjudicated already floors LLM failures to the
+        # deterministic pick internally; this is a second, outer floor for
+        # anything above that layer.
+        #
+        # NOTE (FIX 3): `roles` here comes from `resolve_roles_for_profile_async`,
+        # which bypasses the Node-hash cache (`resolve_roles_with_cache`) and
+        # re-resolves from scratch on every call. `retrieve_merged_paths_with_context`
+        # (and therefore every catalog row's score) instead resolves via the
+        # SYNCHRONOUS, cache-backed `resolve_roles_for_profile`. Within a single
+        # request these two can legitimately disagree -- retrieval/cards see the
+        # cached-hydrated roles, retarget sees the freshly (possibly LLM-adjudicated)
+        # resolved roles. This divergence is deliberate, not a bug: see
+        # `resolve_roles_for_profile_async`'s docstring for why it bypasses the
+        # cache on purpose.
         try:
             roles = await resolve_roles_for_profile_async(profile)
         except Exception:

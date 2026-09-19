@@ -236,3 +236,135 @@ def test_a_retarget_with_a_matching_candidate_reports_nothing() -> None:
         _run(paths, items, _reality_check())
     events = [c.args[2] for c in emit.call_args_list]
     assert "bff.paths.retarget_no_candidate" not in events
+
+
+# --- FIX 2: the roles=None equivalence, and roles= being load-bearing --------
+#
+# `_build_path_cards_with_merged`'s docstring documents that
+# `retarget_cards_to_nearer_goal` is the ONE call site where a supplied
+# `roles` is user-visible (see there). These tests pin that property directly
+# against `retarget_cards_to_nearer_goal` -- cheaper to drive than going
+# through the full `generate_paths_payload_for_profile` path -- since no
+# existing test in the suite called this function with `roles=` before this
+# task, or asserted `resolve_roles_for_profile` is/is not called depending on
+# whether `roles` was supplied.
+
+_PM_TRACK = TrackRecord(track_id="product", display_name="Product", function="Product")
+PM = LevelRecord(
+    level_id="prod.pm",
+    track_id=_PM_TRACK.track_id,
+    ordinal=3,
+    canonical_title="Product Manager",
+    track=_PM_TRACK,
+    seniority_rank=3,
+)
+
+
+def _patched(fn, roles=None, resolve_titles: bool = True):
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _BY_ID.get(str(lid)),
+    ), patch(
+        "app.services.bff_trajectory_catalog.lookup_level",
+        side_effect=lambda t: _BY_TITLE.get((t or "").strip().lower())
+        if resolve_titles
+        else None,
+    ), patch(
+        "app.services.bff_trajectory_catalog.resolve_roles_for_profile",
+        return_value=ResolvedRoles(start=SDE1, target=CTO),
+    ) as spy:
+        result = fn()
+    return result, spy
+
+
+def test_roles_none_resolves_internally_exactly_like_before() -> None:
+    """`roles=None` must produce identical behaviour to before: the internal
+    `resolve_roles_for_profile` call is a spy here, and it MUST be called when
+    `roles` is omitted -- this is the property every existing caller of
+    `retarget_cards_to_nearer_goal` (which never passes `roles`) relies on."""
+    paths, items = _s3_inputs()
+    (out, rc), spy = _patched(
+        lambda: retarget_cards_to_nearer_goal(_profile(), paths, items, _reality_check())
+    )
+    spy.assert_called_once_with(_profile())
+    assert rc["retargetedToNearerGoal"] is True
+    assert out[0]["catalogTrajectoryId"] == "t_em"
+
+
+def test_roles_supplied_skips_the_internal_resolve() -> None:
+    """The mirror image: when the caller supplies an already-resolved `roles`
+    (as `generate_paths_payload_for_profile` does with the adjudicated
+    result), the internal `resolve_roles_for_profile` spy must NOT be
+    called -- the supplied value is what must drive scoring, not a
+    freshly-resolved deterministic one that would silently shadow it."""
+    paths, items = _s3_inputs()
+    supplied = ResolvedRoles(start=SDE1, target=CTO)
+    (out, rc), spy = _patched(
+        lambda: retarget_cards_to_nearer_goal(
+            _profile(), paths, items, _reality_check(), roles=supplied
+        )
+    )
+    spy.assert_not_called()
+    assert rc["retargetedToNearerGoal"] is True
+
+
+def test_supplied_roles_actually_changes_the_retargeted_score() -> None:
+    """A supplied `roles` must reach the scoring, not merely be accepted and
+    ignored. `roles.start` feeds `_identity_with_tier`'s start-relationship
+    adjustment (an off-track start costs
+    `trajectory_identity_start_offtrack_penalty`), so swapping the supplied
+    start level for one on a DIFFERENT track from the catalog row's own
+    start_level_id must move `matchScorePct` on the re-targeted card."""
+
+    def run_with(start_level):
+        paths, items = _s3_inputs()
+        with patch(
+            "app.services.movement_classify.get_level_by_id",
+            side_effect=lambda lid: _BY_ID.get(str(lid)),
+        ), patch(
+            "app.services.bff_trajectory_catalog.lookup_level",
+            side_effect=lambda t: _BY_TITLE.get((t or "").strip().lower()),
+        ):
+            out, _rc = retarget_cards_to_nearer_goal(
+                _profile(),
+                paths,
+                items,
+                _reality_check(),
+                roles=ResolvedRoles(start=start_level, target=CTO),
+            )
+        return next(c for c in out if c["catalogTrajectoryId"] == "t_em")
+
+    same_track = run_with(SDE1)
+    off_track = run_with(PM)
+    assert same_track["matchScorePct"] != off_track["matchScorePct"], (
+        "a supplied roles.start on a different track from the catalog row's "
+        "own start must change the re-targeted score -- otherwise the "
+        "parameter is accepted but not load-bearing"
+    )
+
+
+def test_a_null_start_leg_degrades_sanely_rather_than_raising() -> None:
+    """Adjudication can floor a leg to `None` -- the 14/128 measurement puts
+    this at roughly 11% of escalated legs. `retarget_cards_to_nearer_goal`
+    must degrade sanely (unresolved-start scoring, matchTier reflects it)
+    rather than raising when `roles.start` is `None`."""
+    paths, items = _s3_inputs()
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _BY_ID.get(str(lid)),
+    ), patch(
+        "app.services.bff_trajectory_catalog.lookup_level",
+        side_effect=lambda t: _BY_TITLE.get((t or "").strip().lower()),
+    ):
+        out, rc = retarget_cards_to_nearer_goal(
+            _profile(),
+            paths,
+            items,
+            _reality_check(),
+            roles=ResolvedRoles(start=None, target=CTO),
+        )
+    assert rc["retargetedToNearerGoal"] is True
+    assert len(out) == len(paths)
+    for card in out:
+        assert isinstance(card.get("matchScorePct"), int)
+        assert 0 <= card["matchScorePct"] <= 100

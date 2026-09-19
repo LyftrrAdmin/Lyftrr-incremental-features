@@ -434,6 +434,98 @@ async def test_a_null_verdict_returns_the_leg_to_unresolved(monkeypatch) -> None
     assert roles.start is None
 
 
+@pytest.mark.asyncio
+async def test_both_legs_run_concurrently_not_sequentially(monkeypatch) -> None:
+    """FIX 4: the two legs are independent and must run concurrently via
+    ``asyncio.gather``, not one after the other. Each fake leg sleeps for
+    longer than either leg alone would tolerate sequentially within the
+    generous timeout used here; if they ran sequentially the total wall clock
+    would exceed the timeout and the call would floor (or the test would be
+    flaky under a tight bound) -- run concurrently, both comfortably finish."""
+    import asyncio as _asyncio
+
+    from app.services.taxonomy import role_adjudicator as ra
+    from app.services.taxonomy.role_resolution import resolve_profile_roles
+
+    class _Settings:
+        role_resolution_adjudicate_timeout_seconds = 1.0
+
+    monkeypatch.setattr(ra, "get_settings", lambda: _Settings())
+
+    async def slow_leg(title, leg, resolution, *, profile_keys, years_experience):
+        await _asyncio.sleep(0.3)
+        return leg
+
+    monkeypatch.setattr(ra, "_adjudicated_leg", slow_leg)
+
+    deterministic = resolve_profile_roles(
+        "Group Product Manager",
+        "VP Product",
+        skill_keys=("product_management",),
+        years_experience=10,
+    )
+
+    start = _asyncio.get_event_loop().time()
+    roles = await ra.resolve_profile_roles_adjudicated(
+        "Group Product Manager",
+        "VP Product",
+        skill_keys=("product_management",),
+        years_experience=10,
+    )
+    elapsed = _asyncio.get_event_loop().time() - start
+    # ``slow_leg`` returns ``leg`` unchanged (the deterministic pick passed in),
+    # so a correct concurrent run reproduces the deterministic resolution
+    # exactly -- this pins that neither leg's outcome was corrupted by running
+    # them together.
+    assert roles.start == deterministic.start
+    assert roles.target == deterministic.target
+    # Concurrent: ~0.3s. Sequential would be ~0.6s. Comfortable margin either
+    # side of the 1.0s timeout so this is not a race against the timeout path.
+    assert elapsed < 0.55, "legs appear to have run sequentially, not concurrently"
+
+
+@pytest.mark.asyncio
+async def test_a_timeout_floors_both_legs_rather_than_raising_or_unresolving(
+    monkeypatch,
+) -> None:
+    """FIX 4: when the whole adjudication step exceeds
+    ``role_resolution_adjudicate_timeout_seconds``, both legs must floor to
+    their deterministic pick -- never raise, and never come back
+    unresolved-by-timeout (unresolved is reserved for a genuine null
+    verdict)."""
+    import asyncio as _asyncio
+
+    from app.services.taxonomy import role_adjudicator as ra
+    from app.services.taxonomy.role_resolution import resolve_profile_roles
+
+    class _Settings:
+        role_resolution_adjudicate_timeout_seconds = 0.05
+
+    monkeypatch.setattr(ra, "get_settings", lambda: _Settings())
+
+    async def hangs_forever(*_args, **_kwargs):
+        await _asyncio.sleep(10)
+
+    monkeypatch.setattr(ra, "_adjudicated_leg", hangs_forever)
+
+    deterministic = resolve_profile_roles(
+        "SDE-1",
+        "Staff Engineer",
+        skill_keys=("python", "javascript", "problem_solving"),
+        years_experience=2,
+    )
+
+    roles = await ra.resolve_profile_roles_adjudicated(
+        "SDE-1",
+        "Staff Engineer",
+        skill_keys=("python", "javascript", "problem_solving"),
+        years_experience=2,
+    )
+    # Floors to exactly the deterministic pick -- not raised, not unresolved.
+    assert roles.start == deterministic.start
+    assert roles.target == deterministic.target
+
+
 def test_gap_is_computed_on_raw_score_not_ranking_position() -> None:
     """Regression for the latent bug documented in Task 4: with a non-zero
     function prior, ``ranked`` is sorted by the prior-boosted ranking_score

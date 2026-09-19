@@ -336,6 +336,14 @@ class Settings(BaseSettings):
     # in role_resolution.py, which already prices a cross-track override at
     # about what the function prior grants.
     role_resolution_adjudicate_cross_track_margin: float = 10.0
+    # Wall-clock ceiling on the WHOLE adjudication step (both legs, run
+    # concurrently) in resolve_profile_roles_adjudicated. The backend aborts
+    # its call to the AI role-resolution endpoint at 20s (see CLAUDE.md), and
+    # this step runs BEFORE retrieval, realism and reflexion in that same
+    # budget -- it must leave room for all three, not consume the whole
+    # allowance itself. On timeout both legs floor to their deterministic pick,
+    # exactly like a per-leg provider failure.
+    role_resolution_adjudicate_timeout_seconds: float = 6.0
     # Web grounding for a target role is fetched by BOTH the realism decider and
     # the reflexion judge, with the same queries on the same canonical title.
     # Redis rather than a table -- the opposite of aspiration_realism_verdict
