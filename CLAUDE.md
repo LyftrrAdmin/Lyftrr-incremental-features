@@ -67,7 +67,8 @@ Staging: the same names with `-staging` (SQL `lyftrr-staging-pg`, Redis `lyftrr-
 7. Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.
 8. Never full-flush Redis. Caches by prefix: `lyftrr:deriv:*` (milestone derivation, 30-day TTL), `lyftrr:actions:*`
    (action authoring), `lyftrr:bars:*` (questionnaire anchors — ~30s per skill to regenerate; keep), `lyftrr:ragjob:*`
-   (job state; keep). Delete by pattern with `SCAN` + `xargs -r`, count first.
+   (job state; keep), `lyftrr:ground:*` (target-role web grounding, 7-day TTL — safe to delete: pure web content,
+   losing it costs one round of Exa calls and nothing else). Delete by pattern with `SCAN` + `xargs -r`, count first.
 9. A clean/empty database is brought up in **historical migration checkpoints** (Drizzle runs pending migrations in one
    transaction; Postgres refuses to use a new enum value in the same transaction — error `55P04`) and then seeded
    (`node dist/db/scripts/seed-skills.js` via a temporary migrate-job command override).
