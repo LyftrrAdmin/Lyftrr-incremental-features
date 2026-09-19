@@ -37,8 +37,8 @@ LLM call, strictly fewer provider calls.
   $env:LLM_CHAT_PROVIDER="mock"; $env:LLM_EMBEDDING_PROVIDER="mock"
   $env:LLM_TRACING_ENABLED="false"; $env:TRAJECTORY_REFLEXION_ENABLED="false"
   ```
-- **Baseline test state: 6 pre-existing failures, 934 passing.** Record the exact numbers before you
-  start. Do **not** fix the 6 — they pre-date this work (`test_bff_llm_fallback`,
+- **Baseline test state: 6 pre-existing failures.** Record the exact pass count before you start and
+  compare against your own measurement, not against a number written here. Do **not** fix the 6 — they pre-date this work (`test_bff_llm_fallback`,
   `test_bff_path_card_projection` ×2, `test_duckduckgo_provider`, `test_focus_curation`,
   `test_milestone_llm_fallback`). Your changes must not increase the count.
 - **Every new AI setting must be declared on the pydantic `Settings` class** in `apps/AI/app/config.py`.
@@ -348,7 +348,7 @@ async def cached_role_grounding(
 & $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
 ```
 
-Expected: `8 passed`
+Expected: all tests in the file pass.
 
 - [ ] **Step 5: Route `_gather_target_role_grounding` through the cache**
 
@@ -436,7 +436,9 @@ $env:TRAJECTORY_REFLEXION_ENABLED="false"
 & $v -m pytest -q -p no:randomly
 ```
 
-Expected: `6 failed, 942 passed` — the same 6 named in Global Constraints, plus the 8 new tests.
+Expected: the same 6 failures named in Global Constraints and no others. Do not assert on the pass
+count — it moves whenever anyone adds a test, and a stale number invites someone to "fix" a healthy
+suite to match the plan.
 If any *other* test fails, stop and report it; do not adjust the test.
 
 - [ ] **Step 8: Measure it live and report the numbers**
@@ -773,7 +775,7 @@ Then change the two `fetch()` call sites inside `cached_role_grounding` to go th
 & $v -m pytest tests/test_grounding_cache.py -v -p no:randomly
 ```
 
-Expected: `15 passed` (8 from Task 1 + 7 new)
+Expected: all tests in the file pass.
 
 - [ ] **Step 6: Run the full suite**
 
@@ -782,7 +784,7 @@ $env:TRAJECTORY_REFLEXION_ENABLED="false"
 & $v -m pytest -q -p no:randomly
 ```
 
-Expected: `6 failed, 949 passed`
+Expected: the same 6 failures named in Global Constraints and no others.
 
 - [ ] **Step 7: Verify fail-soft against the real, absent local Redis**
 
@@ -840,7 +842,7 @@ git commit -m "docs: document the lyftrr:ground:* cache prefix"
 
 ## Done criteria
 
-- [ ] Full suite at `6 failed, 949 passed` — the same 6 named in Global Constraints
+- [ ] Full suite shows the same 6 failures named in Global Constraints and no others
 - [ ] Task 1 Step 8's before/after Exa counts reported
 - [ ] Live run completes with Redis absent, logging the failure rather than raising
 - [ ] `git diff --name-only $(git merge-base develop HEAD)..HEAD | grep -E "^(apps/frontend|apps/backend|libs)/" | wc -l` → `0`
