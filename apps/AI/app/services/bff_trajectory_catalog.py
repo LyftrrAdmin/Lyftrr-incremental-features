@@ -1120,7 +1120,33 @@ def _catalog_item_to_path_dict(
 ) -> Dict[str, Any]:
     doc = dict(item.document or {})
     title = _path_card_title(item, profile)
-    match_pct = int(round(max(0.0, min(100.0, score))))
+    # matchScorePct is meant to read as "how close is this alternative to the
+    # requested transition" -- title/domain/level proximity -- not "how ready
+    # is the Riser for it". `score` here was previously almost always
+    # score_trajectory_dual_fit's combined_fit, which is min(role_fit,
+    # skill_fit): the Riser's OWN skill-key overlap with the candidate role.
+    # Reported live (teammate's example): "Fashion Designer -> CA" as the
+    # requested target, with "Accountant"/"Company Secretary"/"Bookkeeping"
+    # as similar options -- those should score progressively lower as they
+    # drift from CA (e.g. 80/70/40%), but skill_fit tanked all of them
+    # toward 0 regardless, since a fashion designer's skill keys share
+    # essentially nothing with any accounting-family role's -- masking the
+    # actual "how similar is this option to what you asked for" signal the
+    # percentage is supposed to convey. Skill readiness for a given card is
+    # already surfaced separately via `skillGapCount`/`effortLevel` below, so
+    # recompute a role-only fit here (title/industry/transition-type
+    # similarity, no skill-overlap floor) instead of trusting the caller's
+    # `score`, which may still be skill-capped for its own (ranking/
+    # threshold) purposes elsewhere.
+    roles = resolve_roles_for_profile(profile)
+    movement = _stated_movement(profile, roles)
+    role_fit = score_trajectory_for_profile(
+        profile,
+        item,
+        expected_transition=movement_to_transition_type(movement, roles),
+        target_level=roles.target,
+    )
+    match_pct = int(round(max(0.0, min(100.0, role_fit))))
     return {
         "pathName": title[:120],
         "matchScorePct": match_pct,
