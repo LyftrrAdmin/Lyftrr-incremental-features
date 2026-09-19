@@ -151,13 +151,23 @@ class Settings(BaseSettings):
     # weights over overlapping legs is how the two-leg and three-leg paths would
     # silently disagree about the same candidate.
     #
-    # combined = (wi*identity + wr*readiness + wf*fit) / sum(weights present).
+    # combined = (wi*identity + wr*readiness) / sum(weights present).
     # A leg that is None drops out and the rest renormalise: an absent leg is
     # absence of evidence, never evidence of a poor fit.
     #
     # Identity leads because it is the only leg that answers "is this the
     # transition I asked for?", and it is computed from the taxonomy rather
     # than from job-title string distance, so it can actually reach a low value.
+    #
+    # THE FIT LEG IS NOT BLENDED, and there is deliberately no
+    # ``trajectory_fit_weight``. Fit measures suitability WITHIN an identity;
+    # averaging it across candidates that hold DIFFERENT identities drags them
+    # together, because fit is near-flat across the candidate set while identity
+    # separates it. Measured on the live harness (see
+    # docs/trajectory-match-score-spec.md §2.4): at weight 0.2 the
+    # manager/head separation was 25.5 points, at weight 0 it was 30.6. Fit is
+    # applied as a WITHIN-TIER ordering signal instead -- see
+    # bff_trajectory_catalog._merged_sort_key.
     trajectory_identity_weight: float = Field(
         default=0.5,
         validation_alias="TRAJECTORY_IDENTITY_WEIGHT",
@@ -165,10 +175,6 @@ class Settings(BaseSettings):
     trajectory_readiness_weight: float = Field(
         default=0.3,
         validation_alias="TRAJECTORY_READINESS_WEIGHT",
-    )
-    trajectory_fit_weight: float = Field(
-        default=0.2,
-        validation_alias="TRAJECTORY_FIT_WEIGHT",
     )
     # Identity leg constants.
     #

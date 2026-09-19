@@ -308,36 +308,43 @@ def test_carded_candidates_never_fall_below_the_identity_floor() -> None:
 
 def test_absent_legs_drop_out_and_the_rest_renormalise() -> None:
     """An absent leg is absence of evidence, never evidence of a poor fit."""
-    assert blend_fit_legs(80.0, None, None) == pytest.approx(80.0)
-    assert blend_fit_legs(None, 40.0, None) == pytest.approx(40.0)
-    assert blend_fit_legs(None, None, None) == 0.0
+    assert blend_fit_legs(80.0, None) == pytest.approx(80.0)
+    assert blend_fit_legs(None, 40.0) == pytest.approx(40.0)
+    assert blend_fit_legs(None, None) == 0.0
 
 
-def test_blend_is_the_weighted_average_of_the_present_legs() -> None:
+def test_blend_is_the_weighted_average_of_identity_and_readiness_only() -> None:
     s = bff.get_settings()
     wi = float(s.trajectory_identity_weight)
     wr = float(s.trajectory_readiness_weight)
-    wf = float(s.trajectory_fit_weight)
-    assert blend_fit_legs(100.0, 60.0, 80.0) == pytest.approx(
-        (100.0 * wi + 60.0 * wr + 80.0 * wf) / (wi + wr + wf)
-    )
-    # Two legs present: the third's weight leaves the denominator entirely.
-    assert blend_fit_legs(100.0, 60.0, None) == pytest.approx(
+    assert blend_fit_legs(100.0, 60.0) == pytest.approx(
         (100.0 * wi + 60.0 * wr) / (wi + wr)
     )
+
+
+def test_the_blend_has_no_fit_term_at_all() -> None:
+    """The fit leg is fit-WITHIN-identity; blending it globally is a category
+    error, and a measured one (spec §2.4: dropping it widened the displayed
+    manager/head separation from 25.5 to 30.6). There must be no weight for it
+    to be reintroduced through."""
+    s = bff.get_settings()
+    assert not hasattr(s, "trajectory_fit_weight")
+    # The blend takes two legs. Handing it a third is a TypeError, not a
+    # silently-ignored argument.
+    with pytest.raises(TypeError):
+        blend_fit_legs(100.0, 60.0, 80.0)  # type: ignore[call-arg]
 
 
 def test_blend_weights_are_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     s = bff.get_settings()
     monkeypatch.setattr(s, "trajectory_identity_weight", 1.0, raising=False)
     monkeypatch.setattr(s, "trajectory_readiness_weight", 1.0, raising=False)
-    monkeypatch.setattr(s, "trajectory_fit_weight", 0.0, raising=False)
-    assert blend_fit_legs(100.0, 60.0, 0.0) == pytest.approx(80.0)
+    assert blend_fit_legs(100.0, 60.0) == pytest.approx(80.0)
 
 
 def test_blend_clamped_to_unit_scale() -> None:
-    assert blend_fit_legs(200.0, 200.0, 200.0) == 100.0
-    assert blend_fit_legs(-50.0, -50.0, -50.0) == 0.0
+    assert blend_fit_legs(200.0, 200.0) == 100.0
+    assert blend_fit_legs(-50.0, -50.0) == 0.0
 
 
 # --- the fit query is title-free ---------------------------------------------
@@ -481,11 +488,13 @@ async def test_retrieval_embeds_retrieval_and_fit_queries_together(
 async def test_fit_leg_reaches_the_score_and_moves_it(
     real_embeddings: RecordingEmbeddingProvider,
 ) -> None:
-    """The vector was computed on every request and never scored. Now it is.
+    """The vector was computed on every request and never scored. Now it ORDERS.
 
-    Two rows describing the SAME transition -- identical identity leg, identical
-    readiness leg -- separated only by their stored embedding. Nothing else in
-    the score can tell them apart, which is the whole reason the leg exists.
+    Two rows describing the SAME transition -- same tier, identical identity
+    leg, identical readiness leg -- separated only by their stored embedding.
+    ``combined_fit`` therefore TIES by construction, and fit is the only thing
+    that can order them. That is exactly the case the leg exists for, and the
+    only case in which it is allowed to act.
     """
     profile = _profile()
     rows = [
@@ -515,12 +524,23 @@ async def test_fit_leg_reaches_the_score_and_moves_it(
         result = await bff.retrieve_merged_paths_with_context(profile)
 
     scores = {item.trajectory_id: score for item, score in result.items}
-    assert scores["traj_perf"] > scores["traj_brand"]
+    # Same tier, same identity, same readiness -> the DISPLAYED score is equal.
+    assert scores["traj_perf"] == pytest.approx(scores["traj_brand"])
+    # ...and fit alone breaks the tie, in the direction of the fit values.
     assert [item.trajectory_id for item, _ in result.items][0] == "traj_perf"
+    legs = result.legs_by_id
+    assert legs["traj_perf"].fit > legs["traj_brand"].fit
 
 
-def test_fit_leg_absent_leaves_the_other_two_legs_alone() -> None:
-    """Mock provider, unconfigured embeddings, or a row with none stored."""
+def test_fit_never_moves_the_displayed_score() -> None:
+    """Fit is an ordering signal, not a blended term.
+
+    This test previously asserted the opposite (a present-but-zero fit leg
+    dragged ``combined_fit`` down). That behaviour is the design error being
+    corrected: blending fit across candidates with different identities pulls
+    them together instead of apart. The leg still has to be RECORDED, because
+    it orders within a tier and is shown on the card as ``fitPct``.
+    """
     row = _row("t", start="marketing.analyst", target="marketing.manager")
     with patch(
         "app.services.movement_classify.get_level_by_id",
@@ -529,16 +549,90 @@ def test_fit_leg_absent_leaves_the_other_two_legs_alone() -> None:
         without = score_trajectory_dual_fit(
             _profile(), row, target_level=MANAGER, start_level=ANALYST
         )
-        with_fit = score_trajectory_dual_fit(
+        zero_fit = score_trajectory_dual_fit(
             _profile(), row, target_level=MANAGER, start_level=ANALYST, fit=0.0
+        )
+        high_fit = score_trajectory_dual_fit(
+            _profile(), row, target_level=MANAGER, start_level=ANALYST, fit=99.0
         )
     assert without.fit is None and without.fit_source is None
     assert without.combined_fit == pytest.approx(
-        blend_fit_legs(without.role_fit, without.skill_fit, None)
+        blend_fit_legs(without.role_fit, without.skill_fit)
     )
-    # A present-but-zero fit leg is NOT the same as an absent one.
-    assert with_fit.fit_source == "embedding"
-    assert with_fit.combined_fit < without.combined_fit
+    # A present-but-zero fit leg is still distinguishable from an absent one --
+    # on ``fit_source``, which is where that distinction belongs.
+    assert zero_fit.fit_source == "embedding"
+    assert zero_fit.fit == pytest.approx(0.0)
+    # ...but neither 0 nor 99 moves the number the Riser sees.
+    assert zero_fit.combined_fit == pytest.approx(without.combined_fit)
+    assert high_fit.combined_fit == pytest.approx(without.combined_fit)
+
+
+# --- fit orders within a tier, and never across one --------------------------
+
+
+def test_fit_orders_within_a_tier() -> None:
+    """Criterion C. Two rows in the SAME tier tie on the blend by construction
+    (``match_tier == "exact"`` means the same target level, hence the same
+    identity and the same readiness), so fit is the only ordering term left."""
+    rows = [
+        _row("low_fit", start="marketing.analyst", target="marketing.manager"),
+        _row("high_fit", start="marketing.analyst", target="marketing.manager"),
+    ]
+    fits = {"low_fit": 40.0, "high_fit": 90.0}
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        duals = {
+            r.trajectory_id: score_trajectory_dual_fit(
+                _profile(),
+                r,
+                target_level=MANAGER,
+                start_level=ANALYST,
+                fit=fits[str(r.trajectory_id)],
+            )
+            for r in rows
+        }
+    assert duals["low_fit"].match_tier == duals["high_fit"].match_tier == bff.MATCH_TIER_EXACT
+    assert duals["low_fit"].combined_fit == pytest.approx(duals["high_fit"].combined_fit)
+    order = sorted(
+        rows, key=lambda r: bff.dual_fit_sort_key(duals[str(r.trajectory_id)], "")
+    )
+    assert [r.trajectory_id for r in order] == ["high_fit", "low_fit"]
+
+
+def test_fit_can_never_reorder_across_tiers() -> None:
+    """Criterion D. Design decision D1 is identity-first: the stated ask beats
+    preference. An exact-tier match with a WORSE fit must still outrank a
+    one-rung overshoot with a better one."""
+    exact = _row("exact", start="marketing.analyst", target="marketing.manager")
+    over = _row("over", start="marketing.analyst", target="marketing.head")
+    with patch(
+        "app.services.movement_classify.get_level_by_id",
+        side_effect=lambda lid: _LADDER.get(lid),
+    ):
+        d_exact = score_trajectory_dual_fit(
+            _profile(), exact, target_level=MANAGER, start_level=ANALYST, fit=10.0
+        )
+        d_over = score_trajectory_dual_fit(
+            _profile(), over, target_level=MANAGER, start_level=ANALYST, fit=99.0
+        )
+    assert d_exact.match_tier == bff.MATCH_TIER_EXACT
+    assert d_over.match_tier == bff.MATCH_TIER_ONE_ABOVE
+    assert d_over.fit > d_exact.fit
+    order = sorted(
+        [(d_over, "over"), (d_exact, "exact")],
+        key=lambda pair: bff.dual_fit_sort_key(pair[0], pair[1]),
+    )
+    assert [name for _, name in order] == ["exact", "over"]
+
+
+def test_match_tier_rank_is_best_first_and_unknown_sorts_last() -> None:
+    ranks = [bff.match_tier_rank(t) for t in bff.MATCH_TIERS]
+    assert ranks == sorted(ranks) == list(range(len(bff.MATCH_TIERS)))
+    assert bff.match_tier_rank("something_new") > ranks[-1]
+    assert bff.match_tier_rank(None) == bff.match_tier_rank(bff.MATCH_TIER_UNRESOLVED)
 
 
 # --- every leg is loggable ----------------------------------------------------

@@ -28,7 +28,8 @@ def _default_settings() -> SimpleNamespace:
         # gate tests fail on AttributeError rather than on their own subject.
         trajectory_identity_weight=0.5,
         trajectory_readiness_weight=0.3,
-        trajectory_fit_weight=0.2,
+        # No trajectory_fit_weight: fit is a within-tier ordering signal, not a
+        # blended term. A stub carrying one would let the setting come back.
         trajectory_identity_overshoot_step=35.0,
         trajectory_identity_undershoot_step=25.0,
         trajectory_identity_wrong_track_score=20.0,

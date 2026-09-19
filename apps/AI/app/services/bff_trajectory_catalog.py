@@ -185,6 +185,10 @@ class DualFitScore:
     * ``fit`` -> the FIT leg ("of the valid paths, which suits me?"), cosine
       similarity between a title-free profile query and the row's stored
       ``embedding``. ``None`` whenever embeddings are unavailable.
+
+    ``combined_fit`` blends IDENTITY and READINESS ONLY. Fit is deliberately
+    not in it: it is fit-WITHIN-identity and is applied as a within-tier
+    ordering signal (``dual_fit_sort_key``), never as a weighted term.
     """
 
     role_fit: float
@@ -625,9 +629,17 @@ def _trajectory_skill_fit(
 def blend_fit_legs(
     identity: float | None,
     readiness: float | None,
-    fit: float | None,
 ) -> float:
-    """Weighted blend of the three legs, clamped to 0-100.
+    """Weighted blend of IDENTITY and READINESS, clamped to 0-100.
+
+    THE FIT LEG IS NOT HERE, BY DESIGN. Taxonomy answers identity; the vector
+    answers fit-WITHIN-identity. Blending fit across candidates that hold
+    different identities is a category error, and a measured one: fit is
+    near-flat across the candidate set (76.55 vs 71.91 for manager vs head on
+    the live harness) while identity separates the same two by 35 points, so
+    averaging the flat leg in drags both toward each other. Dropping it widened
+    the displayed separation by 5.1 points. Fit orders candidates WITHIN a tier
+    instead -- see ``_merged_sort_key``.
 
     A leg that is ``None`` drops out and the remaining weights renormalise. An
     absent leg is absence of evidence, never evidence of a poor fit -- the rule
@@ -648,7 +660,6 @@ def blend_fit_legs(
     legs = (
         (identity, max(0.0, float(s.trajectory_identity_weight))),
         (readiness, max(0.0, float(s.trajectory_readiness_weight))),
-        (fit, max(0.0, float(s.trajectory_fit_weight))),
     )
     total = 0.0
     acc = 0.0
@@ -663,12 +674,13 @@ def blend_fit_legs(
 
 
 def blend_dual_fit(role_fit: float, skill_fit: float | None) -> float:
-    """Back-compat two-leg entry point — identity + readiness, no fit leg.
+    """Back-compat entry point — identity + readiness.
 
-    Kept because callers and tests name it; it is now a thin alias so that the
-    two-leg and three-leg paths can never weight the same legs differently.
+    Kept because callers and tests name it; it is now an exact alias of
+    ``blend_fit_legs``, which is also the whole blend: there is no third
+    weighted leg any more.
     """
-    return blend_fit_legs(role_fit, skill_fit, None)
+    return blend_fit_legs(role_fit, skill_fit)
 
 
 def score_trajectory_dual_fit(
@@ -724,7 +736,7 @@ def score_trajectory_dual_fit(
         profile, item, profile_keys, start_level=start_level
     )
     fit_value = None if fit is None else max(0.0, min(100.0, float(fit)))
-    combined = blend_fit_legs(role_fit, skill_fit, fit_value)
+    combined = blend_fit_legs(role_fit, skill_fit)
     return DualFitScore(
         role_fit=role_fit,
         skill_fit=skill_fit,
@@ -770,7 +782,7 @@ def score_generated_path_fit(
     return DualFitScore(
         role_fit=100.0,
         skill_fit=skill_fit,
-        combined_fit=blend_fit_legs(100.0, skill_fit, fit_value),
+        combined_fit=blend_fit_legs(100.0, skill_fit),
         skill_fit_source=skill_fit_source,
         role_fit_source="generated",
         fit=fit_value,
@@ -779,6 +791,50 @@ def score_generated_path_fit(
         # fact that earns identity 100. "exact" therefore agrees with the
         # identity leg here by the same reasoning, not by a separate judgement.
         match_tier=MATCH_TIER_EXACT,
+    )
+
+
+_MATCH_TIER_RANK: Dict[str, int] = {tier: i for i, tier in enumerate(MATCH_TIERS)}
+
+
+def match_tier_rank(tier: str | None) -> int:
+    """Sort rank for a ``matchTier``; ``MATCH_TIERS`` is already best-first.
+
+    An unknown value sorts last rather than raising -- a tier the ranker does
+    not recognise must never be able to outrank the stated ask.
+    """
+    return _MATCH_TIER_RANK.get(tier or MATCH_TIER_UNRESOLVED, len(MATCH_TIERS))
+
+
+def dual_fit_sort_key(
+    dual: DualFitScore,
+    title: str = "",
+) -> Tuple[int, float, float, str]:
+    """The ONE ordering rule for candidate cards: tier, blend, fit, title.
+
+    Design decision D1 is identity-first: the stated ask outranks preference,
+    always. The tier term makes that structural rather than emergent -- fit can
+    never lift a one-rung overshoot above an exact match no matter how strongly
+    the Riser's ambition text leans that way.
+
+    Fit is the third term, and it is an ORDERING signal only -- it is not in
+    ``combined_fit`` (see ``blend_fit_legs``). This is exactly the case it
+    exists for, because of a structural property of the tier: ``match_tier ==
+    "exact"`` means the candidate's ``target_level_id`` IS the resolved target,
+    so every row in that tier shares the target level. Identity is computed
+    from that level relationship and readiness from that level's expectations,
+    so every row in the exact tier has IDENTICAL identity AND IDENTICAL
+    readiness -- ``combined_fit`` ties by construction and fit is the only
+    thing that can order them. Title is the final deterministic tiebreak.
+
+    Fit missing (mock provider, no stored embedding) sorts as -1.0 so a row
+    with no fit evidence never displaces one that has it.
+    """
+    return (
+        match_tier_rank(dual.match_tier),
+        -dual.combined_fit,
+        -(dual.fit if dual.fit is not None else -1.0),
+        title or "",
     )
 
 
@@ -791,16 +847,20 @@ def _merged_sort_key(
     target_level=None,
     start_level=None,
     fit: float | None = None,
-) -> Tuple[float, float, str]:
-    combined = score_trajectory_dual_fit(
+) -> Tuple[int, float, float, str]:
+    dual = score_trajectory_dual_fit(
         profile,
         item,
         expected_transition=expected_transition,
         target_level=target_level,
         start_level=start_level,
         fit=fit,
-    ).combined_fit
-    return (-combined, -retrieval_score, item.title or "")
+    )
+    # ``retrieval_score`` is no longer a sort term: fit is a better within-tier
+    # signal than lexical/ANN rank (it reads the Riser's stated preference,
+    # rank reads query-string overlap), and two ties-breakers over the same
+    # position is how the ordering drifts from the documented rule.
+    return dual_fit_sort_key(dual, item.title or "")
 
 
 def _coerce_rank_to_score(rank: float) -> float:
@@ -1574,6 +1634,11 @@ def _catalog_item_to_path_dict(
         # --- Additive three-leg detail (see DualFitScore / MATCH_TIERS). ---
         "identityPct": _leg_pct(legs.role_fit) if legs else None,
         "readinessPct": _leg_pct(legs.skill_fit) if legs else None,
+        # ``fitPct`` is NOT a term in ``matchScorePct``. It is the WITHIN-TIER
+        # ORDERING signal ("of the paths that are the transition I asked for,
+        # which suits my stated ambition?"), reported for transparency so a
+        # card's position among its equal-scoring siblings is explainable. Do
+        # not add it back into the blend -- see ``blend_fit_legs``.
         # Commonly None today: the fit leg needs embeddings, which are off
         # under the mock provider and absent on rows with no stored vector.
         "fitPct": _leg_pct(legs.fit) if legs else None,
@@ -2021,17 +2086,20 @@ async def paths_from_catalog_slice(profile: ProfileFields, *, limit: int) -> Lis
             profile,
         )
         items = [item for item, _ in domain_kept]
+        # Same ordering rule as the merged path (``dual_fit_sort_key``): tier
+        # first so fit can never reorder across tiers. No fit leg is available
+        # on this path -- there is no query vector here -- so the third term is
+        # constant and title breaks the remaining ties.
         ranked = sorted(
             items,
-            key=lambda it: (
-                -score_trajectory_dual_fit(
+            key=lambda it: dual_fit_sort_key(
+                score_trajectory_dual_fit(
                     profile,
                     it,
                     expected_transition=expected_transition,
                     target_level=roles.target,
                     start_level=roles.start,
-                ).combined_fit,
-                -(float(it.rank or 0.0)),
+                ),
                 it.title or "",
             ),
         )[:cap]
