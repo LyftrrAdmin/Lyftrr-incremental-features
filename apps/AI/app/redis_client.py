@@ -1,12 +1,19 @@
-"""One shared Redis client for the AI service.
+"""Shared Redis client for the AI service's grounding and derivation caches.
 
 ``grounding_cache.py`` and ``derivation/cache.py`` each want a lazily
 constructed, module-global ``redis.asyncio`` client against the same Redis
 instance. Duplicating the URL-resolution and lazy-construction logic in both
 places means any future change to connection policy (TLS, timeouts, pool
 size, retry) has to be found and applied twice, and a partial fix is
-invisible until it fails. This module is the one place that owns the URL and
-the client singleton; both callers get it from here.
+invisible until it fails. This module owns the URL and the client singleton
+for those two callers.
+
+It is not yet the *only* such module: ``app/baseline/anchor_cache.py`` and
+``app/services/rag_job_store.py`` still carry their own character-identical
+``_redis_url()``/``_client()`` copies with their own separate connection
+pools. That consolidation is out of scope here -- ``rag_job_store`` in
+particular has its own ``close_store_redis`` wired into ``main.py``'s
+lifespan, and merging it needs its own review.
 """
 
 from __future__ import annotations

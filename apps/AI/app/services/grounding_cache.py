@@ -74,6 +74,7 @@ async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> st
         await _redis_set(key, value, ttl=max(60, int(cfg.grounding_cache_ttl_seconds)))
     return value
 
+
 #: Per-request memo. ``None`` means "no request scope is open" -- callers
 #: outside a request (scripts, Celery tasks) must still work, and must NOT
 #: populate a process-global cache that never expires.

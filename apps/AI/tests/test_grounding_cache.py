@@ -7,16 +7,52 @@ lru_cache caches the provider OBJECT, not results, so both run.
 """
 
 import asyncio
+import logging
 from unittest.mock import patch
 
 import pytest
 
 from app.search.base import SearchResult
+from app.services import grounding_cache as gc
 from app.services.grounding_cache import (
     cached_role_grounding,
     grounding_cache_key,
     new_request_scope,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_real_redis(monkeypatch):
+    """No test in this file may reach the real shared Redis client (FINDING 1).
+
+    Every test written before the Redis layer landed calls
+    ``cached_role_grounding`` directly, which now routes through
+    ``_through_redis`` and, unpatched, the real ``get_shared_client()`` --
+    silently writing junk keys to a real Redis on any machine/CI where one
+    is reachable, and making assertions like ``len(calls) == 1`` order- and
+    run-dependent.
+
+    This autouse fixture patches the same seam the ``fake_redis`` fixture
+    uses (``gc._client``) to a client that fails fast and locally instead,
+    so every test in this file is safe by default. Tests that request
+    ``fake_redis`` (or patch ``gc._client``/``gc.get_shared_client``
+    themselves) override this: pytest instantiates autouse fixtures before
+    the explicitly requested ones at the same scope, and a test's own
+    ``monkeypatch.setattr`` calls happen later still, during the test body --
+    so the last write to ``gc._client`` always wins.
+    """
+
+    class _UnreachableRedis:
+        async def get(self, key: str) -> str | None:
+            raise RuntimeError("no_real_redis: real Redis client reached in a test")
+
+        async def set(self, key: str, value: str, ex: int | None = None) -> None:
+            raise RuntimeError("no_real_redis: real Redis client reached in a test")
+
+    async def _default_client():
+        return _UnreachableRedis()
+
+    monkeypatch.setattr(gc, "_client", _default_client)
 
 
 @pytest.mark.asyncio
@@ -311,8 +347,13 @@ async def test_an_empty_result_is_never_written(fake_redis) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_read_failure_still_returns_a_correct_result(monkeypatch) -> None:
-    """Redis being down costs latency, never correctness."""
+async def test_a_read_failure_still_returns_a_correct_result(monkeypatch, caplog) -> None:
+    """Redis being down costs latency, never correctness.
+
+    Cloud Run runs above DEBUG, so this must be logged at WARNING or the
+    failure is invisible while every lookup silently falls through to a
+    live (billed) web search.
+    """
     from app.services import grounding_cache as gc
 
     client = FakeRedis(fail_on={"get"})
@@ -325,12 +366,18 @@ async def test_a_read_failure_still_returns_a_correct_result(monkeypatch) -> Non
     async def fetch() -> str:
         return "FRESH"
 
-    with new_request_scope():
-        assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+    with caplog.at_level(logging.WARNING, logger="app.grounding_cache"):
+        with new_request_scope():
+            assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+    assert any(
+        record.levelno == logging.WARNING and "grounding.cache_read_failed" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 @pytest.mark.asyncio
-async def test_a_write_failure_is_swallowed(monkeypatch) -> None:
+async def test_a_write_failure_is_swallowed(monkeypatch, caplog) -> None:
     from app.services import grounding_cache as gc
 
     client = FakeRedis(fail_on={"set"})
@@ -343,8 +390,14 @@ async def test_a_write_failure_is_swallowed(monkeypatch) -> None:
     async def fetch() -> str:
         return "FRESH"
 
-    with new_request_scope():
-        assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+    with caplog.at_level(logging.WARNING, logger="app.grounding_cache"):
+        with new_request_scope():
+            assert await gc.cached_role_grounding("EM", "Tech", fetch=fetch) == "FRESH"
+
+    assert any(
+        record.levelno == logging.WARNING and "grounding.cache_write_failed" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 @pytest.mark.asyncio
