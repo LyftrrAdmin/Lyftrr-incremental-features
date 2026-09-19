@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -16,6 +15,7 @@ from ..internal_trajectory_schemas import (
 from ..llm.factory import get_chat_provider
 from ..observability import emit_json
 from .bff_trajectory_catalog import ProfileFields
+from .json_extract import extract_json_object
 from .llm_schema_reflect import (
     SchemaReflectionExhausted,
     complete_with_schema_reflection,
@@ -101,12 +101,16 @@ def _make_parser(candidates: List[Dict[str, Any]]):
         text: str,
     ) -> Tuple[bool, Optional[List[Dict[str, Any]]], List[str]]:
         try:
-            raw = json.loads(text)
+            # Real Gemini wraps JSON in ```json fences; extract_json_object
+            # tolerates that (raw json.loads here cost 3 failed attempts per
+            # call and forced the deterministic fallback on every refresh).
+            raw = extract_json_object(text)
             model = _FocusPayload.model_validate(raw)
-        except json.JSONDecodeError as exc:
-            return False, None, [f"json: {exc}"]
         except ValidationError as exc:
+            # Before ValueError: pydantic's ValidationError subclasses it.
             return False, None, format_validation_errors(exc)
+        except ValueError as exc:
+            return False, None, [f"json: {exc}"]
 
         errors: List[str] = []
         actions: List[Dict[str, Any]] = []
