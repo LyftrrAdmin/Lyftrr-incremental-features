@@ -39,6 +39,23 @@
 -- Fully idempotent: every statement is ON CONFLICT DO UPDATE, so a re-run
 -- reconciles rather than fails. Apply after 016.
 
+-- The two tracks must EXIST before the levels below can reference them.
+--
+-- `role_levels.track_id` carries `REFERENCES role_tracks(track_id)` when the AI's
+-- own 006 created the table, and the only thing that populates `role_tracks` is
+-- `scripts/seed_role_taxonomy.py` — which docker-entrypoint.sh runs AFTER the
+-- entire migration loop. On an existing prod/staging database the rows are already
+-- seeded so the INSERT below is a no-op; on any empty database (rebuilt staging, a
+-- new environment, a local `--profile ai-db` volume) their absence raised 23503 and
+-- killed the migrate job. `display_name` is the only other NOT NULL column on
+-- role_tracks (006) and it has no default, so it is supplied here; `industry`,
+-- `function`, `is_synthetic` and `ladder_kind` are nullable or defaulted.
+-- seed_role_taxonomy.py remains authoritative for the display names.
+INSERT INTO role_tracks (track_id, display_name)
+VALUES ('engineering_management', 'Engineering Management'),
+       ('product_management', 'Product Management')
+    ON CONFLICT (track_id) DO NOTHING;
+
 UPDATE role_tracks
    SET ladder_kind = 'management'
  WHERE track_id IN ('engineering_management', 'product_management')

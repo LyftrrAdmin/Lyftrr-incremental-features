@@ -2,14 +2,16 @@
 --
 -- WHY THIS FILE EXISTS
 -- --------------------
--- `apps/AI/docker-entrypoint.sh` applies `infra/sql` from a HARDCODED list, not a
--- directory glob. Two files share the `008_` prefix:
+-- `apps/AI/docker-entrypoint.sh` now DISCOVERS `infra/sql/*.sql` in `sort -V` order
+-- and applies everything except an explicit skip list. It used to apply a hardcoded
+-- list, and that is how the collision below went unnoticed. Two files share the
+-- `008_` prefix:
 --
---   infra/sql/008_role_level_skills.sql                    <- in the list, runs
---   infra/sql/008_taxonomy_and_trajectory_skill_links.sql  <- NOT in the list, never ran
+--   infra/sql/008_role_level_skills.sql                    <- applied
+--   infra/sql/008_taxonomy_and_trajectory_skill_links.sql  <- on the skip list, never applied
 --
 -- The shared prefix makes the second look covered at a glance. It is not, and it
--- must NOT simply be added to the list: most of its content duplicates migrations
+-- must NOT simply be dropped from the skip list: most of its content duplicates migrations
 -- that do run (006 creates the role taxonomy tables, 008_role_level_skills creates
 -- `skills` / `role_level_skills` with a DIFFERENT and authoritative shape, 009 adds
 -- the profile columns and the overlay tables), and it additionally issues ALTER
@@ -17,8 +19,9 @@
 -- — all Node/Drizzle-owned tables. Running those from the AI entrypoint would cross
 -- an ownership boundary and fight the Drizzle migrator.
 --
--- So: DO NOT add `008_taxonomy_and_trajectory_skill_links.sql` to the entrypoint
--- list. It stays on disk as the design reference only. This file carries forward
+-- So: DO NOT remove `008_taxonomy_and_trajectory_skill_links.sql` from the
+-- entrypoint's SKIP_MIGRATIONS list. It stays on disk as the design reference
+-- only. This file carries forward
 -- the objects that exist ONLY there, transcribed from it verbatim:
 --
 --   1. idx_career_trajectories_level_pair   (composite start/target level index)
@@ -117,6 +120,28 @@ CREATE INDEX IF NOT EXISTS idx_career_trajectory_skills_trajectory
 CREATE INDEX IF NOT EXISTS idx_career_trajectory_skills_skill_key
   ON career_trajectory_skills (skill_key)
   WHERE skill_key IS NOT NULL;
+
+-- Collapse pre-existing duplicates BEFORE the unique index is created.
+--
+-- The chicken-and-egg is real: `scripts/backfill_trajectory_skill_links.py` inserts
+-- with a bare `ON CONFLICT DO NOTHING`, which dedupes nothing until the index below
+-- exists — so any database that ran the backfill before this migration may already
+-- hold duplicate rows. `CREATE UNIQUE INDEX` over duplicates raises 23505, and with
+-- `ON_ERROR_STOP=1` plus `set -e` in docker-entrypoint.sh that aborts the whole
+-- migrate job with 013/014 applied and 015–020 not: a half-applied schema. Deleting
+-- the duplicates (keeping the lowest `id`, i.e. the first row written) makes this
+-- migration self-healing instead. The DO block guards the case where the table does
+-- not exist yet — the CREATE TABLE above always makes it, but keeping the guard means
+-- this block is safe to lift or re-run in isolation.
+DO $$
+BEGIN
+  IF to_regclass('public.career_trajectory_skills') IS NOT NULL THEN
+    DELETE FROM career_trajectory_skills a USING career_trajectory_skills b
+     WHERE a.id > b.id AND a.trajectory_id = b.trajectory_id AND a.context = b.context
+       AND COALESCE(a.stage_number, -1) = COALESCE(b.stage_number, -1)
+       AND COALESCE(a.skill_key, a.raw_skill_label) = COALESCE(b.skill_key, b.raw_skill_label);
+  END IF;
+END $$;
 
 -- Required by scripts/backfill_trajectory_skill_links.py: its INSERT uses a bare
 -- `ON CONFLICT DO NOTHING`, which dedupes nothing without this index.
