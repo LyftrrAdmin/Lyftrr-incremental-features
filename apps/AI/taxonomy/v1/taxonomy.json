@@ -69,12 +69,59 @@
             "EM", "Engineering Manager", "Software Development Manager", "Dev Manager",
             "Software Engineering Manager", "Team Lead (with reports)", "Eng Manager"
           ]
+        },
+        {
+          "level_id": "engineering_management.director",
+          "ordinal": 2,
+          "seniority_rank": 6,
+          "canonical_title": "Director of Engineering",
+          "aliases": [
+            "Director of Engineering",
+            "Engineering Director",
+            "Director, Engineering",
+            "Head of Engineering",
+            "Senior Engineering Manager",
+            "Director of Software Engineering",
+            "Director of Technology"
+          ]
+        },
+        {
+          "level_id": "engineering_management.vp_eng",
+          "ordinal": 3,
+          "seniority_rank": 7,
+          "canonical_title": "VP Engineering",
+          "aliases": [
+            "VP Engineering",
+            "VP of Engineering",
+            "Vice President of Engineering",
+            "Vice President Engineering",
+            "SVP Engineering",
+            "SVP of Engineering",
+            "Senior Director of Engineering",
+            "VP, Engineering"
+          ]
+        },
+        {
+          "level_id": "engineering_management.cto",
+          "ordinal": 4,
+          "seniority_rank": 8,
+          "canonical_title": "Chief Technology Officer",
+          "aliases": [
+            "CTO",
+            "Chief Technology Officer",
+            "Chief Technical Officer",
+            "Chief Technology and Product Officer",
+            "VP of Technology",
+            "Head of Technology",
+            "Co-founder and CTO"
+          ]
         }
       ]
     },
     {
       "track_id": "product_management",
-      "display_name": "Product Management",
+      "ladder_kind": "management",
+"display_name": "Product Management",
       "industry": "Technology",
       "function": "product",
       "levels": [
@@ -86,6 +133,47 @@
           "aliases": [
             "PM", "Product Manager", "Product Owner", "Technical Product Manager",
             "APM", "Associate Product Manager", "Senior Product Manager"
+          ]
+        },
+        {
+          "level_id": "product_management.director",
+          "ordinal": 2,
+          "seniority_rank": 6,
+          "canonical_title": "Director of Product",
+          "aliases": [
+            "Director of Product",
+            "Director of Product Management",
+            "Product Director",
+            "Director, Product",
+            "Head of Product",
+            "Group Product Manager"
+          ]
+        },
+        {
+          "level_id": "product_management.vp_product",
+          "ordinal": 3,
+          "seniority_rank": 7,
+          "canonical_title": "VP Product",
+          "aliases": [
+            "VP Product",
+            "VP of Product",
+            "Vice President of Product",
+            "Vice President Product",
+            "SVP Product",
+            "Senior Director of Product",
+            "VP, Product Management"
+          ]
+        },
+        {
+          "level_id": "product_management.cpo",
+          "ordinal": 4,
+          "seniority_rank": 8,
+          "canonical_title": "Chief Product Officer",
+          "aliases": [
+            "CPO",
+            "Chief Product Officer",
+            "Chief Product and Technology Officer",
+            "Head of Product and Design"
           ]
         }
       ]

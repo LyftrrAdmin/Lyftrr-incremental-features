@@ -19,7 +19,7 @@
     "current_role": "Senior Software Engineer",
     "target_role": "Product Manager",
     "expected_movement": "horizontal",
-    "expected_transition_type": "horizontal_pivot"
+    "expected_transition_type": "ic_to_management"
   },
   {
     "id": "horizontal_sde_to_pmo",

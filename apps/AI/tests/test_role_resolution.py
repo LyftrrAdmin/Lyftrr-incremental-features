@@ -176,8 +176,14 @@ def test_sde_ordinal_follows_years_experience() -> None:
 
 
 def test_unknown_target_stays_unresolved() -> None:
-    """Aspirational titles outside the taxonomy must not borrow the user's own level."""
-    for target in ("CTO", "CEO", "CFO", "Chief Banana Officer"):
+    """Aspirational titles outside the taxonomy must not borrow the user's own level.
+
+    CTO left this list when the exec levels landed: engineering_management now
+    runs up to it, so "CTO" is a title the taxonomy models rather than one it
+    has no answer for. CEO and CFO stay -- no exec track was invented for them,
+    for the reasons in spec section 7.2 -- as does the nonsense control.
+    """
+    for target in ("CEO", "CFO", "Chief Banana Officer"):
         roles = resolve_profile_roles(
             "SDE",
             target,
@@ -187,6 +193,22 @@ def test_unknown_target_stays_unresolved() -> None:
         )
         assert roles.start is not None, target
         assert roles.target is None, target
+
+
+def test_cto_resolves_to_the_exec_rung_not_to_the_users_own_level() -> None:
+    """The other half of the same guarantee, and the point of adding the level:
+    a CTO goal must land on the CTO rung, never on the Riser's own."""
+    roles = resolve_profile_roles(
+        "SDE",
+        "CTO",
+        skill_keys=ENGINEERING_SKILLS,
+        years_experience=3,
+        professional_function="Product Management",
+    )
+    assert roles.target is not None
+    assert roles.target.level_id == "engineering_management.cto"
+    assert roles.target.seniority_rank == 8
+    assert roles.start is not None and roles.target.level_id != roles.start.level_id
 
 
 def test_target_leg_gate_unchanged() -> None:

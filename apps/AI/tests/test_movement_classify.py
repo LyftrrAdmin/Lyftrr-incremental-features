@@ -28,11 +28,22 @@ def test_vertical_sde1_to_sde3() -> None:
 
 
 def test_horizontal_sde_to_pm() -> None:
+    """The MOVEMENT is unchanged -- different tracks, so HORIZONTAL.
+
+    The TRANSITION TYPE moved from "horizontal_pivot" to "ic_to_management"
+    because `product_management` is now ladder_kind='management': it runs
+    Product Manager -> Director of Product -> VP Product -> CPO, which is a
+    management ladder even though its entry rung is not a people-management
+    job. `ladder_kind` is a property of the LADDER, and leaving the engineering
+    IC track for the product ladder is the classic pivot off IC. Recorded as a
+    judgement rather than an accident: see
+    docs/role-seniority-and-exec-levels-spec.md section 7.1.
+    """
     load_taxonomy_from_json()
     roles = resolve_profile_roles("SDE-1", "Product Manager")
     mov = classify_movement(roles.start, roles.target)
     assert mov == Movement.HORIZONTAL
-    assert movement_to_transition_type(mov, roles) == "horizontal_pivot"
+    assert movement_to_transition_type(mov, roles) == "ic_to_management"
 
 
 def test_ic_to_management_sde_to_em() -> None:
