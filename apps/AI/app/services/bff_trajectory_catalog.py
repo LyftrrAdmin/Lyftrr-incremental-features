@@ -31,11 +31,11 @@ from ..llm.factory import get_embedding_provider
 from ..observability import emit_json, search_query_shape
 from ..schemas import TrajectorySearchItem
 from .career_intent import apply_stated_career_move, filter_catalog_by_salary_dip
-from .grounding_cache import new_request_scope
 from .embedding_retrieval import (
     fetch_nearest_trajectory_ids_by_embedding,
     fetch_trajectory_similarity_by_ids,
 )
+from .grounding_cache import new_request_scope
 from .hybrid_retrieve import rrf_merge, sort_ids_by_rrf
 from .movement_classify import (
     Movement,

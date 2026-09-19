@@ -36,12 +36,26 @@ _scope: contextvars.ContextVar[Optional[Dict[str, "asyncio.Task[str]"]]] = conte
 
 @contextmanager
 def new_request_scope() -> Iterator[None]:
-    """Install a fresh memo for the duration of one request."""
-    token = _scope.set({})
+    """Install a fresh memo for the duration of one request.
+
+    Tasks started inside the scope but still in flight when it exits have no
+    consumer left -- their result can no longer reach anyone -- so they are
+    cancelled here rather than left to run unowned. A task that is already
+    done but failed (and nobody awaited it, e.g. because its only caller was
+    cancelled first) has its exception retrieved so asyncio does not log
+    "Task exception was never retrieved" at GC time.
+    """
+    scope: Dict[str, "asyncio.Task[str]"] = {}
+    token = _scope.set(scope)
     try:
         yield
     finally:
         _scope.reset(token)
+        for task in scope.values():
+            if not task.done():
+                task.cancel()
+            elif not task.cancelled():
+                task.exception()
 
 
 def grounding_cache_key(canonical_title: str, industry: str) -> str:
@@ -51,6 +65,14 @@ def grounding_cache_key(canonical_title: str, industry: str) -> str:
     phrasing is tuned, for no gain: the queries are a pure function of these
     two fields.
     """
+    # Keyed on (primary title, industry) only -- callers also close over
+    # ``aliases`` and ``target_role`` in their ``fetch`` closure, but those
+    # are safe to omit from the key ONLY because every current caller derives
+    # both from ``_resolved_target_titles(profile)`` on the same profile, so
+    # two calls sharing a key always share aliases too. A future caller that
+    # can produce different aliases for the same canonical title must widen
+    # this key, or it will silently inherit whichever caller's aliases got
+    # there first.
     unit = f"{(canonical_title or '').strip().casefold()}|{(industry or '').strip().casefold()}"
     digest = hashlib.sha256(unit.encode("utf-8")).hexdigest()[:16]
     return f"{KEY_PREFIX}{KEY_VERSION}:{digest}"
@@ -75,6 +97,8 @@ async def cached_role_grounding(
         # second set of searches.
         task = asyncio.create_task(fetch())
         scope[key] = task
+    else:
+        log.debug("grounding_cache.memo_hit", extra={"key": key})
 
     try:
         # shield so that one caller being cancelled does not cancel the fetch
