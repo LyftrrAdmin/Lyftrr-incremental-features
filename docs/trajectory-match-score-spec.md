@@ -238,3 +238,78 @@ shown whenever generation fails. Either derive them or drop the percentage from 
   implementation whether to retire it or keep it as the unresolved-level fallback's penalty only.
 - The unstated-proficiency default of 2, which inflates the readiness leg's apparent discrimination
   (see the RC8 review). Tracked separately.
+
+---
+
+## 6. Unassessed proficiency — infer from the resolved current level
+
+*Added 2026-09-19 after the flat-default work (`e496159`).*
+
+### 6.1 The distinction that was being missed
+
+The comparison in `score_expectation_coverage` is:
+
+```python
+actual   = prof_map.get(exp.skill_key, UNSTATED_PROFICIENCY_DEFAULT)   # PERSON — invented
+required = max(0, min(3, exp.min_proficiency))                          # ROLE — real data
+```
+
+**The role's requirement is never defaulted** — `min_proficiency` is real. The only invention is on the
+person's side, for a skill they claim but have no assessed proficiency for. The code has no way to say
+"actual is unknown", so it fabricates a number to keep the comparison evaluable. Same failure shape as
+the domain check collapsing UNKNOWN into "pass", and as `min(role_fit, skill_fit)` collapsing two
+signals into one.
+
+### 6.2 Rule
+
+By the time readiness is scored, `resolve_roles_for_profile` has already run, so the Riser's **current
+level** is known — and that level's `role_level_skills` state what proficiency a holder of that role is
+expected to have. Use it.
+
+For each expectation of the candidate's target level whose `skill_key` the profile claims:
+
+| Case | Proficiency used |
+|------|------------------|
+| assessed value present | the assessed value |
+| unassessed, and the skill IS in the resolved **current** level's expectations | that expectation's `min_proficiency` |
+| unassessed, and the skill is NOT in the current level's expectations | **1** (floor) |
+| current level unresolved | **1** (floor) for every unassessed skill |
+
+Skills the profile does not claim are unchanged: no credit.
+
+**The floor is deliberate — do not exclude unclaimed-by-the-role skills from the denominator.** A skill
+the Riser holds that their current role does not require is often the most load-bearing signal in a
+pivot: a data analyst moving into finance who has already done cashflow analysis carries exactly that
+signal, and dropping it from the score because Data Analyst does not list it would erase the evidence
+that makes the pivot plausible. BARS will recalibrate these values later; until then a floor keeps the
+signal rather than discarding it.
+
+### 6.3 Role resolution keeps the flat floor — this is not optional
+
+`role_resolution._score_level_skills` shares this scorer, and resolution is what **produces** the
+current level. Inferring the profile's proficiency *from* the resolved level while resolving would be
+circular. Resolution therefore keeps the flat `UNSTATED_PROFICIENCY_DEFAULT` of 1, and the two paths
+differ on purpose. Both call sites must carry a comment saying so, or someone will "unify" them and
+reintroduce the cycle.
+
+### 6.4 Expected effect
+
+Measured against the seeded fixture (`core` weight 2, `nice_to_have` 1), current role
+`marketing_analyst` expects `data_analysis(core,2)`, `excel(core,2)`, `communication(nice,1)`:
+
+| vs `marketing_manager` | flat 1 (today) | inferred |
+|---|---|---|
+| communication | 1 vs 2 → half | 1 vs 2 → half |
+| stakeholder_mgmt | not claimed → 0 | not claimed → 0 |
+| data_analysis | 1 vs 2 → half | **2 vs 2 → full** |
+| **readiness** | **30.0** | **40.0** |
+
+Head of Marketing wants everything at 3 and the inferred values are 1–2, so it stays at 16.7. The exact
+match rises, the overshoot does not, and the spread widens from 26.9 toward ~30.6.
+
+### 6.5 Acceptance
+
+Same harness and profile as §4. Ordering and tiers must hold; `traj_mk_analyst_to_manager` first.
+Readiness for the exact match must rise above its flat-default value. **The resolution diff must show
+no `level_id` or `method` changes** — §6.3 exists to guarantee that, so any change there means the
+circularity leaked.
