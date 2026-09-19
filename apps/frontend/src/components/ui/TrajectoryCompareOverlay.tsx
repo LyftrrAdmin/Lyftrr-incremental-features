@@ -251,7 +251,7 @@ export function TrajectoryCompareOverlay({ open, onClose, paths, currentPathId }
               <span>Overall Fit/Match</span>
               {columns.map((path, i) => (
                 <span key={path.id} className={colClass(i)}>
-                  {typeof path.matchScorePct === 'number' ? `${path.matchScorePct} %` : null}
+                  {path.matchScorePct} %
                 </span>
               ))}
 
