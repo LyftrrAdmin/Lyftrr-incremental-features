@@ -1041,8 +1041,8 @@ async def check_target_relatedness(
 
     canonical, aliases = _resolved_target_titles(profile)
     grounding = await _gather_target_role_grounding(
-        profile.target_role,
-        profile.industry,
+        (profile.target_role or "").strip(),
+        (profile.industry or "").strip(),
         canonical_title=canonical,
         aliases=aliases,
     )

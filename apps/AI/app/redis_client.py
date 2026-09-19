@@ -38,5 +38,17 @@ def get_redis_url() -> str:
 async def get_shared_client() -> aioredis.Redis:
     global _redis
     if _redis is None:
-        _redis = aioredis.from_url(get_redis_url(), decode_responses=True)
+        # A Redis that is routable but blackholed (e.g. Memorystore behind a
+        # failing VPC connector, where packets are dropped rather than
+        # refused) makes every get/set block on the OS TCP timeout instead of
+        # failing fast. The cache is fail-soft on errors, but fail-soft does
+        # nothing for a call that never raises because it never returns --
+        # these bound that. Do not "clean up" this as dead config just
+        # because the surrounding code already tolerates Redis being down.
+        _redis = aioredis.from_url(
+            get_redis_url(),
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
     return _redis

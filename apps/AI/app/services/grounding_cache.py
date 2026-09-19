@@ -71,6 +71,11 @@ async def _through_redis(key: str, *, fetch: Callable[[], Awaitable[str]]) -> st
         return hit
     value = await fetch()
     if value:
+        # Floored at 60s so a misconfigured TTL cannot cache-thrash. This
+        # floor also means setting GROUNDING_CACHE_TTL_SECONDS=0 to disable
+        # caching silently yields 60s caching instead -- use
+        # grounding_cache_enabled (GROUNDING_CACHE_ENABLED) to actually
+        # disable the cache.
         await _redis_set(key, value, ttl=max(60, int(cfg.grounding_cache_ttl_seconds)))
     return value
 
@@ -147,7 +152,7 @@ async def cached_role_grounding(
         task = asyncio.create_task(_through_redis(key, fetch=fetch))
         scope[key] = task
     else:
-        log.debug("grounding_cache.memo_hit", extra={"key": key})
+        emit_json(log, logging.DEBUG, "grounding.memo_hit", key=key)
 
     try:
         # shield so that one caller being cancelled does not cancel the fetch

@@ -327,6 +327,9 @@ class Settings(BaseSettings):
     # shape and must never flip on refresh, while snippets are web content that
     # goes stale. The TTL is the point.
     grounding_cache_enabled: bool = True
+    # Floored at 60s in grounding_cache.py's _through_redis; setting this to 0
+    # to disable caching silently becomes 60s caching instead -- use
+    # grounding_cache_enabled to actually disable the cache.
     grounding_cache_ttl_seconds: int = 604800  # 7 days
     # How much a cross-track skill match must beat the in-track hint by to be
     # accepted (percentage points) — falls back to role_resolution.py's own
