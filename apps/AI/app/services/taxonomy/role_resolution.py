@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, Iterable, List, Literal, Mapping, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple
 
 from ...config import get_settings
 from ..skills.loader import resolve_profile_skill_keys
@@ -365,6 +366,98 @@ def _rank_levels_by_skills(
                 ranked.append((level, score, score + bonus))
     ranked.sort(key=lambda row: (-row[2], -row[1], -row[0].ordinal))
     return ranked
+
+
+@dataclass(frozen=True)
+class AdjudicationCandidate:
+    level_id: str
+    canonical_title: str
+    track_id: str
+    seniority_rank: int | None
+    core_skills: Tuple[str, ...]
+    score: float
+
+
+@dataclass(frozen=True)
+class AdjudicationRequest:
+    """A resolution the deterministic tiers could not settle.
+
+    ``candidates`` is the ONLY permissible answer set. ``deterministic_level_id``
+    is carried for the failure floor, and is deliberately NOT shown to the model
+    -- telling it which one the tiers preferred would just launder the existing
+    guess.
+    """
+
+    title: str
+    candidates: Tuple[AdjudicationCandidate, ...]
+    deterministic_level_id: Optional[str]
+    reason: str
+
+
+def adjudication_request_for(
+    title: str,
+    ranked: List[Tuple[LevelRecord, float, float]],
+    *,
+    resolved: Optional[ResolvedLevel],
+) -> Optional[AdjudicationRequest]:
+    """Escalate only when the tiers genuinely cannot separate the candidates.
+
+    Returns ``None`` when the deterministic answer stands, which must be the
+    common case: on the measured sample 8 of 10 titles never reach the LLM.
+    """
+    cfg = get_settings()
+    if not cfg.role_resolution_adjudicate_enabled:
+        return None
+    if len(ranked) < 2:
+        # One candidate is not a tie, and zero is unresolved -- which generation
+        # already handles, and which no shortlist can improve.
+        return None
+
+    margin = float(cfg.role_resolution_adjudicate_margin)
+    cross_margin = float(cfg.role_resolution_adjudicate_cross_track_margin)
+    # raw_score (index 1), never ranking_score (index 2): the latter carries the
+    # function prior, which would mask a genuine tie.
+    top_score, second_score = ranked[0][1], ranked[1][1]
+    gap = top_score - second_score
+    near_tie = gap < margin
+    # Cross-track is a WIDER window, not an unconditional trigger. Without the
+    # margin term this fires whenever the runner-up happens to sit in another
+    # track however distant -- "Product Manager" wins by 66.14 points over
+    # analytics_ic.analyst and would escalate, which criterion A2 forbids.
+    cross_track = (ranked[0][0].track_id != ranked[1][0].track_id) and gap < cross_margin
+    fuzzy_medium = (
+        resolved is not None
+        and resolved.method == "fuzzy_alias"
+        and resolved.confidence == "medium"
+    )
+    if not (near_tie or cross_track or fuzzy_medium):
+        return None
+
+    # cross_track first: it is the more specific classification, and a
+    # cross-track gap under the narrow margin satisfies both predicates.
+    reason = "cross_track" if cross_track else ("near_tie" if near_tie else "fuzzy_medium")
+    limit = max(2, int(cfg.role_resolution_adjudicate_max_candidates))
+    candidates = tuple(
+        AdjudicationCandidate(
+            level_id=lvl.level_id,
+            canonical_title=lvl.canonical_title,
+            track_id=lvl.track_id,
+            seniority_rank=lvl.seniority_rank,
+            core_skills=tuple(
+                exp.skill_key
+                for exp in (get_level_skill_expectations(lvl.level_id) or ())
+                if exp.importance == "core"
+            ),
+            score=round(float(raw), 3),
+        )
+        for lvl, raw, _rank in ranked[:limit]
+    )
+    return AdjudicationRequest(
+        title=title.strip(),
+        candidates=candidates,
+        deterministic_level_id=(resolved.level.level_id if resolved is not None else None),
+        reason=reason,
+    )
 
 
 def _level_in_track_by_seniority(track_id: str, wanted: int | None) -> LevelRecord | None:

@@ -467,3 +467,108 @@ def test_synthetic_levels_do_not_move_the_discrimination_denominator() -> None:
     pool = rr._curated_levels_with_skills()
     assert pool, "fixture must load some curated levels"
     assert all(not getattr(get_level_by_id(lid), "is_synthetic", False) for lid in pool)
+
+
+# --- Adjudication gate ---------------------------------------------------
+# The LLM must be reached only when the deterministic tiers genuinely cannot
+# separate the candidates. Measured on the seeded taxonomy: Group Product
+# Manager picks director over pm by 1.76 points with vp_product 3.00 behind,
+# while Product Manager wins by 66.14.
+
+
+def _ranked_for(skills, yoe):
+    from app.services.taxonomy.role_resolution import _rank_levels_by_skills
+
+    return _rank_levels_by_skills(
+        frozenset(resolve_profile_skill_keys(skills)), years_experience=yoe
+    )
+
+
+def test_a_confident_resolution_does_not_escalate() -> None:
+    """Escalating a 66-point win would be pure cost."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "stakeholder_mgmt", "analytics_thinking")
+    resolved = resolve_role_with_skills("Product Manager", skills, years_experience=6)
+    req = adjudication_request_for("Product Manager", _ranked_for(skills, 6), resolved=resolved)
+    assert req is None
+
+
+def test_a_near_tie_escalates() -> None:
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "team_leadership", "strategic_thinking")
+    resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+    req = adjudication_request_for("Group Product Manager", _ranked_for(skills, 10), resolved=resolved)
+    assert req is not None
+    assert req.reason in ("near_tie", "fuzzy_medium", "cross_track")
+    ids = [c.level_id for c in req.candidates]
+    assert "product_management.director" in ids
+    assert "product_management.pm" in ids
+
+
+def test_a_distant_cross_track_runner_up_does_not_escalate() -> None:
+    """Different track is not by itself ambiguity.
+
+    Product Manager beats analytics_ic.analyst by 66 points. The runner-up
+    being in another track says nothing when the gap is that wide, and
+    escalating it would put an LLM call on a confidently-resolved title --
+    criterion A2.
+    """
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "stakeholder_mgmt", "analytics_thinking")
+    ranked = _ranked_for(skills, 6)
+    assert len(ranked) >= 2
+    assert ranked[0][0].track_id != ranked[1][0].track_id, "fixture no longer cross-track"
+    assert (ranked[0][1] - ranked[1][1]) > 10.0, "fixture no longer a wide gap"
+    resolved = resolve_role_with_skills("Product Manager", skills, years_experience=6)
+    assert adjudication_request_for("Product Manager", ranked, resolved=resolved) is None
+
+
+def test_the_shortlist_is_bounded_and_ordered_best_first() -> None:
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "team_leadership", "strategic_thinking")
+    resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+    req = adjudication_request_for("Group Product Manager", _ranked_for(skills, 10), resolved=resolved)
+    assert req is not None
+    assert 2 <= len(req.candidates) <= get_settings().role_resolution_adjudicate_max_candidates
+    scores = [c.score for c in req.candidates]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_an_empty_ranking_does_not_escalate() -> None:
+    """Nothing to adjudicate between. Generation handles unresolved."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    assert adjudication_request_for("Registered Nurse", [], resolved=None) is None
+
+
+def test_a_single_candidate_does_not_escalate() -> None:
+    """One candidate is not a tie, however low its score."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    ranked = _ranked_for(("python", "system_design"), 5)[:1]
+    assert adjudication_request_for("Engineer", ranked, resolved=None) is None
+
+
+def test_disabling_the_flag_stops_all_escalation() -> None:
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    get_settings.cache_clear()
+    import os
+
+    os.environ["ROLE_RESOLUTION_ADJUDICATE_ENABLED"] = "false"
+    get_settings.cache_clear()
+    try:
+        skills = ("product_management", "team_leadership", "strategic_thinking")
+        resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+        assert adjudication_request_for(
+            "Group Product Manager", _ranked_for(skills, 10), resolved=resolved
+        ) is None
+    finally:
+        os.environ.pop("ROLE_RESOLUTION_ADJUDICATE_ENABLED", None)
+        get_settings.cache_clear()

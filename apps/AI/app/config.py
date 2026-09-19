@@ -320,6 +320,22 @@ class Settings(BaseSettings):
     #
     # Set to 1.0 to disable the gate (any overlap counts, the old behaviour).
     role_resolution_min_skill_discrimination: float = 0.34
+    # Ambiguous-resolution adjudication. The deterministic tiers keep deciding;
+    # the LLM is asked only when they cannot separate the top candidates, and
+    # then only to pick from the shortlist they produced.
+    role_resolution_adjudicate_enabled: bool = True
+    # Raw-score gap below which the top two are treated as indistinguishable.
+    # Measured: Group Product Manager separates director from pm by 1.76 with
+    # vp_product 3.00 behind, while Product Manager wins by 66.14.
+    role_resolution_adjudicate_margin: float = 5.0
+    role_resolution_adjudicate_max_candidates: int = 5
+    # Cross-track ambiguity gets a WIDER window than within-track. Choosing the
+    # wrong track sends the whole page into the wrong professional domain;
+    # choosing the wrong rung within the right track is a smaller, recoverable
+    # error. 10.0 is not a new number -- it mirrors _CROSS_TRACK_MARGIN_DEFAULT
+    # in role_resolution.py, which already prices a cross-track override at
+    # about what the function prior grants.
+    role_resolution_adjudicate_cross_track_margin: float = 10.0
     # Web grounding for a target role is fetched by BOTH the realism decider and
     # the reflexion judge, with the same queries on the same canonical title.
     # Redis rather than a table -- the opposite of aspiration_realism_verdict
