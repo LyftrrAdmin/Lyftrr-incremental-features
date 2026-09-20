@@ -7,10 +7,27 @@
 -- carries only the primary key, dropping two foreign keys, one unique
 -- constraint and one check.
 --
--- Existing prod and staging are unaffected: 006 ran in June, months before 0076
--- existed, so 0076 was a no-op there and the constraints are already present.
--- Every environment created after 15-Sep-2026 gets the weak shape, because
--- deploy-prod.yml runs lyftrr-migrate before lyftrr-ai-migrate.
+-- WHICH ENVIRONMENTS ARE AFFECTED -- the two halves differ, and the second is
+-- not safe to assume:
+--
+--   role_tracks / role_levels   created by 006, authored 2026-06-05 -- three
+--     months before 0076 existed. Any environment migrated in that window has
+--     the correct shape and 0076 was a no-op for it.
+--
+--   role_level_synthesis        created by 011, authored 2026-09-08 -- only
+--     SEVEN DAYS before 0076. Every deploy runs lyftrr-migrate (Drizzle)
+--     BEFORE lyftrr-ai-migrate, so this table has the correct shape only if a
+--     deploy landed inside that seven-day window. Otherwise 0076 created it
+--     weak first and 011 became a no-op.
+--
+-- This is not hypothetical: the local development database was found in exactly
+-- that split state -- role_tracks and role_levels correct, role_level_synthesis
+-- missing all three of its constraints. So this migration may well be repairing
+-- production rather than only provisioning fresh environments. Check before
+-- assuming it is a no-op there:
+--
+--   SELECT conname FROM pg_constraint
+--    WHERE conrelid = 'role_level_synthesis'::regclass AND contype IN ('f','c');
 --
 -- Every statement below is guarded on the constraint not already existing, so
 -- this is a no-op on a correctly-shaped database and safe to re-run.
