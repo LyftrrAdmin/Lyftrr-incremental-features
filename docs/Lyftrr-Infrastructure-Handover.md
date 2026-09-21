@@ -133,6 +133,7 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
 | `owner-default-password` | worker (migrate job) | Bootstrap password for the protected owner account (`OWNER_EMAIL=owner@lyftrr.com`); change after first login |
 | `lyftrr-fcm-sa` / `lyftrr-apns-key` | api, worker (file mounts) | Push-notification credentials (FCM JSON, APNs .p8 key `X7S3BVL3UB`) |
 | `zoho-books-client-id` / `-client-secret` / `-refresh-token` / `-organization-id` / `-gst-tax-id` / `-igst-tax-id` | api | Zoho Books invoicing (OAuth app + org + tax ids), added 18-Sep-2026; referenced as `ZOHO_BOOKS_*` env on the API |
+| `msg91-auth-key` | api, worker | MSG91 phone-OTP auth key (`MSG91_AUTH_KEY`), added 21-Sep-2026; the template id `MSG91_OTP_TEMPLATE_ID` is plain env. `MSG91_DEV_STATIC_OTP` must **never** be set in prod — it bypasses OTP verification |
 
 Handover snapshot: `.env.prod` at repo root (gitignored) mirrors these values with per-consumer comments —
 regenerate from Secret Manager after any rotation (the Redis URL changes at every wake that recreates Redis).
