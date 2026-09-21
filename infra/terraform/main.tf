@@ -42,6 +42,13 @@ resource "google_project_service" "apis" {
     "aiplatform.googleapis.com",
     "monitoring.googleapis.com",
     "logging.googleapis.com",
+    # Enabled in the console and imported 21-Sep-2026: Cloud Build (manual image
+    # builds), budget alerts, and the RevenueCat / Google Play integration.
+    "cloudbuild.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "pubsub.googleapis.com",
+    "androidpublisher.googleapis.com",
+    "playdeveloperreporting.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
