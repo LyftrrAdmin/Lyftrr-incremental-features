@@ -394,7 +394,8 @@ Only for changing *shape*: a new bucket, a scaling ceiling in code, an alert, a 
 (runtime SAs, secrets, Cloud SQL, Redis, the five services, migration jobs, LB attachment). `environments.tf`
 instantiates it twice — `module.prod` and `module.staging` — and is the only place per-environment values live
 (tiers, instance limits, secret list, flags). Shared pieces stay in the root: `network.tf`, `main.tf` (APIs,
-Artifact Registry), `iam.tf` (WIF, deployer), `cloud-armor.tf`, `loadbalancer.tf` (fed by module outputs),
+Artifact Registry), `iam.tf` (WIF, deployer), `vendor-integrations.tf` (third-party integration identities such as
+the RevenueCat service account), `cloud-armor.tf`, `loadbalancer.tf` (fed by module outputs),
 `storage.tf`, `cloudrun-jobs.tf` (nightly cleanup), `monitoring.tf`. To change something for **one**
 environment, edit its block in `environments.tf`; to change how **every** environment is built, edit the module.
 The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
@@ -550,7 +551,7 @@ The uptime and 5xx policies are the two silenced during night mode (section 6.3)
 3. **Never `terraform apply` a plan you have not read.** Any `destroy` touching production, the load balancer, SQL or Redis needs a second pair of eyes.
 4. **Never turn the production API's env gates back on** (`WORKERS_ENABLED`, `RUN_MIGRATIONS_ON_BOOT`, `SCHEDULE_CLEANUP_ON_BOOT` must stay `false`, section 3.4). Migrations run **only** through the job.
 5. **Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.**
-6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. No service-account key files exist anywhere — keep it that way (CI uses keyless federation).
+6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. None of our own workloads use service-account key files — keep it that way (CI uses keyless federation). The single exception is the RevenueCat integration's `revenuecat` service-account key, which lives only in the RevenueCat dashboard; if a new integration needs a key, create the account in Terraform, create the key in the console, and never store the key in the repository or a document.
 7. **Never change the AI models and the Vertex location independently** — `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (section 6.5); today all three assume the `global` endpoint. Set them on **both** AI services.
 8. **Never expose the databases** — no public IP, no Auth Proxy. Cloud SQL Studio only (a deliberate decision).
 9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (section 6.7).

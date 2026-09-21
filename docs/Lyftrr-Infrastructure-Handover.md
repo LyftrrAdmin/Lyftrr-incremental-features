@@ -46,7 +46,8 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
   migration jobs and the LB attachment — and is instantiated twice in `environments.tf` as `module.prod` and
   `module.staging` (only the per-environment inputs differ: tiers, names, flags). The root keeps what is shared
   or prod-only: network/PSA/NAT (`network.tf`), Artifact Registry + APIs (`main.tf`), WIF + deployer/scheduler
-  (`iam.tf`), Cloud Armor (`cloud-armor.tf`), the load balancer fed by module outputs (`loadbalancer.tf`), buckets,
+  (`iam.tf`), third-party integration identities (`vendor-integrations.tf`), Cloud Armor (`cloud-armor.tf`), the load
+  balancer fed by module outputs (`loadbalancer.tf`), buckets,
   the nightly cleanup job + scheduler (`cloudrun-jobs.tf`) and monitoring. Operator commands are unchanged
   (`cd infra/terraform && terraform plan`). Design and execution record: `docs/terraform-modularization-plan.md`.
 - **Shared plumbing** (paid once, used by prod + staging): VPC + Private Service Access, Cloud NAT,
@@ -62,9 +63,16 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
 - **IAM:** managed via console (IAM & Admin). Current model: operator account holds infra-admin roles,
   backend lead holds project Editor + Cloud SQL admin (DB access via **Cloud SQL Studio only** — instances
   are private-IP; the public-IP/Auth-Proxy path was deliberately rejected), CI deploys via the
-  `sa-lyftrr-deployer` service account using **keyless Workload Identity Federation** (no SA key files
-  exist anywhere). Billing-account roles are separate from project roles and are granted by the
+  `sa-lyftrr-deployer` service account using **keyless Workload Identity Federation** (none of our own
+  workloads use SA key files). Billing-account roles are separate from project roles and are granted by the
   billing-account admin.
+- **Third-party integration identities:** the RevenueCat (mobile in-app purchases) integration reads Google Play
+  data through the `revenuecat` service account (project roles Pub/Sub Editor + Monitoring Viewer; APIs
+  `androidpublisher`, `playdeveloperreporting`, `pubsub`), declared in Terraform (`vendor-integrations.tf`,
+  imported 21-Sep-2026). Its JSON key is the **only user-managed service-account key in the project**: it is
+  uploaded to the RevenueCat dashboard and is deliberately not managed by Terraform. Rotate it from the console
+  (IAM & Admin → Service Accounts → `revenuecat` → Keys: create new → upload to RevenueCat → delete old) and
+  record the date in the Terraform file's header comment.
 
 ## 3. Production inventory
 

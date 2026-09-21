@@ -63,7 +63,9 @@ Staging: the same names with `-staging` (SQL `lyftrr-staging-pg`, Redis `lyftrr-
    `GOOGLE_CLOUD_LOCATION=global` — 3.8 Flash is served **only** from the `global` endpoint (404 on asia-south1 / us-central1).
    `LLM_CHAT_PROVIDER=vertex` must be set explicitly (the factory silently falls back to a **mock** provider otherwise).
 6. Credential values live only in Secret Manager (prod/staging) or the VPS `.env` files (dev). Never in git, docs, chat,
-   Terraform or GitHub. No service-account key files exist — CI deploys with keyless Workload Identity Federation.
+   Terraform or GitHub. Our own workloads use no service-account key files — CI deploys with keyless Workload Identity
+   Federation. The one user-managed key in the project belongs to the RevenueCat integration's `revenuecat` service
+   account (held in the RevenueCat dashboard; the account is in Terraform, the key never is).
 7. Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.
 8. Never full-flush Redis. Caches by prefix: `lyftrr:deriv:*` (milestone derivation, 30-day TTL), `lyftrr:actions:*`
    (action authoring), `lyftrr:bars:*` (questionnaire anchors — ~30s per skill to regenerate; keep), `lyftrr:ragjob:*`
