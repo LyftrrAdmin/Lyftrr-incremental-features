@@ -164,7 +164,10 @@ There are **no cloud credentials in GitHub** — deploys authenticate via Worklo
 Host `88.222.241.77`, repo at `/home/Lyftrr`. Credentials in `.env` files per app
 (`apps/backend/.env`, `apps/frontend/.env`, `apps/AI/.env`) — Clerk dev instance keys, Razorpay dev test
 keys, Langfuse keys, etc.; `apps/AI/.env` also sets `GEMINI_CHAT_MODEL=gemini-3.8-flash`,
-`GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only). Deployed by
+`GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only),
+plus the AI pipeline feature flags (milestone action authoring, role synthesis, trajectory reflexion) and the
+**Exa** web-search API key the reflexion step uses — a dev-only credential today; if the feature is promoted, the
+key goes into Secret Manager for both AI services. Deployed by
 `deploy-develop.yml` over SSH on every `develop` push. On the VPS, `git fetch`/`pull` authenticates to
 GitHub with a **dedicated read-only deploy key** (`~/.ssh/lyftrr_deploy`, registered under the repo's
 **Deploy keys**) via a scoped SSH alias `github-lyftrr` — not any individual's personal account, so dev
