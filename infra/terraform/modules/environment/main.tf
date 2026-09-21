@@ -270,8 +270,12 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "TRUST_PROXY_HOPS"
         value = var.trust_proxy_hops
       }
-      # Target-role readiness (questionnaire target level) and the longer
-      # trajectory deadline that action authoring needs — same on the worker.
+      # Target-role readiness (questionnaire target level) and the trajectory job
+      # deadline — same on the worker. Deadline: how long a trajectory-path job may
+      # run before the backend aborts its AI fetch (DRIFT-061 — the Gemini fallback
+      # branch can take 60–90 s+). Env is deploy-owned: change the live value with
+      # `gcloud run services update … --update-env-vars=TRAJECTORY_JOB_DEADLINE_MS=…`
+      # and keep var.backend_trajectory_job_deadline_ms in step.
       env {
         name  = "TARGET_ROLE_READINESS_ENABLED"
         value = tostring(var.backend_target_role_readiness_enabled)
@@ -293,7 +297,7 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
-      # Additional secret-backed env recorded per environment (e.g. Zoho Books).
+      # Additional secret-backed env recorded per environment (e.g. Zoho Books, MSG91).
       dynamic "env" {
         for_each = var.api_extra_secret_env
         content {
@@ -304,6 +308,14 @@ resource "google_cloud_run_v2_service" "api" {
               version = "latest"
             }
           }
+        }
+      }
+      # Additional plain env recorded per environment (never credentials).
+      dynamic "env" {
+        for_each = var.api_extra_env
+        content {
+          name  = env.key
+          value = env.value
         }
       }
       # Remaining secret env (Clerk/Razorpay/100ms/…) is attached out-of-band
@@ -358,6 +370,7 @@ resource "google_cloud_run_v2_service" "worker" {
         name  = "TARGET_ROLE_READINESS_ENABLED"
         value = tostring(var.backend_target_role_readiness_enabled)
       }
+      # Same deadline as the api (DRIFT-061); see the api block for the rationale.
       env {
         name  = "TRAJECTORY_JOB_DEADLINE_MS"
         value = tostring(var.backend_trajectory_job_deadline_ms)
@@ -390,6 +403,26 @@ resource "google_cloud_run_v2_service" "worker" {
       env {
         name  = "POSTMARK_FROM_EMAIL"
         value = var.postmark_from_email
+      }
+      # Additional secret-backed / plain env recorded per environment (e.g. MSG91).
+      dynamic "env" {
+        for_each = var.worker_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = var.worker_extra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
     }
   }

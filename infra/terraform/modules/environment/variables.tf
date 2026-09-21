@@ -86,6 +86,21 @@ variable "api_extra_secret_env" {
   type        = map(string)
   default     = {}
 }
+variable "worker_extra_secret_env" {
+  description = "Extra secret-backed env vars on the worker service: ENV_NAME → secret name (must be a key of var.secrets)."
+  type        = map(string)
+  default     = {}
+}
+variable "api_extra_env" {
+  description = "Extra PLAIN (non-secret) env vars on the api service, recorded for recreates. Never put a credential here."
+  type        = map(string)
+  default     = {}
+}
+variable "worker_extra_env" {
+  description = "Extra PLAIN (non-secret) env vars on the worker service, recorded for recreates. Never put a credential here."
+  type        = map(string)
+  default     = {}
+}
 
 variable "create_placeholder_versions" {
   description = "Create PLACEHOLDER first versions for non-composed secrets (staging); prod values are added out-of-band"
@@ -187,7 +202,7 @@ variable "backend_target_role_readiness_enabled" {
   default = true
 }
 variable "backend_trajectory_job_deadline_ms" {
-  description = "Trajectory job deadline; 150000 once action authoring is on (default in code is 60000)"
+  description = "Trajectory job deadline in ms (code default 60000). 600000 since 21-Sep-2026 (DRIFT-061): action authoring + the Gemini fallback branch can take 60–90 s+ per job"
   type        = number
-  default     = 150000
+  default     = 600000
 }

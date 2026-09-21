@@ -138,6 +138,11 @@ module "prod" {
     "linkedin-client-secret"   = ["api"]
     "ai-internal-api-key"      = ["api", "worker", "ai"]
     "bull-board-password"      = ["api"]
+    # Phone OTP (send/verify) — see command-center/docs/msg91-clerk-mobile-otp-auth-spec.md.
+    # MSG91_DEV_STATIC_OTP is NEVER declared here or set in prod's Cloud Run
+    # env — apps/backend/src/lib/msg91.ts checks it before real keys and
+    # bypasses OTP verification entirely for any phone number if set.
+    "msg91-auth-key" = ["api", "worker"]
     # worker: clerk-email-delivery worker sends via Postmark from worker-main.
     "postmark-server-token" = ["api", "worker"]
     "langfuse-secret-key"   = ["ai"]
@@ -166,6 +171,17 @@ module "prod" {
     ZOHO_BOOKS_ORGANIZATION_ID = "zoho-books-organization-id"
     ZOHO_BOOKS_GST_TAX_ID      = "zoho-books-gst-tax-id"
     ZOHO_BOOKS_IGST_TAX_ID     = "zoho-books-igst-tax-id"
+    MSG91_AUTH_KEY             = "msg91-auth-key"
+  }
+  worker_extra_secret_env = {
+    MSG91_AUTH_KEY = "msg91-auth-key"
+  }
+  # Plain (non-secret) identifiers — the MSG91 OTP template id is public config.
+  api_extra_env = {
+    MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
+  }
+  worker_extra_env = {
+    MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
   }
 
   service_deletion_protection = true
