@@ -146,8 +146,27 @@ module "prod" {
     # Mobile push: mounted as FILES on api/worker by the deploy pipeline.
     "lyftrr-fcm-sa"   = ["api", "worker"]
     "lyftrr-apns-key" = ["api", "worker"]
+    # Zoho Books invoicing (created in the console 18-Sep-2026, imported into
+    # Terraform 21-Sep). API only.
+    "zoho-books-client-id"       = ["api"]
+    "zoho-books-client-secret"   = ["api"]
+    "zoho-books-refresh-token"   = ["api"]
+    "zoho-books-organization-id" = ["api"]
+    "zoho-books-gst-tax-id"      = ["api"]
+    "zoho-books-igst-tax-id"     = ["api"]
   }
   create_placeholder_versions = false
+
+  # Secret-backed env on lyftrr-api beyond the composed DB/Redis URLs. Runtime
+  # env is deploy-owned (ignored), so this records intent for a recreate.
+  api_extra_secret_env = {
+    ZOHO_BOOKS_CLIENT_ID       = "zoho-books-client-id"
+    ZOHO_BOOKS_CLIENT_SECRET   = "zoho-books-client-secret"
+    ZOHO_BOOKS_REFRESH_TOKEN   = "zoho-books-refresh-token"
+    ZOHO_BOOKS_ORGANIZATION_ID = "zoho-books-organization-id"
+    ZOHO_BOOKS_GST_TAX_ID      = "zoho-books-gst-tax-id"
+    ZOHO_BOOKS_IGST_TAX_ID     = "zoho-books-igst-tax-id"
+  }
 
   service_deletion_protection = true
   job_deletion_protection     = true

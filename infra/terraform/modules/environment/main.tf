@@ -293,8 +293,21 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
-      # Remaining secret env (Clerk/Razorpay/100ms/…) is attached by the deploy
-      # pipeline via --set-secrets so key rotation never needs a terraform run.
+      # Additional secret-backed env recorded per environment (e.g. Zoho Books).
+      dynamic "env" {
+        for_each = var.api_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      # Remaining secret env (Clerk/Razorpay/100ms/…) is attached out-of-band
+      # with gcloud so key rotation never needs a terraform run.
     }
   }
 

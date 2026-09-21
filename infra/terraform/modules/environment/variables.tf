@@ -81,6 +81,12 @@ variable "secrets" {
   description = "Secret name → runtime SA keys (api|worker|frontend|ai) allowed to read it"
   type        = map(list(string))
 }
+variable "api_extra_secret_env" {
+  description = "Extra secret-backed env vars on the api service: ENV_NAME → secret name (must be a key of var.secrets). Deploy-owned at runtime; recorded here for recreates."
+  type        = map(string)
+  default     = {}
+}
+
 variable "create_placeholder_versions" {
   description = "Create PLACEHOLDER first versions for non-composed secrets (staging); prod values are added out-of-band"
   type        = bool
