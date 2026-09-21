@@ -39,8 +39,17 @@ ACRONYMS: Dict[str, str] = {
     "ba": "business analyst",
 }
 
-# Seniority phrase -> ordinal. Mapping is track-relative: callers clamp an
-# ordinal above a track's maximum down to that maximum.
+# Seniority phrase -> a rung on the GLOBAL seniority band, the same 1-8 band
+# that `role_levels.seniority_rank` carries:
+#
+#   1 entry/graduate | 2 mid | 3 senior | 4 staff/lead
+#   5 principal/senior manager | 6 director | 7 VP | 8 C-level
+#
+# These values used to be track-relative ordinals, read by
+# role_resolution._level_in_track_by_ordinal against `role_levels.ordinal` --
+# which is a per-track allocation key, not a seniority. They now feed
+# _level_in_track_by_seniority, which picks the level with the NEAREST
+# seniority_rank, so a track need not occupy every rung.
 SENIORITY_ORDINALS: Dict[str, int] = {
     "i": 1,
     "1": 1,
@@ -53,18 +62,23 @@ SENIORITY_ORDINALS: Dict[str, int] = {
     "l3": 1,
     "ii": 2,
     "2": 2,
-    "senior": 2,
-    "sr": 2,
-    "iii": 3,
-    "3": 3,
-    "staff": 3,
-    "lead": 3,
-    "iv": 4,
-    "4": 4,
-    "principal": 4,
-    "distinguished": 4,
+    "senior": 3,
+    "sr": 3,
+    "iii": 4,
+    "3": 4,
+    "staff": 4,
+    "lead": 4,
+    "iv": 5,
+    "4": 5,
+    "principal": 5,
+    "distinguished": 5,
     "v": 5,
     "5": 5,
+    "director": 6,
+    "vp": 7,
+    "vice president": 7,
+    "svp": 7,
+    "chief": 8,
 }
 
 # Longest phrase first so "entry level" wins over the bare "entry" sitting at

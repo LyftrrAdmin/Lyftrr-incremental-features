@@ -10,6 +10,7 @@
         {
           "level_id": "product_ic_eng.sde_1",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Software Engineer I",
           "aliases": [
             "SDE-1", "SDE 1", "SDE1", "SDE I", "SDE-I", "sde1", "sd1", "sd e 1",
@@ -22,6 +23,7 @@
         {
           "level_id": "product_ic_eng.sde_2",
           "ordinal": 2,
+          "seniority_rank": 3,
           "canonical_title": "Senior Software Engineer",
           "aliases": [
             "SDE-2", "SDE 2", "SDE2", "SDE II", "SDE-II", "sde2", "sd2",
@@ -32,6 +34,7 @@
         {
           "level_id": "product_ic_eng.sde_3",
           "ordinal": 3,
+          "seniority_rank": 4,
           "canonical_title": "Staff Engineer",
           "aliases": [
             "SDE-3", "SDE 3", "SDE3", "SDE III", "Staff Software Engineer",
@@ -41,6 +44,7 @@
         {
           "level_id": "product_ic_eng.sde_4",
           "ordinal": 4,
+          "seniority_rank": 5,
           "canonical_title": "Principal Engineer",
           "aliases": [
             "SDE-4", "SDE 4", "SDE4", "Distinguished Engineer", "Principal Software Engineer",
@@ -51,6 +55,7 @@
     },
     {
       "track_id": "engineering_management",
+      "ladder_kind": "management",
       "display_name": "Engineering Management",
       "industry": "Technology",
       "function": "engineering",
@@ -58,27 +63,117 @@
         {
           "level_id": "engineering_management.em",
           "ordinal": 1,
+          "seniority_rank": 4,
           "canonical_title": "Engineering Manager",
           "aliases": [
             "EM", "Engineering Manager", "Software Development Manager", "Dev Manager",
             "Software Engineering Manager", "Team Lead (with reports)", "Eng Manager"
+          ]
+        },
+        {
+          "level_id": "engineering_management.director",
+          "ordinal": 2,
+          "seniority_rank": 6,
+          "canonical_title": "Director of Engineering",
+          "aliases": [
+            "Director of Engineering",
+            "Engineering Director",
+            "Director, Engineering",
+            "Head of Engineering",
+            "Senior Engineering Manager",
+            "Director of Software Engineering",
+            "Director of Technology"
+          ]
+        },
+        {
+          "level_id": "engineering_management.vp_eng",
+          "ordinal": 3,
+          "seniority_rank": 7,
+          "canonical_title": "VP Engineering",
+          "aliases": [
+            "VP Engineering",
+            "VP of Engineering",
+            "Vice President of Engineering",
+            "Vice President Engineering",
+            "SVP Engineering",
+            "SVP of Engineering",
+            "Senior Director of Engineering",
+            "VP, Engineering"
+          ]
+        },
+        {
+          "level_id": "engineering_management.cto",
+          "ordinal": 4,
+          "seniority_rank": 8,
+          "canonical_title": "Chief Technology Officer",
+          "aliases": [
+            "CTO",
+            "Chief Technology Officer",
+            "Chief Technical Officer",
+            "Chief Technology and Product Officer",
+            "VP of Technology",
+            "Head of Technology",
+            "Co-founder and CTO"
           ]
         }
       ]
     },
     {
       "track_id": "product_management",
-      "display_name": "Product Management",
+      "ladder_kind": "management",
+"display_name": "Product Management",
       "industry": "Technology",
       "function": "product",
       "levels": [
         {
           "level_id": "product_management.pm",
           "ordinal": 1,
+          "seniority_rank": 3,
           "canonical_title": "Product Manager",
           "aliases": [
             "PM", "Product Manager", "Product Owner", "Technical Product Manager",
             "APM", "Associate Product Manager", "Senior Product Manager"
+          ]
+        },
+        {
+          "level_id": "product_management.director",
+          "ordinal": 2,
+          "seniority_rank": 6,
+          "canonical_title": "Director of Product",
+          "aliases": [
+            "Director of Product",
+            "Director of Product Management",
+            "Product Director",
+            "Director, Product",
+            "Head of Product",
+            "Group Product Manager"
+          ]
+        },
+        {
+          "level_id": "product_management.vp_product",
+          "ordinal": 3,
+          "seniority_rank": 7,
+          "canonical_title": "VP Product",
+          "aliases": [
+            "VP Product",
+            "VP of Product",
+            "Vice President of Product",
+            "Vice President Product",
+            "SVP Product",
+            "Senior Director of Product",
+            "VP, Product Management"
+          ]
+        },
+        {
+          "level_id": "product_management.cpo",
+          "ordinal": 4,
+          "seniority_rank": 8,
+          "canonical_title": "Chief Product Officer",
+          "aliases": [
+            "CPO",
+            "Chief Product Officer",
+            "Chief Product and Technology Officer",
+            "Head of Product and Design"
           ]
         }
       ]
@@ -92,6 +187,7 @@
         {
           "level_id": "program_management.pmo",
           "ordinal": 1,
+          "seniority_rank": 3,
           "canonical_title": "Program Manager",
           "aliases": [
             "PMO", "Program Manager", "Program Owner", "Technical Program Manager", "TPM"
@@ -108,6 +204,7 @@
         {
           "level_id": "analytics_ic.analyst",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Data Analyst",
           "aliases": [
             "Data Analyst", "Business Analyst (Analytics)", "BI Analyst",
@@ -117,6 +214,7 @@
         {
           "level_id": "analytics_ic.data_scientist",
           "ordinal": 2,
+          "seniority_rank": 2,
           "canonical_title": "Data Scientist",
           "aliases": [
             "Data Scientist", "ML Engineer (entry)", "Applied Scientist",
@@ -134,6 +232,7 @@
         {
           "level_id": "it_services_ic.systems_engineer",
           "ordinal": 1,
+          "seniority_rank": 1,
           "canonical_title": "Systems Engineer",
           "aliases": [
             "Systems Engineer", "IT Analyst", "Full Stack Developer"
@@ -142,6 +241,7 @@
         {
           "level_id": "it_services_ic.product_engineer",
           "ordinal": 2,
+          "seniority_rank": 2,
           "canonical_title": "Software Engineer",
           "aliases": [
             "Software Engineer", "Product Engineer", "Platform Engineer",

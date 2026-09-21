@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, Iterable, List, Literal, Mapping, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple
 
 from ...config import get_settings
 from ..skills.loader import resolve_profile_skill_keys
@@ -11,6 +12,7 @@ from .loader import get_level_by_id, lookup_level
 from .role_level_skills_loader import (
     LevelSkillExpectation,
     get_level_skill_expectations,
+    score_expectation_coverage,
 )
 from .types import LevelRecord, ResolvedLevel, ResolvedRoles
 
@@ -33,8 +35,8 @@ RoleResolutionMethod = Literal[
 
 _SKILL_MIN_SCORE_DEFAULT = 35.0
 _SKILL_DISAMBIGUATE_DELTA = 15.0
-_CORE_WEIGHT = 2.0
-_NICE_WEIGHT = 1.0
+# Expectation weights moved to role_level_skills_loader (CORE_WEIGHT/NICE_WEIGHT)
+# when the scoring was shared with the trajectory dual-fit skill leg.
 _YOE_BONUS_MAX = 12.0
 
 # Defaults for the tiers added in phase 1. Every one is overridable through
@@ -65,6 +67,13 @@ _UNHINTED_MIN_SCORE_DEFAULT = 55.0
 
 
 def _yoe_ordinal_hint(years_experience: int | None) -> int | None:
+    """Years of experience -> a rung on the global 1-8 seniority band.
+
+    Caps at 5 on purpose. Bands 6-8 (director, VP, C-level) are organisational
+    scope, not tenure: twenty years of experience is evidence of a Principal
+    Engineer, never of a VP. Letting tenure reach the top of a track is exactly
+    how a 16-year Engineering Manager would land in the CTO seat.
+    """
     if years_experience is None or years_experience < 0:
         return None
     if years_experience <= 2:
@@ -79,10 +88,19 @@ def _yoe_ordinal_hint(years_experience: int | None) -> int | None:
 
 
 def _yoe_bonus(level: LevelRecord, years_experience: int | None) -> float:
+    """Reward a level whose SENIORITY is close to what the stated YoE implies.
+
+    Reads ``seniority_rank``, never ``ordinal``: ordinal is a per-track
+    allocation key assigned in synthesis insertion order, so scoring against it
+    rewarded whichever level happened to be written first.
+    """
     hint = _yoe_ordinal_hint(years_experience)
     if hint is None:
         return 0.0
-    delta = abs(level.ordinal - hint)
+    if level.seniority_rank is None:
+        # Unknown seniority is missing evidence, not a poor match.
+        return 0.0
+    delta = abs(level.seniority_rank - hint)
     if delta == 0:
         return _YOE_BONUS_MAX
     if delta == 1:
@@ -124,6 +142,84 @@ def _infer_track_id(
     return None
 
 
+_MIN_SKILL_DISCRIMINATION_DEFAULT = 0.34
+
+# Keyed on the set of levels the shares were computed from, so an expectations
+# reload (invalidate_role_level_skills_cache) cannot serve stale shares.
+_SKILL_LEVEL_SHARE_CACHE: Dict[frozenset[str], Dict[str, float]] = {}
+
+
+# A share is a statistic about the vocabulary, and a statistic needs a sample.
+# Below this many levels the gate is meaningless -- with one level loaded every
+# skill in it has a share of 1.0 and NOTHING would be discriminating -- so it
+# stands down rather than rejecting everything. This is the sparse-taxonomy and
+# partially-loaded-cache case, not a tuning knob.
+_MIN_POOL_FOR_DISCRIMINATION = 8
+
+
+def _curated_levels_with_skills() -> frozenset[str]:
+    """The levels the skills ranking actually draws from."""
+    from .role_level_skills_loader import all_levels_with_skills
+
+    return frozenset(
+        lid
+        for lid in all_levels_with_skills()
+        if not getattr(get_level_by_id(lid), "is_synthetic", False)
+    )
+
+
+def _skill_level_shares() -> Mapping[str, float]:
+    """Share of levels-with-expectations that list each skill key."""
+    from .role_level_skills_loader import level_skill_keys
+
+    # Measured over the SAME pool _rank_levels_by_skills ranks over, which
+    # excludes synthetic levels. Using every level would make a skill's share
+    # depend on how many synthetic levels happen to be loaded, so synthesizing
+    # an unrelated role could push a skill across the threshold and silently
+    # change an unrelated resolution -- caught by
+    # test_role_synthesis_isolation's frozen cases, which is what that test is
+    # for. The denominator must not move for reasons outside the pool.
+    level_ids = _curated_levels_with_skills()
+    cached = _SKILL_LEVEL_SHARE_CACHE.get(level_ids)
+    if cached is not None:
+        return cached
+    shares: Dict[str, float] = {}
+    total = len(level_ids)
+    if total:
+        counts: Dict[str, int] = {}
+        for lid in level_ids:
+            for key in level_skill_keys(lid):
+                counts[key] = counts.get(key, 0) + 1
+        shares = {key: n / total for key, n in counts.items()}
+    _SKILL_LEVEL_SHARE_CACHE.clear()
+    _SKILL_LEVEL_SHARE_CACHE[level_ids] = shares
+    return shares
+
+
+def _is_discriminating_skill(skill_key: str) -> bool:
+    """True when holding ``skill_key`` narrows WHICH level someone is at.
+
+    A skill listed by most levels is background vocabulary. It is perfectly real
+    and often "core", but it carries no information about the rung, so it must
+    not be able to resolve one on its own.
+    """
+    configured = get_settings().role_resolution_min_skill_discrimination
+    max_share = float(
+        configured if configured is not None else _MIN_SKILL_DISCRIMINATION_DEFAULT
+    )
+    if max_share >= 1.0:
+        return True
+    if len(_curated_levels_with_skills()) < _MIN_POOL_FOR_DISCRIMINATION:
+        return True
+    share = _skill_level_shares().get(skill_key)
+    if share is None:
+        # No level lists it, so it cannot have pulled a level into the ranking
+        # in the first place. Treat it as non-evidence rather than as maximally
+        # rare -- "rare" and "absent from the vocabulary" are not the same.
+        return False
+    return share <= max_share
+
+
 def _score_level_skills(
     profile_keys: frozenset[str],
     expectations: Tuple[LevelSkillExpectation, ...],
@@ -132,25 +228,25 @@ def _score_level_skills(
     years_experience: int | None,
     skill_proficiency: Mapping[str, int] | None = None,
 ) -> float:
-    if not expectations:
+    # The weighted core/nice, proficiency-aware coverage lives in
+    # role_level_skills_loader so the trajectory dual-fit skill leg scores the
+    # same data the same way. Only the YoE bonus and the 0.0-on-nothing-to-score
+    # contract are resolution-specific and stay here.
+    #
+    # DELIBERATELY NO ``current_level_expectations`` HERE -- do not "unify" this
+    # with the trajectory readiness leg, which does pass it. Resolution is what
+    # PRODUCES the current level; inferring the profile's unassessed proficiency
+    # from the resolved level while resolving it would be circular, and the
+    # level a candidate is being scored against would feed its own score. The
+    # two call sites differ on purpose (spec §6.3). Resolution keeps the flat
+    # ``UNSTATED_PROFICIENCY_DEFAULT`` floor.
+    base = score_expectation_coverage(
+        profile_keys,
+        expectations,
+        skill_proficiency=skill_proficiency,
+    )
+    if base is None:
         return 0.0
-    total_weight = 0.0
-    matched_weight = 0.0
-    prof_map = skill_proficiency or {}
-    for exp in expectations:
-        w = _CORE_WEIGHT if exp.importance == "core" else _NICE_WEIGHT
-        total_weight += w
-        if exp.skill_key not in profile_keys:
-            continue
-        actual = prof_map.get(exp.skill_key, 2)
-        required = max(0, min(3, exp.min_proficiency))
-        if actual >= required:
-            matched_weight += w
-        elif actual > 0:
-            matched_weight += w * 0.5
-    if total_weight <= 0:
-        return 0.0
-    base = (matched_weight / total_weight) * 100.0
     return min(100.0, base + _yoe_bonus(level, years_experience))
 
 
@@ -216,6 +312,44 @@ def _rank_levels_by_skills(
             expectations = get_level_skill_expectations(level_id)
             if not expectations:
                 continue
+            # A level may only be ranked on evidence the profile actually
+            # supplies. score_expectation_coverage is correct on its own -- it
+            # skips any expectation the profile does not hold (`skill_key not in
+            # keys`), so zero overlap scores zero. But _score_level_skills adds
+            # _yoe_bonus on top REGARDLESS of overlap, so a level with no
+            # matching skill at all still scores > 0 and the `score > 0` test
+            # below filters nothing. Years of experience alone then ranked
+            # levels, and the caller resolved off the top of that ranking.
+            #
+            # Measured before this guard: a single junk skill
+            # ({"zzzz_not_a_real_skill"}) ranked 10 levels, byte-identical to a
+            # purely clinical profile ({patient_care, triage, phlebotomy}) --
+            # which is how a Registered Nurse acquired
+            # start_level_id=engineering_management.em in the catalogue.
+            #
+            # Dropping to no skills-based candidate is the CORRECT outcome for a
+            # profile the taxonomy has no vocabulary for: the caller then falls
+            # back to title/alias resolution or leaves the leg unresolved, and
+            # unresolved is a state the pipeline handles. A confident wrong level
+            # is not.
+            overlap = profile_keys & {exp.skill_key for exp in expectations}
+            if not overlap:
+                continue
+            # ...and the overlap must actually NARROW the field. A skill held by
+            # most levels is background vocabulary: it says the person works,
+            # not which rung they are on. Without this, generic tokens alone
+            # resolve a level -- measured, a profile of
+            # {communication, time_management, patient_care} ranked
+            # program_management.pmo at 48.9, clearing
+            # role_resolution_skill_min_score (35.0) on nothing but
+            # `communication` and `time_management`, while `patient_care` -- the
+            # only skill that identifies a nurse -- matched no level at all.
+            #
+            # Importance is no substitute for this test: the most universal
+            # skills in the live taxonomy (stakeholder_mgmt 13/21,
+            # communication 9/21) are declared "core".
+            if not any(_is_discriminating_skill(key) for key in overlap):
+                continue
             score = _score_level_skills(
                 profile_keys,
                 expectations,
@@ -234,10 +368,192 @@ def _rank_levels_by_skills(
     return ranked
 
 
-def _level_in_track_by_ordinal(track_id: str, ordinal: int | None) -> LevelRecord | None:
-    """Pick the level in ``track_id`` at ``ordinal``, clamped to the track.
+@dataclass(frozen=True)
+class AdjudicationCandidate:
+    level_id: str
+    canonical_title: str
+    track_id: str
+    seniority_rank: int | None
+    core_skills: Tuple[str, ...]
+    score: float
 
-    Single-level tracks (EM, PM, PMO) absorb every seniority token this way.
+
+@dataclass(frozen=True)
+class AdjudicationRequest:
+    """A resolution the deterministic tiers could not settle.
+
+    ``candidates`` is the ONLY permissible answer set. ``deterministic_level_id``
+    is carried for the failure floor, and is deliberately NOT shown to the model
+    -- telling it which one the tiers preferred would just launder the existing
+    guess.
+    """
+
+    title: str
+    candidates: Tuple[AdjudicationCandidate, ...]
+    deterministic_level_id: Optional[str]
+    reason: str
+
+
+def adjudication_request_for(
+    title: str,
+    ranked: List[Tuple[LevelRecord, float, float]],
+    *,
+    resolved: Optional[ResolvedLevel],
+) -> Optional[AdjudicationRequest]:
+    """Escalate only when the tiers genuinely cannot separate the candidates.
+
+    Returns ``None`` when the deterministic answer stands, which must be the
+    common case: on the measured sample 8 of 10 titles never reach the LLM.
+
+    Resolution confidence is deliberately NOT a gate here, outside the
+    ``fuzzy_medium`` check. ``near_tie`` and ``cross_track`` are computed
+    purely from the skills ranking, so a high-confidence resolution can still
+    escalate (measured: "Senior Data Scientist", `alias_exact_normalized`,
+    confidence `high`, escalates on a 3.0-point skills gap). That is
+    intentional: a confident resolution whose skills evidence points somewhere
+    else is exactly the case worth a second opinion, and the deterministic
+    pick stays the failure floor either way (see ``deterministic_level_id``
+    below and Task 4).
+    """
+    cfg = get_settings()
+    if not cfg.role_resolution_adjudicate_enabled:
+        return None
+    if len(ranked) < 2:
+        # One candidate is not a tie, and zero is unresolved -- which generation
+        # already handles, and which no shortlist can improve.
+        return None
+
+    margin = float(cfg.role_resolution_adjudicate_margin)
+    cross_margin = float(cfg.role_resolution_adjudicate_cross_track_margin)
+    # raw_score (index 1), never ranking_score (index 2): the latter carries the
+    # function prior, which would mask a genuine tie.
+    #
+    # BUG FIX: this used to read ranked[0][1]/ranked[1][1] POSITIONALLY,
+    # assuming `ranked` is sorted raw-score descending. It is not --
+    # _rank_levels_by_skills sorts by ranking_score (index 2), which carries
+    # the function-prior bonus (see resolve_profile_roles' professional_function
+    # -> function_prior_track_id). With a non-zero prior, the position-0 raw
+    # score can be LOWER than position-1's, making `gap` negative and firing
+    # near_tie on what is actually a wide raw separation. Task 4 is the first
+    # real caller and resolve_profile_roles is exactly the path that produces
+    # a prior, so this is no longer a latent bug. Sort a copy by raw score so
+    # the gap is always computed on the true top-two, independent of whatever
+    # order the prior-boosted ranking put them in.
+    raw_ranked = sorted(ranked, key=lambda row: -row[1])
+    top_score, second_score = raw_ranked[0][1], raw_ranked[1][1]
+    gap = top_score - second_score
+    near_tie = gap < margin
+    # Cross-track is a WIDER window, not an unconditional trigger. Without the
+    # margin term this fires whenever the runner-up happens to sit in another
+    # track however distant -- "Product Manager" wins by 66.14 points over
+    # analytics_ic.analyst and would escalate, which criterion A2 forbids.
+    #
+    # Uses the same raw-ordered top two as `gap` above, for the same reason:
+    # the prior-boosted `ranked` order can put a same-track runner-up ahead of
+    # a genuinely closer cross-track raw score, silently disabling this check.
+    cross_track = (
+        raw_ranked[0][0].track_id != raw_ranked[1][0].track_id
+    ) and gap < cross_margin
+    fuzzy_medium = (
+        resolved is not None
+        and resolved.method == "fuzzy_alias"
+        and resolved.confidence == "medium"
+    )
+    if not (near_tie or cross_track or fuzzy_medium):
+        return None
+
+    # cross_track first: it is the more specific classification, and a
+    # cross-track gap under the narrow margin satisfies both predicates.
+    reason = "cross_track" if cross_track else ("near_tie" if near_tie else "fuzzy_medium")
+    limit = max(2, int(cfg.role_resolution_adjudicate_max_candidates))
+    # NOTE: the ambiguity decision above (near_tie/cross_track) is made on
+    # `raw_ranked` -- the top two by RAW score. The shortlist actually offered
+    # to the model, `selected`, is sliced from `ranked` -- the top N by
+    # PRIOR-BOOSTED ranking_score. These are not the same ordering whenever a
+    # function prior is in play, so the two levels judged "ambiguous" (the
+    # raw-sorted top two) are NOT guaranteed to both land in `selected`: a
+    # prior can push one of them out of the top `limit` by ranking_score even
+    # though it was one of the two raw-closest. This is a real, bounded quirk,
+    # not a bug to close here -- it is bounded because the deterministic level
+    # is always force-injected below when the ranking would otherwise omit it,
+    # so the floor is always selectable regardless of which raw-tied candidate
+    # the ranking_score cut left out.
+    selected = list(ranked[:limit])
+
+    # `ranked` and the resolution that produced `resolved` are not guaranteed
+    # to be the same universe. resolve_role_with_skills confines its own
+    # ranking to the alias's track (rank_track = alias_level.track_id above),
+    # but a caller may pass an unconfined ranking -- exactly what happens when
+    # a fuzzy/typo title resolves within one track while the skills evidence
+    # ranks highest in a completely different one (measured: "Enginering
+    # Manager" resolves to engineering_management.em, but an unconfined
+    # skills ranking on an engineering profile puts four IC engineering
+    # levels ahead of it, and it drops off the shortlist entirely). Since
+    # AdjudicationRequest.candidates is the ONLY permissible answer set, a
+    # shortlist that cannot express "the deterministic answer was right"
+    # does not adjudicate -- it forces a relocation, guaranteed wrong when
+    # the deterministic tier was in fact correct. Guarantee the deterministic
+    # level is always a selectable candidate, using the score the
+    # deterministic tier actually assigned it (never a score from `ranked`,
+    # which may not even contain this level).
+    if resolved is not None and resolved.level.level_id not in {
+        lvl.level_id for lvl, _raw, _rank in selected
+    }:
+        selected = selected[: limit - 1] + [(resolved.level, resolved.score, resolved.score)]
+
+    # Sort by score descending unconditionally -- not only on the inject path
+    # above -- so the exposed order always matches the "best first" contract.
+    # _rank_levels_by_skills sorts on the prior-boosted ranking_score (index
+    # 2), but candidates here expose raw score (index 1); with a non-zero
+    # function_prior_track_id those two orderings can disagree.
+    selected.sort(key=lambda row: -row[1])
+
+    candidates = tuple(
+        AdjudicationCandidate(
+            level_id=lvl.level_id,
+            canonical_title=lvl.canonical_title,
+            track_id=lvl.track_id,
+            seniority_rank=lvl.seniority_rank,
+            core_skills=tuple(
+                exp.skill_key
+                for exp in (get_level_skill_expectations(lvl.level_id) or ())
+                if exp.importance == "core"
+            ),
+            score=round(float(raw), 3),
+        )
+        for lvl, raw, _rank in selected
+    )
+    return AdjudicationRequest(
+        title=title.strip(),
+        candidates=candidates,
+        deterministic_level_id=(resolved.level.level_id if resolved is not None else None),
+        reason=reason,
+    )
+
+
+def _level_in_track_by_seniority(track_id: str, wanted: int | None) -> LevelRecord | None:
+    """Pick the level in ``track_id`` whose seniority is NEAREST ``wanted``.
+
+    ``wanted`` is a rung on the global 1-8 band, from a seniority word in the
+    title ("Senior ...", via ``SENIORITY_ORDINALS``) or from years of experience
+    (``_yoe_ordinal_hint``). Single-level tracks absorb every seniority token
+    this way, which is the point.
+
+    Two things changed here, and both matter once a track holds exec levels:
+
+    * It selected on ``ordinal``, which is a per-track *allocation* key, not a
+      seniority. A synthesized track allocates ordinals in insertion order, so
+      the pick was arbitrary there; and on the curated management ladder, where
+      ordinal and seniority now genuinely differ, it was simply wrong.
+    * It fell back to ``levels[-1]`` -- the TOP of the track -- when no level
+      matched exactly. With a track that runs Manager -> Director -> VP -> CTO,
+      a seniority hint of 5 matches nothing and would hand back the CTO seat.
+      Sixteen years of experience is not a C-level appointment.
+
+    Nearest wins; a tie goes to the LOWER rank. Over-promotion is the failure
+    mode this whole change exists to remove, so the tie-break leans the safe
+    way. Levels with unknown seniority are skipped: they cannot be compared, and
+    guessing is what got us here.
     """
     from .loader import get_taxonomy
 
@@ -249,18 +565,15 @@ def _level_in_track_by_ordinal(track_id: str, ordinal: int | None) -> LevelRecor
             if not isinstance(lv, dict):
                 continue
             found = get_level_by_id(str(lv.get("level_id") or ""))
-            if found is not None:
+            if found is not None and found.seniority_rank is not None:
                 levels.append(found)
     if not levels:
         return None
-    levels.sort(key=lambda lvl: lvl.ordinal)
-    if ordinal is None:
+    levels.sort(key=lambda lvl: (lvl.seniority_rank, lvl.level_id))
+    if wanted is None:
         return levels[0]
-    wanted = max(levels[0].ordinal, min(int(ordinal), levels[-1].ordinal))
-    for lvl in levels:
-        if lvl.ordinal == wanted:
-            return lvl
-    return levels[-1]
+    target = int(wanted)
+    return min(levels, key=lambda lvl: (abs(lvl.seniority_rank - target), lvl.seniority_rank))
 
 
 def _fuzzy_track_match(
@@ -317,12 +630,14 @@ def _fuzzy_track_match(
     if best_ratio < min_ratio or best_ratio - runner_up < margin:
         return None
 
-    ordinal = ordinal_token if ordinal_token is not None else _yoe_ordinal_hint(years_experience)
-    if ordinal is None:
+    wanted_rank = (
+        ordinal_token if ordinal_token is not None else _yoe_ordinal_hint(years_experience)
+    )
+    if wanted_rank is None:
         # Nothing said anything about seniority, so trust the level whose alias
         # actually matched rather than dropping to the bottom of the track.
         return best_level, best_ratio
-    level = _level_in_track_by_ordinal(best_track, ordinal)
+    level = _level_in_track_by_seniority(best_track, wanted_rank)
     if level is None:
         return None
     return level, best_ratio

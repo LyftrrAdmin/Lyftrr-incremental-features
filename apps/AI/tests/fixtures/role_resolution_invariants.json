@@ -10,7 +10,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": "engineering_management.cto"
   },
   {
     "id": "inv_1",
@@ -23,7 +24,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_2",
@@ -36,7 +38,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Finance",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_3",
@@ -49,7 +52,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Operations",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_4",
@@ -62,7 +66,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Product Management",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": "product_management.cpo"
   },
   {
     "id": "inv_5",
@@ -75,7 +80,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": "engineering_management.cto"
   },
   {
     "id": "inv_6",
@@ -88,7 +94,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Finance",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_7",
@@ -101,7 +108,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_8",
@@ -114,7 +122,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_9",
@@ -127,7 +136,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_10",
@@ -140,7 +150,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Engineering",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_11",
@@ -153,7 +164,8 @@
     ],
     "years_experience": 10,
     "professional_function": "HR",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_12",
@@ -166,7 +178,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Legal",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_13",
@@ -179,7 +192,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Design",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_14",
@@ -192,7 +206,8 @@
     ],
     "years_experience": 10,
     "professional_function": "Marketing",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   },
   {
     "id": "inv_15",
@@ -205,6 +220,7 @@
     ],
     "years_experience": 10,
     "professional_function": "Finance",
-    "industry": "Technology"
+    "industry": "Technology",
+    "expect_target_level_id": null
   }
 ]

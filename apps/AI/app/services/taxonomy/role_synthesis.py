@@ -334,7 +334,7 @@ async def synthesize_level(
         prompt_version=PROMPT_VERSION,
         model=_model_id(),
         function_slug=level.function_slug,
-        ordinal_hint=level.ordinal_hint,
+        seniority_rank=level.seniority_rank,
         skill_count=len(level.skills),
         catalog_reused=reused,
         # The provider interface returns a bare string, so there are no token

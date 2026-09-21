@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     )
 
     database_url: str = ""
+    # Level of the `app.*` logger tree, applied by logging_setup.configure_app_logging
+    # (called from both app.main and app.celery_app).
+    # A declared field, not an ad-hoc os.environ read: Settings uses
+    # extra="ignore", so an undeclared LOG_LEVEL in .env would be swallowed
+    # silently and the setting would never take effect. Set LOG_LEVEL=DEBUG to
+    # reach the cache-hit / fuzzy-title diagnostics, which are DEBUG by design.
+    log_level: str = "INFO"
     # CORS: comma-separated origins, or * in dev
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     # Swappable LLM (not used for Phase 1 search)
@@ -118,6 +125,129 @@ class Settings(BaseSettings):
     trajectory_bff_fallback_on_unknown_target: bool = True
     # BFF: call LLM to generate catalog row when retrieval is empty/weak.
     trajectory_bff_llm_fallback: bool = True
+    # Movement filter: how many taxonomy ordinals a catalog trajectory's target
+    # may sit ABOVE the Riser's stated target before it stops being the same
+    # ask. 1 allows the "one rung further" neighbour (Marketing Manager ->
+    # Senior Marketing Manager); it rejects Marketing Manager -> CMO.
+    #
+    # COUPLED TO ``trajectory_identity_overshoot_step`` /
+    # ``trajectory_identity_min_carded``: this bound is what guarantees no
+    # carded candidate falls below the identity floor. Raising it without
+    # lowering the step lets a candidate through that the identity leg scores
+    # as a bad match. Enforced by test_bff_three_leg_score.py.
+    trajectory_max_target_overshoot_levels: int = Field(
+        default=1,
+        validation_alias="TRAJECTORY_MAX_TARGET_OVERSHOOT_LEVELS",
+    )
+    # Ranking penalty per ordinal of overshoot inside the allowed window.
+    #
+    # RETIRED FROM THE PRIMARY PATH. The identity leg
+    # (bff_trajectory_catalog.score_trajectory_identity) charges for overshoot
+    # directly off the taxonomy, so this penalty now applies ONLY inside the
+    # unresolved-level WRatio fallback, where no seniority comparison is
+    # available to the identity leg. Leaving it on both paths would charge for
+    # the same overshoot twice.
+    trajectory_overshoot_penalty_per_level: float = Field(
+        default=12.0,
+        validation_alias="TRAJECTORY_OVERSHOOT_PENALTY_PER_LEVEL",
+    )
+    # --- Three-leg match score (identity / readiness / fit) -------------------
+    #
+    # Replaces trajectory_dual_fit_role_weight / trajectory_dual_fit_skill_weight
+    # (0.7 / 0.3). Those are removed rather than left in place: two sets of
+    # weights over overlapping legs is how the two-leg and three-leg paths would
+    # silently disagree about the same candidate.
+    #
+    # combined = (wi*identity + wr*readiness) / sum(weights present).
+    # A leg that is None drops out and the rest renormalise: an absent leg is
+    # absence of evidence, never evidence of a poor fit.
+    #
+    # Identity leads because it is the only leg that answers "is this the
+    # transition I asked for?", and it is computed from the taxonomy rather
+    # than from job-title string distance, so it can actually reach a low value.
+    #
+    # THE FIT LEG IS NOT BLENDED, and there is deliberately no
+    # ``trajectory_fit_weight``. Fit measures suitability WITHIN an identity;
+    # averaging it across candidates that hold DIFFERENT identities drags them
+    # together, because fit is near-flat across the candidate set while identity
+    # separates it. Measured on the live harness (see
+    # docs/trajectory-match-score-spec.md §2.4): at weight 0.2 the
+    # manager/head separation was 25.5 points, at weight 0 it was 30.6. Fit is
+    # applied as a WITHIN-TIER ordering signal instead -- see
+    # bff_trajectory_catalog._merged_sort_key.
+    trajectory_identity_weight: float = Field(
+        default=0.5,
+        validation_alias="TRAJECTORY_IDENTITY_WEIGHT",
+    )
+    trajectory_readiness_weight: float = Field(
+        default=0.3,
+        validation_alias="TRAJECTORY_READINESS_WEIGHT",
+    )
+    # Identity leg constants.
+    #
+    # COUPLED TO ``trajectory_max_target_overshoot_levels``. The movement
+    # filter admits at most N rungs of overshoot; one rung costs
+    # ``trajectory_identity_overshoot_step``. So the lowest identity a CARDED
+    # candidate can hold is 100 - N*step, and that must stay at or above
+    # ``trajectory_identity_min_carded`` -- a shortlisted near-match must not
+    # read as a bad match, and nothing reading as a bad match should have been
+    # shortlisted. test_bff_three_leg_score.py asserts the invariant directly;
+    # raising the overshoot window without lowering the floor turns it red.
+    #
+    # DELIBERATELY UNCHANGED by the 1-8 seniority re-base. This step and
+    # ``trajectory_identity_min_carded`` are calibrated against
+    # ``trajectory_max_target_overshoot_levels`` (1), not against the width of
+    # the band: however many rungs the scale has, only ONE of overshoot ever
+    # reaches a card, and 100 - 1*35 = 65 is exactly the floor. Widening the
+    # band changes nothing here. The undershoot step below is the one that had
+    # to move, because undershoot has no such window.
+    trajectory_identity_overshoot_step: float = Field(
+        default=35.0,
+        validation_alias="TRAJECTORY_IDENTITY_OVERSHOOT_STEP",
+    )
+    # CALIBRATED TO THE GLOBAL 1-8 SENIORITY BAND (1 entry, 2 mid, 3 senior,
+    # 4 staff/lead, 5 principal/sr-mgr, 6 director, 7 VP, 8 C-level), which
+    # 1cb7930 / a4b80f4 re-based ``seniority_rank`` onto. The old 25 was chosen
+    # when the range was a track-local 1-4: on the 8-band it made an
+    # Engineering Manager (4) against a CTO ask (8) cost 4*25 = 100 and score
+    # ZERO, so the product displayed the very role its own reality check had
+    # just recommended as a 0% match.
+    #
+    # 10 is bounded from ABOVE by ``trajectory_identity_wrong_track_score``:
+    # the widest undershoot the band admits is 7 rungs (entry vs C-level) and
+    # even that candidate is on the ladder the Riser asked about, so it must
+    # outrank a role on a different track -- 100 - 7*10 = 30 > 20. It is
+    # bounded from BELOW by having to stay meaningfully separating: EM vs CTO
+    # reads 60, Senior SWE (3) vs Principal (5) and Staff (4) vs Director (6)
+    # both read 80. Stopping short stays a partial answer, ordered beneath the
+    # ask, never mistaken for a non-answer.
+    #
+    # Unlike the overshoot step this is NOT coupled to
+    # ``trajectory_max_target_overshoot_levels``: undershoot is deliberately
+    # unbounded by the movement filters (``filter_horizontal`` bounds overshoot
+    # only), so this step alone has to carry the whole distance.
+    trajectory_identity_undershoot_step: float = Field(
+        default=10.0,
+        validation_alias="TRAJECTORY_IDENTITY_UNDERSHOOT_STEP",
+    )
+    trajectory_identity_wrong_track_score: float = Field(
+        default=20.0,
+        validation_alias="TRAJECTORY_IDENTITY_WRONG_TRACK_SCORE",
+    )
+    trajectory_identity_start_above_penalty: float = Field(
+        default=20.0,
+        validation_alias="TRAJECTORY_IDENTITY_START_ABOVE_PENALTY",
+    )
+    trajectory_identity_start_offtrack_penalty: float = Field(
+        default=15.0,
+        validation_alias="TRAJECTORY_IDENTITY_START_OFFTRACK_PENALTY",
+    )
+    # Floor for any candidate that survives the movement filter. See the
+    # coupling note on trajectory_identity_overshoot_step above.
+    trajectory_identity_min_carded: float = Field(
+        default=65.0,
+        validation_alias="TRAJECTORY_IDENTITY_MIN_CARDED",
+    )
     # Aspiration realism (Gap 4/13) — product-configurable thresholds for generate-paths.
     aspiration_realism_trigger_score: float = Field(
         default=40.0,
@@ -130,6 +260,16 @@ class Settings(BaseSettings):
     aspiration_realism_domain_switch_min_years: float = Field(
         default=3.0,
         validation_alias="ASPIRATION_REALISM_DOMAIN_SWITCH_MIN_YEARS",
+    )
+    # Realism is decided by the LLM, with the three thresholds above demoted to
+    # a failure floor (see docs/realism-llm-decision-spec.md and
+    # services/aspiration_realism_llm.py). On by default because the
+    # deterministic scorer gets Sec 1.2 backwards -- two unresolvable roles
+    # score ~46 and never fire -- and because the path already degrades to that
+    # scorer on any LLM error. Turning it OFF is the rollback.
+    aspiration_realism_llm_enabled: bool = Field(
+        default=True,
+        validation_alias="ASPIRATION_REALISM_LLM_ENABLED",
     )
     # SPLADE sparse retrieval (requires pgvector sparsevec + torch at runtime).
     splade_enabled: bool = False
@@ -177,6 +317,59 @@ class Settings(BaseSettings):
     role_level_skills_source: str = "postgres"
     role_level_skills_json_path: str = ""
     role_resolution_skill_min_score: float = 35.0
+    # A skill may only serve as EVIDENCE OF WHICH LEVEL someone is at if it
+    # actually narrows the field. Expressed as the maximum share of levels a
+    # skill may appear in and still count: at 0.34, a skill in more than a third
+    # of levels is treated as background vocabulary, not a signal.
+    #
+    # Measured on the live taxonomy (21 levels with expectations):
+    # stakeholder_mgmt 13/21, team_leadership 9/21, communication 9/21 — none of
+    # which tell you anything about WHICH role — against python 3/21 and
+    # system_design 4/21, which do. Note importance is no guide here:
+    # stakeholder_mgmt and communication are both declared "core".
+    #
+    # Set to 1.0 to disable the gate (any overlap counts, the old behaviour).
+    role_resolution_min_skill_discrimination: float = 0.34
+    # Ambiguous-resolution adjudication. The deterministic tiers keep deciding;
+    # the LLM is asked only when they cannot separate the top candidates, and
+    # then only to pick from the shortlist they produced.
+    role_resolution_adjudicate_enabled: bool = True
+    # Raw-score gap below which the top two are treated as indistinguishable.
+    # Measured: Group Product Manager separates director from pm by 1.76 with
+    # vp_product 3.00 behind, while Product Manager wins by 66.14.
+    role_resolution_adjudicate_margin: float = 5.0
+    role_resolution_adjudicate_max_candidates: int = 5
+    # Cross-track ambiguity gets a WIDER window than within-track. Choosing the
+    # wrong track sends the whole page into the wrong professional domain;
+    # choosing the wrong rung within the right track is a smaller, recoverable
+    # error. 10.0 is not a new number -- it mirrors _CROSS_TRACK_MARGIN_DEFAULT
+    # in role_resolution.py, which already prices a cross-track override at
+    # about what the function prior grants.
+    role_resolution_adjudicate_cross_track_margin: float = 10.0
+    # Wall-clock ceiling on the WHOLE adjudication step (both legs, run
+    # concurrently) in resolve_profile_roles_adjudicated. This runs on the
+    # generate-paths path (/internal/trajectory/generate-paths, called from
+    # trajectory-job-processor.ts), which is a BullMQ background worker whose
+    # fetch deadline is TRAJECTORY_JOB_DEADLINE_MS (180_000ms) minus
+    # AI_FETCH_DEADLINE_MARGIN_MS (5_000ms) = ~175s -- NOT the backend's 20s
+    # abort on /internal/taxonomy/resolve-profile-roles (onboarding role
+    # resolution), which is a different endpoint entirely. A measured cold
+    # adjudication of "Group Product Manager" takes ~8.3s; 30s leaves generous
+    # headroom for schema-reflection retries while still bounding a hung
+    # provider. On timeout both legs floor to their deterministic pick,
+    # exactly like a per-leg provider failure.
+    role_resolution_adjudicate_timeout_seconds: float = 30.0
+    # Web grounding for a target role is fetched by BOTH the realism decider and
+    # the reflexion judge, with the same queries on the same canonical title.
+    # Redis rather than a table -- the opposite of aspiration_realism_verdict
+    # (018) and for the opposite reason: a verdict is a judgement about a stable
+    # shape and must never flip on refresh, while snippets are web content that
+    # goes stale. The TTL is the point.
+    grounding_cache_enabled: bool = True
+    # Floored at 60s in grounding_cache.py's _through_redis; setting this to 0
+    # to disable caching silently becomes 60s caching instead -- use
+    # grounding_cache_enabled to actually disable the cache.
+    grounding_cache_ttl_seconds: int = 604800  # 7 days
     # How much a cross-track skill match must beat the in-track hint by to be
     # accepted (percentage points) — falls back to role_resolution.py's own
     # _CROSS_TRACK_MARGIN_DEFAULT (10.0) when unset.

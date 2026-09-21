@@ -65,6 +65,7 @@ def _parse_taxonomy_payload(raw: dict[str, Any]) -> None:
             industry=str(tr.get("industry") or ""),
             function=str(tr.get("function") or ""),
             is_synthetic=bool(tr.get("is_synthetic")),
+            ladder_kind=str(tr.get("ladder_kind") or "ic"),
         )
         if not track.track_id:
             continue
@@ -80,16 +81,39 @@ def _parse_taxonomy_payload(raw: dict[str, Any]) -> None:
             aliases_raw = [str(lv.get("canonical_title") or "")]
             aliases_raw.extend(str(a) for a in (lv.get("aliases") or []) if a)
             aliases = tuple(dict.fromkeys(a.strip() for a in aliases_raw if a.strip()))
+            ordinal = int(lv.get("ordinal") or 0)
+            # A level inherits its track's flag: a synthetic track has no
+            # curated levels, and the writer sets both.
+            is_synth = bool(lv.get("is_synthetic")) or track.is_synthetic
+            raw_rank = lv.get("seniority_rank")
+            if raw_rank is not None:
+                seniority_rank: int | None = int(raw_rank)
+            else:
+                # Unknown, for curated and synthetic alike. NEVER `ordinal`.
+                #
+                # This used to fall back to `ordinal` for curated levels, on the
+                # belief that "for curated ladders ordinal already IS seniority"
+                # -- mirroring the arm of migration 014 that has since been
+                # deleted for the same reason. `ordinal` is per-track and
+                # restarts at 1 in every track, so that default made an
+                # Engineering Manager read as senior as a fresh graduate in the
+                # JSON fallback path, exactly as it did in Postgres.
+                #
+                # Every curated level in the shipped taxonomy/v1/taxonomy.json
+                # now carries an explicit seniority_rank, so nothing real
+                # degrades. A fixture that omits the field honestly reads as
+                # unknown seniority, which is what LevelRecord.seniority_rank
+                # documents and what classify_movement already handles.
+                seniority_rank = None
             rec = LevelRecord(
                 level_id=level_id,
                 track_id=track.track_id,
-                ordinal=int(lv.get("ordinal") or 0),
+                ordinal=ordinal,
                 canonical_title=str(lv.get("canonical_title") or ""),
                 aliases=aliases,
                 track=track,
-                # A level inherits its track's flag: a synthetic track has no
-                # curated levels, and the writer sets both.
-                is_synthetic=bool(lv.get("is_synthetic")) or track.is_synthetic,
+                is_synthetic=is_synth,
+                seniority_rank=seniority_rank,
             )
             _LEVEL_BY_ID[level_id] = rec
             records.append(rec)
@@ -262,6 +286,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
     try:
         track_rows = await _fetch_first_supported(
             conn,
+            "SELECT track_id, display_name, industry, function, is_synthetic, ladder_kind FROM role_tracks",
             "SELECT track_id, display_name, industry, function, is_synthetic FROM role_tracks",
             "SELECT track_id, display_name, industry, function FROM role_tracks",
         )
@@ -269,6 +294,14 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
             return False
         level_rows = await _fetch_first_supported(
             conn,
+            """
+            SELECT l.level_id, l.track_id, l.ordinal, l.canonical_title,
+                   l.is_synthetic, l.seniority_rank,
+                   t.display_name, t.industry, t.function
+            FROM role_levels l
+            JOIN role_tracks t ON t.track_id = l.track_id
+            ORDER BY l.track_id, l.ordinal, l.level_id
+            """,
             """
             SELECT l.level_id, l.track_id, l.ordinal, l.canonical_title,
                    l.is_synthetic,
@@ -298,18 +331,30 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
         track_meta: Dict[str, TrackRecord] = {}
         for tr in track_rows:
             tid = str(tr["track_id"])
+            # set(...) first: asyncpg.Record.keys() is a single-pass iterator,
+            # so `"x" in tr.keys()` is correct only while there is exactly one
+            # membership test per Record. Materializing removes that trap
+            # before the next optional column is added -- same hardening as
+            # trajectory_retrieval.py.
+            track_keys = set(tr.keys())
             track_meta[tid] = TrackRecord(
                 track_id=tid,
                 display_name=str(tr["display_name"]),
                 industry=str(tr["industry"] or ""),
                 function=str(tr["function"] or ""),
                 is_synthetic=_row_flag(tr, "is_synthetic"),
+                ladder_kind=(
+                    str(tr["ladder_kind"])
+                    if "ladder_kind" in track_keys and tr["ladder_kind"]
+                    else "ic"
+                ),
             )
             levels_by_track[tid] = []
         for lr in level_rows:
             lid = str(lr["level_id"])
             tid = str(lr["track_id"])
             canon = str(lr["canonical_title"])
+            level_keys = set(lr.keys())  # see track_keys above
             al = [canon, *aliases_by_level.get(lid, [])]
             levels_by_track.setdefault(tid, []).append(
                 {
@@ -318,6 +363,9 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                     "canonical_title": canon,
                     "aliases": list(dict.fromkeys(al)),
                     "is_synthetic": _row_flag(lr, "is_synthetic"),
+                    "seniority_rank": (
+                        lr["seniority_rank"] if "seniority_rank" in level_keys else None
+                    ),
                 }
             )
         for tid, meta in track_meta.items():
@@ -328,6 +376,7 @@ async def load_taxonomy_from_postgres(conn: Any) -> bool:
                     "industry": meta.industry,
                     "function": meta.function,
                     "is_synthetic": meta.is_synthetic,
+                    "ladder_kind": meta.ladder_kind,
                     "levels": sorted(levels_by_track.get(tid, []), key=lambda x: x["ordinal"]),
                 }
             )

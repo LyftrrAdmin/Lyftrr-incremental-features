@@ -189,8 +189,10 @@ def test_schema_accepts_a_well_formed_level() -> None:
         ),
         pytest.param({"canonical_title": "L" * 81}, "longer than 80", id="schema_title_81_chars"),
         pytest.param({"function_slug": "Legal Ops"}, "function_slug", id="schema_bad_function_slug"),
-        pytest.param({"ordinal_hint": 6}, "outside 1..5", id="schema_ordinal_six"),
-        pytest.param({"ordinal_hint": 0}, "outside 1..5", id="schema_ordinal_zero"),
+        # The band is 1-8 since prompt v2; 6 (director) is now a legal value,
+        # so the out-of-range cases move to 9 and 0.
+        pytest.param({"seniority_rank": 9}, "outside 1..8", id="schema_seniority_nine"),
+        pytest.param({"seniority_rank": 0}, "outside 1..8", id="schema_seniority_zero"),
         pytest.param({"canonical_title": "   "}, "must not be empty", id="schema_blank_title"),
     ],
 )
@@ -1079,10 +1081,10 @@ def test_the_prompt_names_every_field_the_schema_requires() -> None:
 def test_the_prompt_states_the_numeric_ranges_the_schema_enforces() -> None:
     from app.services.taxonomy.prompts import ROLE_SYNTHESIS_SYSTEM
 
-    # min_proficiency 0-3 and ordinal_hint 1-5 are both rejected outside range
-    # rather than clamped, so the prompt has to say so.
+    # min_proficiency 0-3 and seniority_rank 1-8 are both rejected outside
+    # range rather than clamped, so the prompt has to say so.
     assert "0-3" in ROLE_SYNTHESIS_SYSTEM
-    assert "1-5" in ROLE_SYNTHESIS_SYSTEM
+    assert "1-8" in ROLE_SYNTHESIS_SYSTEM
     assert "5 to 8" in ROLE_SYNTHESIS_SYSTEM
 
 
@@ -1107,3 +1109,110 @@ async def test_an_invented_importance_value_is_rejected_not_coerced() -> None:
 
     assert level is None
     assert provider.call_count == 3
+
+
+# ---------------------------------------------------------------------------
+# Un-migrated database: the role_levels write must degrade, not kill synthesis
+# ---------------------------------------------------------------------------
+
+
+class _UndefinedColumnError(Exception):
+    """Stands in for asyncpg.exceptions.UndefinedColumnError.
+
+    ``loader._is_undefined_column`` recognises it by class name, which is
+    exactly the detection the write path is required to reuse.
+    """
+
+
+_UndefinedColumnError.__name__ = "UndefinedColumnError"
+
+
+class _LevelInsertConn:
+    """Records executes; optionally rejects any statement naming seniority_rank.
+
+    ``transaction()`` is re-entrant here the way asyncpg's is: the nested use
+    inside ``_write_level`` is a SAVEPOINT, so a failed first attempt must not
+    leave the connection unusable for the retry.
+    """
+
+    def __init__(self, *, has_seniority_rank: bool, boom: Exception | None = None) -> None:
+        self.has_seniority_rank = has_seniority_rank
+        self.boom = boom
+        self.executed: List[str] = []
+        self.transaction_depth = 0
+        self.max_transaction_depth = 0
+
+    def transaction(self) -> Any:
+        conn = self
+
+        class _Ctx:
+            async def __aenter__(_self) -> None:
+                conn.transaction_depth += 1
+                conn.max_transaction_depth = max(
+                    conn.max_transaction_depth, conn.transaction_depth
+                )
+
+            async def __aexit__(_self, *_a: Any) -> bool:
+                conn.transaction_depth -= 1
+                return False
+
+        return _Ctx()
+
+    async def execute(self, sql: str, *args: Any) -> None:
+        self.executed.append(sql)
+        if "seniority_rank" in sql and not self.has_seniority_rank:
+            raise self.boom or _UndefinedColumnError(
+                'column "seniority_rank" of relation "role_levels" does not exist'
+            )
+
+
+async def _call_write_level(conn: Any) -> None:
+    from app.services.taxonomy.synthetic_level_writer import _write_level
+
+    await _write_level(
+        conn,
+        level_id="synth_legal.junior_legal_associate",
+        track_id="synth_legal",
+        ordinal=1,
+        canonical_title="Junior Legal Associate",
+        seniority_rank=1,
+    )
+
+
+@pytest.mark.asyncio
+async def test_write_level_uses_seniority_rank_when_the_column_exists() -> None:
+    conn = _LevelInsertConn(has_seniority_rank=True)
+    await _call_write_level(conn)
+    assert len(conn.executed) == 1
+    assert "seniority_rank" in conn.executed[0]
+
+
+@pytest.mark.asyncio
+async def test_write_level_degrades_when_seniority_rank_is_not_migrated() -> None:
+    """Against a database without migration 014, synthesis must still write.
+
+    _write_level named seniority_rank unconditionally, so the INSERT raised
+    UndefinedColumnError; internal_taxonomy logs and continues on that, which
+    made role synthesis stop working entirely with no user-visible error.
+    """
+    conn = _LevelInsertConn(has_seniority_rank=False)
+    await _call_write_level(conn)
+    assert len(conn.executed) == 2
+    assert "seniority_rank" in conn.executed[0]
+    assert "seniority_rank" not in conn.executed[1]
+    assert "INSERT INTO role_levels" in conn.executed[1]
+    # A SAVEPOINT of the caller's transaction, never a second transaction:
+    # the failed first attempt must not abort the other five writes.
+    assert conn.max_transaction_depth == 1
+    assert conn.transaction_depth == 0
+
+
+@pytest.mark.asyncio
+async def test_write_level_propagates_a_non_column_failure() -> None:
+    """A transient failure must abort synthesis, not write unknown seniority."""
+    conn = _LevelInsertConn(
+        has_seniority_rank=False, boom=RuntimeError("connection reset by peer")
+    )
+    with pytest.raises(RuntimeError):
+        await _call_write_level(conn)
+    assert len(conn.executed) == 1

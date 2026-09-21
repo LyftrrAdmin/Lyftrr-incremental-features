@@ -67,26 +67,31 @@ _FIXTURE_FILES = (
 # because of anything in phase 2 -- see _LEADERSHIP_GAP_TITLES below. Keeping it
 # in this tuple would have meant either a permanently red test or quietly
 # relaxing the assertion, so the gap is pinned separately and reported instead.
-_ASPIRATIONAL_TITLES = ("CTO", "CEO", "CFO")
+# Titles that must still refuse the target leg. CTO left this tuple when the
+# exec levels landed: it is a real taxonomy level now, not an aspirational
+# string. CEO and CFO stay -- they belong to no function ladder the taxonomy
+# models, and no exec track was invented for them.
+_ASPIRATIONAL_TITLES = ("CEO", "CFO")
 
-# Known phase-1 gap, discovered while executing T5 and NOT introduced by this
-# work: _infer_track_id matches the bare substring "engineer", so a leadership
-# title that contains it is hinted at product_ic_eng and then resolves on the
-# target leg by skill overlap -- at confidence "high". The frozen invariants
-# fixture only covers C-suite and founder titles, so it never caught the VP,
-# Director and Head tier. Consequence: a user whose *goal* is "Director of
-# Engineering" has that goal scored against a mid-level IC engineer.
+# FIXED. These are the titles the old `_LEADERSHIP_GAP_TITLES` pinned as broken:
+# _infer_track_id matches the bare substring "engineer", so a leadership title
+# containing it was hinted at product_ic_eng and resolved on the target leg to
+# `product_ic_eng.sde_3` -- a mid-level IC engineer -- at confidence "high". A
+# user whose GOAL was "Director of Engineering" had that goal scored against a
+# Staff Engineer.
 #
-# Out of scope here (phase 2 must not move phase 1's resolver or its frozen eval
-# metrics), so current behaviour is pinned below rather than fixed. When it is
-# fixed, invert that test and move these titles into _ASPIRATIONAL_TITLES.
-_LEADERSHIP_GAP_TITLES = (
-    "VP Engineering",
-    "VP of Engineering",
-    "Vice President of Engineering",
-    "Head of Engineering",
-    "Director of Engineering",
-)
+# The exec levels close it: engineering_management now carries Director, VP and
+# CTO, so these titles resolve by alias to the rung they name. The old test
+# pinned the wrong behaviour and instructed its own inversion once fixed; that
+# inversion is `test_leadership_titles_resolve_to_the_exec_ladder` below.
+_LEADERSHIP_TITLES_NOW_RESOLVED = {
+    "VP Engineering": "engineering_management.vp_eng",
+    "VP of Engineering": "engineering_management.vp_eng",
+    "Vice President of Engineering": "engineering_management.vp_eng",
+    "Head of Engineering": "engineering_management.director",
+    "Director of Engineering": "engineering_management.director",
+}
+_LEADERSHIP_GAP_TITLES = tuple(_LEADERSHIP_TITLES_NOW_RESOLVED)
 
 
 def _load_cases() -> List[Dict[str, Any]]:
@@ -430,25 +435,25 @@ def test_synthetic_rows_do_not_change_the_target_leg_for_any_aspirational_title(
     assert not [level_id for level_id in after.values() if level_id in SYNTHETIC_LEVEL_IDS]
 
 
-def test_known_phase1_gap_leadership_titles_containing_engineer() -> None:
-    """Pins a defect this work did not introduce and must not hide.
+def test_leadership_titles_resolve_to_the_exec_ladder() -> None:
+    """The inversion the old pinning test asked for once the gap was fixed.
 
-    Every one of these resolves on the target leg today, to a mid-level IC
-    engineer, at confidence "high". That is the exact failure the target-leg
-    invariant exists to prevent, and it is invisible to the frozen invariants
-    fixture because that fixture stops at the C-suite.
+    Each of these used to resolve to ``product_ic_eng.sde_3`` -- a Staff
+    Engineer -- on the TARGET leg at confidence "high", because _infer_track_id
+    matched the bare substring "engineer". Now that engineering_management
+    carries Director, VP and CTO rungs, they resolve by alias to the rung they
+    actually name.
 
-    This test asserts the *current* (wrong) behaviour deliberately, so the gap
-    stays visible and is not rediscovered a third time. Fixing it belongs to the
-    resolver's own scope: when it is fixed this test goes red, and the fix is to
-    move these titles into _ASPIRATIONAL_TITLES and delete this test.
+    This is strictly stronger than the test it replaces: that one only asserted
+    the titles landed on ONE particular wrong level, so any other wrong level
+    would have satisfied it just as well.
     """
     _load_curated_only()
-    still_broken = {title: _resolve_target(title) for title in _LEADERSHIP_GAP_TITLES}
-    assert still_broken == {title: "product_ic_eng.sde_3" for title in _LEADERSHIP_GAP_TITLES}, (
-        "the leadership target-leg gap has moved. If it was fixed, move these titles into "
-        f"_ASPIRATIONAL_TITLES and delete this test. Observed: {still_broken}"
-    )
+    resolved = {title: _resolve_target(title) for title in _LEADERSHIP_GAP_TITLES}
+    assert resolved == _LEADERSHIP_TITLES_NOW_RESOLVED
+    assert not [
+        level_id for level_id in resolved.values() if level_id == "product_ic_eng.sde_3"
+    ]
 
 
 def test_every_invariant_case_still_refuses_the_target_leg() -> None:
@@ -467,8 +472,15 @@ def test_every_invariant_case_still_refuses_the_target_leg() -> None:
             industry=case.get("industry"),
             professional_function=case.get("professional_function"),
         )
-        if roles.target is not None:
-            failures.append(f"{case['id']} {case['title']} -> {roles.target.level_id}")
+        # `expect_target_level_id` is null for every title that must stay
+        # unresolved, and the exact curated exec level for CTO / CPO, which are
+        # now real taxonomy levels. What this file is actually testing is
+        # unchanged: no case may resolve to a SYNTHETIC level.
+        expected = case.get("expect_target_level_id")
+        actual = roles.target.level_id if roles.target else None
+        if actual != expected:
+            failures.append(f"{case['id']} {case['title']}: expected {expected!r}, got {actual!r}")
+        assert actual not in SYNTHETIC_LEVEL_IDS, case["id"]
     assert not failures, failures
 
 

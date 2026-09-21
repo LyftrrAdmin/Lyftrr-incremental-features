@@ -127,6 +127,23 @@ class RealityCheckResponse(BaseModel):
         default_factory=list,
         alias="suggestedNearTermTargets",
     )
+    # Which role the path cards were actually scored and ordered against. When
+    # the reality check fires with a usable nearer step, the cards are matched
+    # against THAT role rather than the stated ask (spec Sec 7.3); the stated
+    # ask is kept as long-term context and stays on the page. Declared here
+    # because pydantic drops undeclared keys -- without these three the
+    # re-target would be inferable only from the numbers, which is exactly the
+    # failure mode this pass exists to end.
+    retargeted_to_nearer_goal: bool = Field(
+        default=False,
+        alias="retargetedToNearerGoal",
+    )
+    stated_target: Optional[str] = Field(default=None, alias="statedTarget")
+    effective_target: Optional[str] = Field(default=None, alias="effectiveTarget")
+    effective_target_level_id: Optional[str] = Field(
+        default=None,
+        alias="effectiveTargetLevelId",
+    )
     signals: RealityCheckSignals
 
 
