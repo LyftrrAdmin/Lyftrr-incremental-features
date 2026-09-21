@@ -15,7 +15,7 @@
 | Understand the three environments and how a release moves between them | **1. The three environments** |
 | Get a new team member set up with access and tools | **2. Access & tooling for a new operator** |
 | Operate a specific environment day to day | **3. Production** · **4. Staging** · **5. Dev** |
-| Do a specific task — deploy, roll back, night mode / wake, change a setting, rotate a secret, run migrations, read logs, add an operator, change infrastructure | **6. Task recipes** (14 step-by-step procedures, 6.1 – 6.14) |
+| Do a specific task — deploy, roll back, night mode / wake, change a setting, rotate a secret, run migrations, read logs, add an operator, change infrastructure | **6. Task recipes** (15 step-by-step procedures, 6.1 – 6.15) |
 | Understand the alerts and what to do in the first five minutes when one fires | **7. Monitoring & alerts** |
 | Know what must **never** be done — read before touching Terraform or Staging | **8. Hard rules** |
 | Understand and control monthly cost | **9. Cost controls** |
@@ -486,6 +486,32 @@ night mode (6.3). Reaching for Terraform for those is the most common new-operat
   change is reverted by fixing the code and applying again — never by editing state by hand.
 - **Never** `-target` anything, and never destroy staging Redis (section 8, rules 1–2). The Terraform-specific
   rules live in `infra/terraform/CLAUDE.md` and `infra/terraform/README.md`.
+
+---
+
+### 6.15 Purge a Redis cache prefix (after changing derivation / authoring code)
+
+Memorystore Redis has a private IP — nothing outside the VPC can reach it. The **only supported way** to
+delete cache keys is the `lyftrr-redis-purge` job (`-staging` for staging), which runs inside the VPC with the
+environment's own AI image and `REDIS_URL`. It is safe by construction:
+
+- **Default execution = count only** (nothing deleted): `gcloud run jobs execute lyftrr-redis-purge --wait`
+- Deleting needs **both** explicit patterns and `PURGE_CONFIRM=yes`
+- It **refuses** anything not under `lyftrr:`, bare wildcards, and the protected prefixes `lyftrr:bars:*`
+  (questionnaire anchors, ~30 s per skill to rebuild) and `lyftrr:ragjob:*` (job state)
+
+```bash
+# 1. count first
+gcloud run jobs execute lyftrr-redis-purge --wait
+# 2. delete only the derivation + authoring caches (typical after a milestone-pipeline change)
+gcloud run jobs execute lyftrr-redis-purge --wait \
+  --args="lyftrr:deriv:*,lyftrr:actions:*" --update-env-vars=PURGE_CONFIRM=yes
+```
+
+Read the before/after counts in the execution's logs (Cloud Run → Jobs → `lyftrr-redis-purge` → the execution
+→ Logs). **Order matters:** deploy the new code and enable its flags first, *then* purge — purging first only lets
+the old code repopulate the cache with stale entries. Console alternative: Cloud Run → Jobs → the job →
+**Execute** → *Override container arguments / environment variables*.
 
 ---
 

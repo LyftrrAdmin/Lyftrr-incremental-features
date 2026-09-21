@@ -81,6 +81,27 @@ variable "secrets" {
   description = "Secret name → runtime SA keys (api|worker|frontend|ai) allowed to read it"
   type        = map(list(string))
 }
+variable "api_extra_secret_env" {
+  description = "Extra secret-backed env vars on the api service: ENV_NAME → secret name (must be a key of var.secrets). Deploy-owned at runtime; recorded here for recreates."
+  type        = map(string)
+  default     = {}
+}
+variable "worker_extra_secret_env" {
+  description = "Extra secret-backed env vars on the worker service: ENV_NAME → secret name (must be a key of var.secrets)."
+  type        = map(string)
+  default     = {}
+}
+variable "api_extra_env" {
+  description = "Extra PLAIN (non-secret) env vars on the api service, recorded for recreates. Never put a credential here."
+  type        = map(string)
+  default     = {}
+}
+variable "worker_extra_env" {
+  description = "Extra PLAIN (non-secret) env vars on the worker service, recorded for recreates. Never put a credential here."
+  type        = map(string)
+  default     = {}
+}
+
 variable "create_placeholder_versions" {
   description = "Create PLACEHOLDER first versions for non-composed secrets (staging); prod values are added out-of-band"
   type        = bool
@@ -153,4 +174,35 @@ variable "ai_vertex_location" {
   description = "Vertex location for chat + embeddings; \"global\" because Gemini 3.8 Flash is served only from the global endpoint"
   type        = string
   default     = "global"
+}
+
+# Feature flags (Sep-2026). Runtime env is deploy-owned; these record the
+# intended values so a recreate comes up with the features on. The AI flags
+# must be identical on ai + ai_celery; the backend pair must be raised together
+# with them (authoring makes trajectory generation slower — 60 s times out).
+variable "ai_action_authoring_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_target_enabled" {
+  type    = bool
+  default = true
+}
+variable "ai_role_synthesis_timeout_seconds" {
+  description = "Must stay below 20: the backend aborts its role-resolution call to the AI service at 20 s"
+  type        = number
+  default     = 18
+}
+variable "backend_target_role_readiness_enabled" {
+  type    = bool
+  default = true
+}
+variable "backend_trajectory_job_deadline_ms" {
+  description = "Trajectory job deadline in ms (code default 60000). 600000 since 21-Sep-2026 (DRIFT-061): action authoring + the Gemini fallback branch can take 60–90 s+ per job"
+  type        = number
+  default     = 600000
 }

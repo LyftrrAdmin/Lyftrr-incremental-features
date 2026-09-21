@@ -138,6 +138,11 @@ module "prod" {
     "linkedin-client-secret"   = ["api"]
     "ai-internal-api-key"      = ["api", "worker", "ai"]
     "bull-board-password"      = ["api"]
+    # Phone OTP (send/verify) — see command-center/docs/msg91-clerk-mobile-otp-auth-spec.md.
+    # MSG91_DEV_STATIC_OTP is NEVER declared here or set in prod's Cloud Run
+    # env — apps/backend/src/lib/msg91.ts checks it before real keys and
+    # bypasses OTP verification entirely for any phone number if set.
+    "msg91-auth-key" = ["api", "worker"]
     # worker: clerk-email-delivery worker sends via Postmark from worker-main.
     "postmark-server-token" = ["api", "worker"]
     "langfuse-secret-key"   = ["ai"]
@@ -146,8 +151,38 @@ module "prod" {
     # Mobile push: mounted as FILES on api/worker by the deploy pipeline.
     "lyftrr-fcm-sa"   = ["api", "worker"]
     "lyftrr-apns-key" = ["api", "worker"]
+    # Zoho Books invoicing (created in the console 18-Sep-2026, imported into
+    # Terraform 21-Sep). API only.
+    "zoho-books-client-id"       = ["api"]
+    "zoho-books-client-secret"   = ["api"]
+    "zoho-books-refresh-token"   = ["api"]
+    "zoho-books-organization-id" = ["api"]
+    "zoho-books-gst-tax-id"      = ["api"]
+    "zoho-books-igst-tax-id"     = ["api"]
   }
   create_placeholder_versions = false
+
+  # Secret-backed env on lyftrr-api beyond the composed DB/Redis URLs. Runtime
+  # env is deploy-owned (ignored), so this records intent for a recreate.
+  api_extra_secret_env = {
+    ZOHO_BOOKS_CLIENT_ID       = "zoho-books-client-id"
+    ZOHO_BOOKS_CLIENT_SECRET   = "zoho-books-client-secret"
+    ZOHO_BOOKS_REFRESH_TOKEN   = "zoho-books-refresh-token"
+    ZOHO_BOOKS_ORGANIZATION_ID = "zoho-books-organization-id"
+    ZOHO_BOOKS_GST_TAX_ID      = "zoho-books-gst-tax-id"
+    ZOHO_BOOKS_IGST_TAX_ID     = "zoho-books-igst-tax-id"
+    MSG91_AUTH_KEY             = "msg91-auth-key"
+  }
+  worker_extra_secret_env = {
+    MSG91_AUTH_KEY = "msg91-auth-key"
+  }
+  # Plain (non-secret) identifiers — the MSG91 OTP template id is public config.
+  api_extra_env = {
+    MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
+  }
+  worker_extra_env = {
+    MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
+  }
 
   service_deletion_protection = true
   job_deletion_protection     = true

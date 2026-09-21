@@ -4,3 +4,7 @@
 Dockerfile text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# Terraform: inline heredocs (e.g. the Redis purge script) must not flip to CRLF on Windows
+*.tf text eol=lf
+*.tfvars text eol=lf

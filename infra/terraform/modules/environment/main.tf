@@ -270,6 +270,20 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "TRUST_PROXY_HOPS"
         value = var.trust_proxy_hops
       }
+      # Target-role readiness (questionnaire target level) and the trajectory job
+      # deadline — same on the worker. Deadline: how long a trajectory-path job may
+      # run before the backend aborts its AI fetch (DRIFT-061 — the Gemini fallback
+      # branch can take 60–90 s+). Env is deploy-owned: change the live value with
+      # `gcloud run services update … --update-env-vars=TRAJECTORY_JOB_DEADLINE_MS=…`
+      # and keep var.backend_trajectory_job_deadline_ms in step.
+      env {
+        name  = "TARGET_ROLE_READINESS_ENABLED"
+        value = tostring(var.backend_target_role_readiness_enabled)
+      }
+      env {
+        name  = "TRAJECTORY_JOB_DEADLINE_MS"
+        value = tostring(var.backend_trajectory_job_deadline_ms)
+      }
 
       dynamic "env" {
         for_each = local.secret_env
@@ -283,8 +297,29 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
-      # Remaining secret env (Clerk/Razorpay/100ms/…) is attached by the deploy
-      # pipeline via --set-secrets so key rotation never needs a terraform run.
+      # Additional secret-backed env recorded per environment (e.g. Zoho Books, MSG91).
+      dynamic "env" {
+        for_each = var.api_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      # Additional plain env recorded per environment (never credentials).
+      dynamic "env" {
+        for_each = var.api_extra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      # Remaining secret env (Clerk/Razorpay/100ms/…) is attached out-of-band
+      # with gcloud so key rotation never needs a terraform run.
     }
   }
 
@@ -331,6 +366,15 @@ resource "google_cloud_run_v2_service" "worker" {
         name  = "NODE_ENV"
         value = "production"
       }
+      env {
+        name  = "TARGET_ROLE_READINESS_ENABLED"
+        value = tostring(var.backend_target_role_readiness_enabled)
+      }
+      # Same deadline as the api (DRIFT-061); see the api block for the rationale.
+      env {
+        name  = "TRAJECTORY_JOB_DEADLINE_MS"
+        value = tostring(var.backend_trajectory_job_deadline_ms)
+      }
       dynamic "env" {
         for_each = local.secret_env
         content {
@@ -359,6 +403,26 @@ resource "google_cloud_run_v2_service" "worker" {
       env {
         name  = "POSTMARK_FROM_EMAIL"
         value = var.postmark_from_email
+      }
+      # Additional secret-backed / plain env recorded per environment (e.g. MSG91).
+      dynamic "env" {
+        for_each = var.worker_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = var.worker_extra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
     }
   }
@@ -458,6 +522,23 @@ resource "google_cloud_run_v2_service" "ai" {
         name  = "GEMINI_FALLBACK_CHAT_MODEL"
         value = var.ai_fallback_chat_model
       }
+      # Feature flags — declared on the AI Settings class; identical on ai_celery.
+      env {
+        name  = "TRAJECTORY_ACTION_AUTHORING_ENABLED"
+        value = tostring(var.ai_action_authoring_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_ENABLED"
+        value = tostring(var.ai_role_synthesis_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_TARGET_ENABLED"
+        value = tostring(var.ai_role_synthesis_target_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_TIMEOUT_SECONDS"
+        value = tostring(var.ai_role_synthesis_timeout_seconds)
+      }
       dynamic "env" {
         for_each = local.secret_env
         content {
@@ -546,6 +627,23 @@ resource "google_cloud_run_v2_service" "ai_celery" {
       env {
         name  = "GEMINI_FALLBACK_CHAT_MODEL"
         value = var.ai_fallback_chat_model
+      }
+      # Same feature flags as the ai service (the worker runs the same pipeline).
+      env {
+        name  = "TRAJECTORY_ACTION_AUTHORING_ENABLED"
+        value = tostring(var.ai_action_authoring_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_ENABLED"
+        value = tostring(var.ai_role_synthesis_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_TARGET_ENABLED"
+        value = tostring(var.ai_role_synthesis_target_enabled)
+      }
+      env {
+        name  = "ROLE_SYNTHESIS_TIMEOUT_SECONDS"
+        value = tostring(var.ai_role_synthesis_timeout_seconds)
       }
       dynamic "env" {
         for_each = local.secret_env
@@ -781,4 +879,93 @@ resource "google_cloud_run_v2_service_iam_member" "ai_internal_invoker" {
   location = var.region
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# --- Ops tool: Redis cache purge by key pattern ----------------------------------
+# Memorystore has a private IP, so nothing outside the VPC can run redis-cli.
+# This job runs INSIDE the VPC with the environment's own AI image (redis-py is
+# a Celery dependency) and REDIS_URL. Safe by construction:
+#   * default execution = COUNT ONLY for the known prefixes (nothing deleted)
+#   * deletion needs PURGE_CONFIRM=yes AND explicit patterns
+#   * refuses anything not under "lyftrr:", any bare wildcard, and the protected
+#     prefixes lyftrr:bars:* (questionnaire anchors) / lyftrr:ragjob:* (job state)
+# Run:  gcloud run jobs execute lyftrr-redis-purge${var.name_suffix} --region ${var.region} --wait \
+#         --args="lyftrr:deriv:*,lyftrr:actions:*" --update-env-vars=PURGE_CONFIRM=yes
+resource "google_cloud_run_v2_job" "redis_purge" {
+  name                = "lyftrr-redis-purge${var.name_suffix}"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    template {
+      service_account = google_service_account.ai.email
+      max_retries     = 0
+      timeout         = "600s"
+
+      vpc_access {
+        network_interfaces {
+          network    = var.network_id
+          subnetwork = var.subnetwork_id
+        }
+        egress = "PRIVATE_RANGES_ONLY"
+      }
+
+      containers {
+        # Follows whatever the AI service currently runs — always a real image.
+        image   = google_cloud_run_v2_service.ai.template[0].containers[0].image
+        command = ["python", "-c", local.redis_purge_script]
+        args    = [] # patterns; empty = count the known prefixes and exit
+
+        env {
+          name = "REDIS_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[local.redis_url_secret_name].secret_id
+              version = "latest"
+            }
+          }
+        }
+        env {
+          name  = "PURGE_CONFIRM"
+          value = "no"
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [client, client_version]
+  }
+
+  depends_on = [google_secret_manager_secret_version.redis_url]
+}
+
+locals {
+  redis_purge_script = <<-PY
+    import os, sys, redis
+    DENY = ("lyftrr:bars:", "lyftrr:ragjob:")
+    KNOWN = ["lyftrr:deriv:*", "lyftrr:actions:*", "lyftrr:bars:*", "lyftrr:ragjob:*"]
+    r = redis.from_url(os.environ["REDIS_URL"], socket_timeout=10)
+    confirm = os.environ.get("PURGE_CONFIRM", "no").lower() == "yes"
+    patterns = [p for a in sys.argv[1:] for p in a.split(",") if p.strip()]
+    if not patterns:
+        print("count-only: no patterns given; total keys =", r.dbsize())
+        for p in KNOWN:
+            print("  %-20s %d" % (p, sum(1 for _ in r.scan_iter(match=p, count=1000))))
+        sys.exit(0)
+    for p in patterns:
+        if not p.startswith("lyftrr:") or p in ("lyftrr:*", "*") or any(p.startswith(d) for d in DENY):
+            print("REFUSED pattern:", p, "(must be under lyftrr:, not a bare wildcard, not bars/ragjob)")
+            sys.exit(2)
+    for p in patterns:
+        keys = list(r.scan_iter(match=p, count=1000))
+        print("%-20s before=%d" % (p, len(keys)))
+        if confirm and keys:
+            for i in range(0, len(keys), 500):
+                r.delete(*keys[i:i + 500])
+            print("%-20s after =%d" % (p, sum(1 for _ in r.scan_iter(match=p, count=1000))))
+        elif not confirm:
+            print("%-20s dry-run (set PURGE_CONFIRM=yes to delete)" % p)
+    print("total keys now =", r.dbsize())
+  PY
 }
