@@ -6,7 +6,7 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Literal, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Literal, Mapping, Optional, Tuple
 
 from ...config import get_settings
 
@@ -22,6 +22,105 @@ class LevelSkillExpectation:
     skill_key: str
     importance: SkillImportance = "core"
     min_proficiency: int = 1
+
+
+CORE_WEIGHT = 2.0
+NICE_WEIGHT = 1.0
+
+# Proficiency assumed for a skill the profile CLAIMS but carries no assessed
+# BARS value for (0–3 scale).
+#
+# Both readers of that field must use this one value. They did not: the scoring
+# leg below defaulted to 2 and ``skill_readiness._proficiency_map`` defaulted to
+# 0 for the same input, so the same profile read as "working proficiency" in one
+# module and "none" in the other.
+#
+# 1, not 2 or 0. At 2 every expectation with ``min_proficiency<=2`` is satisfied
+# for free and only ``min_proficiency=3`` rows can ever discriminate, so the
+# apparent signal comes from the threshold rather than from the person -- a
+# seniority tax, not a measurement. At 0 a skill the person explicitly claims
+# earns nothing. 1 is the honest middle: some credit (half, via the under-
+# threshold branch), not assumed working proficiency.
+#
+# ``skill_readiness`` imports this name; keep it that way rather than repeating
+# the literal, or the two conventions will drift apart again.
+UNSTATED_PROFICIENCY_DEFAULT = 1
+
+
+def unassessed_proficiency_baseline(
+    current_level_expectations: Tuple["LevelSkillExpectation", ...] | None,
+) -> Dict[str, int]:
+    """Per-skill proficiency to assume for a CLAIMED but unassessed skill.
+
+    A holder of a role is expected to meet that role's ``min_proficiency`` for
+    every skill the role lists, so once the Riser's CURRENT level is resolved it
+    is better evidence about their unassessed skills than a flat constant is.
+
+    Every value is floored at ``UNSTATED_PROFICIENCY_DEFAULT``: a skill the
+    current role does not list is NOT dropped, it falls back to the floor. That
+    is deliberate — a skill the Riser holds that their current role does not
+    require is often the most load-bearing signal in a pivot (a data analyst who
+    has already done cashflow analysis), and excluding it would erase exactly
+    the evidence that makes the pivot plausible.
+    """
+    out: Dict[str, int] = {}
+    for exp in current_level_expectations or ():
+        prof = max(0, min(3, int(exp.min_proficiency)))
+        out[exp.skill_key] = max(UNSTATED_PROFICIENCY_DEFAULT, prof)
+    return out
+
+
+def score_expectation_coverage(
+    profile_keys: Iterable[str],
+    expectations: Tuple["LevelSkillExpectation", ...],
+    *,
+    skill_proficiency: Mapping[str, int] | None = None,
+    current_level_expectations: Tuple["LevelSkillExpectation", ...] | None = None,
+) -> Optional[float]:
+    """Weighted, proficiency-aware coverage of ``expectations`` by ``profile_keys``.
+
+    Returns 0–100, or ``None`` when there is nothing to score (no expectations,
+    or every expectation carries zero weight). Core expectations count double a
+    nice-to-have; a profile key present but under the required BARS proficiency
+    counts half.
+
+    The ROLE side of the comparison (``min_proficiency``) is never defaulted —
+    it is real data. The only invention is on the PERSON's side, for a skill
+    they claim but carry no assessed BARS value for. ``current_level_expectations``
+    supplies the Riser's resolved CURRENT level so that invention can be an
+    inference instead of a constant (see ``unassessed_proficiency_baseline``).
+    Omit it and every unassessed claimed key reads as the flat
+    ``UNSTATED_PROFICIENCY_DEFAULT`` (1), which is what role resolution must do
+    — see ``role_resolution._score_level_skills``.
+
+    This is the single implementation behind both ``role_resolution._score_level_skills``
+    (which adds a YoE bonus on top) and the trajectory dual-fit readiness leg, so the
+    two can never drift apart on anything but that one deliberate difference.
+    """
+    if not expectations:
+        return None
+    keys = profile_keys if isinstance(profile_keys, (set, frozenset)) else set(profile_keys)
+    prof_map = skill_proficiency or {}
+    baseline = unassessed_proficiency_baseline(current_level_expectations)
+    total_weight = 0.0
+    matched_weight = 0.0
+    for exp in expectations:
+        w = CORE_WEIGHT if exp.importance == "core" else NICE_WEIGHT
+        total_weight += w
+        if exp.skill_key not in keys:
+            continue
+        actual = prof_map.get(
+            exp.skill_key,
+            baseline.get(exp.skill_key, UNSTATED_PROFICIENCY_DEFAULT),
+        )
+        required = max(0, min(3, exp.min_proficiency))
+        if actual >= required:
+            matched_weight += w
+        elif actual > 0:
+            matched_weight += w * 0.5
+    if total_weight <= 0:
+        return None
+    return (matched_weight / total_weight) * 100.0
 
 
 def _default_json_path() -> Path:

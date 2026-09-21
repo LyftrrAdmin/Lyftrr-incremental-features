@@ -6,9 +6,18 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Sequence
 
 from .taxonomy.role_level_skills_loader import (
+    UNSTATED_PROFICIENCY_DEFAULT,
     LevelSkillExpectation,
     get_level_skill_expectations,
 )
+
+__all__ = [
+    "UNSTATED_PROFICIENCY_DEFAULT",
+    "SkillGap",
+    "ReadinessAssessment",
+    "assess_readiness",
+    "core_gap_skill_keys",
+]
 
 
 @dataclass(frozen=True)
@@ -34,18 +43,27 @@ def _proficiency_map(
 ) -> Dict[str, int]:
     """Build proficiency-by-key for gap compare.
 
-    When ``skill_proficiency`` is omitted, listed profile skills default to 2
-    (presence-only heuristic). When it is provided (BARS / ``user_skills``),
-    assessed values win and unknown keys default to 0 — never invent a 2.
+    Assessed values (BARS / ``user_skills``) always win. A skill the profile
+    claims but carries no assessed value for reads as
+    ``UNSTATED_PROFICIENCY_DEFAULT`` (1), whether ``skill_proficiency`` is
+    ``None`` or an empty mapping.
+
+    There used to be a split here — 2 when the argument was ``None``, 0 when it
+    was a dict. It was wrong twice over. The ``None`` branch was unreachable
+    from the caller that matters (``ProfileFields.skill_proficiency`` is a
+    ``default_factory=dict`` field, so it is always ``{}``), and the dict branch
+    read 0 for exactly the input the scoring leg in
+    ``role_level_skills_loader`` read as 2 — the same profile scored as "none"
+    here and "working proficiency" there. One shared default, imported rather
+    than repeated, is what stops that recurring.
     """
     out: Dict[str, int] = {}
     prof = skill_proficiency or {}
-    default = 2 if skill_proficiency is None else 0
     for key in skill_keys:
         if key in prof:
             out[key] = max(0, min(3, int(prof[key])))
         else:
-            out[key] = default
+            out[key] = UNSTATED_PROFICIENCY_DEFAULT
     for key, value in prof.items():
         if key not in out:
             out[key] = max(0, min(3, int(value)))

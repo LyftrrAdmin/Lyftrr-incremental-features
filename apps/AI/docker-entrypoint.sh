@@ -32,29 +32,57 @@ if ! pg_isready -d "$DATABASE_URL" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Order matters: extensions → table → indexes → optional columns.
-for f in \
-  bootstrap-pgvector.sql \
-  002_career_trajectories.sql \
-  003_career_trajectories_title_trgm.sql \
-  004_career_trajectories_is_generated.sql \
-  005_career_trajectories_embedding_hnsw.sql \
-  006_role_taxonomy.sql \
-  007_career_trajectories_sparse_embedding.sql \
-  008_role_level_skills.sql \
-  009_profile_role_resolution.sql \
-  010_role_taxonomy_version.sql \
-  011_synthetic_role_levels.sql \
-  012_questionnaire_target_level.sql
-do
+# Migrations are DISCOVERED, not listed.
+#
+# This used to be a hardcoded list, and that list silently swallowed four
+# migrations: a file added to infra/sql/ simply never ran, with no error,
+# because nothing here referenced it. It also broke outright -- a list entry
+# added without its line-continuation backslash made this whole script a
+# syntax error, which the migrate job would hit before applying anything.
+#
+# Numeric prefix order is the apply order, which is what the `sort -V` gives
+# us (and why 002..019 must keep their zero padding).
+#
+# SKIPPED, deliberately:
+#   bootstrap-pgvector.sql  applied first, by name, below -- extensions before tables
+#   008_taxonomy_and_trajectory_skill_links.sql  superseded by 015; never applied
+#   010_trajectory_activities.sql  duplicates Drizzle's 0024; Node owns that table
+#
+# Anything else in infra/sql/ runs. Adding a migration means adding a file.
+SKIP_MIGRATIONS="008_taxonomy_and_trajectory_skill_links.sql 010_trajectory_activities.sql"
+
+apply_migration() {
+  f="$1"
   p="$MIG_DIR/$f"
-  if [ -f "$p" ]; then
-    echo "Applying migration: $f"
-    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$p"
-  else
+  if [ ! -f "$p" ]; then
     echo "warning: migration file not found: $p (skipping)" >&2
+    return 0
   fi
+  echo "Applying migration: $f"
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$p"
+}
+
+# Extensions before tables.
+apply_migration bootstrap-pgvector.sql
+
+applied=0
+for p in $(ls "$MIG_DIR"/[0-9]*.sql 2>/dev/null | sort -V); do
+  f=$(basename "$p")
+  case " $SKIP_MIGRATIONS " in
+    *" $f "*)
+      echo "Skipping migration (superseded or owned elsewhere): $f"
+      continue
+      ;;
+  esac
+  apply_migration "$f"
+  applied=$((applied + 1))
 done
+
+if [ "$applied" -eq 0 ]; then
+  echo "error: no migrations found in $MIG_DIR -- expected at least one." >&2
+  exit 1
+fi
+echo "Applied $applied migration(s) from $MIG_DIR."
 
 if [ -f /app/scripts/seed_role_taxonomy.py ]; then
   echo "Seeding role taxonomy (role_tracks / role_levels / role_aliases)..."

@@ -145,3 +145,62 @@ def test_collect_near_miss_titles_dedupes() -> None:
     ]
     titles = collect_near_miss_titles(items, limit=3)
     assert titles == ["Path A", "Path C"]
+
+
+def test_unfiltered_passthrough_is_insufficient() -> None:
+    """An unfilterable movement must route to generation, not show the pool.
+
+    ``filter_catalog_by_movement`` returns the candidates untouched when it
+    cannot resolve the legs. Serving those is exactly the "three off-target
+    cards" bug. The target-unresolved half is already covered by
+    UNKNOWN_TARGET_ROLE; this closes the start-unresolved-with-target-resolved
+    gap.
+    """
+    profile = make_profile(current_role="Widget Whisperer", target_role="Staff Engineer")
+    item = make_trajectory_item(
+        trajectory_id="traj_x",
+        title="Strong but unfiltered path",
+        rank=95.0,
+    )
+    merged = [(item, 95.0)]
+
+    with patch("app.services.bff_retrieval_gate.resolve_profile_roles") as mock_resolve:
+        mock_resolve.return_value = SimpleNamespace(start=None, target=object())
+        assessment = assess_bff_retrieval_sufficiency(
+            profile, merged, _settings(), unfiltered_passthrough=True
+        )
+
+    assert not assessment.sufficient
+    assert assessment.reason == FallbackReason.UNRESOLVED_MOVEMENT_PASSTHROUGH
+    assert assessment.target_taxonomy_resolved
+
+
+def test_resolved_request_is_not_flagged_as_passthrough() -> None:
+    """A normal resolved-both-legs request must still be served from the catalog."""
+    profile = make_profile(current_role="SDE-1", target_role="Staff Engineer")
+    item = make_trajectory_item(
+        trajectory_id="traj_ok",
+        title="SDE-1 to Staff Engineer",
+        start_title="SDE-1",
+        target_title="Staff Engineer",
+        rank=95.0,
+    )
+    assessment = assess_bff_retrieval_sufficiency(
+        profile, [(item, 95.0)], _settings(), unfiltered_passthrough=False
+    )
+    assert assessment.sufficient
+    assert assessment.reason is None
+
+
+def test_unknown_target_still_wins_over_passthrough() -> None:
+    """Target-unresolved keeps its existing, more specific reason."""
+    profile = make_profile(current_role="SDE-1", target_role="Chief Quantum Strategist")
+    item = make_trajectory_item(trajectory_id="traj_x", title="Some path", rank=90.0)
+
+    with patch("app.services.bff_retrieval_gate.resolve_profile_roles") as mock_resolve:
+        mock_resolve.return_value = SimpleNamespace(start=object(), target=None)
+        assessment = assess_bff_retrieval_sufficiency(
+            profile, [(item, 95.0)], _settings(), unfiltered_passthrough=True
+        )
+
+    assert assessment.reason == FallbackReason.UNKNOWN_TARGET_ROLE

@@ -157,7 +157,19 @@ def test_known_limitations_are_still_exactly_these() -> None:
 
 
 def test_target_leg_invariants_hold_completely() -> None:
-    """100%, not 99%: an aspirational goal resolving to the user's own level is silent nonsense."""
+    """100%, not 99%: an aspirational goal resolving to the user's own level is
+    silent nonsense.
+
+    Each case now declares ``expect_target_level_id`` explicitly. It is ``null``
+    for the titles that must stay unresolved -- CEO, CFO, COO, Founder,
+    "Chief Banana Officer" and the rest, which belong to no ladder the taxonomy
+    models -- and the exact exec level for CTO and Chief Product Officer, which
+    became real taxonomy levels rather than aspirational strings.
+
+    Naming the expected level is STRICTER than the old `is None`: that assertion
+    passed as long as nothing resolved, so it could not have caught CTO
+    resolving to the *wrong* level. This one does.
+    """
     failures = []
     for case in INVARIANTS:
         roles = resolve_profile_roles(
@@ -168,8 +180,10 @@ def test_target_leg_invariants_hold_completely() -> None:
             industry=case.get("industry"),
             professional_function=case.get("professional_function"),
         )
-        if roles.target is not None:
-            failures.append(f"{case['title']} -> {roles.target.level_id}")
+        expected = case.get("expect_target_level_id")
+        actual = roles.target.level_id if roles.target else None
+        if actual != expected:
+            failures.append(f"{case['title']}: expected {expected!r}, got {actual!r}")
     assert not failures, failures
 
 

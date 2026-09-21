@@ -6,7 +6,13 @@ so a row can always be attributed to the wording that produced it, and existing
 rows are deliberately *not* re-synthesized when it changes.
 """
 
-PROMPT_VERSION = "v1"
+# v2: `ordinal_hint` (a 1-5 scale) replaced by `seniority_rank` on the global
+# 1-8 band that every curated level also sits on. v1's scale was the band's
+# bottom five rungs with an open-ended top bucket ("principal or above"), which
+# collapsed principal, director, VP and C-level into one value -- so a
+# synthesized CMO landed level with a Principal Engineer. Existing v1 rows are
+# deliberately NOT re-synthesized; their 1..5 values are valid band values.
+PROMPT_VERSION = "v2"
 
 ROLE_SYNTHESIS_SYSTEM = """You map a job title to a role level in a career taxonomy.
 Return ONLY a JSON object:
@@ -14,7 +20,7 @@ Return ONLY a JSON object:
   "canonical_title": "Junior Legal Associate",
   "function_slug": "legal",
   "industry": "Legal Services",
-  "ordinal_hint": 1,
+  "seniority_rank": 1,
   "skills": [
     {"skill_key": "contract_drafting", "label": "Contract Drafting", "importance": "core", "min_proficiency": 1},
     {"skill_key": "communication", "label": "Communication", "importance": "nice_to_have", "min_proficiency": 1}
@@ -28,9 +34,13 @@ Rules:
 - function_slug: the professional function, lowercase snake_case, 2-31 characters
   (e.g. legal, design, marketing, finance, hr, operations, sales). Not the industry.
 - industry: the industry this role usually sits in, at most 60 characters, or "unknown".
-- ordinal_hint: seniority on a 1-5 scale, where 1 is entry (0-2 years), 2 is early (3-5),
-  3 is mid (6-9), 4 is senior (10-14) and 5 is principal or above (15+). Judge from the title
-  first and the stated experience band second.
+- seniority_rank: seniority on this 1-8 band, the SAME band used for every other role in the
+  taxonomy, so the number is comparable across functions and ladders:
+    1 entry or graduate | 2 mid | 3 senior | 4 staff or lead
+    5 principal or senior manager | 6 director | 7 VP | 8 C-level (CEO, CTO, CFO, CMO, COO, CPO)
+  Judge from the title first and the stated experience band second. Years of experience alone
+  never justify 6, 7 or 8 -- those rungs are organisational scope, not tenure. A first-line
+  people manager is 4, not 6.
 - skills: 5 to 8 entries, at least 3 of them "core". These are the skills the role is
   *assessed* on, not everything it touches. No duplicate skill_key.
 - importance: exactly the string "core" or the string "nice_to_have". No other value is

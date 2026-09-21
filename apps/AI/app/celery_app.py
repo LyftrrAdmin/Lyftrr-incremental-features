@@ -7,6 +7,9 @@ import os
 from celery import Celery
 
 from .config import get_settings
+from .logging_setup import configure_app_logging
+
+configure_app_logging()
 
 
 def _broker_url() -> str:

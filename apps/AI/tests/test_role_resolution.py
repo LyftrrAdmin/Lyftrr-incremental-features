@@ -176,8 +176,14 @@ def test_sde_ordinal_follows_years_experience() -> None:
 
 
 def test_unknown_target_stays_unresolved() -> None:
-    """Aspirational titles outside the taxonomy must not borrow the user's own level."""
-    for target in ("CTO", "CEO", "CFO", "Chief Banana Officer"):
+    """Aspirational titles outside the taxonomy must not borrow the user's own level.
+
+    CTO left this list when the exec levels landed: engineering_management now
+    runs up to it, so "CTO" is a title the taxonomy models rather than one it
+    has no answer for. CEO and CFO stay -- no exec track was invented for them,
+    for the reasons in spec section 7.2 -- as does the nonsense control.
+    """
+    for target in ("CEO", "CFO", "Chief Banana Officer"):
         roles = resolve_profile_roles(
             "SDE",
             target,
@@ -187,6 +193,22 @@ def test_unknown_target_stays_unresolved() -> None:
         )
         assert roles.start is not None, target
         assert roles.target is None, target
+
+
+def test_cto_resolves_to_the_exec_rung_not_to_the_users_own_level() -> None:
+    """The other half of the same guarantee, and the point of adding the level:
+    a CTO goal must land on the CTO rung, never on the Riser's own."""
+    roles = resolve_profile_roles(
+        "SDE",
+        "CTO",
+        skill_keys=ENGINEERING_SKILLS,
+        years_experience=3,
+        professional_function="Product Management",
+    )
+    assert roles.target is not None
+    assert roles.target.level_id == "engineering_management.cto"
+    assert roles.target.seniority_rank == 8
+    assert roles.start is not None and roles.target.level_id != roles.start.level_id
 
 
 def test_target_leg_gate_unchanged() -> None:
@@ -281,8 +303,17 @@ def test_fuzzy_refuses_degenerate_subset_matches() -> None:
 
 
 def test_function_prior_breaks_ties_only() -> None:
-    """The prior reorders equals; it never overrules a clear skills winner."""
-    tie_skills = frozenset(resolve_profile_skill_keys(("stakeholder_mgmt", "communication")))
+    """The prior reorders equals; it never overrules a clear skills winner.
+
+    The fixture used to tie on ("stakeholder_mgmt", "communication"). Those are
+    the two most widely held skills in the taxonomy (13/21 and 9/21 levels), and
+    a skill that broad can no longer put a level into the ranking at all -- see
+    ``_is_discriminating_skill``. That is the point of the gate, so the fixture
+    moves to skills that are discriminating AND still tie, rather than the gate
+    being relaxed. This pair ties across three tracks, so it exercises the prior
+    harder than the original two.
+    """
+    tie_skills = frozenset(resolve_profile_skill_keys(("analytics_thinking", "project_management")))
     neutral = _rank_levels_by_skills(tie_skills, years_experience=None)
     top_raw = neutral[0][1]
     tied = {level.track_id for level, raw, _ in neutral if raw == top_raw}
@@ -335,3 +366,302 @@ def test_wrong_dropdown_no_longer_vetoes_the_current_role() -> None:
     )
     assert current is not None
     assert current.level.track_id == "product_ic_eng"
+
+
+# --- Skill discrimination gate -------------------------------------------
+# A skill may only serve as evidence of WHICH level someone is at if it
+# actually narrows the field. score_expectation_coverage is correct on its own
+# -- it skips expectations the profile does not hold -- but _score_level_skills
+# adds _yoe_bonus on top regardless of overlap, so every level scored > 0 for
+# every profile and years of experience alone ranked them. Measured: a single
+# junk skill ranked 10 levels, byte-identical to a purely clinical profile.
+
+
+def test_a_profile_with_no_recognised_skills_ranks_nothing() -> None:
+    """"No evidence" must not be indistinguishable from "weak evidence"."""
+    assert _rank_levels_by_skills(frozenset({"zzzz_not_a_real_skill"}), years_experience=4) == []
+
+
+def test_skills_outside_the_taxonomy_vocabulary_rank_nothing() -> None:
+    """A clinical profile has real skills; the taxonomy just cannot read them.
+
+    Ranking nothing is the correct outcome -- the caller then falls back to
+    title resolution or leaves the leg unresolved, and unresolved is a state
+    the pipeline handles. A confident wrong level is not.
+    """
+    clinical = frozenset(resolve_profile_skill_keys(("patient_care", "triage", "phlebotomy")))
+    assert _rank_levels_by_skills(clinical, years_experience=4) == []
+
+
+def test_generic_skills_alone_cannot_resolve_a_level() -> None:
+    """The regression that put a Registered Nurse on an engineering level.
+
+    ``communication`` is held by 9 of 21 levels and ``stakeholder_mgmt`` by 13.
+    Both are declared "core", so importance is no guide -- only breadth is.
+    """
+    generic = frozenset(resolve_profile_skill_keys(("communication", "stakeholder_mgmt")))
+    assert _rank_levels_by_skills(generic, years_experience=4) == []
+
+
+def test_a_discriminating_skill_still_resolves() -> None:
+    """The gate must not simply switch skills-based resolution off."""
+    ranked = _rank_levels_by_skills(
+        frozenset(resolve_profile_skill_keys(("python", "system_design"))),
+        years_experience=5,
+    )
+    assert ranked, "a narrow, informative skill set must still rank levels"
+    assert all(raw > 0 for _lvl, raw, _rank in ranked)
+
+
+def test_nurse_and_esg_titles_resolve_to_nothing_rather_than_to_engineering() -> None:
+    """Both acquired ``engineering_management.em`` in the live catalogue."""
+    for title, skills in (
+        ("Registered Nurse", ("patient_care", "communication", "time_management")),
+        ("ESG Programme Manager", ("sustainability_reporting", "stakeholder_mgmt")),
+    ):
+        resolved = resolve_role_with_skills(title, skills, years_experience=5, is_current_leg=True)
+        level_id = getattr(getattr(resolved, "level", None), "level_id", None)
+        assert level_id != "engineering_management.em", title
+
+
+def test_a_genuine_engineering_manager_still_resolves() -> None:
+    """The counterpart the gate must not break."""
+    resolved = resolve_role_with_skills(
+        "Engineering Manager",
+        ("team_leadership", "system_design", "stakeholder_mgmt"),
+        years_experience=9,
+        is_current_leg=True,
+    )
+    assert resolved is not None
+    assert resolved.level.level_id == "engineering_management.em"
+
+
+def test_the_gate_stands_down_on_a_pool_too_small_to_support_a_share() -> None:
+    """With one level loaded every skill has share 1.0 and nothing would pass.
+
+    The gate is a statistical claim about the vocabulary, so below a usable
+    sample it must stand down rather than reject everything -- otherwise a
+    sparse taxonomy or a partially-loaded cache silently resolves nothing.
+    """
+    from app.services.taxonomy import role_resolution as rr
+
+    assert rr._MIN_POOL_FOR_DISCRIMINATION > 1
+    pool = rr._curated_levels_with_skills()
+    if len(pool) < rr._MIN_POOL_FOR_DISCRIMINATION:
+        pytest.skip("fixture pool is already below the floor")
+    # Above the floor, a near-universal skill is correctly rejected...
+    assert not rr._is_discriminating_skill("stakeholder_mgmt")
+
+
+def test_synthetic_levels_do_not_move_the_discrimination_denominator() -> None:
+    """Shares are measured over the pool the ranking draws from.
+
+    Counting synthetic levels would make a skill's share depend on how many
+    unrelated roles happened to be synthesized, so synthesizing one role could
+    silently change another role's resolution. test_role_synthesis_isolation's
+    frozen cases catch that; this asserts the mechanism directly.
+    """
+    from app.services.taxonomy import role_resolution as rr
+    from app.services.taxonomy.loader import get_level_by_id
+
+    pool = rr._curated_levels_with_skills()
+    assert pool, "fixture must load some curated levels"
+    assert all(not getattr(get_level_by_id(lid), "is_synthetic", False) for lid in pool)
+
+
+# --- Adjudication gate ---------------------------------------------------
+# The LLM must be reached only when the deterministic tiers genuinely cannot
+# separate the candidates. Measured on the seeded taxonomy: Group Product
+# Manager picks director over pm by 1.76 points with vp_product 3.00 behind,
+# while Product Manager wins by 66.14.
+
+
+def _ranked_for(skills, yoe):
+    from app.services.taxonomy.role_resolution import _rank_levels_by_skills
+
+    return _rank_levels_by_skills(
+        frozenset(resolve_profile_skill_keys(skills)), years_experience=yoe
+    )
+
+
+def test_a_confident_resolution_does_not_escalate() -> None:
+    """Escalating a 66-point win would be pure cost."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "stakeholder_mgmt", "analytics_thinking")
+    resolved = resolve_role_with_skills("Product Manager", skills, years_experience=6)
+    req = adjudication_request_for("Product Manager", _ranked_for(skills, 6), resolved=resolved)
+    assert req is None
+
+
+def test_a_near_tie_escalates() -> None:
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "team_leadership", "strategic_thinking")
+    resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+    req = adjudication_request_for("Group Product Manager", _ranked_for(skills, 10), resolved=resolved)
+    assert req is not None
+    # The precedence order (cross_track, then near_tie, then fuzzy_medium) is a
+    # tested property: this fixture's top two sit in the same track and the
+    # resolution method isn't a medium-confidence fuzzy alias, so only
+    # near_tie can fire. An "in (...)" over the whole reason enum would pass
+    # no matter which branch actually ran.
+    assert req.reason == "near_tie"
+    ids = [c.level_id for c in req.candidates]
+    assert "product_management.director" in ids
+    assert "product_management.pm" in ids
+
+
+def test_a_distant_cross_track_runner_up_does_not_escalate() -> None:
+    """Different track is not by itself ambiguity.
+
+    Product Manager beats analytics_ic.analyst by 66 points. The runner-up
+    being in another track says nothing when the gap is that wide, and
+    escalating it would put an LLM call on a confidently-resolved title --
+    criterion A2.
+    """
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "stakeholder_mgmt", "analytics_thinking")
+    ranked = _ranked_for(skills, 6)
+    assert len(ranked) >= 2
+    assert ranked[0][0].track_id != ranked[1][0].track_id, "fixture no longer cross-track"
+    assert (ranked[0][1] - ranked[1][1]) > 10.0, "fixture no longer a wide gap"
+    resolved = resolve_role_with_skills("Product Manager", skills, years_experience=6)
+    assert adjudication_request_for("Product Manager", ranked, resolved=resolved) is None
+
+
+def test_the_shortlist_is_bounded_and_ordered_best_first() -> None:
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ("product_management", "team_leadership", "strategic_thinking")
+    resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+    req = adjudication_request_for("Group Product Manager", _ranked_for(skills, 10), resolved=resolved)
+    assert req is not None
+    assert 2 <= len(req.candidates) <= get_settings().role_resolution_adjudicate_max_candidates
+    scores = [c.score for c in req.candidates]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_an_empty_ranking_does_not_escalate() -> None:
+    """Nothing to adjudicate between. Generation handles unresolved."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    assert adjudication_request_for("Registered Nurse", [], resolved=None) is None
+
+
+def test_a_single_candidate_does_not_escalate() -> None:
+    """One candidate is not a tie, however low its score."""
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    ranked = _ranked_for(("python", "system_design"), 5)[:1]
+    assert adjudication_request_for("Engineer", ranked, resolved=None) is None
+
+
+def test_disabling_the_flag_stops_all_escalation() -> None:
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    get_settings.cache_clear()
+    import os
+
+    os.environ["ROLE_RESOLUTION_ADJUDICATE_ENABLED"] = "false"
+    get_settings.cache_clear()
+    try:
+        skills = ("product_management", "team_leadership", "strategic_thinking")
+        resolved = resolve_role_with_skills("Group Product Manager", skills, years_experience=10)
+        assert adjudication_request_for(
+            "Group Product Manager", _ranked_for(skills, 10), resolved=resolved
+        ) is None
+    finally:
+        os.environ.pop("ROLE_RESOLUTION_ADJUDICATE_ENABLED", None)
+        get_settings.cache_clear()
+
+
+def test_deterministic_answer_is_always_in_the_shortlist() -> None:
+    """Reproduces the shipped bug: the shortlist can omit the deterministic answer.
+
+    ``resolve_role_with_skills`` ranks confined to the alias's own track
+    (``rank_track = alias_level.track_id``), but a caller may pass an
+    unconfined ranking -- exactly what an unhinted skills ranking looks like.
+    "Enginering Manager" (a typo) resolves via the fuzzy tier to
+    ``engineering_management.em``, but an unconfined skills ranking on a
+    plain engineering profile puts four IC engineering levels ahead of it and
+    drops it off the shortlist entirely. Adjudicating that shortlist would be
+    guaranteed to relocate an engineering-management title onto an IC
+    engineer -- the exact failure class ``test_role_synthesis_isolation.py``
+    exists to catch.
+    """
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+
+    skills = ENGINEERING_SKILLS
+    resolved = resolve_role_with_skills(
+        "Enginering Manager", skills, years_experience=9, is_current_leg=True
+    )
+    assert resolved is not None
+    assert resolved.level.level_id == "engineering_management.em"
+    assert resolved.method == "fuzzy_alias"
+
+    keys = frozenset(resolve_profile_skill_keys(tuple(skills)))
+    unconfined = _rank_levels_by_skills(keys, years_experience=9)
+    # Confirms this reproduces the bug: the deterministic level is not even in
+    # the unconfined ranking, let alone its top candidates.
+    assert all(lvl.level_id != resolved.level.level_id for lvl, _raw, _rank in unconfined)
+
+    req = adjudication_request_for("Enginering Manager", unconfined, resolved=resolved)
+    assert req is not None
+    ids = [c.level_id for c in req.candidates]
+    assert resolved.level.level_id in ids
+
+
+def test_cross_track_margin_window_is_pinned() -> None:
+    """Pins the 5-10 point window ``role_resolution_adjudicate_cross_track_margin`` opens.
+
+    Re-running the frozen 128-case set with the setting forced to 0 produces
+    an identical escalation count -- every real cross-track escalation also
+    falls inside the narrow near-tie margin, so nothing in the fixture data
+    exercises this window. Pin it directly with a synthetic ranking instead
+    of hunting for a real case.
+    """
+    from app.config import get_settings
+    from app.services.taxonomy.role_resolution import adjudication_request_for
+    from app.services.taxonomy.types import LevelRecord, TrackRecord
+
+    track_a = TrackRecord(track_id="synthetic_track_a", display_name="Synthetic Track A")
+    track_b = TrackRecord(track_id="synthetic_track_b", display_name="Synthetic Track B")
+    top = LevelRecord(
+        level_id="synthetic_track_a.l1",
+        track_id="synthetic_track_a",
+        ordinal=1,
+        canonical_title="Synthetic Track A Level 1",
+        track=track_a,
+        seniority_rank=3,
+    )
+    runner_up = LevelRecord(
+        level_id="synthetic_track_b.l1",
+        track_id="synthetic_track_b",
+        ordinal=1,
+        canonical_title="Synthetic Track B Level 1",
+        track=track_b,
+        seniority_rank=3,
+    )
+    # Gap of 7.0: strictly between the near-tie margin (5.0) and the
+    # cross-track margin (10.0) at their defaults, so only cross_track can
+    # fire -- if the margin were inert, this would escalate regardless of
+    # where it is set, which is exactly what the second half checks.
+    ranked = [(top, 80.0, 80.0), (runner_up, 73.0, 73.0)]
+
+    req = adjudication_request_for("Synthetic Title", ranked, resolved=None)
+    assert req is not None
+    assert req.reason == "cross_track"
+
+    import os
+
+    os.environ["ROLE_RESOLUTION_ADJUDICATE_CROSS_TRACK_MARGIN"] = "5"
+    get_settings.cache_clear()
+    try:
+        assert adjudication_request_for("Synthetic Title", ranked, resolved=None) is None
+    finally:
+        os.environ.pop("ROLE_RESOLUTION_ADJUDICATE_CROSS_TRACK_MARGIN", None)
+        get_settings.cache_clear()
