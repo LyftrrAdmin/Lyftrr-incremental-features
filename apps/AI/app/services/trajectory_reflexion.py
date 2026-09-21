@@ -375,7 +375,20 @@ async def _llm_domain_match(
             emit_json(
                 log, logging.WARNING, "reflexion.domain_judge_failed", attempt=attempt, error=str(exc)
             )
-    return True
+    # Fail CLOSED (not same-domain) after exhausting the retry, not open.
+    # This used to fail open ("assume same domain") on the theory that a
+    # transient judge error shouldn't be the reason a valid candidate is
+    # dropped -- reasonable when the catalog backing this check is small and
+    # curated. It stops being reasonable against a large, uncurated remote
+    # catalog full of loosely-tagged or LLM-generated rows: there, an
+    # unverifiable candidate is exactly the kind of thing this check exists
+    # to catch, not wave through. Every caller of this function already
+    # treats "not same domain" as "drop this one candidate, not the whole
+    # request" (a nearest-goal fallback, one similar-option card, one
+    # web-search candidate), so failing closed here never blocks the Riser's
+    # actual generation -- it just means a genuinely uncertain candidate goes
+    # unshown instead of shown-but-possibly-wrong.
+    return False
 
 
 _SIMILAR_OPTIONS_BATCH_JUDGE_SYSTEM = """You judge, for a list of candidate career-path titles,
@@ -466,9 +479,17 @@ async def _llm_batch_domain_match(
                 attempt=attempt,
                 error=str(exc),
             )
-    # Fail open after exhausting the retry -- an unavailable/misbehaving
-    # judge should never be the reason every similar-option card disappears.
-    return [True] * len(titles)
+    # Fail CLOSED (drop every unverified candidate), not open. Previously
+    # failed open on the reasoning that an unavailable judge shouldn't be the
+    # reason every similar-option card disappears -- but against a large,
+    # uncurated remote catalog, an unverified "similar path" card is exactly
+    # the failure mode this rule exists to prevent: showing the Riser
+    # something that LOOKS related by retrieval score alone but was never
+    # actually confirmed to be. Dropping the unverified candidates here still
+    # leaves the headline/requested card (never touched by this function)
+    # fully intact, so the Riser is never left with nothing -- just fewer,
+    # more trustworthy "similar" options on a bad day for the judge.
+    return [False] * len(titles)
 
 
 def _titles_effectively_equal(a: str, b: str) -> bool:
@@ -806,8 +827,16 @@ async def _judge_target_relatedness(
         return related, reason
     except Exception as exc:
         emit_json(log, logging.WARNING, "reflexion.judge_failed", error=str(exc))
-        # Fail open: an unavailable judge should never block path generation.
-        return True, "judge_unavailable"
+        # Fail CLOSED (treat as "not related"), not open. Previously assumed
+        # related so an unavailable judge would never block path generation --
+        # but this only ever triggers ONE bounded retry
+        # (`settings.trajectory_reflexion_max_retries`, default 1), never a
+        # hard failure, so the cost of failing closed here is at most one
+        # extra generation attempt, not a blocked request. Against a large,
+        # uncurated remote catalog, an unverified headline path is exactly
+        # the case worth spending that one retry on rather than silently
+        # trusting.
+        return False, "judge_unavailable"
 
 
 async def check_target_relatedness(

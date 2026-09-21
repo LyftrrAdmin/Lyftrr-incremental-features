@@ -957,6 +957,20 @@ def _find_existing_catalog_match_for_request(
             continue
         if min_fit > 0 and float(score) < min_fit:
             continue
+        # Domain check -- previously missing entirely here. Title similarity
+        # alone isn't safe grounds for reuse on a large, uncurated remote
+        # catalog with a lot of loosely-tagged or LLM-generated rows: a
+        # candidate can fuzzy-match the stated request's wording while being
+        # from an unrelated field, and this function would hand it straight
+        # back as the headline "requested" card with `source: "ai"` --
+        # which, unlike a genuinely fresh LLM generation, then also skips
+        # reflexion's own `enforce_similar_options_related_to_target` re-check
+        # (that rule explicitly exempts `source == "ai"` cards, trusting them
+        # as freshly verified). Reusing the exact same domain gate every other
+        # catalog card already has to pass (`filter_catalog_by_stated_domain`)
+        # closes that gap with no new logic to maintain in parallel.
+        if not filter_catalog_by_stated_domain([(item, score)], profile):
+            continue
         return item, score
     return None
 
@@ -996,6 +1010,49 @@ def compose_requested_and_catalog_cards(
         card["matchScorePct"] = 100
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
+        # Anchor the headline/requested card's title to what the Riser
+        # actually typed, but don't just echo it verbatim -- `profile.
+        # current_role`/`target_role` are the raw, often lowercase/typo'd
+        # strings straight off the intake form (e.g. "ai engineer", "data
+        # scientist"), and the pipeline's own item.start_title/target_title
+        # normally supplies the corrected casing/spelling for the SAME role
+        # (e.g. "AI Engineer"). Only when that internal title has drifted to
+        # a genuinely DIFFERENT role do we override it. Confirmed live
+        # (manager-reported): "Marketing Analyst -> Marketing Manager" came
+        # back with a Best Match card titled "... to Head of Marketing" and
+        # two "similar" cards both titled "... to Chief Marketing Officer" --
+        # not a single card actually said "Marketing Manager", even though
+        # nothing was rejected by reflexion (it never touches this card --
+        # see enforce_similar_options_related_to_target's isBestMatch/source
+        # exemption). A first attempt at fixing this forced the literal
+        # stated string in unconditionally, which regressed the normal,
+        # far more common case: it started showing raw, uncorrected text like
+        # "data scientist to ai engineer" instead of "Data Scientist to AI
+        # Engineer". Fuzzy-matching the pipeline's title against the stated
+        # one cleanly tells the two situations apart -- a same-role casing/
+        # spelling fix scores 93-100 (WRatio) in testing, while a genuinely
+        # different title like "Head of Marketing" for a "Marketing Manager"
+        # request scores ~66 -- so 85 is a safe cutoff between them. Only the
+        # requested/best-match card is handled here -- catalog "similar path"
+        # cards below keep their own real titles, since those are
+        # legitimately different, nearby alternatives, not the literal
+        # request.
+        stated_current = (profile.current_role or "").strip()
+        stated_target = (profile.target_role or "").strip()
+        if stated_current and stated_target:
+            item_start = (item.start_title or "").strip()
+            item_target = (item.target_title or "").strip()
+            display_current = (
+                item_start
+                if item_start and _best_wratio(stated_current, [item_start]) >= 85
+                else stated_current.title()
+            )
+            display_target = (
+                item_target
+                if item_target and _best_wratio(stated_target, [item_target]) >= 85
+                else stated_target.title()
+            )
+            card["pathName"] = f"{display_current} to {display_target}"[:120]
         out.append(card)
         used_ids.add(str(item.trajectory_id))
     accepted_catalog_items: List[TrajectorySearchItem] = []
@@ -1063,7 +1120,33 @@ def _catalog_item_to_path_dict(
 ) -> Dict[str, Any]:
     doc = dict(item.document or {})
     title = _path_card_title(item, profile)
-    match_pct = int(round(max(0.0, min(100.0, score))))
+    # matchScorePct is meant to read as "how close is this alternative to the
+    # requested transition" -- title/domain/level proximity -- not "how ready
+    # is the Riser for it". `score` here was previously almost always
+    # score_trajectory_dual_fit's combined_fit, which is min(role_fit,
+    # skill_fit): the Riser's OWN skill-key overlap with the candidate role.
+    # Reported live (teammate's example): "Fashion Designer -> CA" as the
+    # requested target, with "Accountant"/"Company Secretary"/"Bookkeeping"
+    # as similar options -- those should score progressively lower as they
+    # drift from CA (e.g. 80/70/40%), but skill_fit tanked all of them
+    # toward 0 regardless, since a fashion designer's skill keys share
+    # essentially nothing with any accounting-family role's -- masking the
+    # actual "how similar is this option to what you asked for" signal the
+    # percentage is supposed to convey. Skill readiness for a given card is
+    # already surfaced separately via `skillGapCount`/`effortLevel` below, so
+    # recompute a role-only fit here (title/industry/transition-type
+    # similarity, no skill-overlap floor) instead of trusting the caller's
+    # `score`, which may still be skill-capped for its own (ranking/
+    # threshold) purposes elsewhere.
+    roles = resolve_roles_for_profile(profile)
+    movement = _stated_movement(profile, roles)
+    role_fit = score_trajectory_for_profile(
+        profile,
+        item,
+        expected_transition=movement_to_transition_type(movement, roles),
+        target_level=roles.target,
+    )
+    match_pct = int(round(max(0.0, min(100.0, role_fit))))
     return {
         "pathName": title[:120],
         "matchScorePct": match_pct,
