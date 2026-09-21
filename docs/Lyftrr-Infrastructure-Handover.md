@@ -108,7 +108,7 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
 (all min-0), jobs `lyftrr-migrate-staging` / `lyftrr-ai-migrate-staging` / `lyftrr-redis-purge-staging`.
 
 - Deploy: GitHub Actions → **"Deploy staging (manual promote → Cloud Run)"** → Run workflow → branch `develop`.
-  Wake the staging DB first (see §7) — the migration step fails against a stopped database.
+  Wake the staging DB first (see section 7 — Operations) — the migration step fails against a stopped database.
 - Staging deliberately has **no Postmark key**: the email provider reports unconfigured and all email
   sends are skipped (decision 26-Aug, preserves the Postmark free-tier quota for prod).
 - Staging AI uses the same Vertex project, endpoint and models as production. Terraform bakes
