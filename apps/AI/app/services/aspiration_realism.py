@@ -203,27 +203,40 @@ def _pick_grounding_item(
         return None
     start_id = roles.start.level_id if roles.start else None
     target_id = roles.target.level_id if roles.target else None
-    if not start_id and not target_id:
-        # Neither leg resolved to a taxonomy level -- domain-agnostic, this can
-        # happen for ANY current/target pair the taxonomy doesn't model yet,
-        # not just one domain. There is nothing here to match a catalog
-        # document against, so falling through to items[0] would silently
-        # borrow an unrelated transition's duration as "grounding" (e.g. a
-        # <current> -> Manager doc grounding a <current> -> Chief-of-X goal
-        # just because it happened to rank first). That wrong catalog_min
-        # then short-circuits assess_aspiration_realism's own
-        # target-unresolved + senior-leadership-title fallback below, which
-        # exists specifically to flag an unresolved, executive-sounding goal
-        # as ambitious. Returning None here lets that fallback actually run.
+    if not start_id or not target_id:
+        # EITHER leg failing to resolve means there is no trustworthy
+        # level-to-level match to ground a duration on -- domain-agnostic,
+        # this can happen for ANY current/target pair the taxonomy doesn't
+        # model yet, not just one domain. The original guard here only
+        # caught the case where BOTH legs were unresolved; it missed the
+        # equally common case of a resolvable CURRENT role paired with an
+        # unresolved, often ambitious TARGET. Confirmed live: "AI Engineer"
+        # -> "CEO" and "AI Engineer" -> "Neurosurgeon" both resolve
+        # `start_id` fine, leaving `target_id` None. With only the
+        # both-unresolved guard, the loop below matched on `start_id` alone
+        # (the old `not target_id or ...` made the target check vacuously
+        # true) and returned the FIRST catalog item that merely shared the
+        # Riser's current level -- e.g. an "AI Engineer -> Senior AI
+        # Engineer" document -- silently borrowing its short, unrelated
+        # duration as "grounding" for a transition to a completely
+        # different, unresolved target. That wrong catalog_min then
+        # short-circuits assess_aspiration_realism's own target-unresolved +
+        # senior-leadership-title fallback below, which exists specifically
+        # to flag an unresolved, executive-sounding goal as ambitious.
+        # Returning None here lets that fallback (or, for a non-executive
+        # unresolved target, _estimate_months_from_levels' own domain-aware
+        # default) actually run instead.
         return None
     for item in items:
         doc = dict(item.document or {})
-        if start_id and str(doc.get("start_level_id") or "") == start_id:
-            if not target_id or str(doc.get("target_level_id") or "") == target_id:
-                return item
+        if (
+            str(doc.get("start_level_id") or "") == start_id
+            and str(doc.get("target_level_id") or "") == target_id
+        ):
+            return item
     for item in items:
         doc = dict(item.document or {})
-        if target_id and str(doc.get("target_level_id") or "") == target_id:
+        if str(doc.get("target_level_id") or "") == target_id:
             return item
     return items[0]
 
