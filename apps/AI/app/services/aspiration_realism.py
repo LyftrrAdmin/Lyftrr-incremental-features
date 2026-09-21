@@ -248,7 +248,20 @@ def _estimate_months_from_levels(
     domain_switch: bool,
 ) -> Tuple[int, int]:
     if start is None and target is None:
-        return 36, 60
+        # Both sides unresolved was previously treated as the SAME window as
+        # a plain same-domain estimate, ignoring ``domain_switch`` entirely
+        # -- confirmed live via "Chartered Accountant" -> "Neurosurgeon"
+        # (with a stated ~3-year timeline carried over from an earlier edit)
+        # landing inside this lenient 36-60 window and scoring high enough
+        # on timeline fit alone to slip back above the reality-check
+        # trigger even after the caller starts passing ``domain_switch=True``
+        # for this exact case. Mirror the start-or-target-unresolved branch
+        # below instead: a pair that fails to resolve on BOTH sides against
+        # a taxonomy that only models a handful of tech/product/analytics
+        # tracks is at least as likely to be a genuine cross-domain leap as
+        # a partially-unresolved one, not more lenient.
+        base = 60 if domain_switch else 36
+        return base, base + 24
     if start is None or target is None:
         base = 60 if domain_switch else 36
         return base, base + 24
@@ -829,6 +842,21 @@ def assess_aspiration_realism(
         ai_risk = _catalog_ai_risk(dict(grounding.document or {}))
 
     target_unresolved = bool((profile.target_role or "").strip()) and roles.target is None
+    # When NEITHER side resolves against the taxonomy (e.g. "Chartered
+    # Accountant" -> "Neurosurgeon" -- our taxonomy only models 6 narrow
+    # tech/product/analytics tracks), that is not "no information": it is
+    # strong evidence the Riser has left every domain this platform maps
+    # entirely. Treated as an ordinary, same-domain, zero-distance move (the
+    # old behavior below) it scored MORE leniently than a target-only
+    # unresolved case, which is backwards. Confirmed live: this combination
+    # drove level_distance to 0 (-> pace_score 90) and left domain_score at
+    # its neutral 100 (domain_switch requires both sides resolved to ever be
+    # True), for a blended score of 53 -- nowhere near the 40-point trigger.
+    both_unresolved = (
+        roles.start is None
+        and roles.target is None
+        and bool((profile.target_role or "").strip())
+    )
 
     if catalog_min is None:
         if target_unresolved and _looks_like_senior_leadership_title(profile.target_role):
@@ -843,7 +871,7 @@ def assess_aspiration_realism(
             est_lo, est_hi = _estimate_months_from_levels(
                 roles.start,
                 roles.target,
-                domain_switch=domain_switch or reverse,
+                domain_switch=domain_switch or reverse or both_unresolved,
             )
             catalog_min, catalog_max = est_lo, est_hi
 
@@ -852,10 +880,19 @@ def assess_aspiration_realism(
         if domain_switch:
             # Cross-track: use absolute ordinal gap as a rough complexity proxy.
             level_distance = abs(roles.target.ordinal - roles.start.ordinal) + 2
-    elif roles.start is None and roles.target is None:
-        level_distance = 0
     elif target_unresolved:
+        # Covers BOTH the target-only-unresolved case and the both-unresolved
+        # case (target_unresolved only requires a stated target_role and a
+        # None roles.target -- it doesn't care whether roles.start also
+        # failed to resolve). Checked ahead of the old dedicated
+        # "both None" branch below so a fully-unresolved pair gets the same
+        # cautious treatment as a partially-unresolved one, not a more
+        # lenient one.
         level_distance = 6
+    elif roles.start is None and roles.target is None:
+        # No target_role stated at all -- genuinely no aspiration signal to
+        # penalize; this is not the reality-check-relevant case above.
+        level_distance = 0
     else:
         level_distance = 3
 
@@ -866,12 +903,32 @@ def assess_aspiration_realism(
         float(cfg.aspiration_realism_max_levels_per_year),
     )
     domain_score = _domain_switch_score(
-        domain_switch and not reverse,
+        (domain_switch or both_unresolved) and not reverse,
         stated_months,
         float(cfg.aspiration_realism_domain_switch_min_years),
     )
     if target_unresolved:
-        resolution_penalty = 30.0
+        # A flat 30-point penalty is enough to trigger the reality check ONLY
+        # when the Riser ALSO stated an explicit timeline (it stacks with a
+        # timeline_score/pace_score that reacts to that timeline) -- but when
+        # no target_timeline was given at all, timeline_score and pace_score
+        # both fall back to neutral-ish defaults (70/65, see
+        # _timeline_fit_score/_level_pace_score's ``stated_months is None``
+        # branches), and domain_score falls back to 100 unless
+        # ``both_unresolved`` forces the cross-domain assumption above.
+        # 0.45*70 + 0.35*65 + 0.20*100 - 30 = 44.25 -- ABOVE the default
+        # trigger of 40, REGARDLESS of what the unresolved target's title
+        # looks like. Confirmed live for two different shapes of this bug:
+        # "SDE" -> "Chief Information Officer" (target-only unresolved) and
+        # "Chartered Accountant" -> "Neurosurgeon" (both sides unresolved),
+        # neither with a stated timeline -- gating the harsher penalty on
+        # _looks_like_senior_leadership_title missed the second shape
+        # entirely, since "Neurosurgeon" matches none of that regex's
+        # executive-title alternatives despite being just as unverifiable a
+        # jump. The absence of a stated timeline -- not the wording of the
+        # title -- is what starves this scorer of signal, so that is what
+        # the harsher penalty is keyed on instead.
+        resolution_penalty = 50.0 if stated_months is None else 30.0
     else:
         resolution_penalty = 0.0
 
