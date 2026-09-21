@@ -138,6 +138,11 @@ module "prod" {
     "linkedin-client-secret"   = ["api"]
     "ai-internal-api-key"      = ["api", "worker", "ai"]
     "bull-board-password"      = ["api"]
+    # Phone OTP (send/verify) — see command-center/docs/msg91-clerk-mobile-otp-auth-spec.md.
+    # MSG91_DEV_STATIC_OTP is NEVER declared here or set in prod's Cloud Run
+    # env — apps/backend/src/lib/msg91.ts checks it before real keys and
+    # bypasses OTP verification entirely for any phone number if set.
+    "msg91-auth-key" = ["api", "worker"]
     # worker: clerk-email-delivery worker sends via Postmark from worker-main.
     "postmark-server-token" = ["api", "worker"]
     "langfuse-secret-key"   = ["ai"]

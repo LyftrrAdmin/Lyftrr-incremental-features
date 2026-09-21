@@ -270,6 +270,18 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "TRUST_PROXY_HOPS"
         value = var.trust_proxy_hops
       }
+      # How long a trajectory-path generation job may run before the backend
+      # aborts its AI fetch (DRIFT-061, command-center/drift-log.md — AI's
+      # Gemini fallback branch can take 60-90s+). Matched to dev's live value
+      # (600000) on 2026-09-21. NOTE: this attribute is in `lifecycle.ignore_changes`
+      # below because Cloud Run env is otherwise pipeline/gcloud-managed — this
+      # block documents the intended value but `terraform apply` will NOT push
+      # it to the live service; change the live value via
+      # `gcloud run services update lyftrr-api --update-env-vars=TRAJECTORY_JOB_DEADLINE_MS=600000`.
+      env {
+        name  = "TRAJECTORY_JOB_DEADLINE_MS"
+        value = "600000"
+      }
 
       dynamic "env" {
         for_each = local.secret_env
@@ -330,6 +342,17 @@ resource "google_cloud_run_v2_service" "worker" {
       env {
         name  = "NODE_ENV"
         value = "production"
+      }
+      # How long a trajectory-path generation job may run before the worker
+      # aborts its AI fetch (DRIFT-061, command-center/drift-log.md). Matched
+      # to dev's live value (600000) on 2026-09-21. NOTE: ignored by
+      # `lifecycle.ignore_changes` below (Cloud Run env is pipeline/gcloud-managed
+      # here) — `terraform apply` will NOT push this to the live service; change
+      # the live value via
+      # `gcloud run services update lyftrr-worker --update-env-vars=TRAJECTORY_JOB_DEADLINE_MS=600000`.
+      env {
+        name  = "TRAJECTORY_JOB_DEADLINE_MS"
+        value = "600000"
       }
       dynamic "env" {
         for_each = local.secret_env
