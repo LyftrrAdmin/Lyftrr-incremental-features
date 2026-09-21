@@ -10,6 +10,7 @@ import ast
 import asyncio
 import copy
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -956,6 +957,20 @@ def _find_existing_catalog_match_for_request(
             continue
         if min_fit > 0 and float(score) < min_fit:
             continue
+        # Domain check -- previously missing entirely here. Title similarity
+        # alone isn't safe grounds for reuse on a large, uncurated remote
+        # catalog with a lot of loosely-tagged or LLM-generated rows: a
+        # candidate can fuzzy-match the stated request's wording while being
+        # from an unrelated field, and this function would hand it straight
+        # back as the headline "requested" card with `source: "ai"` --
+        # which, unlike a genuinely fresh LLM generation, then also skips
+        # reflexion's own `enforce_similar_options_related_to_target` re-check
+        # (that rule explicitly exempts `source == "ai"` cards, trusting them
+        # as freshly verified). Reusing the exact same domain gate every other
+        # catalog card already has to pass (`filter_catalog_by_stated_domain`)
+        # closes that gap with no new logic to maintain in parallel.
+        if not filter_catalog_by_stated_domain([(item, score)], profile):
+            continue
         return item, score
     return None
 
@@ -995,6 +1010,49 @@ def compose_requested_and_catalog_cards(
         card["matchScorePct"] = 100
         card["source"] = "ai"
         card["effortLevel"] = _requested_effort(item.document or {}, profile, str(card["effortLevel"]))
+        # Anchor the headline/requested card's title to what the Riser
+        # actually typed, but don't just echo it verbatim -- `profile.
+        # current_role`/`target_role` are the raw, often lowercase/typo'd
+        # strings straight off the intake form (e.g. "ai engineer", "data
+        # scientist"), and the pipeline's own item.start_title/target_title
+        # normally supplies the corrected casing/spelling for the SAME role
+        # (e.g. "AI Engineer"). Only when that internal title has drifted to
+        # a genuinely DIFFERENT role do we override it. Confirmed live
+        # (manager-reported): "Marketing Analyst -> Marketing Manager" came
+        # back with a Best Match card titled "... to Head of Marketing" and
+        # two "similar" cards both titled "... to Chief Marketing Officer" --
+        # not a single card actually said "Marketing Manager", even though
+        # nothing was rejected by reflexion (it never touches this card --
+        # see enforce_similar_options_related_to_target's isBestMatch/source
+        # exemption). A first attempt at fixing this forced the literal
+        # stated string in unconditionally, which regressed the normal,
+        # far more common case: it started showing raw, uncorrected text like
+        # "data scientist to ai engineer" instead of "Data Scientist to AI
+        # Engineer". Fuzzy-matching the pipeline's title against the stated
+        # one cleanly tells the two situations apart -- a same-role casing/
+        # spelling fix scores 93-100 (WRatio) in testing, while a genuinely
+        # different title like "Head of Marketing" for a "Marketing Manager"
+        # request scores ~66 -- so 85 is a safe cutoff between them. Only the
+        # requested/best-match card is handled here -- catalog "similar path"
+        # cards below keep their own real titles, since those are
+        # legitimately different, nearby alternatives, not the literal
+        # request.
+        stated_current = (profile.current_role or "").strip()
+        stated_target = (profile.target_role or "").strip()
+        if stated_current and stated_target:
+            item_start = (item.start_title or "").strip()
+            item_target = (item.target_title or "").strip()
+            display_current = (
+                item_start
+                if item_start and _best_wratio(stated_current, [item_start]) >= 85
+                else stated_current.title()
+            )
+            display_target = (
+                item_target
+                if item_target and _best_wratio(stated_target, [item_target]) >= 85
+                else stated_target.title()
+            )
+            card["pathName"] = f"{display_current} to {display_target}"[:120]
         out.append(card)
         used_ids.add(str(item.trajectory_id))
     accepted_catalog_items: List[TrajectorySearchItem] = []
@@ -1062,7 +1120,33 @@ def _catalog_item_to_path_dict(
 ) -> Dict[str, Any]:
     doc = dict(item.document or {})
     title = _path_card_title(item, profile)
-    match_pct = int(round(max(0.0, min(100.0, score))))
+    # matchScorePct is meant to read as "how close is this alternative to the
+    # requested transition" -- title/domain/level proximity -- not "how ready
+    # is the Riser for it". `score` here was previously almost always
+    # score_trajectory_dual_fit's combined_fit, which is min(role_fit,
+    # skill_fit): the Riser's OWN skill-key overlap with the candidate role.
+    # Reported live (teammate's example): "Fashion Designer -> CA" as the
+    # requested target, with "Accountant"/"Company Secretary"/"Bookkeeping"
+    # as similar options -- those should score progressively lower as they
+    # drift from CA (e.g. 80/70/40%), but skill_fit tanked all of them
+    # toward 0 regardless, since a fashion designer's skill keys share
+    # essentially nothing with any accounting-family role's -- masking the
+    # actual "how similar is this option to what you asked for" signal the
+    # percentage is supposed to convey. Skill readiness for a given card is
+    # already surfaced separately via `skillGapCount`/`effortLevel` below, so
+    # recompute a role-only fit here (title/industry/transition-type
+    # similarity, no skill-overlap floor) instead of trusting the caller's
+    # `score`, which may still be skill-capped for its own (ranking/
+    # threshold) purposes elsewhere.
+    roles = resolve_roles_for_profile(profile)
+    movement = _stated_movement(profile, roles)
+    role_fit = score_trajectory_for_profile(
+        profile,
+        item,
+        expected_transition=movement_to_transition_type(movement, roles),
+        target_level=roles.target,
+    )
+    match_pct = int(round(max(0.0, min(100.0, role_fit))))
     return {
         "pathName": title[:120],
         "matchScorePct": match_pct,
@@ -1654,12 +1738,38 @@ def _inr_median_to_career_value(salary_block: Any) -> int:
     return 400_000
 
 
+def _stage_weight(stage: Dict[str, Any]) -> float:
+    """How much of the trajectory's total duration this stage should get,
+    relative to the other stages -- referenced (as a to-be-written helper)
+    by ``trajectory_milestone_fallback._dedupe_identical_stage_timelines``,
+    which already applies this same weighting to the LLM-generated fallback
+    path; this is the matching implementation for the deterministic
+    catalog-mapping path below.
+
+    Weight is milestone count + skill count, since a stage with more
+    milestones/skills to work through genuinely takes proportionally
+    longer -- a stage with 5 milestones and 4 skills is not the same size
+    as one with 2 milestones and 1 skill. Floored at 1 so an empty stage
+    still gets a nonzero (if small) share rather than zero months.
+    """
+    milestones = stage.get("milestones")
+    skills = stage.get("skills_to_acquire")
+    count = 0
+    if isinstance(milestones, list):
+        count += len(milestones)
+    if isinstance(skills, list):
+        count += len(skills)
+    return float(max(1, count))
+
+
 def _stage_timeline(
     stage: Dict[str, Any],
     *,
     total_lo: Optional[int] = None,
     total_hi: Optional[int] = None,
     stage_count: int = 1,
+    weight: Optional[float] = None,
+    total_weight: Optional[float] = None,
 ) -> str:
     dur = stage.get("duration_months")
     if isinstance(dur, Mapping):
@@ -1679,12 +1789,22 @@ def _stage_timeline(
             pass
     if isinstance(dur, (int, float)):
         return f"{int(dur)} months"
-    count = max(1, stage_count)
     if total_lo or total_hi:
+        # Weighted allocation when a per-stage weight is available (e.g.
+        # from _stage_weight, based on that stage's own milestone/skill
+        # count) -- this is what makes stages with more work get a
+        # proportionally longer window instead of every stage showing the
+        # identical "total / stage_count" range (confirmed live: a 4-stage
+        # roadmap where every single stage showed "24-33 months").
+        # Falls back to an even split only when no weight was given at all.
         try:
-            lo = int((total_lo or total_hi or 0) / count)
-            hi = int((total_hi or total_lo or 0) / count)
-        except (TypeError, ValueError):
+            if weight is not None and total_weight:
+                share = weight / total_weight
+            else:
+                share = 1.0 / max(1, stage_count)
+            lo = int((total_lo or total_hi or 0) * share)
+            hi = int((total_hi or total_lo or 0) * share)
+        except (TypeError, ValueError, ZeroDivisionError):
             return "—"
         lo = max(1, lo)
         hi = max(lo, hi)
@@ -1794,14 +1914,24 @@ def map_catalog_document_to_milestones_payload(
     except (TypeError, ValueError):
         total_lo_i, total_hi_i = None, None
     usable_stages = [st for st in stages_in[:6] if isinstance(st, dict)]
+    stage_weights = [_stage_weight(st) for st in usable_stages]
+    total_stage_weight = sum(stage_weights) or float(len(usable_stages) or 1)
+    detailed_stage_count = max(0, get_settings().trajectory_detailed_stage_count)
 
     for sn, st in enumerate(usable_stages):
+        stage_number = int(st.get("stage_number") or sn + 1)
+        # Stage-detail split: stages past the threshold ship light — empty
+        # description/rationale (empty strings: the backend .slice()s the
+        # description), actions and careerValueInr untouched.
+        light_stage = stage_number > detailed_stage_count
         title = str(st.get("title") or f"Stage {sn + 1}")[:120]
         timeline = _stage_timeline(
             st,
             total_lo=total_lo_i,
             total_hi=total_hi_i,
             stage_count=len(usable_stages),
+            weight=stage_weights[sn],
+            total_weight=total_stage_weight,
         )
         milestones_raw = st.get("milestones") or []
         mrows: List[Dict[str, Any]] = []
@@ -1825,6 +1955,9 @@ def map_catalog_document_to_milestones_payload(
                 name = str(m)[:200]
                 desc = ""
             rationale = str(st.get("objective") or "")[:280]
+            if light_stage:
+                desc = ""
+                rationale = ""
             mrows.append(
                 {
                     "sortOrder": j + 1,
@@ -1871,7 +2004,7 @@ def map_catalog_document_to_milestones_payload(
             )
         stages_out.append(
             {
-                "number": int(st.get("stage_number") or sn + 1),
+                "number": stage_number,
                 "name": title,
                 "timelineLabel": timeline,
                 "milestones": mrows,
@@ -1879,6 +2012,95 @@ def map_catalog_document_to_milestones_payload(
                 "blockers": blockers_out,
             }
         )
+
+    # Final invariant check, independent of WHY any stages ended up sharing a
+    # label. _stage_timeline's weighting above only fires when a stage has no
+    # per-stage duration_months of its own -- but a catalog document can also
+    # just have the SAME duration_months entered on some of its stages (bad
+    # source data, not a code path this function controls).
+    # Confirmed live: "QA -> Marine Biologist" showed "9-13 months" on all 4
+    # stages even after the weighting fix, because each stage already had its
+    # own (identical) duration_months straight from the stored document.
+    # Confirmed again on "Financial Analyst -> FP&A Manager": only stages 1
+    # and 2 (not all 3) had matching stored duration_months, so the original
+    # `len(out_labels) == 1` guard -- which only caught every stage sharing
+    # one label -- silently let that partial collision through unfixed.
+    # This re-derives a weighted split whenever ANY label is reused by more
+    # than one stage, regardless of which branch produced it and regardless
+    # of how many stages are affected.
+    if len(stages_out) > 1:
+        label_counts: Dict[str, int] = {}
+        for s in stages_out:
+            label_counts[s["timelineLabel"]] = label_counts.get(s["timelineLabel"], 0) + 1
+        has_collision = any(count > 1 for count in label_counts.values())
+        if has_collision:
+            shared_total_lo, shared_total_hi = total_lo_i, total_hi_i
+            if not shared_total_lo and not shared_total_hi:
+                # The document itself has no total_duration_months_min/max --
+                # reconstruct a total by summing each stage's OWN currently-set
+                # label (not just one shared label times the stage count,
+                # since a partial collision means the labels aren't all the
+                # same), so there's still a total to redistribute.
+                total_lo_sum = 0
+                total_hi_sum = 0
+                reconstructable = True
+                for s in stages_out:
+                    label = s["timelineLabel"]
+                    m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                    if m:
+                        total_lo_sum += int(m.group(1))
+                        total_hi_sum += int(m.group(2))
+                        continue
+                    m = re.match(r"^\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                    if m:
+                        v = int(m.group(1))
+                        total_lo_sum += v
+                        total_hi_sum += v
+                        continue
+                    reconstructable = False
+                    break
+                if reconstructable:
+                    shared_total_lo, shared_total_hi = total_lo_sum, total_hi_sum
+            if shared_total_lo or shared_total_hi:
+                for sn, s in enumerate(stages_out):
+                    share = stage_weights[sn] / total_stage_weight
+                    lo = max(1, int((shared_total_lo or shared_total_hi or 0) * share))
+                    hi = max(lo, int((shared_total_hi or shared_total_lo or 0) * share))
+                    s["timelineLabel"] = f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+
+        # Tie-break pass: the weighted redistribution above still lands two
+        # or more stages on the identical label whenever their stage_weights
+        # are equal (e.g. every stage has the same milestone/skill count --
+        # confirmed live on a same-current-and-target-role stub roadmap,
+        # "data scientist -> Data Scientist", where a trivial 2-stage
+        # fallback gave both stages "2-3 months"). `share` is the same float
+        # for those stages, so int()-rounding it can never separate them.
+        # This only nudges stages that are STILL tied after the weighted
+        # pass, staggering each group by whole months around its original
+        # value so labels stop colliding without materially changing the
+        # total.
+        label_groups: Dict[str, List[int]] = {}
+        for idx, s in enumerate(stages_out):
+            label_groups.setdefault(s["timelineLabel"], []).append(idx)
+        for label, idxs in label_groups.items():
+            if len(idxs) < 2:
+                continue
+            m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+            if m:
+                lo0, hi0 = int(m.group(1)), int(m.group(2))
+            else:
+                m = re.match(r"^\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+                if not m:
+                    continue
+                lo0 = hi0 = int(m.group(1))
+            n = len(idxs)
+            for rank, idx in enumerate(idxs):
+                offset = math.floor((rank - (n - 1) / 2) + 0.5)
+                lo = max(1, lo0 + offset)
+                hi = max(lo, hi0 + offset)
+                stages_out[idx]["timelineLabel"] = (
+                    f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+                )
 
     skill_gaps = _target_role_skill_gaps(doc, profile)
     core_gaps: List[str] = []

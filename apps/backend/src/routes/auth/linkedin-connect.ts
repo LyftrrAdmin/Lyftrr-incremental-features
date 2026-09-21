@@ -22,6 +22,10 @@ const log = pino({
 // to avoid a circular import, since index.ts is what mounts this router.
 const ALLOWED_ORIGINS = config.FRONTEND_URL.split(',').map((o) => o.trim());
 
+// Native app deep links allowed as a /start redirect_uri — see config.ts's comment for why an
+// unrecognized value is rejected outright instead of silently falling back to the web redirect.
+const ALLOWED_MOBILE_REDIRECTS = config.MOBILE_APP_REDIRECT_ALLOWLIST.split(',').map((o) => o.trim());
+
 async function resolveDbUserIdFromClerkId(clerkUserId: string): Promise<string | null> {
   const db = getDb();
   const [row] = await db
@@ -57,8 +61,14 @@ linkedinConnectRouter.get('/status', async (req, res) => {
 });
 
 // GET /api/auth/linkedin-connect/start — authenticated; returns the LinkedIn authorize URL
-// for the frontend to navigate to. Returned as JSON (not a 302) because the caller must
+// for the caller to navigate to. Returned as JSON (not a 302) because the caller must
 // present a Clerk bearer token, which a plain browser navigation can't carry.
+//
+// ?redirect_uri= (optional): a native app deep link to hand back to instead of the web app —
+// used by the mobile client, whose in-app browser has no Origin header of its own to resolve a
+// web redirect from. Must match ALLOWED_MOBILE_REDIRECTS exactly; anything else is a 400, not a
+// silent fallback to web behavior, so a misconfigured mobile build fails loudly. Omitted
+// entirely, /start behaves exactly as it did before this param existed.
 linkedinConnectRouter.get('/start', async (req, res) => {
   const clerkUserId = await verifiedClerkUserId(req);
   if (!clerkUserId) {
@@ -75,12 +85,24 @@ linkedinConnectRouter.get('/start', async (req, res) => {
     return;
   }
 
+  const requestedRedirectUri = req.query['redirect_uri'];
+  let mobileRedirectUri: string | undefined;
+  if (requestedRedirectUri !== undefined) {
+    if (typeof requestedRedirectUri !== 'string' || !ALLOWED_MOBILE_REDIRECTS.includes(requestedRedirectUri)) {
+      res.status(400).json({ error: 'invalid_redirect_uri' });
+      return;
+    }
+    mobileRedirectUri = requestedRedirectUri;
+  }
+
   // The frontend calls /start via fetch, so this is a real browser-set Origin header —
-  // trustworthy, unlike anything we'd read off the /callback request (see below).
+  // trustworthy, unlike anything we'd read off the /callback request (see below). A native
+  // caller has no Origin header at all; that's fine, redirectOrigin is only used as the web
+  // fallback and is ignored once mobileRedirectUri is set.
   const origin = req.headers.origin;
   const redirectOrigin = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
 
-  const state = await linkedinConnectStateStore.create(dbUserId, redirectOrigin);
+  const state = await linkedinConnectStateStore.create(dbUserId, redirectOrigin, mobileRedirectUri);
   res.json({ url: buildLinkedInConnectAuthorizeUrl(state) });
 });
 
@@ -112,7 +134,9 @@ linkedinConnectRouter.get('/callback', async (req, res) => {
     return;
   }
 
-  const redirectBase = `${entry.redirectOrigin}/onboarding/lifter/step-1`;
+  // A native caller gets sent straight back to its deep link — appending a web app path to it
+  // would be meaningless. Web behavior (append /onboarding/lifter/step-1) is unchanged.
+  const redirectBase = entry.mobileRedirectUri ?? `${entry.redirectOrigin}/onboarding/lifter/step-1`;
 
   try {
     const { profileUrl } = await exchangeLinkedInConnectCode(code);

@@ -517,8 +517,10 @@ export default function EditRoadmapPage() {
             <p className="mt-4 flex items-center gap-2 font-outfit text-[14px] text-dash-insight-body">
               <LockIcon className="h-4 w-4 shrink-0" />
               <span>
-                You&apos;ve used all {refinement.refinementsTotal} refinements this cycle — the controls
-                below are locked until your next one is available
+                {refinement.refinementsRemaining === 0
+                  ? `You've used all ${refinement.refinementsTotal} refinements this cycle`
+                  : "You're in the cooldown period after your last refinement"}
+                {' — the controls below are locked until your next one is available'}
                 {refinement.nextRefineAt
                   ? ` on ${new Date(refinement.nextRefineAt).toLocaleDateString('en-IN')}`
                   : ''}

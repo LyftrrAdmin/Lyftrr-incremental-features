@@ -69,6 +69,7 @@ _PLACEHOLDER_NEAREST = frozenset(
     {
         "your next role",
         "a nearer role on this track",
+        "n/a",
     }
 )
 
@@ -202,6 +203,19 @@ def _pick_grounding_item(
         return None
     start_id = roles.start.level_id if roles.start else None
     target_id = roles.target.level_id if roles.target else None
+    if not start_id and not target_id:
+        # Neither leg resolved to a taxonomy level -- domain-agnostic, this can
+        # happen for ANY current/target pair the taxonomy doesn't model yet,
+        # not just one domain. There is nothing here to match a catalog
+        # document against, so falling through to items[0] would silently
+        # borrow an unrelated transition's duration as "grounding" (e.g. a
+        # <current> -> Manager doc grounding a <current> -> Chief-of-X goal
+        # just because it happened to rank first). That wrong catalog_min
+        # then short-circuits assess_aspiration_realism's own
+        # target-unresolved + senior-leadership-title fallback below, which
+        # exists specifically to flag an unresolved, executive-sounding goal
+        # as ambitious. Returning None here lets that fallback actually run.
+        return None
     for item in items:
         doc = dict(item.document or {})
         if start_id and str(doc.get("start_level_id") or "") == start_id:
@@ -602,6 +616,30 @@ def _near_term_from_generated_trajectory(
     return []
 
 
+def _drop_current_role_suggestions(
+    rows: List[Dict[str, Any]], current_role: str
+) -> List[Dict[str, Any]]:
+    """Strip any "nearer" suggestion that's just the user's own current role.
+
+    Confirmed live: a "data scientist -> ai engineer" profile got "Data
+    Scientist" back as its own "Realistic Nearest Step" (the taxonomy/catalog
+    ordinal filters that are supposed to prevent this apparently didn't catch
+    every path a mis-resolved level could take), and selecting it via
+    "Nearer Goal, Faster" then had nothing to generate a trajectory toward
+    since the "goal" was the role the user is already in. Applied centrally
+    so it can't leak back in from any one source (catalog / taxonomy /
+    generated-trajectory) individually.
+    """
+    current_title = _normalize_title_for_comparison(current_role or "")
+    if not current_title:
+        return rows
+    return [
+        r
+        for r in rows
+        if _normalize_title_for_comparison(str(r.get("title") or "")) != current_title
+    ]
+
+
 def _build_suggested_near_term(
     profile: ProfileFields,
     roles: ResolvedRoles,
@@ -628,7 +666,10 @@ def _build_suggested_near_term(
         # completely different field. Whether the target resolves to a
         # taxonomy track at all is the reliable signal here, not the
         # movement_type string.
-        return _near_term_from_generated_trajectory(items, profile.target_role or "")
+        return _drop_current_role_suggestions(
+            _near_term_from_generated_trajectory(items, profile.target_role or ""),
+            profile.current_role or "",
+        )
 
     catalog = _near_term_from_catalog(items, roles.start, stated_months)
     if roles.start is not None:
@@ -638,6 +679,7 @@ def _build_suggested_near_term(
     # Prefer catalog ids; fill from taxonomy.
     out: List[Dict[str, Any]] = []
     seen: set[str] = set()
+    current_title_norm = _normalize_title_for_comparison(profile.current_role or "")
     for row in catalog + tax:
         key = str(row.get("title") or "").strip().lower()
         if not key or key in seen:
@@ -645,6 +687,10 @@ def _build_suggested_near_term(
         # Skip if same as long-term target title.
         target_title = (profile.target_role or "").strip().lower()
         if target_title and key == target_title:
+            continue
+        # Skip if it's just the user's own current role (see
+        # _drop_current_role_suggestions docstring for the confirmed repro).
+        if current_title_norm and _normalize_title_for_comparison(key) == current_title_norm:
             continue
         if roles.target and key == roles.target.canonical_title.lower():
             # Keep only if there is no nearer option yet; otherwise skip full target.
@@ -685,15 +731,29 @@ def _build_suggested_near_term(
                         "rationale": "Next taxonomy level on your current track",
                     }
                 )
-    return out
+    return _drop_current_role_suggestions(out, profile.current_role or "")
 
 
-def _is_usable_nearer_step(title: str, target_role: str) -> bool:
+def _is_usable_nearer_step(
+    title: str, target_role: str, current_role: str = ""
+) -> bool:
     step = (title or "").strip()
     if not step or step.lower() in _PLACEHOLDER_NEAREST:
         return False
     target = (target_role or "").strip()
-    return not target or step.lower() != target.lower()
+    if target and step.lower() == target.lower():
+        return False
+    # Also reject a "nearer step" that's just the user's own current role --
+    # not a step at all. Confirmed live: "data scientist -> ai engineer" got
+    # "Data Scientist" back as its "Realistic Nearest Step", and selecting it
+    # via "Nearer Goal, Faster" had no actual gap left to generate a
+    # trajectory toward. Loose/normalized compare, matching
+    # _titles_effectively_equal's intent, since this guards the same class
+    # of bug as the target-role check just above.
+    current = (current_role or "").strip()
+    if current and _titles_effectively_equal(step, current):
+        return False
+    return True
 
 
 def _goal_summary(profile: ProfileFields, selected_timeline: str) -> str:
@@ -721,6 +781,16 @@ def assess_aspiration_realism(
     """Return a camelCase ``realityCheck`` dict for generate-paths."""
     cfg = settings or get_settings()
     items = list(catalog_items or [])
+    # Current role and target role are effectively the same title (e.g.
+    # "data scientist" -> "Data Scientist") -- confirmed live: this used to
+    # sail through with a high realism score (no timeline/pace/domain gap to
+    # penalize) and generate a trivial identical-titled roadmap instead of
+    # ever surfacing the reality check. Forced below so the modal always
+    # offers a genuine step up (or "N/A" when none exists) instead of a
+    # roadmap toward a "goal" the user has already reached.
+    same_role = _titles_effectively_equal(
+        profile.current_role or "", profile.target_role or ""
+    )
     roles = resolve_roles_for_profile(profile)
     movement = classify_movement(roles.start, roles.target)
     domain_switch = (
@@ -846,9 +916,17 @@ def assess_aspiration_realism(
         if edge in ("unrealistic_timeline", "unrealistic_domain_switch"):
             edge = None
 
+    if same_role:
+        # Overrides whatever the score/edge machinery above picked -- a
+        # same-role "goal" isn't ambitious or grounded, it's not a goal at
+        # all, so always surface the reality check here regardless of score.
+        requires = True
+        edge = "same_role_no_forward_progress"
+
     suggestions = _build_suggested_near_term(profile, roles, items, stated_months)
     nearest = suggestions[0] if suggestions else None
     unresolved_domain_switch = roles.target is None
+    nearest_from_domain_switch = False
     if nearest:
         nearest_title = str(nearest["title"])
     elif unresolved_domain_switch:
@@ -856,7 +934,15 @@ def assess_aspiration_realism(
         # unmodeled field). A "Senior <current role>" promotion is not a
         # step toward it, so don't claim one — be explicit that no
         # catalog-grounded stepping stone is available yet.
-        nearest_title = (profile.target_role or "your target role").strip()
+        #
+        # This used to repeat the target role's own title here (e.g.
+        # "AI Engineer") while the caption below said "no grounded stepping
+        # stone identified" -- confirmed live: a "data scientist -> ai
+        # engineer" profile showed "ai engineer" as its "Realistic Nearest
+        # Step" with that contradictory caption. There IS no nearer step in
+        # this branch by definition, so say N/A rather than the target.
+        nearest_title = "N/A"
+        nearest_from_domain_switch = True
     else:
         nearest_title = heuristic_next_role_title(
             profile.current_role
@@ -890,7 +976,23 @@ def assess_aspiration_realism(
         # repeating the long-term target as if it were "nearer", or
         # fabricating an unrelated promotion in the current field.
         nearest_step_caption = "no grounded stepping stone identified yet for this field"
-    elif not suggestions and _is_usable_nearer_step(nearest_title, long_term_target):
+    elif not nearest_from_domain_switch and not _is_usable_nearer_step(
+        nearest_title, long_term_target, profile.current_role or ""
+    ):
+        # The step-up candidate (catalog-derived or the heuristic
+        # "Senior <current role>" fallback) collapsed back onto the target
+        # title -- most often because current_role and target_role are the
+        # same role to begin with (the `same_role` case forced above), so
+        # there's no genuine nearer step to offer. Show N/A rather than
+        # asserting a "step" that isn't actually nearer than the target.
+        nearest_title = "N/A"
+        nearest_step_caption = (
+            "We couldn't find a realistic nearer-term step for this goal."
+        )
+        suggestions = []
+    elif not suggestions and _is_usable_nearer_step(
+        nearest_title, long_term_target, profile.current_role or ""
+    ):
         suggestions = [
             {
                 "title": nearest_title,
@@ -906,7 +1008,9 @@ def assess_aspiration_realism(
     )
     pct_label = _success_pct_band(stated_months, catalog_min)
 
-    if requires:
+    if same_role:
+        headline = "You're already in this role — here's a possible next step"
+    elif requires:
         headline = "Your goal is ambitious, here's what the data says"
     else:
         headline = "Your goal looks grounded — here's the data"

@@ -40,5 +40,11 @@ describe('buildRefinementStatus', () => {
     });
     expect(s.canRefine).toBe(false);
     expect(s.nextRefineAt).toBeTruthy();
+    // Locked by the cooldown, not by exhausting the monthly quota — only 1
+    // of 5 refinements has been used. The frontend must not read
+    // canRefine === false as "all refinements used" (see the edit-roadmap
+    // locked-banner fix); refinementsRemaining is the source of truth for that.
+    expect(s.refinementsRemaining).toBe(4);
+    expect(s.refinementsTotal).toBe(5);
   });
 });

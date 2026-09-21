@@ -294,39 +294,62 @@ lifterRouter.post(
     // Validate the fund account before committing anything to our DB.
     // VPA: RazorPayX resolves the UPI handle (no money moved).
     // Bank account: ₹1 penny drop confirms the account is live.
-    let validation = await validateFundAccount({
-      account_number: accountNumber,
-      fund_account_id: fa.id,
-      account_type: body.account_type,
-    });
-
-    // FAV is asynchronous: it returns status 'created' with a null account_status
-    // that resolves shortly after. Poll briefly (VPA resolves fast) before deciding.
-    const POLL_ATTEMPTS = 4;
-    const POLL_INTERVAL_MS = 1500;
-    for (let i = 0; i < POLL_ATTEMPTS && validation.status === 'created'; i++) {
-      await sleep(POLL_INTERVAL_MS);
-      validation = await getFundAccountValidation(validation.id);
+    let verified = true;
+    let validation: Awaited<ReturnType<typeof validateFundAccount>> | null = null;
+    try {
+      validation = await validateFundAccount({
+        account_number: accountNumber,
+        fund_account_id: fa.id,
+        account_type: body.account_type,
+      });
+    } catch (err) {
+      // A 4xx here can reject OUR OWN account_number (RAZORPAYX_ACCOUNT_NUMBER),
+      // not the lifter's fund account — currently because RazorPayX
+      // Payouts/Banking isn't activated on our side yet. That's a system-wide
+      // limitation, not a signal that this lifter's bank/UPI details are bad,
+      // so save it as unverified instead of rejecting: the real details already
+      // live safely in RazorPayX (never here — see this table's header comment),
+      // and finance can still see/export them (stuck-payouts.ts) once RazorPayX
+      // activates and this gets re-validated for real. It's never let become an
+      // active payout target in the meantime (enforced below).
+      if (err instanceof RazorpayXApiError && err.status >= 400 && err.status < 500) {
+        verified = false;
+      } else {
+        throw err;
+      }
     }
 
-    const accountStatus = validation.results?.account_status ?? null;
+    if (validation) {
+      // FAV is asynchronous: it returns status 'created' with a null account_status
+      // that resolves shortly after. Poll briefly (VPA resolves fast) before deciding.
+      const POLL_ATTEMPTS = 4;
+      const POLL_INTERVAL_MS = 1500;
+      for (let i = 0; i < POLL_ATTEMPTS && validation.status === 'created'; i++) {
+        await sleep(POLL_INTERVAL_MS);
+        validation = await getFundAccountValidation(validation.id);
+      }
 
-    // Anything that isn't a confirmed 'active' account is deactivated so it can
-    // never receive a payout — including accounts still 'created' (pending) after
-    // our poll window. Without a validation.completed webhook finalizer we can't
-    // safely keep an unverified account live, so we reject and let the lifter
-    // retry rather than leaving a dangling pending account. Nothing is persisted.
-    if (accountStatus !== 'active') {
-      await deactivateFundAccount(fa.id).catch(() => {});
-      const stillPending = validation.status === 'created';
-      res.status(422).json({
-        error: stillPending ? 'fund_account_verification_pending' : 'fund_account_validation_failed',
-        reason: stillPending
-          ? 'Account verification is taking longer than expected. Please try again in a moment.'
-          : validation.error?.description ??
-            'Account could not be verified. Check the UPI ID or bank details.',
-      });
-      return;
+      const accountStatus = validation.results?.account_status ?? null;
+
+      // Anything that isn't a confirmed 'active' account is deactivated so it can
+      // never receive a payout — including accounts still 'created' (pending) after
+      // our poll window. Without a validation.completed webhook finalizer we can't
+      // safely keep an unverified account live, so we reject and let the lifter
+      // retry rather than leaving a dangling pending account. Nothing is persisted.
+      // (Unlike the systemic RazorPayX-account-number failure above, this IS a
+      // real signal about this lifter's own details, so it's never saved.)
+      if (accountStatus !== 'active') {
+        await deactivateFundAccount(fa.id).catch(() => {});
+        const stillPending = validation.status === 'created';
+        res.status(422).json({
+          error: stillPending ? 'fund_account_verification_pending' : 'fund_account_validation_failed',
+          reason: stillPending
+            ? 'Account verification is taking longer than expected. Please try again in a moment.'
+            : validation.error?.description ??
+              'Account could not be verified. Check the UPI ID or bank details.',
+        });
+        return;
+      }
     }
 
     // A Lifter's very first fund account becomes their primary automatically —
@@ -335,13 +358,15 @@ lifterRouter.post(
     // primary via PATCH .../primary — unlike before, adding a new account no
     // longer silently replaces whichever one was active. Exactly one account
     // stays active at a time either way — releaseEscrow (session-payment.ts)
-    // still relies on that invariant, unchanged.
+    // still relies on that invariant, unchanged. An unverified account never
+    // becomes active regardless of ordering — it can't be trusted as a real
+    // payout target until it's actually been through FAV.
     const [existingRow] = await db
       .select({ id: lifterFundAccounts.id })
       .from(lifterFundAccounts)
       .where(and(eq(lifterFundAccounts.lifter_id, lifter.id), eq(lifterFundAccounts.is_deleted, false)))
       .limit(1);
-    const isFirstAccount = !existingRow;
+    const isFirstAccount = verified && !existingRow;
 
     if (isFirstAccount) {
       // Defensive: there shouldn't be any other active accounts on a brand-new
@@ -354,7 +379,8 @@ lifterRouter.post(
           .map((f) => deactivateFundAccount(f.id).catch(() => {})),
       );
     } else {
-      // Not the first — save it as a secondary option, not the active destination.
+      // Not the first, or not verified — save it as a secondary/unverified
+      // option, never the active payout destination.
       await deactivateFundAccount(fa.id).catch(() => {});
     }
 
@@ -374,13 +400,16 @@ lifterRouter.post(
         lifter_id: lifter.id,
         razorpayx_fund_account_id: fa.id,
         bank_name: bankName,
+        is_verified: verified,
       })
       .onConflictDoUpdate({
         target: lifterFundAccounts.razorpayx_fund_account_id,
-        set: { is_deleted: false, bank_name: bankName },
+        set: { is_deleted: false, bank_name: bankName, is_verified: verified },
       });
 
-    // Validation passed — safe to persist. Only save contact_id if this was a new contact.
+    // The RazorPayX contact itself carries no financial data (just name/email),
+    // so it's safe to persist regardless of verified status — and it has to be,
+    // since GET /fund-accounts can't find anything for this lifter without it.
     if (isNewContact) {
       await db
         .update(profiles)
@@ -392,14 +421,15 @@ lifterRouter.post(
         action: 'FUND_ACCOUNT_REGISTERED',
         entity_type: 'profile',
         entity_id: lifter.id as `${string}-${string}-${string}-${string}-${string}`,
-        metadata: { razorpayx_contact_id: contactId },
+        metadata: { razorpayx_contact_id: contactId, verified },
       });
     }
 
     // Only retry previously-bounced payouts (status 'payout_reversed') when this
-    // account is actually the new active destination — adding a secondary account
-    // doesn't change what releaseEscrow picks, so there's nothing to retry yet.
-    // Best-effort: never let a re-release failure fail the registration itself.
+    // account is actually the new active destination — adding a secondary or
+    // unverified account doesn't change what releaseEscrow picks, so there's
+    // nothing to retry yet. Best-effort: never let a re-release failure fail
+    // the registration itself.
     if (isFirstAccount) {
       reReleaseReversedPayouts(lifter.id).catch((err) => {
         console.error('[lifter] re-release of reversed payouts failed', {
@@ -413,7 +443,8 @@ lifterRouter.post(
       fund_account_id: fa.id,
       account_type: fa.account_type,
       active: isFirstAccount,
-      registered_name: validation.results?.registered_name ?? null,
+      verified,
+      registered_name: validation?.results?.registered_name ?? null,
     });
   }),
 );
@@ -446,6 +477,7 @@ lifterRouter.get(
         .select({
           razorpayx_fund_account_id: lifterFundAccounts.razorpayx_fund_account_id,
           bank_name: lifterFundAccounts.bank_name,
+          is_verified: lifterFundAccounts.is_verified,
           created_at: lifterFundAccounts.created_at,
         })
         .from(lifterFundAccounts)
@@ -465,6 +497,7 @@ lifterRouter.get(
             id: fa.id,
             account_type: fa.account_type,
             active: fa.active,
+            verified: row.is_verified,
             bank_name: row.bank_name,
             // Return UPI handle or masked bank account — no sensitive data
             display:
@@ -500,7 +533,10 @@ lifterRouter.patch(
     const db = getDb();
 
     const [targetRow] = await db
-      .select({ razorpayx_fund_account_id: lifterFundAccounts.razorpayx_fund_account_id })
+      .select({
+        razorpayx_fund_account_id: lifterFundAccounts.razorpayx_fund_account_id,
+        is_verified: lifterFundAccounts.is_verified,
+      })
       .from(lifterFundAccounts)
       .where(
         and(
@@ -513,6 +549,18 @@ lifterRouter.patch(
 
     if (!targetRow) {
       res.status(404).json({ error: 'fund_account_not_found' });
+      return;
+    }
+
+    // An unverified account (saved while RazorPayX Payouts/Banking wasn't
+    // activated — see this table's header comment) has never been through FAV.
+    // It can't become the real payout destination until it's actually
+    // re-validated, so this is rejected rather than silently flipping it active.
+    if (!targetRow.is_verified) {
+      res.status(422).json({
+        error: 'fund_account_unverified',
+        message: 'This payout method has not been verified yet and cannot be made primary.',
+      });
       return;
     }
 

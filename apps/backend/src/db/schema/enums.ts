@@ -74,9 +74,10 @@ export const sessionStatusEnum = pgEnum('session_status', [
   'CANCELLED',
   'EXPIRED',
   'NO_SHOW',
-  // Lifter proposed an alternative time (reschedule); awaiting the Riser's
-  // accept/reject of that specific new time before it becomes ACCEPTED.
-  'PENDING_RISER_CONFIRMATION',
+  // Either party proposed an alternative time (reschedule); awaiting the
+  // *other* party's accept/reject of that specific new time (see
+  // sessions.reschedule_proposed_by) before it becomes ACCEPTED.
+  'PENDING_RESCHEDULE_CONFIRMATION',
 ]);
 
 export const consentPurposeEnum = pgEnum('consent_purpose', [
@@ -114,9 +115,13 @@ export const milestoneStatusEnum = pgEnum('milestone_status', [
   // distinct from 'in_progress' (real work left) so callers can tell "ready
   // to review" from "still working on it" without re-deriving it from
   // completion_percent every time. Only patchActivityStatus's rollup
-  // (trajectory-activity-rollup.ts) and persistMilestonesPayload's
-  // zero-activity case (trajectory-job-processor.ts) ever set this —
-  // patchMilestone's Review action is what advances it to 'done'.
+  // (trajectory-activity-rollup.ts) ever sets this — patchMilestone's Review
+  // action is what advances it to 'done'. persistMilestonesPayload used to
+  // also auto-set this for a milestone generated with zero tagged
+  // activities (trajectory-job-processor.ts) — removed 2026-09-18, since it
+  // force-completed milestones that still had a real recommendedActions
+  // checklist on screen, just not backed by trackable activities yet. Such a
+  // milestone now honestly stays 'not_started' until it has real activities.
   'review_pending',
   'done',
   'already_known',
@@ -212,6 +217,9 @@ export const auditActionEnum = pgEnum('audit_action', [
   'SESSION_PAYMENT_REFUNDED',
   // Immediate, prorated tier upgrade (mid-cycle) — see subscription_records.supersedes_record_id
   'SUBSCRIPTION_UPGRADED',
+  // Admin confirmed a lifter payout was paid outside RazorPayX (e.g. direct
+  // bank transfer) while RAZORPAYX_PAYOUTS_PAUSED is on — see markManualPayout.
+  'PAYOUT_MARKED_MANUAL',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
@@ -236,6 +244,9 @@ export const lifterPayoutStatusEnum = pgEnum('lifter_payout_status', [
   'processed',
   'failed',
   'reversed',
+  // Admin-confirmed payout made outside RazorPayX (e.g. a direct bank
+  // transfer) while automated payouts are paused — terminal, like 'processed'.
+  'manual',
 ]);
 
 export const sessionDisputeStatusEnum = pgEnum('session_dispute_status', [

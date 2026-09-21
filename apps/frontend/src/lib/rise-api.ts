@@ -150,6 +150,34 @@ export async function fetchTrajectory(signal?: AbortSignal): Promise<TrajectoryR
   return res.json() as Promise<TrajectoryResponse>;
 }
 
+export interface RetryTrajectoryResponse {
+  jobId: string;
+  generationId: string;
+  estimatedSeconds: number;
+}
+
+/**
+ * Re-runs whichever generation phase (paths or milestones) most recently
+ * failed — used instead of a full page reload. The backend decides
+ * retryability: a `not_retryable` error means the failure wasn't apps/AI
+ * being slow/unavailable but a real bug, so retrying it wouldn't help.
+ */
+export async function postTrajectoryRetry(signal?: AbortSignal): Promise<RetryTrajectoryResponse> {
+  const res = await authedFetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/retry`, {
+    method: 'POST',
+    signal,
+  });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (res.status === 403) throw new Error('riser_only');
+  if (res.status === 404) throw new Error('no_trajectory');
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? 'generation_in_progress');
+  }
+  if (!res.ok) throw new Error(`trajectory_retry_${res.status}`);
+  return res.json() as Promise<RetryTrajectoryResponse>;
+}
+
 /**
  * Manually retries a failed weekly focus refresh. Backend re-checks
  * eligibility itself (only allowed when the last automatic attempt actually

@@ -8,6 +8,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 // session_payments row (status effectively absent), which the real function
 // already treats as "nothing to refund", but stubbing keeps these tests
 // independent of that internal detail and Razorpay-credential-free.
+// handleSessionCompleted (escrow start on manual completion, transitionSession's
+// COMPLETED branch) is stubbed for the same reason — no session_payments row
+// exists here, so there's nothing real for it to act on.
 vi.mock('../../services/session-payment', () => ({
   createSessionOrder: vi.fn(async (sessionId: string) => ({
     orderId: `order_test_${sessionId}`,
@@ -16,6 +19,16 @@ vi.mock('../../services/session-payment', () => ({
     sessionPaymentId: '00000000-0000-0000-0000-000000000000',
   })),
   refundSessionPayment: vi.fn(async () => undefined),
+  handleSessionCompleted: vi.fn(async () => undefined),
+}));
+// respondToReschedule's accept path creates a real 100ms video room
+// (video.service.ts's ensureVideoRoom -> createHmsRoom, a real fetch() call) —
+// stub it so these tests don't need live HMS credentials. terminateSessionRoomIfActive
+// is a no-op here too, matching the real function's own behavior when a session
+// has no video_room_id (every other path in this file never sets one).
+vi.mock('../../services/video.service', () => ({
+  ensureVideoRoom: vi.fn(async (row: { id: string }) => `room_test_${row.id}`),
+  terminateSessionRoomIfActive: vi.fn(async () => undefined),
 }));
 // hasFeature/canBookAnotherSession (lib/plan-features.ts) read gates from the
 // `plans` DB table, populated only by seed-plans.ts (a manual script hitting
@@ -297,26 +310,44 @@ d('session booking (integration)', () => {
     expect(result.alternatives.every((a) => a.lifter_id !== lifterAId)).toBe(true);
   });
 
-  it('reschedule proposes an alternative time — awaits Riser confirmation, does not auto-confirm', async () => {
+  it('Lifter-proposed reschedule awaits Riser confirmation, does not auto-confirm', async () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
     const proposed = await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
-    expect(proposed.status).toBe('PENDING_RISER_CONFIRMATION');
+    expect(proposed.status).toBe('PENDING_RESCHEDULE_CONFIRMATION');
     expect(proposed.proposed_alternative_at).toBe(new Date(WED).toISOString());
-    // Original scheduled_at is untouched until the Riser actually confirms.
+    expect(proposed.reschedule_proposed_by).toBe(lifterAId);
+    // Original scheduled_at is untouched until the other party actually confirms.
     expect(proposed.scheduled_at).toBe(new Date(MON).toISOString());
   });
 
-  it('Riser accepting the proposed alternative time confirms the session', async () => {
+  it('Riser-proposed reschedule awaits Lifter confirmation, does not auto-confirm', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    const proposed = await rescheduleSession(ctx(riserAccId), booked.id, { proposed_time: WED });
+    expect(proposed.status).toBe('PENDING_RESCHEDULE_CONFIRMATION');
+    expect(proposed.reschedule_proposed_by).toBe(riserAccId);
+    expect(proposed.scheduled_at).toBe(new Date(MON).toISOString());
+  });
+
+  it('the other party accepting a proposed alternative time confirms the session', async () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
     await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
     const result = await respondToReschedule(ctx(riserAccId), booked.id, 'accept');
     expect(result.session.status).toBe('SCHEDULED');
     expect(result.session.scheduled_at).toBe(new Date(WED).toISOString());
     expect(result.session.proposed_alternative_at).toBeNull();
+    expect(result.session.reschedule_proposed_by).toBeNull();
     expect(result.session.video_room_id).toBeTruthy();
   });
 
-  it('Riser rejecting the proposed alternative time cancels the session and returns alternatives', async () => {
+  it('a Lifter can accept a Riser-proposed alternative time', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await rescheduleSession(ctx(riserAccId), booked.id, { proposed_time: WED });
+    const result = await respondToReschedule(ctx(lifterAId, 'discover', 'lifter'), booked.id, 'accept');
+    expect(result.session.status).toBe('SCHEDULED');
+    expect(result.session.scheduled_at).toBe(new Date(WED).toISOString());
+  });
+
+  it('the other party rejecting the proposed alternative time cancels the session and returns alternatives', async () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
     await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
     const result = await respondToReschedule(ctx(riserAccId), booked.id, 'reject');
@@ -324,11 +355,19 @@ d('session booking (integration)', () => {
     expect(result.alternatives.map((a) => a.lifter_id)).toContain(lifterBId);
   });
 
-  it('only the riser can respond to a proposed reschedule', async () => {
+  it('the proposer cannot respond to their own proposed reschedule', async () => {
     const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
     await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
     await expect(
       respondToReschedule(ctx(lifterAId, 'discover', 'lifter'), booked.id, 'accept'),
+    ).rejects.toBeInstanceOf(SessionForbiddenError);
+  });
+
+  it('a non-participant cannot respond to a proposed reschedule', async () => {
+    const booked = await bookSession(ctx(riserAccId), { offering_id: offeringAId, proposed_time: MON });
+    await rescheduleSession(ctx(lifterAId, 'discover', 'lifter'), booked.id, { proposed_time: WED });
+    await expect(
+      respondToReschedule(ctx(lifterBId, 'discover', 'lifter'), booked.id, 'accept'),
     ).rejects.toBeInstanceOf(SessionForbiddenError);
   });
 

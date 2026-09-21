@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List, Optional
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..config import get_settings
 from ..db import get_pool
@@ -22,38 +24,50 @@ from .trajectory_retrieval import fetch_trajectories_by_ids
 
 log = logging.getLogger("app.trajectory_milestone_fallback")
 
-_MILESTONE_GEN_SYSTEM = """You generate Lyftrr career roadmap milestones for a user who selected a catalog path.
+def _milestone_gen_system(detailed_stage_count: int) -> str:
+    """System prompt for milestone generation, split by stage depth.
+
+    Stages 1..N are fully detailed exactly as before; stages > N are light:
+    empty description/rationale and single-sentence actions only. N is
+    runtime config (TRAJECTORY_DETAILED_STAGE_COUNT), so this can't be a
+    module constant.
+    """
+    n = max(0, detailed_stage_count)
+    return f"""You generate Lyftrr career roadmap milestones for a user who selected a catalog path.
 Prefer Indian tech industry context when relevant.
 
 Return ONLY JSON (no markdown) with this shape:
-{
+{{
   "stages": [
-    {
+    {{
       "number": 1,
       "name": "stage title max 120 chars",
       "timelineLabel": "e.g. 0-6 months",
       "milestones": [
-        {
+        {{
           "sortOrder": 1,
           "name": "max 200 chars",
           "description": "max 300 chars",
           "rationale": "max 280 chars",
           "recommendedActions": ["action 1", "action 2"],
           "careerValueInr": 400000
-        }
+        }}
       ],
-      "skills": [{ "name": "skill name" }]
-    }
+      "skills": [{{ "name": "skill name" }}]
+    }}
   ],
-  "detailsCache": {
-    "skillGaps": [{ "name": "string", "criticality": "important" | "critical" }],
-    "yearByYear": [{ "label": "Year 1", "salaryLpa": "22-28", "growthPct": 15 }],
-    "skillProgress": [{ "skill": "string", "acquiredPct": 40, "etaLabel": "~3 months" }]
-  }
-}
+  "detailsCache": {{
+    "skillGaps": [{{ "name": "string", "criticality": "important" | "critical" }}],
+    "yearByYear": [{{ "label": "Year 1", "salaryLpa": "22-28", "growthPct": 15 }}],
+    "skillProgress": [{{ "skill": "string", "acquiredPct": 40, "etaLabel": "~3 months" }}]
+  }}
+}}
 
 Rules:
 - Produce 2–4 stages with 2–4 milestones each and 2–4 skills per stage.
+- Stages 1..{n} (detailed): milestones exactly as the shape above — description max 300 chars, rationale max 280 chars, 2–4 recommendedActions.
+- Stages above {n} (light): every milestone has "description": "" and "rationale": "" (empty strings), and 3–4 recommendedActions where each action is ONE imperative sentence of at most 120 characters, specific to the target role — no sub-detail, no outcome text.
+- careerValueInr is required and must be > 0 for every milestone in every stage.
 - Ground content in the catalog trajectory when provided; personalize skill gaps vs the user's skills.
 - Omit thisWeekActions (added server-side)."""
 
@@ -110,11 +124,148 @@ def _build_milestone_prompt(
     return "\n".join(lines)
 
 
-def normalize_llm_milestones_payload(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Normalize sparse LLM milestone JSON into stages + detailsCache defaults."""
+def _llm_stage_weight(stage: Dict[str, Any]) -> float:
+    """Same idea as ``bff_trajectory_catalog._stage_weight`` (milestone count
+    + skill count, floored at 1), adapted to the LLM-authored stage shape
+    (``milestones`` + ``skills`` per ``_MILESTONE_GEN_SYSTEM`` above, vs. the
+    catalog's ``milestones`` + ``skills_to_acquire``).
+    """
+    milestones = stage.get("milestones")
+    skills = stage.get("skills")
+    count = 0
+    if isinstance(milestones, list):
+        count += len(milestones)
+    if isinstance(skills, list):
+        count += len(skills)
+    return float(max(1, count))
+
+
+def _parse_timeline_label(label: Any) -> Optional[Tuple[int, int]]:
+    if not isinstance(label, str):
+        return None
+    m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = re.match(r"^\s*(\d+)\s*months?\s*$", label, re.IGNORECASE)
+    if m:
+        v = int(m.group(1))
+        return v, v
+    return None
+
+
+def _dedupe_identical_stage_timelines(stages: List[Dict[str, Any]]) -> None:
+    """Mutates ``stages`` in place so no two stages keep an identical
+    ``timelineLabel`` purely because the LLM happened to write the same
+    string for more than one of them.
+
+    Unlike the deterministic catalog-mapping path (``_stage_timeline`` /
+    ``_stage_weight`` in ``bff_trajectory_catalog.py``, which computes each
+    stage's timeline from a total + weight), this LLM-authoring path has the
+    model invent each stage's ``timelineLabel`` directly with no shared-total
+    constraint at all -- confirmed live on "Financial Analyst -> FP&A
+    Manager": stages 1 and 2 both came back "8-12 months" while stage 3 came
+    back "6-10 months". Only touches the stages when a collision is actually
+    present (any label reused by more than one stage), and only when every
+    label can be parsed back into a lo/hi month range to reconstruct a total
+    to redistribute -- an unparseable/unexpected label format is left alone
+    rather than guessed at.
+    """
+    if not isinstance(stages, list) or len(stages) < 2:
+        return
+    labels = [s.get("timelineLabel") for s in stages if isinstance(s, dict)]
+    if len(labels) != len(stages):
+        return  # a non-dict stage snuck in -- leave it to normal validation
+    counts: Dict[str, int] = {}
+    for label in labels:
+        key = str(label)
+        counts[key] = counts.get(key, 0) + 1
+    if not any(c > 1 for c in counts.values()):
+        return
+
+    parsed = [_parse_timeline_label(label) for label in labels]
+    if any(p is None for p in parsed):
+        return
+
+    total_lo = sum(p[0] for p in parsed)  # type: ignore[index]
+    total_hi = sum(p[1] for p in parsed)  # type: ignore[index]
+    if total_lo <= 0 and total_hi <= 0:
+        return
+
+    weights = [_llm_stage_weight(s) for s in stages]
+    total_weight = sum(weights) or float(len(stages))
+    for stage, weight in zip(stages, weights):
+        share = weight / total_weight
+        lo = max(1, int(total_lo * share))
+        hi = max(lo, int(total_hi * share))
+        stage["timelineLabel"] = f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+
+    # Tie-break pass: two or more stages with equal weight (same
+    # milestone+skill count -- common on a trivial stub/LLM roadmap, e.g. a
+    # same-current-and-target-role case) get the exact same `share`, so the
+    # loop above can still leave them on an identical label. Stagger any
+    # group that's still tied by whole months around its shared value.
+    label_groups: Dict[str, List[int]] = {}
+    for idx, stage in enumerate(stages):
+        label_groups.setdefault(str(stage.get("timelineLabel")), []).append(idx)
+    for label, idxs in label_groups.items():
+        if len(idxs) < 2:
+            continue
+        parsed = _parse_timeline_label(label)
+        if parsed is None:
+            continue
+        lo0, hi0 = parsed
+        n = len(idxs)
+        for rank, idx in enumerate(idxs):
+            offset = math.floor((rank - (n - 1) / 2) + 0.5)
+            lo = max(1, lo0 + offset)
+            hi = max(lo, hi0 + offset)
+            stages[idx]["timelineLabel"] = (
+                f"{lo} months" if lo == hi else f"{lo}-{hi} months"
+            )
+
+
+def normalize_llm_milestones_payload(
+    raw: Dict[str, Any],
+    detailed_stage_count: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Normalize sparse LLM milestone JSON into stages + detailsCache defaults.
+
+    Also owns the light-shape guarantee for stages past the detail threshold:
+    the model is instructed to author them light (see ``_milestone_gen_system``),
+    but normalization enforces it even when the model ignores the instruction.
+    description/rationale are always coerced to str — the backend calls
+    ``.slice()`` on description, so ``None``/absent would crash it.
+    """
     stages = raw.get("stages")
     if not isinstance(stages, list) or not stages:
         return None
+    n = (
+        detailed_stage_count
+        if detailed_stage_count is not None
+        else get_settings().trajectory_detailed_stage_count
+    )
+    for idx, stage in enumerate(stages):
+        if not isinstance(stage, dict):
+            continue
+        stage_number = int(stage.get("number") or idx + 1)
+        light = stage_number > max(0, n)
+        milestones = stage.get("milestones")
+        if not isinstance(milestones, list):
+            continue
+        for milestone in milestones:
+            if not isinstance(milestone, dict):
+                continue
+            if light:
+                milestone["description"] = ""
+                milestone["rationale"] = ""
+                actions = milestone.get("recommendedActions")
+                if isinstance(actions, list):
+                    milestone["recommendedActions"] = [
+                        str(a).strip()[:120] for a in actions if str(a or "").strip()
+                    ][:4]
+            else:
+                milestone["description"] = str(milestone.get("description") or "")
+                milestone["rationale"] = str(milestone.get("rationale") or "")
     details = raw.get("detailsCache")
     if not isinstance(details, dict):
         details = {}
@@ -161,7 +312,12 @@ async def generate_milestones_payload_llm(
     chat = get_chat_provider()
     prompt = _build_milestone_prompt(profile, catalog_trajectory_id, doc)
     messages = [
-        {"role": "system", "content": _MILESTONE_GEN_SYSTEM},
+        {
+            "role": "system",
+            "content": _milestone_gen_system(
+                get_settings().trajectory_detailed_stage_count
+            ),
+        },
         {"role": "user", "content": prompt},
     ]
     text = await chat.complete(messages, temperature=0.35)
@@ -169,6 +325,7 @@ async def generate_milestones_payload_llm(
     payload = _normalize_llm_payload(raw)
     if payload is None:
         return None
+    _dedupe_identical_stage_timelines(payload.get("stages") or [])
     details = await apply_focus_to_details_cache_async(
         payload.get("stages") or [],
         payload.get("detailsCache") or {},

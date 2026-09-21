@@ -450,9 +450,16 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
     return;
   }
 
-  const { planSlug, promoCode } = req.body as {
+  const { planSlug, promoCode, billingState } = req.body as {
     planSlug: string;
     promoCode?: string;
+    // Buyer's state, collected at checkout — not part of the user's profile.
+    // Threaded through to subscriptionRecords so the eventual Zoho Books
+    // invoice (see webhooks/razorpay.ts) can compute GST correctly. Optional:
+    // a missing value just means that invoice falls back to Lyftrr's own
+    // registered state (ZOHO_BOOKS_COMPANY_STATE), which is wrong for an
+    // out-of-state buyer but never blocks the payment itself.
+    billingState?: string;
   };
 
   if (!planSlug) {
@@ -591,6 +598,7 @@ paymentsRouter.post('/create-order', asyncRoute(async (req, res) => {
       razorpay_subscription_id: order.id,
       status:                   'created',
       promo_code:               validatedPromoCode,
+      billing_state:            billingState,
       discount_applied_inr:     discountAppliedInr,
       proration_credit_inr:     prorationCreditInr > 0 ? prorationCreditInr : undefined,
       supersedes_record_id:     isUpgrade && activeRecord ? activeRecord.id : undefined,

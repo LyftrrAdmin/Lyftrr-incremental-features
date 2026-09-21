@@ -101,6 +101,7 @@ export function toSessionView(row: typeof sessions.$inferSelect): SessionView {
     scheduled_at: row.scheduled_at ? row.scheduled_at.toISOString() : null,
     response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
     proposed_alternative_at: row.proposed_alternative_at ? row.proposed_alternative_at.toISOString() : null,
+    reschedule_proposed_by: row.reschedule_proposed_by ?? null,
     video_room_id: row.video_room_id ?? null,
     started_at:   row.started_at ? row.started_at.toISOString() : null,
     ended_at:     row.ended_at ? row.ended_at.toISOString() : null,
@@ -315,7 +316,7 @@ function toDetailView(
 // scoped to only terminal statuses (Completed/Cancelled tabs) is a history
 // list, read most-recent-first instead — see the orderBy below.
 const UPCOMING_LIKE_STATUSES = new Set([
-  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION',
+  'PENDING', 'ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION',
 ]);
 
 /**
@@ -462,6 +463,11 @@ export interface LifterSessionRequest {
    * follow-up), so the Lifter never sees a request that can no longer be
    * accepted. */
   payment_status: (typeof sessionPayments.$inferSelect)['status'] | null;
+  // Needed by the reschedule slot picker to compute duration-sized bookable
+  // start times off the Lifter's own availability. Null for a legacy session
+  // whose offering has since been deleted (see the sessions.duration_minutes
+  // column comment) — the UI falls back to a sane default in that case.
+  duration_minutes: number | null;
 }
 
 /**
@@ -484,6 +490,7 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
       topic_notes: sessions.topic_notes,
       scheduled_at: sessions.scheduled_at,
       response_deadline: sessions.response_deadline,
+      duration_minutes: sessions.duration_minutes,
       riser_name: users.name,
       riser_avatar_url: users.avatar_url,
       riser_role: profiles.current_role,
@@ -517,12 +524,13 @@ export async function getLifterSessionRequests(lifterId: string): Promise<Lifter
         response_deadline: row.response_deadline ? row.response_deadline.toISOString() : null,
         match,
         payment_status: row.payment_status ?? null,
+        duration_minutes: row.duration_minutes ?? null,
       };
     }),
   );
 }
 
-const UPCOMING_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RISER_CONFIRMATION'] as const;
+const UPCOMING_SESSION_STATUSES = ['ACCEPTED', 'SCHEDULED', 'IN_PROGRESS', 'PENDING_RESCHEDULE_CONFIRMATION'] as const;
 
 export interface LifterDashboardSessionSummary {
   session_id: string;
@@ -792,7 +800,7 @@ function computeDisplayStatus(
   sessionPaymentStatus: string,
   payoutStatus: string | null,
 ): LifterEarningsDisplayStatus {
-  if (payoutStatus === 'processed') return 'completed';
+  if (payoutStatus === 'processed' || payoutStatus === 'manual') return 'completed';
   if (payoutStatus === 'queued' || payoutStatus === 'processing') return 'pending';
   if (payoutStatus === 'failed' || payoutStatus === 'reversed') return 'failed';
 
@@ -1285,7 +1293,7 @@ export async function declineSession(
   sessionId: string,
 ): Promise<{ session: SessionView; alternatives: AlternativeLifter[] }> {
   const row = await loadSessionForActor(sessionId, ctx, 'lifter');
-  if (!['PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RISER_CONFIRMATION'].includes(row.status)) {
+  if (!['PENDING', 'ACCEPTED', 'SCHEDULED', 'PENDING_RESCHEDULE_CONFIRMATION'].includes(row.status)) {
     throw new InvalidTransitionError(`cannot decline from ${row.status}`);
   }
 
@@ -1361,20 +1369,22 @@ export async function findAlternativeLifters(
   }));
 }
 
-// ─── Reschedule (lifter proposes) → Riser confirms/rejects ────────────────────
+// ─── Reschedule (either party proposes) → the other party confirms/rejects ────
 
 /**
- * Lifter proposes an alternative time for a pending/accepted request. Unlike a
- * direct accept, this does NOT confirm the session — it moves to
- * PENDING_RISER_CONFIRMATION and waits for the Riser's explicit accept/reject
- * (respondToReschedule) before the new time is actually committed.
+ * Either party proposes an alternative time for a pending/accepted request.
+ * Unlike a direct accept, this does NOT confirm the session — it moves to
+ * PENDING_RESCHEDULE_CONFIRMATION and waits for the *other* party's explicit
+ * accept/reject (respondToReschedule) before the new time is actually
+ * committed. Records who proposed it (reschedule_proposed_by) so
+ * respondToReschedule can block the proposer from responding to themselves.
  */
 export async function rescheduleSession(
   ctx: TrajectoryAuthContext,
   sessionId: string,
   input: RescheduleRequest,
 ): Promise<SessionView> {
-  const row = await loadSessionForActor(sessionId, ctx, 'lifter');
+  const row = await loadSessionForActor(sessionId, ctx, 'participant');
   if (!['PENDING', 'ACCEPTED', 'SCHEDULED'].includes(row.status)) {
     throw new InvalidTransitionError(`cannot reschedule from ${row.status}`);
   }
@@ -1392,11 +1402,18 @@ export async function rescheduleSession(
 
   const proposedTime = new Date(input.proposed_time);
   // Exclude this session from the open-slot check so it can move (incl. overlap of its own old slot).
+  // Always checked against the Lifter's calendar — the Lifter is the one with
+  // an availability schedule, regardless of which party is proposing.
   await assertSlotBookable(row.lifter_id, proposedTime, durationMinutes, sessionId);
 
   const [updated] = await db
     .update(sessions)
-    .set({ status: 'PENDING_RISER_CONFIRMATION', proposed_alternative_at: proposedTime, response_deadline: null })
+    .set({
+      status: 'PENDING_RESCHEDULE_CONFIRMATION',
+      proposed_alternative_at: proposedTime,
+      response_deadline: null,
+      reschedule_proposed_by: ctx.userId,
+    })
     .where(eq(sessions.id, sessionId))
     .returning();
 
@@ -1409,9 +1426,9 @@ export async function rescheduleSession(
 }
 
 /**
- * Riser accepts or rejects the Lifter's proposed alternative time.
- * - accept: re-validates the slot is still open (time may have passed since the
- *   Lifter proposed it), commits proposed_alternative_at into scheduled_at, and
+ * The party who did NOT propose the pending reschedule accepts or rejects it.
+ * - accept: re-validates the slot is still open (time may have passed since it
+ *   was proposed), commits proposed_alternative_at into scheduled_at, and
  *   confirms the session (ACCEPTED).
  * - reject: cancels the session, refunds the pre-escrow payment, and returns
  *   alternative Lifters — same recovery path as a direct decline.
@@ -1424,16 +1441,18 @@ export async function respondToReschedule(
   const db = getDb();
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
   if (!row) throw new SessionNotFoundError();
-  if (row.riser_id !== ctx.userId) throw new SessionForbiddenError();
-  if (row.status !== 'PENDING_RISER_CONFIRMATION') {
+  if (row.riser_id !== ctx.userId && row.lifter_id !== ctx.userId) throw new SessionForbiddenError();
+  if (row.status !== 'PENDING_RESCHEDULE_CONFIRMATION') {
     throw new InvalidTransitionError(`cannot respond to reschedule from ${row.status}`);
   }
+  // The proposer can't accept/reject their own proposal — only the other party can.
+  if (row.reschedule_proposed_by === ctx.userId) throw new SessionForbiddenError();
 
   if (action === 'reject') {
     await refundSessionPayment(sessionId, ctx.userId, 'reschedule_rejected');
     const [updated] = await db
       .update(sessions)
-      .set({ status: 'CANCELLED', cancelled_by: ctx.userId, proposed_alternative_at: null })
+      .set({ status: 'CANCELLED', cancelled_by: ctx.userId, proposed_alternative_at: null, reschedule_proposed_by: null })
       .where(eq(sessions.id, sessionId))
       .returning();
     await writeAudit(ctx.userId, 'SESSION_RESCHEDULE_REJECTED', sessionId, {
@@ -1456,15 +1475,15 @@ export async function respondToReschedule(
   }
   const durationMinutes = row.duration_minutes ?? 60;
 
-  // Re-validate: time may have passed since the Lifter proposed it, so re-check
-  // the slot is still open rather than trusting the state from propose-time.
+  // Re-validate: time may have passed since it was proposed, so re-check the
+  // slot is still open rather than trusting the state from propose-time.
   await assertSlotBookable(row.lifter_id, proposedTime, durationMinutes, sessionId);
 
   let updated: typeof sessions.$inferSelect;
   try {
     [updated] = await db
       .update(sessions)
-      .set({ status: 'ACCEPTED', scheduled_at: proposedTime, proposed_alternative_at: null })
+      .set({ status: 'ACCEPTED', scheduled_at: proposedTime, proposed_alternative_at: null, reschedule_proposed_by: null })
       .where(eq(sessions.id, sessionId))
       .returning();
   } catch (err) {

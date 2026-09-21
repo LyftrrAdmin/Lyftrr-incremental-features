@@ -20,15 +20,18 @@ return v
 interface LinkedInConnectState {
   userId: string;
   redirectOrigin: string;
+  // Set only for a native-app caller whose redirect_uri passed the allowlist check at /start —
+  // when present, /callback hands the browser back to this deep link instead of the web origin.
+  mobileRedirectUri?: string;
 }
 
 export const linkedinConnectStateStore = {
   // redirectOrigin: the frontend origin that initiated /start (validated against the CORS
   // allow-list there) — carried through so /callback sends the browser back to wherever the
   // user actually started the flow, instead of guessing at redirect time.
-  async create(userId: string, redirectOrigin: string): Promise<string> {
+  async create(userId: string, redirectOrigin: string, mobileRedirectUri?: string): Promise<string> {
     const state = crypto.randomBytes(16).toString('hex');
-    const entry: LinkedInConnectState = { userId, redirectOrigin };
+    const entry: LinkedInConnectState = { userId, redirectOrigin, mobileRedirectUri };
     await getRedisClient().set(`${KEY_PREFIX}${state}`, JSON.stringify(entry), 'EX', TTL_SECONDS);
     return state;
   },

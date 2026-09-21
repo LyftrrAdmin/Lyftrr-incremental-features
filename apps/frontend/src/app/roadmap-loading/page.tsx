@@ -6,14 +6,13 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import {
   TRAJECTORY_SLOW_NOTICE_MS,
   TRAJECTORY_STALE_NOTICE_MS,
-  TRAJECTORY_POLL_MAX_ATTEMPTS,
 } from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
 import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
-import { fetchTrajectory, postTrajectoryPacing } from '@/lib/rise-api';
+import { fetchTrajectory, postTrajectoryPacing, postTrajectoryRetry } from '@/lib/rise-api';
 
 const WEEKLY_HOURS = [2, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20] as const;
 const BUDGET_BANDS = ['2-5K', '5-10K', '10-20K', 'flexible'] as const;
@@ -40,6 +39,16 @@ export default function RoadmapLoadingPage() {
   // Both purely cosmetic — change what's shown, never whether the wait ends.
   const [isSlow, setIsSlow] = useState(false);
   const [isStale, setIsStale] = useState(false);
+  // Also cosmetic (not a truth signal) — set on the 'queued' SSE event, cleared
+  // on 'progress'. Under concurrent load a job can sit queued for a while
+  // before a worker slot frees up; without this the wait looked identical to
+  // active generation, with no indication the Riser was just waiting in line.
+  const [isQueued, setIsQueued] = useState(false);
+  // Bumped to restart the SSE/poll subscription effect below after a retry —
+  // an actual reconnect, not a page reload.
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [salaryLpa, setSalaryLpa] = useState<string | null>(null);
   const [phase, setPhase] = useState<'loading' | 'pacing' | 'building'>('loading');
   const [weeklyHours, setWeeklyHours] = useState<(typeof WEEKLY_HOURS)[number]>(5);
@@ -98,6 +107,14 @@ export default function RoadmapLoadingPage() {
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
     const doneRef = { current: false };
+    // Set the moment SSE delivers ANY message — a stream that's already
+    // receiving messages will also deliver the terminal event (see
+    // trajectory-polling.ts's pollAfterSseGrace doc comment), so once this is
+    // true the poll loop below stops starting new batches. Previously it
+    // polled unconditionally for the entire generation even with a perfectly
+    // healthy SSE stream — hundreds of redundant /status requests on a long
+    // (multi-minute/retried) generation, on top of the token bug below.
+    const sseAliveRef = { current: false };
 
     // Both timers below are purely cosmetic — they never end the wait.
     const slowNoticeTimer = setTimeout(() => {
@@ -122,19 +139,23 @@ export default function RoadmapLoadingPage() {
     }
 
     function handleData(raw: string) {
+      sseAliveRef.current = true;
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw) as Record<string, unknown>;
       } catch {
         return;
       }
+      if (msg['type'] === 'queued') setIsQueued(true);
+      if (msg['type'] === 'progress') setIsQueued(false);
       if (msg['type'] === 'complete') finish('complete');
       if (msg['type'] === 'failed' || msg['type'] === 'escalated') finish('failed');
     }
 
     void (async () => {
-      const token = await getToken();
-      if (!token) {
+      // Fail fast if there's no session at all — not reused below, where a
+      // fresh token is fetched per poll batch instead (see that loop's comment).
+      if (!(await getToken())) {
         finish('failed');
         return;
       }
@@ -149,15 +170,34 @@ export default function RoadmapLoadingPage() {
         },
       }).catch(() => {});
 
-      // A 'timeout' return means this batch (~75s) didn't hear a terminal
-      // state yet — not that anything failed — so it keeps polling rather
-      // than giving up; only 'complete' or an authoritative 'failed' ends
-      // the wait (DRIFT-061).
+      // Give SSE a moment to prove itself before polling at all — the common
+      // case (a healthy connection) then never polls a single time.
+      await new Promise((r) => setTimeout(r, 3000));
+
+      // A 'timeout' return means this batch didn't hear a terminal state
+      // yet — not that anything failed — so it keeps polling rather than
+      // giving up; only 'complete' or an authoritative 'failed' ends the
+      // wait (DRIFT-061). Each batch fetches its OWN fresh token right
+      // before use and deliberately uses pollTrajectoryStatus's default
+      // (~29s) attempt budget rather than a much longer one — a Clerk
+      // session token is only valid ~60s, and the previous code fetched one
+      // token ONCE for the entire loop (batches of ~145s each, repeated for
+      // as long as generation took), so every request went stale partway
+      // into the very first batch and kept hitting 401 unauthorized for the
+      // rest of the wait — harmless here only because SSE happened to still
+      // be healthy and delivered the real completion signal itself.
       while (!pollCtrl.signal.aborted && !doneRef.current) {
-        const outcome = await pollTrajectoryStatus(token, {
-          signal: pollCtrl.signal,
-          maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
-        });
+        if (sseAliveRef.current) {
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
+        }
+        const token = await getToken();
+        if (pollCtrl.signal.aborted) return;
+        if (!token) {
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
+        }
+        const outcome = await pollTrajectoryStatus(token, { signal: pollCtrl.signal });
         if (pollCtrl.signal.aborted) return;
         if (outcome === 'timeout') continue;
         finish(outcome);
@@ -171,7 +211,33 @@ export default function RoadmapLoadingPage() {
       ctrl.abort();
       pollCtrl.abort();
     };
-  }, [userId, getToken, router, phase]);
+  }, [userId, getToken, router, phase, retryNonce]);
+
+  async function handleRetry() {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await postTrajectoryRetry();
+      // Restart the SSE/poll subscription effect for the new job, instead of
+      // window.location.reload() — same page, same loading UI, no full reload.
+      setFailed(false);
+      setIsSlow(false);
+      setIsStale(false);
+      setIsQueued(false);
+      setRetryNonce((n) => n + 1);
+    } catch (err) {
+      setRetryError(
+        err instanceof Error && err.message === 'not_retryable'
+          ? "This couldn't be automatically retried — please contact support."
+          : err instanceof Error && err.message === 'generation_in_progress'
+            ? 'Already retrying — this should finish shortly.'
+            : 'Could not retry right now. Please try again in a moment.',
+      );
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   return (
     <div className="relative min-h-[calc(100vh-74px)] overflow-hidden bg-dash-header-bg">
@@ -305,19 +371,27 @@ export default function RoadmapLoadingPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => window.location.reload()}
-                  className="mt-3 rounded-[10px] bg-dash-primary-btn-bg px-5 py-2.5 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90"
+                  onClick={() => void handleRetry()}
+                  disabled={retrying}
+                  className="mt-3 rounded-[10px] bg-dash-primary-btn-bg px-5 py-2.5 font-outfit text-[14px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  Try again
+                  {retrying ? 'Retrying…' : 'Try again'}
                 </button>
+                {retryError && (
+                  <p className="mt-2 text-center font-outfit text-[13px] text-dash-badge-red">
+                    {retryError}
+                  </p>
+                )}
               </>
             ) : (
               <p className="mt-3 h-6 w-[392px] shrink-0 whitespace-nowrap text-center font-outfit text-[14px] font-light leading-6 tracking-normal text-dash-filter-label">
-                {isStale
-                  ? "This is taking unusually long — still on it, feel free to check back"
-                  : isSlow
-                    ? 'Taking a little longer than usual — still working on it'
-                    : statusMessages[statusIndex]}
+                {isQueued
+                  ? 'Waiting for your turn — this can take a few minutes right now'
+                  : isStale
+                    ? "This is taking unusually long — still on it, feel free to check back"
+                    : isSlow
+                      ? 'Taking a little longer than usual — still working on it'
+                      : statusMessages[statusIndex]}
               </p>
             )}
           </div>

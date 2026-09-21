@@ -200,8 +200,8 @@ export default function BaselineAssessmentPage() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-dash-header-bg">
-      <div className="relative mx-auto min-h-[1100px] w-full max-w-[1440px]">
+    <div className="relative min-h-[calc(100vh-74px)] overflow-hidden bg-dash-header-bg">
+      <div className="relative mx-auto min-h-[calc(100vh-74px)] w-full max-w-[1440px]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/ellipse-5336.png"

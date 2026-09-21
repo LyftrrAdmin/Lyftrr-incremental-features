@@ -285,7 +285,8 @@ sessionsRouter.post('/:id/decline', async (req, res) => {
   }
 });
 
-// POST /api/sessions/:id/reschedule — Lifter proposes a new (validated) time.
+// POST /api/sessions/:id/reschedule — either participant proposes a new
+// (validated) time; the other party must respond via /respond-to-reschedule.
 sessionsRouter.post('/:id/reschedule', async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
@@ -307,9 +308,10 @@ sessionsRouter.post('/:id/reschedule', async (req, res) => {
   }
 });
 
-// POST /api/sessions/:id/respond-to-reschedule — Riser accepts or rejects the
-// Lifter's proposed alternative time (set via /reschedule). Rejecting refunds
-// the pre-escrow payment and returns alternative Lifters, same as /decline.
+// POST /api/sessions/:id/respond-to-reschedule — whichever party did NOT
+// propose the alternative time (set via /reschedule) accepts or rejects it.
+// Rejecting refunds the pre-escrow payment and returns alternative Lifters,
+// same as /decline.
 sessionsRouter.post('/:id/respond-to-reschedule', async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;

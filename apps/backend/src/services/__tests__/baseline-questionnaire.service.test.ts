@@ -153,6 +153,35 @@ describe('getNextQuestion — unavailable reasons', () => {
     expect(res).toEqual({ status: 'unavailable', reason: 'empty_plan' });
   });
 
+  it('reports complete (not empty_plan) when the plan has no items but every expected skill is already known', async () => {
+    // Confirmed live: the planner can return items:[] with
+    // questionnaireComplete:false even when knownSkills already covers every
+    // expectedSkills entry — an AI-side inconsistency. The service must not
+    // just relay that as unavailable when it can see for itself that nothing
+    // is actually missing.
+    vi.mocked(getDb).mockReturnValue(
+      makeDb([
+        [profileRow(LEVEL_ID)],
+        [EXPECTED_ROW],
+        [{ skillKey: 'python', proficiency: 3, source: 'baseline_questionnaire' }],
+      ]) as never,
+    );
+    stubFetch({
+      plan: {
+        items: [],
+        skippedCount: 0,
+        totalExpected: 1,
+        remainingCount: 0,
+        timeboxed: false,
+        questionnaireComplete: false,
+      },
+    });
+
+    const res = await getNextQuestion(USER_ID);
+
+    expect(res).toEqual({ status: 'complete' });
+  });
+
   it('reports anchor_timeout when the BARS ladder job returns nothing', async () => {
     vi.mocked(getDb).mockReturnValue(
       makeDb([[profileRow(LEVEL_ID)], [EXPECTED_ROW], []]) as never,

@@ -552,6 +552,18 @@ export async function getNextQuestion(
     return { status: 'complete' };
   }
   if (plan.items.length === 0) {
+    // The planner can come back with nothing left to ask without setting
+    // questionnaireComplete itself (an AI-side inconsistency, confirmed live:
+    // a session where knownSkills already covered every expectedSkills entry
+    // still got items:[] with questionnaireComplete:false, surfacing as a
+    // false "we couldn't generate a skill check" after the Riser had
+    // genuinely answered everything). Don't just relay that ambiguity as
+    // unavailable — we already have both lists in scope, so verify directly
+    // whether every expected skill is actually known before giving up.
+    const knownKeys = new Set(knownSkills.map((k) => k.skillKey));
+    if (expectedSkills.every((s) => knownKeys.has(s.skillKey))) {
+      return { status: 'complete' };
+    }
     return unavailable('empty_plan', { userId, levelId });
   }
 

@@ -8,7 +8,6 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import {
   TRAJECTORY_SLOW_NOTICE_MS,
   TRAJECTORY_STALE_NOTICE_MS,
-  TRAJECTORY_POLL_MAX_ATTEMPTS,
 } from '@lyftrr/constants';
 import Link from 'next/link';
 import { config } from '@/config';
@@ -234,15 +233,36 @@ export default function TrajectoryGeneratingPage() {
       if (!pathsShownRef.current) setIsStale(true);
     }, TRAJECTORY_STALE_NOTICE_MS);
 
-    function showPaths(rawPaths: PathOption[]) {
+    // Hands off to /trajectory/matches instead of rendering the path cards
+    // itself. This page predates the Reality Check feature (RealityCheckModal
+    // + the requiresRealityCheck gate both live only in
+    // trajectory/matches/page.tsx via useTrajectoryPathGeneration) and was
+    // never updated when that feature was added -- it used to show cards
+    // directly via setPhase('paths'), which meant a Riser routed here (the
+    // /rise dashboard's "Continue setup" link when error === 'no_trajectory',
+    // or change-career-goal's "Build My New Roadmap") could see an ambitious
+    // target's trajectory cards with NO Reality Check at all, even though the
+    // exact same generation reached via /trajectory/matches shows one.
+    // Confirmed live: cancel a Reality Check on /trajectory/matches (no path
+    // selected), go back to the dashboard, click "Continue setup" -- the
+    // backend's postGenerate() idempotency guard (trajectory.service.ts) sees
+    // status='ready' with existing path options and replays the SAME
+    // paths+realityCheck with no new LLM call, but this page's old
+    // handleData only ever read msg['paths'], silently dropping
+    // msg['realityCheck'] on the floor. Redirecting to /trajectory/matches
+    // instead re-runs the exact same idempotent (cheap, no-LLM) generate call
+    // through the one place that actually implements the Reality Check gate,
+    // matching what change-career-goal/page.tsx's own docstring already
+    // assumed this page did ("the exact same /trajectory/generating ->
+    // /trajectory/matches -> baseline-assessment flow").
+    function showPaths(_rawPaths: PathOption[]) {
       if (pathsShownRef.current) return;
       pathsShownRef.current = true;
+      ctrl.abort();
       pollCtrl.abort();
-      setPaths(rawPaths);
-      setProgressPct(100);
-      setPhase('paths');
       clearTimeout(slowNoticeTimer);
       clearTimeout(staleNoticeTimer);
+      router.replace('/trajectory/matches');
     }
 
     function showFailed(message: string) {
@@ -392,17 +412,35 @@ export default function TrajectoryGeneratingPage() {
       // already delivering messages will also deliver paths_ready. Scoped to
       // this run's generationId when we started a fresh one, so stale results
       // are never shown. onFailed reacts to an authoritative backend failure
-      // immediately. Loops indefinitely (each batch ~74.5s) — exhausting a
-      // batch with no ready/failed signal means we still don't know the
-      // outcome, not that it failed (DRIFT-061); only unmount or an
-      // authoritative signal ends this.
-      if (!token) return;
+      // immediately. Loops indefinitely — exhausting a batch with no
+      // ready/failed signal means we still don't know the outcome, not that
+      // it failed (DRIFT-061); only unmount or an authoritative signal ends
+      // this.
+      //
+      // Each batch fetches its OWN fresh token and rechecks sseAliveRef
+      // before firing, rather than reusing `token` (captured once above,
+      // fine for the immediate already-committed check, not for this loop)
+      // and trusting pollAfterSseGrace's `sseAlive` gate, which only runs
+      // ONCE before this callback starts — a generation that outlives a
+      // Clerk session token (~60s) or SSE coming alive only after this loop
+      // was entered would otherwise keep polling with an ever-staler token
+      // regardless, hitting 401 unauthorized for the rest of the wait.
       await pollAfterSseGrace(
         async () => {
           while (!pollCtrl.signal.aborted && !pathsShownRef.current) {
-            const snapshot = await pollTrajectoryPaths(token, generationId, {
+            if (sseAliveRef.current) {
+              await new Promise((r) => setTimeout(r, 5000));
+              continue;
+            }
+            const freshToken = await getToken();
+            if (pollCtrl.signal.aborted) return null;
+            if (!freshToken) {
+              await new Promise((r) => setTimeout(r, 5000));
+              continue;
+            }
+            const snapshot = await pollTrajectoryPaths(freshToken, generationId, {
               signal: pollCtrl.signal,
-              maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
+              maxAttempts: 15,
               onFailed: () =>
                 showFailed('We could not build your trajectory paths. Please try again.'),
             });
@@ -464,11 +502,19 @@ export default function TrajectoryGeneratingPage() {
     // 'timeout' outcome here only means this local poll doesn't know yet —
     // not that anything failed — so it keeps checking rather than giving up;
     // the still-live SSE handler resolves it either way (DRIFT-061).
-    const token = await getToken();
-    if (!token) return;
+    //
+    // Fetches a fresh token on every iteration instead of once outside this
+    // loop, and keeps each pollTrajectoryStatus batch short (~29s, not
+    // TRAJECTORY_POLL_MAX_ATTEMPTS's ~145s) — a token captured once would go
+    // stale (Clerk tokens last ~60s) long before a slow/retried build
+    // finishes, hitting 401 unauthorized for the rest of the wait.
     while (!doneRef.current) {
       const outcome = await pollAfterSseGrace(
-        () => pollTrajectoryStatus(token, { maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS }),
+        async () => {
+          const freshToken = await getToken();
+          if (!freshToken) return null;
+          return pollTrajectoryStatus(freshToken, { maxAttempts: 15 });
+        },
         { sseAlive: () => sseAliveRef.current },
       );
       if (doneRef.current) return;

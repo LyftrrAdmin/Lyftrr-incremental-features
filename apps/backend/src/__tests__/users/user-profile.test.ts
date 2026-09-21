@@ -64,6 +64,7 @@ const sampleProfile = {
   totalSessions: 4,
   roiPublicInr: 150000,
   isDeleteEnabled: true,
+  isResetEnabled: false,
 };
 
 function makeAuthDb(userId = USER_UUID) {

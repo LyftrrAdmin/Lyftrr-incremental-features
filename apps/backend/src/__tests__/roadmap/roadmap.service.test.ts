@@ -332,10 +332,19 @@ describe('buildRoadmapPayload', () => {
     });
   });
 
-  it('D117: a future stage wrongly showing complete never inflates progressPct past the current (0%) stage', () => {
-    // Stage 1 (current) is genuinely untouched; Stage 3 has a milestone that
-    // somehow already shows 'done' even though the Riser hasn't reached it —
-    // this must not drag the headline progress up to a fraction of 100%.
+  it('progressPct counts a genuinely-done future-stage milestone (D117 superseded)', () => {
+    // D117 originally asserted this must stay 0% — back when a milestone
+    // could reach 'done'-looking data via the auto-review_pending shortcut
+    // in persistMilestonesPayload without the Riser doing anything (see
+    // trajectory-job-processor.ts, removed 2026-09-18). That shortcut was
+    // the only way a future-stage milestone could show fake progress, and
+    // it's gone: status 'done' can now only be set by patchMilestone's
+    // Review action, which itself requires every real activity on that
+    // milestone to be checked off first. So a 'done' milestone anywhere —
+    // including one in a stage the Riser jumped ahead to — represents real,
+    // completed work and should count toward the whole-trajectory
+    // percentage (see roadmap.service.ts's buildRoadmapPayload: progressPct
+    // is now milestonesComplete/milestonesTotal, not a stage-gated average).
     const freshMilestones: MilestoneRow[] = [
       milestone({
         id: 'm1',
@@ -370,7 +379,7 @@ describe('buildRoadmapPayload', () => {
     });
 
     expect(body.summary.currentStageNumber).toBe(1);
-    expect(body.summary.progressPct).toBe(0);
+    expect(body.summary.progressPct).toBe(33);
   });
 
   it('strips milestone and skill gap details on discover plan', () => {

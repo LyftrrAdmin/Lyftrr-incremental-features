@@ -5,7 +5,6 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import {
   TRAJECTORY_SLOW_NOTICE_MS,
   TRAJECTORY_STALE_NOTICE_MS,
-  TRAJECTORY_POLL_MAX_ATTEMPTS,
 } from '@lyftrr/constants';
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
@@ -348,17 +347,36 @@ export function useTrajectoryPathGeneration(opts?: {
       // stream has had a short grace period to prove it's alive; a stream
       // that's already delivering messages will also deliver paths_ready.
       // onFailed reacts to an authoritative backend failure immediately.
-      // Loops indefinitely (each batch ~74.5s) rather than truncating after
-      // one pass — exhausting a batch with no ready/failed signal means we
-      // still don't know the outcome, not that it failed (DRIFT-061); only
-      // unmount (pollCtrl.abort()) or an authoritative signal ends this.
-      if (!token) return;
+      // Loops indefinitely rather than truncating after one pass —
+      // exhausting a batch with no ready/failed signal means we still don't
+      // know the outcome, not that it failed (DRIFT-061); only unmount
+      // (pollCtrl.abort()) or an authoritative signal ends this.
+      //
+      // Each batch fetches its OWN fresh token and rechecks sseAliveRef
+      // before firing, rather than reusing the `token` captured once above
+      // (fine for the immediate already-committed check, not for this
+      // loop) and trusting pollAfterSseGrace's `sseAlive` gate, which only
+      // runs ONCE before this callback starts, never again — a generation
+      // that outlives a Clerk session token (~60s) or that has SSE come
+      // alive only after this loop was already entered would otherwise
+      // keep polling with an ever-staler token regardless, hitting 401
+      // unauthorized for the rest of the wait.
       await pollAfterSseGrace(
         async () => {
           while (!pollCtrl.signal.aborted && !pathsShownRef.current) {
-            const snapshot = await pollTrajectoryPaths(token, generationId, {
+            if (sseAliveRef.current) {
+              await new Promise((r) => setTimeout(r, 5000));
+              continue;
+            }
+            const freshToken = await getToken();
+            if (pollCtrl.signal.aborted) return null;
+            if (!freshToken) {
+              await new Promise((r) => setTimeout(r, 5000));
+              continue;
+            }
+            const snapshot = await pollTrajectoryPaths(freshToken, generationId, {
               signal: pollCtrl.signal,
-              maxAttempts: TRAJECTORY_POLL_MAX_ATTEMPTS,
+              maxAttempts: 15,
               onFailed: () =>
                 showFailed('We could not build your trajectory paths. Please try again.'),
             });

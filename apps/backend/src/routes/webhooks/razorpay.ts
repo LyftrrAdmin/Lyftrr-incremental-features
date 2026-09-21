@@ -6,6 +6,8 @@ import { subscriptionRecords, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { handlePaymentCaptured, handlePaymentFailed } from '../../services/session-payment';
 import { resolveEffectivePlan } from '../../services/subscription-reconciliation.service';
+import { syncRevenueToZoho } from '../../lib/zoho-books';
+import { plans } from '../../db/schema';
 
 export const razorpayWebhookRouter = Router();
 
@@ -138,6 +140,28 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
             .update(users)
             .set({ plan: effectiveTier, updated_at: new Date() })
             .where(eq(users.id, existing[0].user_id));
+
+          // Zoho invoice — best-effort, never blocks/affects this webhook's
+          // own response (see zoho-books.ts's header comment). Real charged
+          // amount comes from this event's own payment entity, not plan.
+          // price_inr, since a promo/proration credit can make them differ.
+          const paymentEntity = (payload?.['payment'] as Record<string, unknown>)?.['entity'] as Record<string, unknown> | undefined;
+          const amountPaise = paymentEntity?.['amount'] as number | undefined;
+          if (amountPaise) {
+            const [buyer] = await db.select().from(users).where(eq(users.id, existing[0].user_id));
+            const [plan] = await db.select().from(plans).where(eq(plans.slug, planSlug));
+            if (buyer) {
+              await syncRevenueToZoho({
+                customerName: buyer.name,
+                customerEmail: buyer.email,
+                amountInr: amountPaise / 100,
+                description: plan?.display_name ?? planSlug,
+                billingState: existing[0].billing_state ?? undefined,
+                chargeGst: true,
+                note: `Razorpay subscription ${razorpaySubscriptionId}`,
+              });
+            }
+          }
         }
         break;
       }
