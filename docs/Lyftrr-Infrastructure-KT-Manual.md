@@ -414,12 +414,16 @@ The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
    gcloud auth application-default login
    gcloud auth application-default set-quota-project lyftrr-492808   # avoids "API requires a quota project" errors
    ```
-4. **Initialise:**
+4. **Check out the branch that carries the latest infrastructure code, then initialise:**
    ```bash
+   git checkout develop && git pull --ff-only     # or main, right after a release — never an older branch
    cd infra/terraform
    terraform init      # connects to the GCS state (bucket lyftrr-terraform-state, prefix prod),
                        # installs the pinned providers (.terraform.lock.hcl) and the local module
    ```
+   The state describes what is live; the code on an older branch does not know about resources declared later
+   (a new secret, a service account, an imported console change), so a plan from it proposes to **destroy** them.
+   A `- destroy` you did not author means your checkout is behind — pull, do not apply.
    Nothing to fill in: `terraform.tfvars` is committed and holds only non-secret values (project, region, domains,
    tiers, bucket names). Every variable has a default.
 5. **Your first plan — and your day-one rule: do not apply anything.**
@@ -437,7 +441,7 @@ The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
 | `No changes.` | code and cloud agree | the normal state |
 | `~ update in-place` | an attribute changes on an existing resource | fine if it is the change you made |
 | `+ create` | a new resource | fine if you added it; **suspicious** if you did not — it may already exist in GCP and need an `import` block instead (a bare `apply` would fail with 409) |
-| `- destroy` / `-/+ must be replaced` | a resource is deleted (and maybe recreated) | on production, the load balancer, Cloud SQL or Redis → **stop, second person** |
+| `- destroy` / `-/+ must be replaced` | a resource is deleted (and maybe recreated) | on production, the load balancer, Cloud SQL or Redis → **stop, second person**; a destroy of something you did not touch usually means your branch is behind the latest infrastructure code (see 6.14.1 step 4) |
 | `(known after apply)` | a value computed at apply time | normal on new resources |
 | `# … has moved to …` | a state rename only, no cloud change | expected during refactors |
 
