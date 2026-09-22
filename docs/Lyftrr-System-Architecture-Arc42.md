@@ -224,7 +224,7 @@ sequenceDiagram
   U->>FE: sign up (email OTP / phone OTP / Google / Apple / LinkedIn)
   FE->>CLK: hosted flow → session JWT
   CLK->>API: webhook user.created (Svix-signed, raw body)
-  API->>DB: insert users + settings + profile; audit USER_CREATED
+  API->>DB: insert users + settings + profile, audit USER_CREATED
   FE->>API: request with Authorization: Bearer <JWT>
   API->>API: verify JWT (Clerk SDK) → users.clerk_id
 ```
@@ -240,8 +240,8 @@ sequenceDiagram
   participant AI as lyftrr-ai
   participant G as Vertex AI
   R->>API: GET /api/trajectory/events (SSE)
-  R->>API: POST /api/trajectory/generate → 202 {jobId}
-  API->>RD: enqueue trajectory_jobs; publish queued
+  R->>API: POST /api/trajectory/generate → 202 with jobId
+  API->>RD: enqueue trajectory_jobs and publish queued
   RD->>W: generate_paths
   W->>AI: POST /internal/trajectory/generate-paths (internal key)
   AI->>G: role resolution, retrieval, generation (retry → fallback model)
