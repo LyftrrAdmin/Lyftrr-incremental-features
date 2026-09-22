@@ -36,7 +36,7 @@ from ..config import get_settings
 from ..observability import emit_json, search_query_shape
 from ..schemas import AlternateTitles, TrajectorySearchItem
 from .fuzzy_rank import trajectory_fuzzy_best_score
-from .pg_schema import career_trajectories_has_is_generated
+from .pg_schema import career_trajectories_has_is_generated, career_trajectories_has_level_ids
 from .query_normalize import augment_query_for_retrieval
 
 log = logging.getLogger("app.trajectory_retrieval")
@@ -59,12 +59,18 @@ def trajectory_item_from_row(
         merged["is_generated"] = bool(r.get("is_generated", False))
     else:
         merged["is_generated"] = bool(merged.get("is_generated", False))
+    # asyncpg.Record.keys() returns a single-pass iterator, not a set/dict view.
+    # Materialise it so each "in keys" membership test below is independent of
+    # column order and doesn't consume the iterator for later checks.
+    keys = set(r.keys())
     return TrajectorySearchItem(
         trajectory_id=r["trajectory_id"],
         title=r["title"],
         subtitle=r["subtitle"],
         start_title=r["start_title"],
         target_title=r["target_title"],
+        start_level_id=(str(r["start_level_id"]) if "start_level_id" in keys and r["start_level_id"] else None),
+        target_level_id=(str(r["target_level_id"]) if "target_level_id" in keys and r["target_level_id"] else None),
         alternate_titles=AlternateTitles(
             start=list(r["start_aliases"] or []),
             target=list(r["target_aliases"] or []),
@@ -145,6 +151,8 @@ async def fetch_trajectories_by_ids(
         return {}
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    has_lvl = await career_trajectories_has_level_ids(conn)
+    lvl_sel = ", start_level_id, target_level_id" if has_lvl else ""
     rows = await conn.fetch(
         f"""
         SELECT trajectory_id, title, subtitle, start_title, target_title,
@@ -152,6 +160,7 @@ async def fetch_trajectories_by_ids(
                industry, function, transition_type, career_stage, tags,
                document
                {gen_sel}
+               {lvl_sel}
         FROM career_trajectories
         WHERE trajectory_id = ANY($1::text[])
         """,
@@ -187,6 +196,8 @@ async def fetch_generated_by_rag_fingerprint(
     t0 = time.perf_counter()
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    has_lvl = await career_trajectories_has_level_ids(conn)
+    lvl_sel = ", start_level_id, target_level_id" if has_lvl else ""
     row = await conn.fetchrow(
         f"""
         SELECT trajectory_id, title, subtitle, start_title, target_title,
@@ -196,6 +207,7 @@ async def fetch_generated_by_rag_fingerprint(
                embedding_text,
                0.0::float AS rank
                {gen_sel}
+               {lvl_sel}
         FROM career_trajectories
         WHERE (document->>'rag_query_fingerprint') = $1
         ORDER BY last_updated DESC NULLS LAST, trajectory_id DESC
@@ -245,6 +257,8 @@ async def fetch_generated_by_profile_fingerprint(
     t0 = time.perf_counter()
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    has_lvl = await career_trajectories_has_level_ids(conn)
+    lvl_sel = ", start_level_id, target_level_id" if has_lvl else ""
     row = await conn.fetchrow(
         f"""
         SELECT trajectory_id, title, subtitle, start_title, target_title,
@@ -254,6 +268,7 @@ async def fetch_generated_by_profile_fingerprint(
                embedding_text,
                0.0::float AS rank
                {gen_sel}
+               {lvl_sel}
         FROM career_trajectories
         WHERE (document->>'profile_fingerprint') = $1
         ORDER BY last_updated DESC NULLS LAST, trajectory_id DESC
@@ -328,6 +343,8 @@ async def fetch_trajectory_search(
     emb_col = ", embedding_text" if include_embedding_text else ""
     has_ig = await career_trajectories_has_is_generated(conn)
     gen_sel = ", COALESCE(is_generated, false) AS is_generated" if has_ig else ""
+    has_lvl = await career_trajectories_has_level_ids(conn)
+    lvl_sel = ", start_level_id, target_level_id" if has_lvl else ""
     fuzzy_rank_by_id: dict[str, int] = {}
     doc_by_id: dict[str, dict[str, Any]] = {}
 
@@ -342,6 +359,7 @@ async def fetch_trajectory_search(
                        document,
                        {rank_fts} AS rank{emb_col}
                        {gen_sel}
+                       {lvl_sel}
                 FROM career_trajectories
                 WHERE (
                   search_tsv @@ websearch_to_tsquery('english', $1)
@@ -441,6 +459,7 @@ async def fetch_trajectory_search(
                        document,
                        0.0::float AS rank{emb_col}
                        {gen_sel}
+                       {lvl_sel}
                 FROM career_trajectories
                 WHERE TRUE
             """ + " ".join(
@@ -452,6 +471,10 @@ async def fetch_trajectory_search(
     items: List[TrajectorySearchItem] = []
     chunks: List[str] = []
     for r in rows:
+        # asyncpg.Record.keys() returns a single-pass iterator, not a set/dict view.
+        # Materialise it so each "in keys" membership test below is independent of
+        # column order and doesn't consume the iterator for later checks.
+        keys = set(r.keys())
         rk_sql = float(r["rank"] or 0.0)
         fz = fuzzy_rank_by_id.get(r["trajectory_id"])
         if fz is not None:
@@ -475,6 +498,8 @@ async def fetch_trajectory_search(
                 subtitle=r["subtitle"],
                 start_title=r["start_title"],
                 target_title=r["target_title"],
+                start_level_id=(str(r["start_level_id"]) if "start_level_id" in keys and r["start_level_id"] else None),
+                target_level_id=(str(r["target_level_id"]) if "target_level_id" in keys and r["target_level_id"] else None),
                 alternate_titles=AlternateTitles(
                     start=list(r["start_aliases"] or []),
                     target=list(r["target_aliases"] or []),

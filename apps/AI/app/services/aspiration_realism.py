@@ -203,27 +203,40 @@ def _pick_grounding_item(
         return None
     start_id = roles.start.level_id if roles.start else None
     target_id = roles.target.level_id if roles.target else None
-    if not start_id and not target_id:
-        # Neither leg resolved to a taxonomy level -- domain-agnostic, this can
-        # happen for ANY current/target pair the taxonomy doesn't model yet,
-        # not just one domain. There is nothing here to match a catalog
-        # document against, so falling through to items[0] would silently
-        # borrow an unrelated transition's duration as "grounding" (e.g. a
-        # <current> -> Manager doc grounding a <current> -> Chief-of-X goal
-        # just because it happened to rank first). That wrong catalog_min
-        # then short-circuits assess_aspiration_realism's own
-        # target-unresolved + senior-leadership-title fallback below, which
-        # exists specifically to flag an unresolved, executive-sounding goal
-        # as ambitious. Returning None here lets that fallback actually run.
+    if not start_id or not target_id:
+        # EITHER leg failing to resolve means there is no trustworthy
+        # level-to-level match to ground a duration on -- domain-agnostic,
+        # this can happen for ANY current/target pair the taxonomy doesn't
+        # model yet, not just one domain. The original guard here only
+        # caught the case where BOTH legs were unresolved; it missed the
+        # equally common case of a resolvable CURRENT role paired with an
+        # unresolved, often ambitious TARGET. Confirmed live: "AI Engineer"
+        # -> "CEO" and "AI Engineer" -> "Neurosurgeon" both resolve
+        # `start_id` fine, leaving `target_id` None. With only the
+        # both-unresolved guard, the loop below matched on `start_id` alone
+        # (the old `not target_id or ...` made the target check vacuously
+        # true) and returned the FIRST catalog item that merely shared the
+        # Riser's current level -- e.g. an "AI Engineer -> Senior AI
+        # Engineer" document -- silently borrowing its short, unrelated
+        # duration as "grounding" for a transition to a completely
+        # different, unresolved target. That wrong catalog_min then
+        # short-circuits assess_aspiration_realism's own target-unresolved +
+        # senior-leadership-title fallback below, which exists specifically
+        # to flag an unresolved, executive-sounding goal as ambitious.
+        # Returning None here lets that fallback (or, for a non-executive
+        # unresolved target, _estimate_months_from_levels' own domain-aware
+        # default) actually run instead.
         return None
     for item in items:
         doc = dict(item.document or {})
-        if start_id and str(doc.get("start_level_id") or "") == start_id:
-            if not target_id or str(doc.get("target_level_id") or "") == target_id:
-                return item
+        if (
+            str(doc.get("start_level_id") or "") == start_id
+            and str(doc.get("target_level_id") or "") == target_id
+        ):
+            return item
     for item in items:
         doc = dict(item.document or {})
-        if target_id and str(doc.get("target_level_id") or "") == target_id:
+        if str(doc.get("target_level_id") or "") == target_id:
             return item
     return items[0]
 
@@ -235,7 +248,20 @@ def _estimate_months_from_levels(
     domain_switch: bool,
 ) -> Tuple[int, int]:
     if start is None and target is None:
-        return 36, 60
+        # Both sides unresolved was previously treated as the SAME window as
+        # a plain same-domain estimate, ignoring ``domain_switch`` entirely
+        # -- confirmed live via "Chartered Accountant" -> "Neurosurgeon"
+        # (with a stated ~3-year timeline carried over from an earlier edit)
+        # landing inside this lenient 36-60 window and scoring high enough
+        # on timeline fit alone to slip back above the reality-check
+        # trigger even after the caller starts passing ``domain_switch=True``
+        # for this exact case. Mirror the start-or-target-unresolved branch
+        # below instead: a pair that fails to resolve on BOTH sides against
+        # a taxonomy that only models a handful of tech/product/analytics
+        # tracks is at least as likely to be a genuine cross-domain leap as
+        # a partially-unresolved one, not more lenient.
+        base = 60 if domain_switch else 36
+        return base, base + 24
     if start is None or target is None:
         base = 60 if domain_switch else 36
         return base, base + 24
@@ -333,10 +359,12 @@ def _success_pct_band(stated_months: Optional[int], catalog_min: Optional[int]) 
 def _is_reverse_transition(start: LevelRecord | None, target: LevelRecord | None) -> bool:
     if start is None or target is None:
         return False
-    if start.is_management_track and not target.is_management_track:
+    if start.ladder_kind == "management" and target.ladder_kind != "management":
         return True
-    if start.track_id == target.track_id and target.ordinal < start.ordinal:
-        return True
+    if start.track_id == target.track_id:
+        s_rank, t_rank = start.seniority_rank, target.seniority_rank
+        if s_rank is not None and t_rank is not None and t_rank < s_rank:
+            return True
     return False
 
 
@@ -734,6 +762,34 @@ def _build_suggested_near_term(
     return _drop_current_role_suggestions(out, profile.current_role or "")
 
 
+def _is_seniority_step_up(step: str, current: str) -> bool:
+    """True when ``step`` is ``current`` at a higher seniority.
+
+    ``_titles_effectively_equal`` is a substring test, so "Senior Data
+    Scientist" reads as the same role as "Data Scientist" and a legitimate
+    step up gets discarded as "the user's own current role" -- which is why
+    the same-role reality check showed "Realistic Nearest Step: N/A" on
+    every profile it fired on.
+
+    The taxonomy ordinal cannot settle this: tracks without a separate senior
+    rung (analytics_ic, product_management) resolve both titles to the *same*
+    LevelRecord, and title_normalizer states outright that the ordinal is
+    "a per-track allocation key, not a seniority". ``strip_seniority`` does
+    carry the global 1-8 seniority band, and it separates the pair cleanly
+    ("Senior X" -> 3, "Lead X" -> 4, bare "X" -> None).
+    """
+    from .taxonomy.title_normalizer import expand_acronyms, strip_seniority
+
+    step_base, step_rank = strip_seniority(expand_acronyms(step or ""))
+    cur_base, cur_rank = strip_seniority(expand_acronyms(current or ""))
+    if not step_base or step_base != cur_base:
+        # Different underlying roles. This helper only speaks to the
+        # "same role, more senior" case; every other judgement stays with
+        # the caller's existing checks.
+        return False
+    return (step_rank or 0) > (cur_rank or 0)
+
+
 def _is_usable_nearer_step(
     title: str, target_role: str, current_role: str = ""
 ) -> bool:
@@ -750,8 +806,19 @@ def _is_usable_nearer_step(
     # trajectory toward. Loose/normalized compare, matching
     # _titles_effectively_equal's intent, since this guards the same class
     # of bug as the target-role check just above.
+    #
+    # ...but NOT when the step is the current role at a HIGHER seniority.
+    # "Senior Data Scientist" offered to a Data Scientist is exactly what the
+    # same-role reality check exists to surface, and the loose compare was
+    # rejecting it. The original bug this check guards ("Data Scientist"
+    # suggested to a Data Scientist) has equal seniority on both sides, so it
+    # still fails here as it should.
     current = (current_role or "").strip()
-    if current and _titles_effectively_equal(step, current):
+    if (
+        current
+        and _titles_effectively_equal(step, current)
+        and not _is_seniority_step_up(step, current)
+    ):
         return False
     return True
 
@@ -816,6 +883,21 @@ def assess_aspiration_realism(
         ai_risk = _catalog_ai_risk(dict(grounding.document or {}))
 
     target_unresolved = bool((profile.target_role or "").strip()) and roles.target is None
+    # When NEITHER side resolves against the taxonomy (e.g. "Chartered
+    # Accountant" -> "Neurosurgeon" -- our taxonomy only models 6 narrow
+    # tech/product/analytics tracks), that is not "no information": it is
+    # strong evidence the Riser has left every domain this platform maps
+    # entirely. Treated as an ordinary, same-domain, zero-distance move (the
+    # old behavior below) it scored MORE leniently than a target-only
+    # unresolved case, which is backwards. Confirmed live: this combination
+    # drove level_distance to 0 (-> pace_score 90) and left domain_score at
+    # its neutral 100 (domain_switch requires both sides resolved to ever be
+    # True), for a blended score of 53 -- nowhere near the 40-point trigger.
+    both_unresolved = (
+        roles.start is None
+        and roles.target is None
+        and bool((profile.target_role or "").strip())
+    )
 
     if catalog_min is None:
         if target_unresolved and _looks_like_senior_leadership_title(profile.target_role):
@@ -830,7 +912,7 @@ def assess_aspiration_realism(
             est_lo, est_hi = _estimate_months_from_levels(
                 roles.start,
                 roles.target,
-                domain_switch=domain_switch or reverse,
+                domain_switch=domain_switch or reverse or both_unresolved,
             )
             catalog_min, catalog_max = est_lo, est_hi
 
@@ -839,10 +921,19 @@ def assess_aspiration_realism(
         if domain_switch:
             # Cross-track: use absolute ordinal gap as a rough complexity proxy.
             level_distance = abs(roles.target.ordinal - roles.start.ordinal) + 2
-    elif roles.start is None and roles.target is None:
-        level_distance = 0
     elif target_unresolved:
+        # Covers BOTH the target-only-unresolved case and the both-unresolved
+        # case (target_unresolved only requires a stated target_role and a
+        # None roles.target -- it doesn't care whether roles.start also
+        # failed to resolve). Checked ahead of the old dedicated
+        # "both None" branch below so a fully-unresolved pair gets the same
+        # cautious treatment as a partially-unresolved one, not a more
+        # lenient one.
         level_distance = 6
+    elif roles.start is None and roles.target is None:
+        # No target_role stated at all -- genuinely no aspiration signal to
+        # penalize; this is not the reality-check-relevant case above.
+        level_distance = 0
     else:
         level_distance = 3
 
@@ -853,12 +944,32 @@ def assess_aspiration_realism(
         float(cfg.aspiration_realism_max_levels_per_year),
     )
     domain_score = _domain_switch_score(
-        domain_switch and not reverse,
+        (domain_switch or both_unresolved) and not reverse,
         stated_months,
         float(cfg.aspiration_realism_domain_switch_min_years),
     )
     if target_unresolved:
-        resolution_penalty = 30.0
+        # A flat 30-point penalty is enough to trigger the reality check ONLY
+        # when the Riser ALSO stated an explicit timeline (it stacks with a
+        # timeline_score/pace_score that reacts to that timeline) -- but when
+        # no target_timeline was given at all, timeline_score and pace_score
+        # both fall back to neutral-ish defaults (70/65, see
+        # _timeline_fit_score/_level_pace_score's ``stated_months is None``
+        # branches), and domain_score falls back to 100 unless
+        # ``both_unresolved`` forces the cross-domain assumption above.
+        # 0.45*70 + 0.35*65 + 0.20*100 - 30 = 44.25 -- ABOVE the default
+        # trigger of 40, REGARDLESS of what the unresolved target's title
+        # looks like. Confirmed live for two different shapes of this bug:
+        # "SDE" -> "Chief Information Officer" (target-only unresolved) and
+        # "Chartered Accountant" -> "Neurosurgeon" (both sides unresolved),
+        # neither with a stated timeline -- gating the harsher penalty on
+        # _looks_like_senior_leadership_title missed the second shape
+        # entirely, since "Neurosurgeon" matches none of that regex's
+        # executive-title alternatives despite being just as unverifiable a
+        # jump. The absence of a stated timeline -- not the wording of the
+        # title -- is what starves this scorer of signal, so that is what
+        # the harsher penalty is keyed on instead.
+        resolution_penalty = 50.0 if stated_months is None else 30.0
     else:
         resolution_penalty = 0.0
 
@@ -921,7 +1032,17 @@ def assess_aspiration_realism(
         # same-role "goal" isn't ambitious or grounded, it's not a goal at
         # all, so always surface the reality check here regardless of score.
         requires = True
-        edge = "same_role_no_forward_progress"
+        # `edge` stays None here. This branch used to emit the string
+        # "same_role_no_forward_progress", which is NOT a member of the
+        # `EdgeScenario` Literal (app/internal_trajectory_schemas.py:54-62),
+        # so `GeneratePathsResponse.model_validate` rejected the payload and
+        # /internal/trajectory/generate-paths returned 500 in production on
+        # 2026-09-21 (revision lyftrr-ai-00037-dsp). No information is lost:
+        # the case is carried to the client by `requiresRealityCheck=True`
+        # plus the dedicated same-role headline set below. Do not reintroduce
+        # a literal here that `EdgeScenario` does not declare --
+        # tests/test_edge_scenario_values.py fails the build if you do.
+        edge = None
 
     suggestions = _build_suggested_near_term(profile, roles, items, stated_months)
     nearest = suggestions[0] if suggestions else None
@@ -929,11 +1050,19 @@ def assess_aspiration_realism(
     nearest_from_domain_switch = False
     if nearest:
         nearest_title = str(nearest["title"])
-    elif unresolved_domain_switch:
+    elif unresolved_domain_switch and not same_role:
         # Target role doesn't resolve to any taxonomy track (e.g. an
         # unmodeled field). A "Senior <current role>" promotion is not a
         # step toward it, so don't claim one — be explicit that no
         # catalog-grounded stepping stone is available yet.
+        #
+        # Excluded for `same_role`: this branch treats an unresolved target as
+        # "a different, unmodelled field", but when the target IS the current
+        # role there is no other field to be wrong about, and "Senior <current
+        # role>" is exactly the right step. Without this guard a same-role
+        # profile whose title the taxonomy doesn't model (e.g. "Marketing
+        # Manager") got N/A plus "no grounded stepping stone identified yet
+        # for this field" — about a field it is already in.
         #
         # This used to repeat the target role's own title here (e.g.
         # "AI Engineer") while the caption below said "no grounded stepping
@@ -970,7 +1099,7 @@ def assess_aspiration_realism(
     # Goal, Faster" suggestion is adopted), just don't assert a specific
     # duration in the copy shown to the user.
     nearest_step_caption = "a more attainable next step from your current level"
-    if not nearest and unresolved_domain_switch:
+    if not nearest and unresolved_domain_switch and not same_role:
         # Neither the generated trajectory nor anything else yielded a real
         # stepping stone for this field — say so plainly rather than
         # repeating the long-term target as if it were "nearer", or
@@ -1001,6 +1130,19 @@ def assess_aspiration_realism(
                 "rationale": "Realistic nearest step from your current level",
             }
         ]
+
+    if same_role and nearest_title != "N/A":
+        # The client renders a fixed subtitle ("Your goal is ambitious, here's
+        # what the data says") and never reads `headline` -- RealityCheckModal
+        # has no reference to that field -- so this caption is the only slot on
+        # that screen able to tell the user they are already in the role they
+        # asked for. Keep the message in the caption, not the title:
+        # `realisticNearestStep` doubles as the "Nearer Goal, Faster" target
+        # and has to stay a bare role name.
+        _current_label = (profile.current_role or "this role").strip()
+        nearest_step_caption = (
+            f"You're already a {_current_label} — this is the next step up"
+        )
 
     typical_label = format_months_as_timeline_label(
         catalog_min or 36,

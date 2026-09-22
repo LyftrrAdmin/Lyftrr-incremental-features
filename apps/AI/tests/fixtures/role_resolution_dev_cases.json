@@ -502,8 +502,7 @@
     "expected_level_ids_allowed": [
       "engineering_management.em"
     ],
-    "function_invariant": true,
-    "known_limitation": "_infer_track_id maps any title containing 'engineer' to product_ic_eng, so 'Engineering Lead' reads as IC rather than management"
+    "function_invariant": true
   },
   {
     "id": "dev_pm",

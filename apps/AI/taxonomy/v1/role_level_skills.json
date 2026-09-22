@@ -68,6 +68,178 @@
       { "skill_key": "api_design", "importance": "core" },
       { "skill_key": "system_design", "importance": "nice_to_have" },
       { "skill_key": "communication", "importance": "nice_to_have" }
+    ],
+    "engineering_management.director": [
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "stakeholder_mgmt",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "change_management",
+        "importance": "nice_to_have",
+        "min_proficiency": 1
+      },
+      {
+        "skill_key": "mentoring",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
+    ],
+    "engineering_management.vp_eng": [
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "stakeholder_mgmt",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "change_management",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "decision_making",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
+    ],
+    "engineering_management.cto": [
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "system_design",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "stakeholder_mgmt",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "business_dev",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "public_speaking",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
+    ],
+    "product_management.director": [
+      {
+        "skill_key": "product_management",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "stakeholder_mgmt",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "analytics_thinking",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
+    ],
+    "product_management.vp_product": [
+      {
+        "skill_key": "product_management",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "stakeholder_mgmt",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "change_management",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
+    ],
+    "product_management.cpo": [
+      {
+        "skill_key": "strategic_thinking",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "product_management",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "team_leadership",
+        "importance": "core",
+        "min_proficiency": 3
+      },
+      {
+        "skill_key": "business_dev",
+        "importance": "core",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "public_speaking",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      },
+      {
+        "skill_key": "analytics_thinking",
+        "importance": "nice_to_have",
+        "min_proficiency": 2
+      }
     ]
   }
 }

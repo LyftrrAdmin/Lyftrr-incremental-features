@@ -23,6 +23,12 @@ class FallbackReason(str, Enum):
     LOW_RETRIEVAL_RANK = "low_retrieval_rank"
     LOW_PROFILE_FIT = "low_profile_fit"
     UNKNOWN_TARGET_ROLE = "unknown_target_role"
+    #: The movement filter could not run and returned the candidate pool
+    #: untouched. Deliberately not folded into UNKNOWN_TARGET_ROLE: that one
+    #: means "we could not resolve what you asked for", this one means "we
+    #: resolved it but never filtered against it" -- the start leg unresolved
+    #: with the target resolved is the case it exists for.
+    UNRESOLVED_MOVEMENT_PASSTHROUGH = "unresolved_movement_passthrough"
 
 
 @dataclass(frozen=True)
@@ -65,8 +71,17 @@ def assess_bff_retrieval_sufficiency(
     profile: ProfileLike,
     merged: List[Tuple[TrajectorySearchItem, float]],
     settings: Settings,
+    *,
+    unfiltered_passthrough: bool = False,
 ) -> SufficiencyAssessment:
-    """Return whether merged catalog hits are strong enough to serve without LLM fallback."""
+    """Return whether merged catalog hits are strong enough to serve without LLM fallback.
+
+    ``unfiltered_passthrough`` comes from
+    ``movement_classify.classify_catalog_by_movement``: True means no movement
+    filter ran and ``merged`` is the raw pool. However strong its scores look,
+    nothing checked that any of it answers the stated ask, so it is never
+    sufficient.
+    """
     years = profile.years_experience if getattr(profile, "years_experience", 0) > 0 else None
     skills = getattr(profile, "skills", ()) or ()
     roles = resolve_profile_roles(
@@ -105,6 +120,15 @@ def assess_bff_retrieval_sufficiency(
             top_retrieval_score=top_retrieval,
             top_profile_fit=top_fit,
             target_taxonomy_resolved=False,
+        )
+
+    if unfiltered_passthrough:
+        return SufficiencyAssessment(
+            sufficient=False,
+            reason=FallbackReason.UNRESOLVED_MOVEMENT_PASSTHROUGH,
+            top_retrieval_score=top_retrieval,
+            top_profile_fit=top_fit,
+            target_taxonomy_resolved=target_resolved,
         )
 
     min_rank = float(settings.trajectory_bff_min_rank or 0.0)

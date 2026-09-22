@@ -31,6 +31,11 @@ class TrackRecord:
     #: site, fixture and JSON payload stays valid untouched, and a database that
     #: has not run 011 yet loads as entirely curated.
     is_synthetic: bool = False
+    #: Ladder shape: "ic" | "management" | ... Open vocabulary on purpose -- a
+    #: new ladder shape must not require a migration or a code change. Replaces
+    #: the old is_management_track predicate, which was hardcoded to a single
+    #: track_id and therefore False for every non-engineering ladder.
+    ladder_kind: str = "ic"
 
 
 @dataclass(frozen=True)
@@ -46,14 +51,20 @@ class LevelRecord:
     #: skills ranking. See loader._parse_taxonomy_payload and
     #: role_resolution._rank_levels_by_skills.
     is_synthetic: bool = False
+    #: Seniority on this ladder. Distinct from ``ordinal``, which is only an
+    #: allocation counter for synthetic levels (see
+    #: synthetic_level_writer._allocate_ordinal). None means unknown seniority:
+    #: callers must skip seniority comparisons rather than fall back to
+    #: ``ordinal``, which would reinstate the bug this field exists to fix.
+    seniority_rank: int | None = None
 
     @property
     def function(self) -> str:
         return self.track.function if self.track else ""
 
     @property
-    def is_management_track(self) -> bool:
-        return self.track_id == "engineering_management"
+    def ladder_kind(self) -> str:
+        return self.track.ladder_kind if self.track else "ic"
 
 
 @dataclass(frozen=True)

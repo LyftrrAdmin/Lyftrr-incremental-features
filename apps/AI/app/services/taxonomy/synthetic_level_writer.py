@@ -42,7 +42,7 @@ from typing import Any, Sequence
 
 from ...observability import emit_json
 from .alias_writer import apply_alias
-from .loader import invalidate_taxonomy_cache, normalize_role_token
+from .loader import _is_undefined_column, invalidate_taxonomy_cache, normalize_role_token
 from .prompts import PROMPT_VERSION
 from .role_level_skills_loader import invalidate_role_level_skills_cache
 from .synthesis_schemas import SynthesizedLevel
@@ -107,7 +107,7 @@ async def _allocate_ordinal(conn: Any, *, track_id: str) -> int:
     ordinal 1). Allocating ``max(ordinal) + 1`` inside the advisory lock
     satisfies the constraint by construction.
 
-    The *seniority* signal lives in ``role_level_synthesis.ordinal_hint`` and in
+    The *seniority* signal lives in ``SynthesizedLevel.seniority_rank`` and in
     the ``min_proficiency`` values the questionnaire actually reads. This is safe
     only because synthetic levels are excluded from skills ranking and the fuzzy
     tier, both of which do read ``ordinal`` as seniority -- see
@@ -120,20 +120,67 @@ async def _allocate_ordinal(conn: Any, *, track_id: str) -> int:
     return int(current or 0) + 1
 
 
-async def _write_level(
-    conn: Any, *, level_id: str, track_id: str, ordinal: int, canonical_title: str
-) -> None:
-    await conn.execute(
-        """
-        INSERT INTO role_levels (level_id, track_id, ordinal, canonical_title, is_synthetic)
-        VALUES ($1, $2, $3, $4, true)
-        ON CONFLICT (level_id) DO NOTHING
-        """,
-        level_id,
-        track_id,
-        ordinal,
-        canonical_title,
+_INSERT_LEVEL_WITH_SENIORITY = """
+    INSERT INTO role_levels (
+        level_id, track_id, ordinal, canonical_title, is_synthetic, seniority_rank
     )
+    VALUES ($1, $2, $3, $4, true, $5)
+    ON CONFLICT (level_id) DO NOTHING
+"""
+
+_INSERT_LEVEL_WITHOUT_SENIORITY = """
+    INSERT INTO role_levels (
+        level_id, track_id, ordinal, canonical_title, is_synthetic
+    )
+    VALUES ($1, $2, $3, $4, true)
+    ON CONFLICT (level_id) DO NOTHING
+"""
+
+
+async def _write_level(
+    conn: Any,
+    *,
+    level_id: str,
+    track_id: str,
+    ordinal: int,
+    canonical_title: str,
+    seniority_rank: int | None = None,
+) -> None:
+    """Insert the level, degrading if ``seniority_rank`` has not been migrated.
+
+    ``seniority_rank`` arrives with 014_role_level_seniority_rank.sql. Naming it
+    unconditionally makes this statement raise ``UndefinedColumnError`` against
+    an un-migrated database, and ``internal_taxonomy`` logs-and-continues on
+    that -- so role synthesis would stop working entirely with no user-visible
+    error. The read path already degrades the same way
+    (``loader._fetch_first_supported``); the write path must match it.
+
+    The first attempt runs inside a nested ``conn.transaction()``, which asyncpg
+    implements as a SAVEPOINT of the caller's transaction rather than a second
+    one. That matters: in Postgres a failed statement aborts the enclosing
+    transaction, so without the savepoint the retry -- and every one of the four
+    writes after it -- would fail with "current transaction is aborted" and this
+    module's never-repair-a-partial-write guarantee would turn into an
+    always-fail. Rolling back to the savepoint discards only the failed INSERT.
+
+    Detection is ``loader._is_undefined_column``, deliberately not a bare
+    ``except Exception``: a transient failure must abort the whole synthesis,
+    not quietly write a level with unknown seniority.
+    """
+    args = (level_id, track_id, ordinal, canonical_title)
+    try:
+        async with conn.transaction():
+            await conn.execute(_INSERT_LEVEL_WITH_SENIORITY, *args, seniority_rank)
+        return
+    except Exception as exc:  # noqa: BLE001 - inspected, not swallowed
+        if not _is_undefined_column(exc):
+            raise
+        log.info(
+            "taxonomy.synthesis role_levels insert degraded: no seniority_rank column "
+            "(migration 014 not applied); writing level_id=%s without it",
+            level_id,
+        )
+    await conn.execute(_INSERT_LEVEL_WITHOUT_SENIORITY, *args)
 
 
 async def _write_skills(conn: Any, *, synthesized: SynthesizedLevel) -> Sequence[str]:
@@ -342,6 +389,7 @@ async def write_synthetic_level(
             track_id=track_id,
             ordinal=ordinal,
             canonical_title=synthesized.canonical_title,
+            seniority_rank=synthesized.seniority_rank,
         )
         created_skills = await _write_skills(conn, synthesized=synthesized)
         await _write_level_skills(conn, level_id=level_id, synthesized=synthesized)
