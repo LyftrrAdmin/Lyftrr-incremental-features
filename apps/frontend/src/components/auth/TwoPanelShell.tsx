@@ -62,9 +62,19 @@ export function TwoPanelShell({
 
         <BrandPanel />
 
-        {/* Right card — page content */}
+        {/* Right card — page content. Deliberately no min-w-0 override here:
+            BrandPanel (the decorative image/video panel) has none either, so
+            at a viewport too narrow to fit both at their full flex-basis,
+            BrandPanel is the one that yields space first — this card holds
+            its content's real minimum width instead of silently shrinking
+            its form content into clipped/cut-off text and buttons (the
+            min-w-0 default previously let flexbox shrink this card below
+            what its own content needed, and rightCardOverflow="hidden" on
+            Riser onboarding then clipped the overflow instead of showing it
+            — e.g. "Proceed to Review" cut off mid-button around ~1300-1360px
+            viewport widths, a very ordinary laptop/windowed-browser size). */}
         <div
-          className={`flex flex-[622_0_0] max-w-[622px] flex-col bg-[rgba(18,23,30,0.2)] border border-auth-border backdrop-blur-[6px] rounded-[40px] min-w-0 ${RIGHT_CARD_OVERFLOW_CLASS[rightCardOverflow]}`}
+          className={`flex flex-[622_0_0] max-w-[622px] flex-col bg-[rgba(18,23,30,0.2)] border border-auth-border backdrop-blur-[6px] rounded-[40px] ${RIGHT_CARD_OVERFLOW_CLASS[rightCardOverflow]}`}
         >
           {children}
         </div>

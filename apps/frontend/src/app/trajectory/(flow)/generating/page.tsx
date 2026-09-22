@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
-import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { createSseLiveness, pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import { fetchTrajectorySummary, type TrajectorySummary } from '@/lib/trajectory-paths';
 import { pathSourceBadge } from '@/lib/trajectory-card-display';
@@ -209,9 +209,11 @@ export default function TrajectoryGeneratingPage() {
   const startedAt = useRef<number>(0);
   const pathsShownRef = useRef(false);
   const doneRef = useRef(false);
-  // Set as soon as any SSE message arrives — proof the stream is alive, so
-  // the REST poll backstops below can skip themselves.
-  const sseAliveRef = useRef(false);
+  // Recency-based, not a sticky "ever alive" flag — a silent SSE reconnect
+  // can swallow the one terminal event (Redis pub/sub has no replay), so the
+  // REST poll backstops below need to notice the stream going quiet again,
+  // not just that it once said hello (DRIFT-079).
+  const sseLivenessRef = useRef(createSseLiveness());
 
   useEffect(() => {
     if (!userId) return;
@@ -281,7 +283,7 @@ export default function TrajectoryGeneratingPage() {
       try { msg = JSON.parse(raw) as Record<string, unknown>; }
       catch { return; }
 
-      sseAliveRef.current = true;
+      sseLivenessRef.current.markAlive();
 
       const type = msg['type'] as string;
 
@@ -417,18 +419,19 @@ export default function TrajectoryGeneratingPage() {
       // it failed (DRIFT-061); only unmount or an authoritative signal ends
       // this.
       //
-      // Each batch fetches its OWN fresh token and rechecks sseAliveRef
-      // before firing, rather than reusing `token` (captured once above,
-      // fine for the immediate already-committed check, not for this loop)
-      // and trusting pollAfterSseGrace's `sseAlive` gate, which only runs
-      // ONCE before this callback starts — a generation that outlives a
-      // Clerk session token (~60s) or SSE coming alive only after this loop
-      // was entered would otherwise keep polling with an ever-staler token
-      // regardless, hitting 401 unauthorized for the rest of the wait.
+      // Each batch fetches its OWN fresh token, rather than reusing `token`
+      // (captured once above, fine for the immediate already-committed
+      // check, not for this loop) — a generation that outlives a Clerk
+      // session token (~60s) would otherwise keep polling with an
+      // ever-staler token, hitting 401 unauthorized for the rest of the
+      // wait. `sseAlive` is deliberately omitted from the pollAfterSseGrace
+      // call below — this loop needs to keep reassessing liveness on every
+      // iteration (via `sseLivenessRef.current.isAlive()`), not just once before the
+      // loop starts (DRIFT-079).
       await pollAfterSseGrace(
         async () => {
           while (!pollCtrl.signal.aborted && !pathsShownRef.current) {
-            if (sseAliveRef.current) {
+            if (sseLivenessRef.current.isAlive()) {
               await new Promise((r) => setTimeout(r, 5000));
               continue;
             }
@@ -451,7 +454,7 @@ export default function TrajectoryGeneratingPage() {
           }
           return null;
         },
-        { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
+        { signal: pollCtrl.signal },
       );
     })();
 
@@ -515,7 +518,7 @@ export default function TrajectoryGeneratingPage() {
           if (!freshToken) return null;
           return pollTrajectoryStatus(freshToken, { maxAttempts: 15 });
         },
-        { sseAlive: () => sseAliveRef.current },
+        { sseAlive: () => sseLivenessRef.current.isAlive() },
       );
       if (doneRef.current) return;
       if (outcome === null || outcome === 'timeout') continue;

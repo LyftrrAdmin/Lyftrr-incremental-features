@@ -273,7 +273,7 @@ export default function RiserStep2Page() {
             <button
               onClick={handleProceed}
               disabled={isSubmitting}
-              className="w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 bg-auth-btn"
+              className="shrink-0 w-full h-[50px] xl:h-[54px] rounded-[10px] border-none font-outfit font-medium text-[16px] text-white transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 bg-auth-btn flex items-center justify-center gap-2"
             >
               {isSubmitting ? 'Saving…' : 'Proceed to Review'}
             </button>

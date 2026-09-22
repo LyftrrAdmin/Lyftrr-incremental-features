@@ -56,9 +56,6 @@ export default function TrajectoryOptionsPage() {
 
   const abortRef = useRef<AbortController | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Set as soon as any SSE message arrives — proof the stream is alive, so
-  // the status-poll backstop below can skip itself.
-  const sseAliveRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -132,10 +129,13 @@ export default function TrajectoryOptionsPage() {
     const ac = new AbortController();
     abortRef.current = ac;
 
-    timeoutRef.current = setTimeout(() => {
-      setTimedOut(true);
-      ac.abort();
-    }, TRAJECTORY_STALE_NOTICE_MS);
+    // Cosmetic only — mirrors DRIFT-061/DRIFT-079 elsewhere: elapsed client
+    // time never ends the wait or aborts SSE/polling by itself, it only
+    // changes what's shown. The user's own "Retry" button (rendered when
+    // timedOut is true) is the sole way this screen's wait is user-abortable
+    // on a timer; nothing here auto-aborts. Only an authoritative signal
+    // (SSE `complete`, or the poll's 'complete'/'failed' outcome) ends it.
+    timeoutRef.current = setTimeout(() => setTimedOut(true), TRAJECTORY_STALE_NOTICE_MS);
 
     // SSE is the fast path; the status poll below is the backstop. Whichever
     // observes completion first wins — settle() makes the outcome single-shot.
@@ -155,7 +155,6 @@ export default function TrajectoryOptionsPage() {
         let msg: Record<string, unknown>;
         try { msg = JSON.parse(raw) as Record<string, unknown>; }
         catch { return; }
-        sseAliveRef.current = true;
         const type = msg['type'] as string;
         if (type === 'progress') {
           const message = msg['message'] as string | undefined;
@@ -170,26 +169,47 @@ export default function TrajectoryOptionsPage() {
 
     // Backstop: the milestone job typically finishes in ~1–3s, sometimes
     // before the SSE connection is established — in which case `complete`
-    // is never delivered and only this poll can resolve the screen. Skipped
-    // once the stream proves itself alive within the grace period, since
-    // it'll also deliver `complete`/`failed` in that case.
-    void pollAfterSseGrace(
-      () => pollTrajectoryStatus(token, { signal: ac.signal }),
-      { sseAlive: () => sseAliveRef.current, signal: ac.signal },
-    ).then((outcome) => {
-      if (outcome === null) return;
-      if (outcome === 'complete') {
-        if (settle()) router.push('/trajectory/summary');
-      } else if (outcome === 'failed') {
-        if (settle()) {
-          setError('We could not build this roadmap. Please try again.');
-          setSelecting(false);
-          setSelectedId(null);
+    // is never delivered and only this poll can resolve the screen. Also
+    // covers `fetchSse` above, which (unlike fetchEventSource elsewhere)
+    // never auto-reconnects on a dropped connection — so this loop is the
+    // only thing keeping the wait alive once that happens, not just a fast
+    // path for the earliest moment. Loops indefinitely rather than giving up
+    // after one bounded pass: a 'timeout' outcome means this batch didn't
+    // hear a terminal state yet, not that anything failed (DRIFT-061) — only
+    // unmount (`settle()`/effect cleanup aborting `ac`) or an authoritative
+    // 'complete'/'failed' ends it. Each iteration fetches its own fresh
+    // token rather than reusing the one captured above — a build slow enough
+    // to need more than one ~31s poll batch would otherwise outlive a Clerk
+    // session token (~60s) and 401 for the rest of the wait.
+    void (async () => {
+      while (!settled) {
+        const freshToken = await getToken();
+        if (settled) return;
+        if (!freshToken) {
+          await new Promise((r) => setTimeout(r, 5000));
+          continue;
         }
-      } else if (settle()) {
-        setTimedOut(true);
+        const outcome = await pollAfterSseGrace(
+          () => pollTrajectoryStatus(freshToken, { signal: ac.signal }),
+          { signal: ac.signal },
+        );
+        if (settled) return;
+        if (outcome === 'complete') {
+          if (settle()) router.push('/trajectory/summary');
+          return;
+        }
+        if (outcome === 'failed') {
+          if (settle()) {
+            setError('We could not build this roadmap. Please try again.');
+            setSelecting(false);
+            setSelectedId(null);
+          }
+          return;
+        }
+        // null (grace period only, SSE already alive) or 'timeout' — not a
+        // failure, just still waiting; loop again.
       }
-    });
+    })();
   }
 
   if (selecting) {
