@@ -157,6 +157,29 @@ def _title_domain_verdict(title: str, target: DomainRef) -> DomainVerdict:
     return compare_domains(DomainRef.of(title or ""), target)
 
 
+def _is_seniority_variant_of(title: str, other: str) -> bool:
+    """True when both titles are the same base role at any seniority.
+
+    "Senior Data Scientist" and "Data Scientist" are the same domain by
+    definition -- one is the other's next rung. ``compare_domains`` cannot see
+    that: it returns UNKNOWN for the pair, which sends an obviously-fine
+    candidate to the LLM judge, and on to tier 3's conservative drop whenever
+    that judge is unavailable or errors. That is how the same-role reality
+    check ended up showing "Realistic Nearest Step: N/A" for the very
+    suggestion it had just computed.
+
+    Deliberately narrow: this only answers SAME when the two titles reduce to
+    an *identical* base after seniority stripping, so it cannot resurrect the
+    vacuous pass the tri-state verdict was introduced to kill. UNKNOWN still
+    means UNKNOWN for every genuinely undecidable pair.
+    """
+    from .taxonomy.title_normalizer import expand_acronyms, strip_seniority
+
+    a_base, _ = strip_seniority(expand_acronyms(title or ""))
+    b_base, _ = strip_seniority(expand_acronyms(other or ""))
+    return bool(a_base) and a_base == b_base
+
+
 async def enforce_single_target_domain_nearest_goal(
     reality_check: Dict[str, Any],
     profile: ProfileFields,
@@ -194,6 +217,13 @@ async def enforce_single_target_domain_nearest_goal(
 
     async def _domain_ok(title: str) -> Tuple[bool, str]:
         """Returns (ok, tier-3 violation suffix)."""
+        # Tier 0: a seniority variant of the stated target role is the target's
+        # own domain, decidable without network or taxonomy coverage. Checked
+        # ahead of tier 1 because `compare_domains` answers UNKNOWN for exactly
+        # this pair, which then costs an LLM call in production and a dropped
+        # candidate anywhere the judge is off or failing.
+        if _is_seniority_variant_of(title, profile.target_role or ""):
+            return True, ""
         verdict = _title_domain_verdict(title, target_ref)
         if verdict is DomainVerdict.SAME:
             return True, ""
