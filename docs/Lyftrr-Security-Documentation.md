@@ -199,6 +199,14 @@ RazorpayX; only an opaque fund-account id and bank name are kept — `db/schema/
 | Inventory | Complete list of secrets, consumers and purpose: Handover section 5; `.env.prod` snapshot regenerated locally (gitignored) |
 | Public-by-design values | Clerk publishable key, Razorpay key id, API URLs are build-time `NEXT_PUBLIC_*` variables — not secrets |
 
+**Repository scan (22-Sep-2026, whole repository excluding build output):** **no live or production credential is committed.**
+Matches for live key prefixes are prefix checks, documentation comments, placeholders or vendor SDK source maps.
+
+**Workstation handling:** the infrastructure owner keeps a local `.env.prod` snapshot of production secret values as a
+handover artefact; it is git-ignored by an exact rule (`.gitignore`), regenerated from Secret Manager and never mailed or
+attached. *Recommended:* store it only in an encrypted location (or drop it once the client team can regenerate it) and
+treat any workstation holding it as in scope for disk encryption and screen-lock policy.
+
 **Finding (22-Sep-2026, code scan):** two environment files containing **test-tier** credential values are tracked in git
 (`apps/backend/.env.save`, `apps/frontend/.env.server`, last changed June-2026). They hold the Clerk *development*-instance
 secret key and webhook secret and Razorpay *test* keys — not production credentials, but the development instance is used by
