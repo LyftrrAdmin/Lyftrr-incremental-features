@@ -26,6 +26,7 @@ import pytest
 from app.services.role_domain import DomainVerdict
 from app.services.trajectory_reflexion import (
     _JUDGE_SYSTEM,
+    _is_seniority_variant_of,
     _target_domain_ref,
     _title_domain_verdict,
     check_target_relatedness,
@@ -293,3 +294,49 @@ async def test_judge_is_skipped_rather_than_fed_presentation_fields(
     assert judge.await_count == 0
     assert related is True
     assert reason == "no_catalog_row"
+
+
+# ---------------------------------------------------------------------------
+# Tier 0 -- a seniority variant of the target is the target's own domain
+# ---------------------------------------------------------------------------
+
+
+def test_seniority_variant_is_recognised_without_the_judge() -> None:
+    """"Senior X" and "X" reduce to the same base title."""
+    assert _is_seniority_variant_of("Senior Data Scientist", "Data Scientist") is True
+    assert _is_seniority_variant_of("Lead Designer", "Designer") is True
+    assert _is_seniority_variant_of("Data Scientist", "Data Scientist") is True
+    # Narrow on purpose: only an identical base title answers SAME, so this
+    # cannot resurrect the vacuous pass the tri-state verdict replaced.
+    assert _is_seniority_variant_of("Senior Software Engineer", "Data Scientist") is False
+    assert _is_seniority_variant_of("", "Data Scientist") is False
+
+
+@pytest.mark.asyncio
+async def test_seniority_variant_survives_with_the_judge_unavailable() -> None:
+    """The regression that produced "Realistic Nearest Step: N/A".
+
+    ``compare_domains`` answers UNKNOWN for "Senior Data Scientist" against a
+    "Data Scientist" target, so with the LLM tier off, tier 3's conservative
+    default dropped the one suggestion the same-role reality check had just
+    computed. Tier 0 decides it mechanically instead.
+    """
+    judge = AsyncMock(return_value=True)
+    with patch("app.services.trajectory_reflexion._llm_domain_match", new=judge):
+        rc, violations = await enforce_single_target_domain_nearest_goal(
+            {
+                "suggestedNearTermTargets": [{"title": "Senior Data Scientist"}],
+                "realisticNearestStep": "Senior Data Scientist",
+            },
+            make_profile(
+                current_role="Data Scientist",
+                target_role="Data Scientist",
+                industry="Technology",
+            ),
+            allow_llm_domain_fallback=False,
+        )
+    assert rc["realisticNearestStep"] == "Senior Data Scientist"
+    assert len(rc["suggestedNearTermTargets"]) == 1
+    assert violations == []
+    # Decided without the network, so the judge must not have been consulted.
+    assert judge.await_count == 0
