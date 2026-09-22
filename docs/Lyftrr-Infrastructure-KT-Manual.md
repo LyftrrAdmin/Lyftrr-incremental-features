@@ -394,7 +394,8 @@ Only for changing *shape*: a new bucket, a scaling ceiling in code, an alert, a 
 (runtime SAs, secrets, Cloud SQL, Redis, the five services, migration jobs, LB attachment). `environments.tf`
 instantiates it twice — `module.prod` and `module.staging` — and is the only place per-environment values live
 (tiers, instance limits, secret list, flags). Shared pieces stay in the root: `network.tf`, `main.tf` (APIs,
-Artifact Registry), `iam.tf` (WIF, deployer), `cloud-armor.tf`, `loadbalancer.tf` (fed by module outputs),
+Artifact Registry), `iam.tf` (WIF, deployer), `vendor-integrations.tf` (third-party integration identities such as
+the RevenueCat service account), `cloud-armor.tf`, `loadbalancer.tf` (fed by module outputs),
 `storage.tf`, `cloudrun-jobs.tf` (nightly cleanup), `monitoring.tf`. To change something for **one**
 environment, edit its block in `environments.tf`; to change how **every** environment is built, edit the module.
 The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
@@ -413,12 +414,16 @@ The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
    gcloud auth application-default login
    gcloud auth application-default set-quota-project lyftrr-492808   # avoids "API requires a quota project" errors
    ```
-4. **Initialise:**
+4. **Check out the branch that carries the latest infrastructure code, then initialise:**
    ```bash
+   git checkout develop && git pull --ff-only     # or main, right after a release — never an older branch
    cd infra/terraform
    terraform init      # connects to the GCS state (bucket lyftrr-terraform-state, prefix prod),
                        # installs the pinned providers (.terraform.lock.hcl) and the local module
    ```
+   The state describes what is live; the code on an older branch does not know about resources declared later
+   (a new secret, a service account, an imported console change), so a plan from it proposes to **destroy** them.
+   A `- destroy` you did not author means your checkout is behind — pull, do not apply.
    Nothing to fill in: `terraform.tfvars` is committed and holds only non-secret values (project, region, domains,
    tiers, bucket names). Every variable has a default.
 5. **Your first plan — and your day-one rule: do not apply anything.**
@@ -436,7 +441,7 @@ The `moved-*.tf` files are the record of the 16-Sep refactor and are inert.
 | `No changes.` | code and cloud agree | the normal state |
 | `~ update in-place` | an attribute changes on an existing resource | fine if it is the change you made |
 | `+ create` | a new resource | fine if you added it; **suspicious** if you did not — it may already exist in GCP and need an `import` block instead (a bare `apply` would fail with 409) |
-| `- destroy` / `-/+ must be replaced` | a resource is deleted (and maybe recreated) | on production, the load balancer, Cloud SQL or Redis → **stop, second person** |
+| `- destroy` / `-/+ must be replaced` | a resource is deleted (and maybe recreated) | on production, the load balancer, Cloud SQL or Redis → **stop, second person**; a destroy of something you did not touch usually means your branch is behind the latest infrastructure code (see 6.14.1 step 4) |
 | `(known after apply)` | a value computed at apply time | normal on new resources |
 | `# … has moved to …` | a state rename only, no cloud change | expected during refactors |
 
@@ -550,7 +555,7 @@ The uptime and 5xx policies are the two silenced during night mode (section 6.3)
 3. **Never `terraform apply` a plan you have not read.** Any `destroy` touching production, the load balancer, SQL or Redis needs a second pair of eyes.
 4. **Never turn the production API's env gates back on** (`WORKERS_ENABLED`, `RUN_MIGRATIONS_ON_BOOT`, `SCHEDULE_CLEANUP_ON_BOOT` must stay `false`, section 3.4). Migrations run **only** through the job.
 5. **Never scale `lyftrr-worker` or `lyftrr-ai-celery` above 1 instance.**
-6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. No service-account key files exist anywhere — keep it that way (CI uses keyless federation).
+6. **Never put a credential value anywhere but Secret Manager** (or the VPS `.env` for dev). Not GitHub, not Terraform, not a document, not chat. None of our own workloads use service-account key files — keep it that way (CI uses keyless federation). The single exception is the RevenueCat integration's `revenuecat` service-account key, which lives only in the RevenueCat dashboard; if a new integration needs a key, create the account in Terraform, create the key in the console, and never store the key in the repository or a document.
 7. **Never change the AI models and the Vertex location independently** — `GEMINI_CHAT_MODEL`, `GEMINI_FALLBACK_CHAT_MODEL` and `GOOGLE_CLOUD_LOCATION` move together (section 6.5); today all three assume the `global` endpoint. Set them on **both** AI services.
 8. **Never expose the databases** — no public IP, no Auth Proxy. Cloud SQL Studio only (a deliberate decision).
 9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (section 6.7).

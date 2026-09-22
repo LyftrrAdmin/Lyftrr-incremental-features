@@ -28,6 +28,7 @@ infra/terraform/
   iam.tf                   deployer SA + Workload Identity Federation (keyless GitHub deploys),
                            scheduler SA, prod-only bucket / signBlob grants for the API SA
   cloud-armor.tf           Cloud Armor policy: LB accepts only Cloudflare edge IP ranges
+  vendor-integrations.tf   identities for third-party integrations (RevenueCat SA + roles; its key is not managed here)
   loadbalancer.tf          the shared global HTTPS LB — url_map / proxy / forwarding rule fed by
                            module.prod + module.staging outputs; prod cert suffix; CF origin cert
   storage.tf               prod GCS buckets (uploads, private attachments)

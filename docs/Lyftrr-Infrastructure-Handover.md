@@ -46,7 +46,8 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
   migration jobs and the LB attachment — and is instantiated twice in `environments.tf` as `module.prod` and
   `module.staging` (only the per-environment inputs differ: tiers, names, flags). The root keeps what is shared
   or prod-only: network/PSA/NAT (`network.tf`), Artifact Registry + APIs (`main.tf`), WIF + deployer/scheduler
-  (`iam.tf`), Cloud Armor (`cloud-armor.tf`), the load balancer fed by module outputs (`loadbalancer.tf`), buckets,
+  (`iam.tf`), third-party integration identities (`vendor-integrations.tf`), Cloud Armor (`cloud-armor.tf`), the load
+  balancer fed by module outputs (`loadbalancer.tf`), buckets,
   the nightly cleanup job + scheduler (`cloudrun-jobs.tf`) and monitoring. Operator commands are unchanged
   (`cd infra/terraform && terraform plan`). Design and execution record: `docs/terraform-modularization-plan.md`.
 - **Shared plumbing** (paid once, used by prod + staging): VPC + Private Service Access, Cloud NAT,
@@ -62,9 +63,16 @@ Nothing new is attempted on production first: images, migrations, and pipeline s
 - **IAM:** managed via console (IAM & Admin). Current model: operator account holds infra-admin roles,
   backend lead holds project Editor + Cloud SQL admin (DB access via **Cloud SQL Studio only** — instances
   are private-IP; the public-IP/Auth-Proxy path was deliberately rejected), CI deploys via the
-  `sa-lyftrr-deployer` service account using **keyless Workload Identity Federation** (no SA key files
-  exist anywhere). Billing-account roles are separate from project roles and are granted by the
+  `sa-lyftrr-deployer` service account using **keyless Workload Identity Federation** (none of our own
+  workloads use SA key files). Billing-account roles are separate from project roles and are granted by the
   billing-account admin.
+- **Third-party integration identities:** the RevenueCat (mobile in-app purchases) integration reads Google Play
+  data through the `revenuecat` service account (project roles Pub/Sub Editor + Monitoring Viewer; APIs
+  `androidpublisher`, `playdeveloperreporting`, `pubsub`), declared in Terraform (`vendor-integrations.tf`,
+  imported 21-Sep-2026). Its JSON key is the **only user-managed service-account key in the project**: it is
+  uploaded to the RevenueCat dashboard and is deliberately not managed by Terraform. Rotate it from the console
+  (IAM & Admin → Service Accounts → `revenuecat` → Keys: create new → upload to RevenueCat → delete old) and
+  record the date in the Terraform file's header comment.
 
 ## 3. Production inventory
 
@@ -100,17 +108,25 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
 (all min-0), jobs `lyftrr-migrate-staging` / `lyftrr-ai-migrate-staging` / `lyftrr-redis-purge-staging`.
 
 - Deploy: GitHub Actions → **"Deploy staging (manual promote → Cloud Run)"** → Run workflow → branch `develop`.
-  Wake the staging DB first (see §7) — the migration step fails against a stopped database.
+  Wake the staging DB first (see section 7 — Operations) — the migration step fails against a stopped database.
 - Staging deliberately has **no Postmark key**: the email provider reports unconfigured and all email
   sends are skipped (decision 26-Aug, preserves the Postmark free-tier quota for prod).
+- Since 22-Sep-2026 staging carries the **dev environment's test-tier credentials** — 100ms, LinkedIn,
+  Razorpay/RazorpayX webhook signing secrets, MSG91, RevenueCat (sandbox), Exa web search — plus the same
+  feature flags as dev and its own buckets `lyftrr-uploads-staging` / `lyftrr-private-staging`, so a `develop`
+  build can be exercised end-to-end here before a production release. Secret containers, access bindings and
+  buckets are in Terraform (`module.staging` in `environments.tf`, `storage.tf`, `iam.tf`); values are loaded
+  out-of-band. Vendor dashboards must list the staging endpoints (`api-staging.lyftrr.com`) for webhooks and
+  OAuth redirects — Clerk development instance, Razorpay test mode, 100ms, LinkedIn. Push-notification keys and
+  Zoho Books remain absent on staging.
 - Staging AI uses the same Vertex project, endpoint and models as production. Terraform bakes
   `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash`
   and `GOOGLE_CLOUD_LOCATION=global` on both AI services. `global` is the Vertex global endpoint, not a region:
   Gemini 3.8 Flash is served only from it (404 on asia-south1 / us-central1); the 3.5 Flash fallback and the
   embedding model are available there too. `LLM_CHAT_PROVIDER` must be set explicitly — if it is unset the
   provider factory silently falls back to a mock chat provider.
-- Langfuse tracing on staging: currently off (optional; enable by copying the prod pattern with
-  `LANGFUSE_TRACING_ENVIRONMENT=staging`).
+- Langfuse tracing on staging: on, in the shared Langfuse project, separated by
+  `LANGFUSE_TRACING_ENVIRONMENT=staging` (prod uses `production`, dev `default`).
 
 ## 5. Credentials & secrets inventory
 
@@ -156,7 +172,10 @@ There are **no cloud credentials in GitHub** — deploys authenticate via Worklo
 Host `88.222.241.77`, repo at `/home/Lyftrr`. Credentials in `.env` files per app
 (`apps/backend/.env`, `apps/frontend/.env`, `apps/AI/.env`) — Clerk dev instance keys, Razorpay dev test
 keys, Langfuse keys, etc.; `apps/AI/.env` also sets `GEMINI_CHAT_MODEL=gemini-3.8-flash`,
-`GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only). Deployed by
+`GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only),
+plus the AI pipeline feature flags (milestone action authoring, role synthesis, trajectory reflexion) and the
+**Exa** web-search API key the reflexion step uses — a dev-only credential today; if the feature is promoted, the
+key goes into Secret Manager for both AI services. Deployed by
 `deploy-develop.yml` over SSH on every `develop` push. On the VPS, `git fetch`/`pull` authenticates to
 GitHub with a **dedicated read-only deploy key** (`~/.ssh/lyftrr_deploy`, registered under the repo's
 **Deploy keys**) via a scoped SSH alias `github-lyftrr` — not any individual's personal account, so dev

@@ -12,6 +12,10 @@ These rules exist because each one was learned from a real incident or a real ne
   `module` block + its host rules in `loadbalancer.tf`.
 
 ## Before ANY apply
+0. Be on the branch with the **latest infrastructure code** — up-to-date `develop` (or `main` right after a
+   release). The state knows every live resource; an older branch's code does not, so its plan proposes to
+   **destroy** whatever was declared or imported later (secrets, service accounts, console changes brought in).
+   A destroy you did not author = stale checkout. Pull; do not apply.
 1. `terraform state pull > backup.tfstate` and copy to `gs://lyftrr-terraform-state/backups/`.
 2. `terraform plan -out=tfplan` and **read it**. Expected for a config-only change: exactly what you changed,
    nothing else. Expected for a refactor: moves only.
