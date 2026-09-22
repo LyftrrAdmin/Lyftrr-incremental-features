@@ -277,3 +277,57 @@ async def test_refine_returns_change_summary_when_skill_gaps_differ() -> None:
     )
     assert isinstance(out.get("changeSummary"), list)
     assert isinstance(out.get("significant"), bool)
+
+
+# ---------------------------------------------------------------------------
+# T1 - the model's own actions and career value must survive normalisation.
+#
+# Before this, `_normalize_milestone` parsed `recommendedActions` and
+# `careerValueInr` out of the LLM response and then dropped both on the floor,
+# so every Riser-added stage rendered the same two placeholder strings. That is
+# the defect captured in my_docs/edit-roadmap/imagerrors/T1 and T9.
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_milestone_preserves_llm_actions_and_value() -> None:
+    from app.services.trajectory_refinement import _normalize_milestone
+
+    out = _normalize_milestone(
+        {
+            "name": "Ship a retrieval eval harness",
+            "description": "Stand up an offline harness that scores retrieval.",
+            "rationale": "Measured retrieval is the precondition for tuning it.",
+            "recommendedActions": ["Ship a retrieval eval harness"],
+            "careerValueInr": 900000,
+        },
+        1,
+    )
+
+    assert out["recommendedActions"] == ["Ship a retrieval eval harness"]
+    assert out["careerValueInr"] == 900_000
+
+
+def test_normalize_milestone_falls_back_when_llm_gave_nothing() -> None:
+    from app.services.trajectory_refinement import _normalize_milestone
+
+    out = _normalize_milestone({"name": "Some milestone"}, 2)
+
+    assert out["recommendedActions"] == [
+        "Discuss progress with your manager",
+        "Block focus time weekly",
+    ]
+    assert out["careerValueInr"] == 400_000
+
+
+def test_fallback_stage_content_still_uses_placeholders() -> None:
+    """The three genuine-fallback callers must be bit-identical to before."""
+    from app.services.trajectory_refinement import _fallback_new_stage_content
+
+    milestones, _skills = _fallback_new_stage_content("Vibe coding", 3, make_profile())
+
+    assert all(
+        m["recommendedActions"]
+        == ["Discuss progress with your manager", "Block focus time weekly"]
+        and m["careerValueInr"] == 400_000
+        for m in milestones
+    )

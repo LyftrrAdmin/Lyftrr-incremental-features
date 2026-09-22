@@ -1,0 +1,233 @@
+{
+  "arm": "llm",
+  "generated_at": "2026-09-22T12:10:28.905021+00:00",
+  "fixture_count": 8,
+  "summary": {
+    "milestones_scored": 11,
+    "milestones_expected": 11,
+    "non_fallback_rate": 1.0,
+    "rich_milestone_rate": 1.0,
+    "rows_per_milestone_median": 7,
+    "rows_total": 71,
+    "detail_rule_violations": 0,
+    "detail_rule_violation_rate": 0.0,
+    "gain_rule_violations": 0,
+    "blocked_rows": 0,
+    "unresolved_skill_keys": 0,
+    "skill_key_resolution_rate": 1.0,
+    "placeholder_rows": 0,
+    "cross_profile_distinctness": 1.0,
+    "skip_cases_authored_nothing": true,
+    "rule_counts": {}
+  },
+  "cases": [
+    {
+      "id": "01-t1-verbatim",
+      "skipped_expected": false,
+      "milestones_with_rows": 2,
+      "milestones_expected": 2,
+      "rows_total": 13,
+      "rows_per_milestone": [
+        6,
+        7
+      ],
+      "rich_milestones": 2,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Define a module specification",
+        "Generate initial code",
+        "Review AI-generated code",
+        "Refine the module specification",
+        "Create a test harness",
+        "Document the AI-augmented workflow",
+        "Map the existing code generation pipeline",
+        "Define quality criteria for generated code",
+        "Design the automated test harness architecture",
+        "Implement the initial test gate prototype",
+        "Integrate the test gate into the generation loop",
+        "Establish a defect tracking mechanism",
+        "Present the initial verification results"
+      ]
+    },
+    {
+      "id": "02-t9-verbatim",
+      "skipped_expected": false,
+      "milestones_with_rows": 2,
+      "milestones_expected": 2,
+      "rows_total": 13,
+      "rows_per_milestone": [
+        6,
+        7
+      ],
+      "rich_milestones": 2,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Define the agent's initial scope",
+        "Design the agent's core architecture",
+        "Implement data retrieval tools",
+        "Develop anomaly detection logic",
+        "Engineer prompts for explanation generation",
+        "Automate weekly movement note generation",
+        "Identify a target ML pipeline",
+        "Measure the existing ML pipeline cycle time",
+        "Architect the agentic workflow for the selected pipeline",
+        "Develop the agentic workflow components",
+        "Apply AI-assisted engineering tools during development",
+        "Quantify the ML pipeline's cycle time with the agentic workflow",
+        "Report on the impact of agentic workflows"
+      ]
+    },
+    {
+      "id": "03-taxonomy-skills",
+      "skipped_expected": false,
+      "milestones_with_rows": 1,
+      "milestones_expected": 1,
+      "rows_total": 6,
+      "rows_per_milestone": [
+        6
+      ],
+      "rich_milestones": 1,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Define service scope",
+        "Design interface contract",
+        "Document failure modes",
+        "Specify security requirements",
+        "Review service design",
+        "Publish documentation"
+      ]
+    },
+    {
+      "id": "04-compound-skills",
+      "skipped_expected": false,
+      "milestones_with_rows": 1,
+      "milestones_expected": 1,
+      "rows_total": 7,
+      "rows_per_milestone": [
+        7
+      ],
+      "rich_milestones": 1,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Select a candidate service",
+        "Design the migration strategy",
+        "Configure AWS resources",
+        "Transfer production data",
+        "Deploy the application code",
+        "Redirect production traffic",
+        "Monitor service performance"
+      ]
+    },
+    {
+      "id": "05-unresolvable",
+      "skipped_expected": true,
+      "milestones_with_rows": 0,
+      "milestones_expected": 1,
+      "rows_total": 0,
+      "rows_per_milestone": [],
+      "rich_milestones": 0,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": []
+    },
+    {
+      "id": "06-free-text-existing-stage",
+      "skipped_expected": false,
+      "milestones_with_rows": 2,
+      "milestones_expected": 2,
+      "rows_total": 13,
+      "rows_per_milestone": [
+        6,
+        7
+      ],
+      "rich_milestones": 2,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Access production data",
+        "Prepare the dataset",
+        "Develop the model training script",
+        "Train the Machine Learning model",
+        "Evaluate the model's performance",
+        "Document model training and evaluation",
+        "Identify a practical machine learning problem",
+        "Select an appropriate machine learning model",
+        "Develop the machine learning model in Python",
+        "Assess model performance metrics",
+        "Iterate on model parameters and features",
+        "Create comprehensive project documentation",
+        "Share the machine learning solution"
+      ]
+    },
+    {
+      "id": "07-custom-stage-position-1",
+      "skipped_expected": false,
+      "milestones_with_rows": 1,
+      "milestones_expected": 1,
+      "rows_total": 5,
+      "rows_per_milestone": [
+        5
+      ],
+      "rich_milestones": 1,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Define a module specification",
+        "Generate initial code using AI",
+        "Review the AI-generated code",
+        "Refine the AI prompt based on feedback",
+        "Develop and execute unit tests"
+      ]
+    },
+    {
+      "id": "08-two-new-stages",
+      "skipped_expected": false,
+      "milestones_with_rows": 2,
+      "milestones_expected": 2,
+      "rows_total": 14,
+      "rows_per_milestone": [
+        7,
+        7
+      ],
+      "rich_milestones": 2,
+      "blocked_rows": 0,
+      "unresolved_skill_keys": 0,
+      "rule_counts": {},
+      "placeholder_rows": 0,
+      "actions": [
+        "Define the analysis scope",
+        "Query necessary data",
+        "Develop the agent prompt",
+        "Execute the agent analysis",
+        "Review the agent's output",
+        "Iterate on agent instructions",
+        "Finalize the analysis report",
+        "Define the service's core responsibility",
+        "Design the API contract",
+        "Identify potential failure modes",
+        "Document error handling strategies",
+        "Solicit feedback on the design",
+        "Revise the design documentation",
+        "Publish the service boundary documentation"
+      ]
+    }
+  ]
+}
