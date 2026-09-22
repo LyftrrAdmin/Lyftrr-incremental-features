@@ -551,6 +551,27 @@ resource "google_cloud_run_v2_service" "ai" {
           }
         }
       }
+      # Additional secret-backed env recorded per environment (Exa, Langfuse, ...) - same on ai + celery.
+      dynamic "env" {
+        for_each = var.ai_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      # Additional plain env recorded per environment (never credentials) - same on ai + celery.
+      dynamic "env" {
+        for_each = var.ai_extra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
       env {
         name = "LYFTRR_INTERNAL_API_KEY"
         value_source {
@@ -655,6 +676,27 @@ resource "google_cloud_run_v2_service" "ai_celery" {
               version = "latest"
             }
           }
+        }
+      }
+      # Additional secret-backed env recorded per environment (Exa, Langfuse, ...) - same on ai + celery.
+      dynamic "env" {
+        for_each = var.ai_extra_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      # Additional plain env recorded per environment (never credentials) - same on ai + celery.
+      dynamic "env" {
+        for_each = var.ai_extra_env
+        content {
+          name  = env.key
+          value = env.value
         }
       }
     }

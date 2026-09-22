@@ -60,3 +60,15 @@ variable "bootstrap_image" {
   type    = string
   default = "us-docker.pkg.dev/cloudrun/container/hello"
 }
+
+variable "staging_uploads_bucket" {
+  description = "Staging public uploads bucket (avatars). Mirrors uploads_bucket."
+  type        = string
+  default     = "lyftrr-uploads-staging"
+}
+
+variable "staging_private_bucket" {
+  description = "Staging private attachments bucket (signed URLs). Mirrors private_bucket."
+  type        = string
+  default     = "lyftrr-private-staging"
+}

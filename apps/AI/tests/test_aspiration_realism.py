@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from app.config import Settings
+from app.internal_trajectory_schemas import GeneratePathsResponse
 from app.services.aspiration_realism import (
+    _is_usable_nearer_step,
     assess_aspiration_realism,
     format_months_as_timeline_label,
     heuristic_next_role_title,
@@ -231,3 +233,85 @@ def test_catalog_grounding_overrides_estimate() -> None:
     assert result["signals"]["catalogTypicalMonthsMin"] == 48
     assert result["typicalTimelineLabel"] == "4-6 years"
     assert result["edgeScenario"] == "unrealistic_timeline"
+
+
+def test_same_role_emits_no_illegal_edge_scenario() -> None:
+    """Regression for the 2026-09-21 production 500.
+
+    The same-role branch used to set ``edge = "same_role_no_forward_progress"``,
+    which is not a member of the ``EdgeScenario`` Literal, so the response model
+    rejected the whole payload. Assert through ``model_validate`` -- a dict-only
+    assertion would not have caught the production failure.
+    """
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="Data Scientist",
+        target_role="Data Scientist",
+        years_experience=5,
+        target_timeline="2 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["requiresRealityCheck"] is True
+    assert result["edgeScenario"] is None
+    assert "already in this role" in result["headline"]
+    GeneratePathsResponse.model_validate({"paths": [], "realityCheck": result})
+
+
+def test_same_role_offers_a_real_next_step_not_na() -> None:
+    """The same-role branch must name a step, not "N/A".
+
+    ``_is_usable_nearer_step`` rejected "Senior Data Scientist" for a Data
+    Scientist because ``_titles_effectively_equal`` is a substring test, so it
+    read the step up as "the user's own current role". The branch that exists
+    to offer a step up therefore offered nothing, on every profile it fired on.
+    """
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="Data Scientist",
+        target_role="Data Scientist",
+        years_experience=5,
+        target_timeline="2 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["realisticNearestStep"] != "N/A"
+    assert result["realisticNearestStep"].lower().startswith("senior")
+    assert len(result["suggestedNearTermTargets"]) == 1
+    # The client renders a fixed subtitle and never reads `headline`, so this
+    # caption is the only place the same-role verdict reaches the user.
+    assert "already a Data Scientist" in result["realisticNearestStepCaption"]
+    GeneratePathsResponse.model_validate({"paths": [], "realityCheck": result})
+
+
+def test_same_role_next_step_works_for_a_title_outside_the_taxonomy() -> None:
+    """An unresolved same-role title is not "a different, unmodelled field".
+
+    "Marketing Manager" resolves to no taxonomy track, which used to route the
+    profile into the unresolved-target branch and answer "no grounded stepping
+    stone identified yet for this field" — about the field it is already in.
+    """
+    load_taxonomy_from_json()
+    profile = ProfileFields(
+        current_role="Marketing Manager",
+        target_role="Marketing Manager",
+        years_experience=7,
+        target_timeline="2 years",
+    )
+    result = assess_aspiration_realism(profile, catalog_items=[], settings=_settings())
+    assert result["realisticNearestStep"] != "N/A"
+    assert "already a Marketing Manager" in result["realisticNearestStepCaption"]
+
+
+def test_nearer_step_still_rejects_the_users_own_current_role() -> None:
+    """The bug ``_is_usable_nearer_step`` was written for must stay fixed.
+
+    Equal seniority on both sides is still not a step, so the confirmed-live
+    "data scientist -> ai engineer suggested Data Scientist" case keeps failing.
+    """
+    assert (
+        _is_usable_nearer_step("Senior Data Scientist", "Data Scientist", "Data Scientist")
+        is True
+    )
+    assert (
+        _is_usable_nearer_step("Data Scientist", "AI Engineer", "Data Scientist") is False
+    )
+    assert _is_usable_nearer_step("N/A", "AI Engineer", "Data Scientist") is False

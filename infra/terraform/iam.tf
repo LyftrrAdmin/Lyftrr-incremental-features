@@ -37,6 +37,25 @@ resource "google_service_account_iam_member" "api_self_token_creator" {
   member             = "serviceAccount:${module.prod.sa_emails.api}"
 }
 
+# --- Staging runtime grants (staging buckets) --------------------------------
+resource "google_storage_bucket_iam_member" "api_uploads_staging" {
+  bucket = google_storage_bucket.uploads_staging.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${module.staging.sa_emails.api}"
+}
+
+resource "google_storage_bucket_iam_member" "api_private_bucket_staging" {
+  bucket = google_storage_bucket.private_staging.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${module.staging.sa_emails.api}"
+}
+
+resource "google_service_account_iam_member" "api_self_token_creator_staging" {
+  service_account_id = module.staging.sa_names.api
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${module.staging.sa_emails.api}"
+}
+
 # --- Deployer (GitHub Actions) ----------------------------------------------
 
 resource "google_project_iam_member" "deployer_run" {
