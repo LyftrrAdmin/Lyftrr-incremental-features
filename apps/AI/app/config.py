@@ -302,6 +302,19 @@ class Settings(BaseSettings):
     # Milestone action-row authoring (details + gain per action). Off by
     # default: environments opt in via TRAJECTORY_ACTION_AUTHORING_ENABLED.
     trajectory_action_authoring_enabled: bool = False
+    # Action-row authoring for stages a Riser adds through Edit Roadmap. Off by
+    # default: environments opt in via TRAJECTORY_REFINE_ACTION_AUTHORING_ENABLED
+    # on BOTH lyftrr-ai and lyftrr-ai-celery. Declared here and not only in
+    # .env because Settings uses extra="ignore" -- an undeclared key is dropped
+    # in silence and the feature runs on its default, which is how two flags
+    # have already shipped dead in every environment.
+    trajectory_refine_action_authoring_enabled: bool = False
+    # Wall-clock ceiling for the whole refine authoring pass. It is additive
+    # work -- a milestone that does not finish in time keeps the actions the
+    # model already wrote for it -- so the safe failure is to stop, not to make
+    # a Riser watch a preview dialog for three minutes. Measured locally at
+    # 39-145s unbounded, against a guardrail of +8s.
+    trajectory_refine_authoring_budget_seconds: float = 30.0
     derivation_taxonomy_version: str = "v1"
     derivation_cache_ttl_seconds: int = 2_592_000
     # Stage-detail split: stages 1..N get full LLM derivation; stages > N are
