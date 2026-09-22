@@ -8,7 +8,8 @@ Companion documents (all under `docs/`): `Lyftrr-Infrastructure-KT-Manual.md` (h
 `Lyftrr-Infrastructure-Handover.md` (what exists, where every credential lives), `terraform-modularization-plan.md`
 (Terraform layout + method), `prod-secrets-runbook.md` (which secret feeds which service, manual deploy pattern),
 `event-runbook.md` (traffic events), `current-architecture-asbuilt.md` (diagrams), `prod-migration-progress.md`
-(decision log). `infra/terraform/CLAUDE.md` adds Terraform-specific rules.
+(decision log), `Lyftrr-System-Architecture-Arc42.md` (arc42 architecture), `Lyftrr-Security-Documentation.md`,
+`Lyftrr-Monitoring-and-Disaster-Recovery.md`. `infra/terraform/CLAUDE.md` adds Terraform-specific rules.
 
 ## How to work in this repo (for Claude)
 - **Verify before you assert.** Read the code, the live config (`gcloud … describe`), or the logs. Do not answer

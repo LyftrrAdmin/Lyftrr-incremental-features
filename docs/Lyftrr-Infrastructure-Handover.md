@@ -254,6 +254,9 @@ staging) simply stays up; that is the accepted cost of safety.
 
 | Document | Purpose |
 |---|---|
+| `docs/Lyftrr-System-Architecture-Arc42.md` (+ PDF) | System architecture in arc42 form: context, building blocks, runtime and deployment views, decisions, risks (22-Sep-2026) |
+| `docs/Lyftrr-Security-Documentation.md` (+ PDF) | Authentication/authorisation, API security, PII handling, secrets, retention, access control, prioritised gap list |
+| `docs/Lyftrr-Monitoring-and-Disaster-Recovery.md` (+ PDF) | Monitoring, logging/tracing, alerting & escalation, backup/restore, DR procedures, RPO/RTO |
 | `docs/production-architecture-gcp.md` (+ PDF v1.2) | Approved architecture & budget |
 | `docs/current-architecture-asbuilt.md` (+ PDF) | As-built reference with sequence diagrams |
 | `docs/prod-secrets-runbook.md` | Full credential map, cutover order, env-gate cheat sheet, manual cleanup SQL |
