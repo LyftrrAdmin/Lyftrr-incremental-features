@@ -14,19 +14,53 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Tracks whether an SSE stream has delivered a message *recently*, not just
+ * "ever". A plain sticky boolean (set true on the first message, never reset)
+ * used to gate REST-poll fallback here — but `fetchEventSource` reconnects
+ * silently on any transient hiccup, and the backend's terminal publish goes
+ * out over Redis pub/sub with no replay, so a publish that lands during
+ * exactly that reconnect gap is lost forever. A caller trusting a sticky
+ * "was alive once" flag then never polls again even though the job finished
+ * server-side — the generating screen spins forever until a manual refresh
+ * (DRIFT-079). `staleMs` should comfortably exceed the backend's normal
+ * message cadence during a generation.
+ */
+export function createSseLiveness(staleMs = 15_000) {
+  let lastMessageAt = 0;
+  return {
+    markAlive(): void {
+      lastMessageAt = Date.now();
+    },
+    isAlive(): boolean {
+      return lastMessageAt > 0 && Date.now() - lastMessageAt < staleMs;
+    },
+  };
+}
+
+/**
  * Gives the SSE stream a short grace period to prove it's alive (deliver at
  * least one message) before running a poll at all. An SSE connection that's
  * already receiving messages will also deliver the terminal event, so there's
  * no need to additionally hit a REST endpoint on a fixed interval for the rest
  * of the run — that was previously happening unconditionally alongside a
  * healthy SSE stream (~20 redundant `/paths` requests over a ~60s generation).
+ *
+ * `sseAlive` is optional: a caller whose own `poll` is a single bounded call
+ * re-invoked periodically by its own retry loop (so a stale/dead SSE stream
+ * gets a fresh reassessment every cycle) should pass it, keeping the
+ * skip-while-healthy saving. A caller whose `poll` is itself an indefinite
+ * loop that needs to keep reassessing liveness on every iteration should omit
+ * it — `poll` always runs, and the loop's own (recency-based) checks decide
+ * per-iteration whether to actually hit the network. Passing a *sticky*
+ * "ever alive" flag as `sseAlive` for a call that only fires once (no outer
+ * retry loop of its own) reintroduces DRIFT-079 — use `createSseLiveness()`.
  */
 export async function pollAfterSseGrace<T>(
   poll: () => Promise<T | null>,
-  opts: { sseAlive: () => boolean; signal?: AbortSignal; graceMs?: number },
+  opts: { sseAlive?: () => boolean; signal?: AbortSignal; graceMs?: number },
 ): Promise<T | null> {
   await sleep(opts.graceMs ?? 3000);
-  if (opts.signal?.aborted || opts.sseAlive()) return null;
+  if (opts.signal?.aborted || opts.sseAlive?.()) return null;
   return poll();
 }
 

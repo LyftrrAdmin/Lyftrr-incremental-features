@@ -10,7 +10,7 @@ import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
-import { pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { createSseLiveness, pollAfterSseGrace, pollTrajectoryPaths, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 
 export interface TrajectoryPathOption {
   id: string;
@@ -181,9 +181,11 @@ export function useTrajectoryPathGeneration(opts?: {
   const [isSlow, setIsSlow] = useState(false);
   const [isStale, setIsStale] = useState(false);
   const pathsShownRef = useRef(false);
-  // Set as soon as any SSE message arrives — proof the stream is alive, so
-  // the REST poll backstop below can skip itself.
-  const sseAliveRef = useRef(false);
+  // Recency-based, not a sticky "ever alive" flag — a silent SSE reconnect
+  // can swallow the one terminal event (Redis pub/sub has no replay), so the
+  // REST poll backstop below needs to notice the stream going quiet again,
+  // not just that it once said hello (DRIFT-079).
+  const sseLivenessRef = useRef(createSseLiveness());
 
   useEffect(() => {
     if (!userId) return;
@@ -235,7 +237,7 @@ export function useTrajectoryPathGeneration(opts?: {
       } catch {
         return;
       }
-      sseAliveRef.current = true;
+      sseLivenessRef.current.markAlive();
       if (msg['type'] === 'paths_ready') {
         showPaths(
           (msg['paths'] as TrajectoryPathOption[]) ?? [],
@@ -352,19 +354,19 @@ export function useTrajectoryPathGeneration(opts?: {
       // know the outcome, not that it failed (DRIFT-061); only unmount
       // (pollCtrl.abort()) or an authoritative signal ends this.
       //
-      // Each batch fetches its OWN fresh token and rechecks sseAliveRef
-      // before firing, rather than reusing the `token` captured once above
-      // (fine for the immediate already-committed check, not for this
-      // loop) and trusting pollAfterSseGrace's `sseAlive` gate, which only
-      // runs ONCE before this callback starts, never again — a generation
-      // that outlives a Clerk session token (~60s) or that has SSE come
-      // alive only after this loop was already entered would otherwise
-      // keep polling with an ever-staler token regardless, hitting 401
-      // unauthorized for the rest of the wait.
+      // Each batch fetches its OWN fresh token, rather than reusing the
+      // `token` captured once above (fine for the immediate
+      // already-committed check, not for this loop) — a generation that
+      // outlives a Clerk session token (~60s) would otherwise keep polling
+      // with an ever-staler token, hitting 401 unauthorized for the rest of
+      // the wait. `sseAlive` is deliberately omitted from the
+      // pollAfterSseGrace call below — this loop needs to keep reassessing
+      // liveness on every iteration (via `sseLivenessRef.current.isAlive()`), not just
+      // once before the loop starts (DRIFT-079).
       await pollAfterSseGrace(
         async () => {
           while (!pollCtrl.signal.aborted && !pathsShownRef.current) {
-            if (sseAliveRef.current) {
+            if (sseLivenessRef.current.isAlive()) {
               await new Promise((r) => setTimeout(r, 5000));
               continue;
             }
@@ -391,7 +393,7 @@ export function useTrajectoryPathGeneration(opts?: {
           }
           return null;
         },
-        { sseAlive: () => sseAliveRef.current, signal: pollCtrl.signal },
+        { signal: pollCtrl.signal },
       );
     })();
 

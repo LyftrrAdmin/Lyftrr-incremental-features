@@ -2,17 +2,24 @@
 
 // Shown while paths are generating (first-ever generation, or the fresh
 // regeneration triggered by resolving a Reality Check with "Nearer Goal,
-// Faster"). Purely presentational — the caller decides when to mount/unmount
-// it based on useTrajectoryPathGeneration()'s status.
+// Faster"), and reused as-is (via `title`/`message`) for any other
+// long-running trajectory job with the same "full-screen, spinning, stay
+// mounted until an authoritative signal ends it" shape — e.g.
+// trajectory/refine's submit step. Purely presentational — the caller
+// decides when to mount/unmount it and what stage-appropriate copy to show.
 //
 // `slow`/`stale` are informational only (useTrajectoryPathGeneration's
 // isSlow/isStale) — they swap in a reassurance line without ever implying
 // failure; the modal stays mounted and spinning underneath exactly as before,
 // for as long as it takes (DRIFT-061).
 export function TrajectoryGenerationModal({
+  title = 'Trajectory Generation',
+  message = 'Matching profile against 200+ curated career paths...',
   slow = false,
   stale = false,
 }: {
+  title?: string;
+  message?: string;
   slow?: boolean;
   stale?: boolean;
 }) {
@@ -36,10 +43,10 @@ export function TrajectoryGenerationModal({
           </svg>
         </div>
         <h2 id="trajectory-generation-modal-title" className="font-outfit text-[18px] font-semibold text-dash-text-heading">
-          Trajectory Generation
+          {title}
         </h2>
         <p className="font-outfit text-[14px] font-light text-dash-filter-label">
-          Matching profile against 200+ curated career paths...
+          {message}
         </p>
         {stale ? (
           <p className="font-outfit text-[13px] font-light text-dash-text-faint">

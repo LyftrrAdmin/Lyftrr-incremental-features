@@ -10,7 +10,7 @@ import {
 import { useAuth } from '@/lib/clerk-react';
 import { config } from '@/config';
 import { createAuthedSseFetch } from '@/lib/authed-sse-fetch';
-import { pollTrajectoryStatus } from '@/lib/trajectory-polling';
+import { createSseLiveness, pollTrajectoryStatus } from '@/lib/trajectory-polling';
 import { RISER_HOME_URL } from '@/lib/auth-redirect';
 import { fetchTrajectory, postTrajectoryPacing, postTrajectoryRetry } from '@/lib/rise-api';
 
@@ -107,14 +107,14 @@ export default function RoadmapLoadingPage() {
     const ctrl = new AbortController();
     const pollCtrl = new AbortController();
     const doneRef = { current: false };
-    // Set the moment SSE delivers ANY message — a stream that's already
-    // receiving messages will also deliver the terminal event (see
-    // trajectory-polling.ts's pollAfterSseGrace doc comment), so once this is
-    // true the poll loop below stops starting new batches. Previously it
-    // polled unconditionally for the entire generation even with a perfectly
-    // healthy SSE stream — hundreds of redundant /status requests on a long
-    // (multi-minute/retried) generation, on top of the token bug below.
-    const sseAliveRef = { current: false };
+    // Recency-based, not a sticky "ever alive" flag — a silent SSE reconnect
+    // can swallow the one terminal event (Redis pub/sub has no replay), so
+    // the poll loop below needs to notice the stream going quiet again, not
+    // just that it once said hello (DRIFT-079). Still skips starting new
+    // poll batches while the stream is genuinely, recently alive — avoiding
+    // the hundreds of redundant /status requests a fully unconditional poll
+    // used to send on a long (multi-minute/retried) generation.
+    const sseLiveness = createSseLiveness();
 
     // Both timers below are purely cosmetic — they never end the wait.
     const slowNoticeTimer = setTimeout(() => {
@@ -139,7 +139,7 @@ export default function RoadmapLoadingPage() {
     }
 
     function handleData(raw: string) {
-      sseAliveRef.current = true;
+      sseLiveness.markAlive();
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw) as Record<string, unknown>;
@@ -187,7 +187,7 @@ export default function RoadmapLoadingPage() {
       // rest of the wait — harmless here only because SSE happened to still
       // be healthy and delivered the real completion signal itself.
       while (!pollCtrl.signal.aborted && !doneRef.current) {
-        if (sseAliveRef.current) {
+        if (sseLiveness.isAlive()) {
           await new Promise((r) => setTimeout(r, 5000));
           continue;
         }
