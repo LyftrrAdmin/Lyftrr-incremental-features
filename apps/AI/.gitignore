@@ -8,3 +8,9 @@ tmp/
 *service-account*.json
 google-credentials.json
 secrets/
+# Never commit a copy of .env under another name. A backup called
+# .env.bak-preflag once slipped past the bare ".env" rule above and reached
+# origin/develop with real credentials in it.
+.env.bak*
+.env.*.bak
+.env.backup*
