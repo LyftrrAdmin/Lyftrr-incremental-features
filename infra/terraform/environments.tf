@@ -37,7 +37,9 @@ module "staging" {
   db_disk_autoresize     = false
   db_deletion_protection = false
   db_backups_enabled     = false
-  db_activation_policy   = "NEVER"
+  # Test window open (22-Sep-2026): staging SQL is awake. Put this back to "NEVER"
+  # together with the gcloud sleep so plan and cloud agree in both states.
+  db_activation_policy = "ALWAYS"
 
   redis_name      = "lyftrr-redis-staging"
   redis_memory_gb = 1
@@ -58,8 +60,58 @@ module "staging" {
     "ai-internal-api-key-staging"      = ["api", "worker", "ai"]
     "bull-board-password-staging"      = ["api"]
     "langfuse-secret-key-staging"      = ["ai"]
+    # Dev test-tier credentials mirrored onto staging (22-Sep-2026) so the
+    # develop build can be exercised end-to-end here before a prod release.
+    "msg91-auth-key-staging"            = ["api", "worker"]
+    "revenuecat-secret-api-key-staging" = ["api"]
+    "revenuecat-webhook-secret-staging" = ["api"]
+    "exa-api-key-staging"               = ["ai"]
   }
   create_placeholder_versions = true
+
+  # Secret-backed env beyond the composed DB/Redis URLs. Runtime env is
+  # deploy-owned (ignored); this records intent for a recreate.
+  api_extra_secret_env = {
+    CLERK_WEBHOOK_SECRET      = "clerk-webhook-secret-staging"
+    RAZORPAY_WEBHOOK_SECRET   = "razorpay-webhook-secret-staging"
+    RAZORPAYX_WEBHOOK_SECRET  = "razorpayx-webhook-secret-staging"
+    HMS_SECRET                = "hms-secret-staging"
+    HMS_WEBHOOK_SECRET        = "hms-webhook-secret-staging"
+    LINKEDIN_CLIENT_SECRET    = "linkedin-client-secret-staging"
+    MSG91_AUTH_KEY            = "msg91-auth-key-staging"
+    REVENUECAT_SECRET_API_KEY = "revenuecat-secret-api-key-staging"
+    REVENUECAT_WEBHOOK_SECRET = "revenuecat-webhook-secret-staging"
+  }
+  worker_extra_secret_env = {
+    MSG91_AUTH_KEY = "msg91-auth-key-staging"
+  }
+  ai_extra_secret_env = {
+    EXA_API_KEY         = "exa-api-key-staging"
+    LANGFUSE_SECRET_KEY = "langfuse-secret-key-staging"
+  }
+  # Plain (non-secret) config - identifiers and flags only.
+  api_extra_env = {
+    MSG91_OTP_TEMPLATE_ID      = "6aab969bd5908c1ee1096802"
+    HMS_TEMPLATE_ID            = "6a42269c06e552af73b96cf5"
+    HMS_WEBHOOK_HEADER_NAME    = "x-hms-webhook-secret"
+    LINKEDIN_CLIENT_ID         = "8692weo7x2uwgi"
+    LINKEDIN_REDIRECT_URI      = "https://${var.staging_api_domain}/api/auth/linkedin-connect/callback"
+    BULL_BOARD_USER            = "admin"
+    REVENUECAT_ALLOW_SANDBOX   = "true"
+    SELF_ACCOUNT_RESET_ENABLED = "true"
+    GCS_BUCKET                 = var.staging_uploads_bucket
+    GCS_PRIVATE_BUCKET         = var.staging_private_bucket
+  }
+  worker_extra_env = {
+    MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
+  }
+  ai_extra_env = {
+    LLM_TRACING_ENABLED              = "true"
+    LANGFUSE_BASE_URL                = "https://us.cloud.langfuse.com"
+    LANGFUSE_TRACING_ENVIRONMENT     = "staging"
+    TRAJECTORY_REFLEXION_ENABLED     = "true"
+    TRAJECTORY_REFLEXION_MAX_RETRIES = "3"
+  }
 
   service_deletion_protection = false
   job_deletion_protection     = false

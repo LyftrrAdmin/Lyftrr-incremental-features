@@ -101,6 +101,16 @@ variable "worker_extra_env" {
   type        = map(string)
   default     = {}
 }
+variable "ai_extra_secret_env" {
+  description = "Extra secret-backed env vars on BOTH AI services (ai + celery): ENV_NAME -> secret name (must be a key of var.secrets). Every AI runtime setting goes on both services."
+  type        = map(string)
+  default     = {}
+}
+variable "ai_extra_env" {
+  description = "Extra PLAIN (non-secret) env vars on BOTH AI services (ai + celery), recorded for recreates. Never put a credential here."
+  type        = map(string)
+  default     = {}
+}
 
 variable "create_placeholder_versions" {
   description = "Create PLACEHOLDER first versions for non-composed secrets (staging); prod values are added out-of-band"
