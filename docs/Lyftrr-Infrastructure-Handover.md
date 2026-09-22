@@ -111,14 +111,22 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
   Wake the staging DB first (see section 7 — Operations) — the migration step fails against a stopped database.
 - Staging deliberately has **no Postmark key**: the email provider reports unconfigured and all email
   sends are skipped (decision 26-Aug, preserves the Postmark free-tier quota for prod).
+- Since 22-Sep-2026 staging carries the **dev environment's test-tier credentials** — 100ms, LinkedIn,
+  Razorpay/RazorpayX webhook signing secrets, MSG91, RevenueCat (sandbox), Exa web search — plus the same
+  feature flags as dev and its own buckets `lyftrr-uploads-staging` / `lyftrr-private-staging`, so a `develop`
+  build can be exercised end-to-end here before a production release. Secret containers, access bindings and
+  buckets are in Terraform (`module.staging` in `environments.tf`, `storage.tf`, `iam.tf`); values are loaded
+  out-of-band. Vendor dashboards must list the staging endpoints (`api-staging.lyftrr.com`) for webhooks and
+  OAuth redirects — Clerk development instance, Razorpay test mode, 100ms, LinkedIn. Push-notification keys and
+  Zoho Books remain absent on staging.
 - Staging AI uses the same Vertex project, endpoint and models as production. Terraform bakes
   `LLM_CHAT_PROVIDER=vertex`, `GEMINI_CHAT_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash`
   and `GOOGLE_CLOUD_LOCATION=global` on both AI services. `global` is the Vertex global endpoint, not a region:
   Gemini 3.8 Flash is served only from it (404 on asia-south1 / us-central1); the 3.5 Flash fallback and the
   embedding model are available there too. `LLM_CHAT_PROVIDER` must be set explicitly — if it is unset the
   provider factory silently falls back to a mock chat provider.
-- Langfuse tracing on staging: currently off (optional; enable by copying the prod pattern with
-  `LANGFUSE_TRACING_ENVIRONMENT=staging`).
+- Langfuse tracing on staging: on, in the shared Langfuse project, separated by
+  `LANGFUSE_TRACING_ENVIRONMENT=staging` (prod uses `production`, dev `default`).
 
 ## 5. Credentials & secrets inventory
 
