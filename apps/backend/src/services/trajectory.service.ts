@@ -762,8 +762,12 @@ export type RealityCheckChoice =
  * permanently dismissed. Mirrors dismissTrajectoryUpdate()'s shape below.
  *
  * - keep_original: no profile change, just records the choice.
- * - recommended_path: softens target_timeline to the realistic value; same
- *   target_role, so existing paths stay valid — no regeneration.
+ * - recommended_path: softens target_timeline to the realistic value, then
+ *   forces a fresh path regeneration — the AI service's retarget-to-nearer-
+ *   goal step rescores existing path cards unconditionally whenever a
+ *   reality check exists, so paths generated before this choice may already
+ *   be scored against a nearer goal the Riser did NOT pick. Regenerating
+ *   rebuilds them against the untouched target_role.
  * - nearer_goal: adopts the nearest suggested target_role/target_timeline,
  *   then forces a fresh path regeneration reflecting the new goal.
  */
@@ -826,7 +830,7 @@ export async function resolveRealityCheck(
     .set({ acknowledged_at: new Date(), resolution: choice })
     .where(eq(trajectoryRealityChecks.id, row.id));
 
-  if (choice === 'nearer_goal') {
+  if (choice === 'nearer_goal' || choice === 'recommended_path') {
     const regen = await regeneratePathsForRealityCheckResolution(userId);
     return { regenerating: true, generationId: regen.generationId };
   }
