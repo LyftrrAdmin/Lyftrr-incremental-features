@@ -93,7 +93,7 @@ flowchart LR
 | **LinkedIn** | out/in (OAuth connect) | OAuth 2.0 redirect to `/api/auth/linkedin-connect/callback` | profile data for onboarding | App per environment redirect |
 | **Google / Apple / LinkedIn sign-in** | via Clerk | OAuth handled by Clerk | identity | — |
 | **Vertex AI** | out | Attached service account (no key files) | prompts, completions, embeddings (768-dim) | `gemini-3.8-flash` primary, `gemini-3.5-flash` fallback, `text-embedding-004`; `global` endpoint |
-| **Exa / DuckDuckGo** | out | API key (Exa) / none | web search results for grounding | Exa: dev + staging; DuckDuckGo salary grounding: all |
+| **Exa / DuckDuckGo** | out | API key (Exa) / none | web search results for grounding | Exa: all environments (reflexion step, since 23-Sep-2026); DuckDuckGo salary grounding: all |
 | **Langfuse** | out | Public/secret key pair | LLM traces (prompts, outputs, model, latency, tokens) | One project, environment tags `production` / `staging` / `default` (dev); US region |
 | **FCM / APNs** | out | Service-account JSON / `.p8` key (file-mounted secrets) | push notifications | prod (mobile) |
 | **Cloudflare** | in front of everything | DNS + proxy (orange cloud) | TLS termination at edge, DDoS/WAF shield | Free plan; zones `lyftrr.com` (prod/staging) and `lyftrr.ai` (dev) |
