@@ -11,7 +11,7 @@ describe('rate limit recovery', () => {
     app.use('/api/auth', createRateLimitMiddleware('auth'));
     app.post('/api/auth/test', (_req, res) => res.json({ ok: true }));
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 15; i++) {
       await supertest(app).post('/api/auth/test').set('X-Forwarded-For', '10.0.0.5');
     }
     const limitedRes = await supertest(app)
