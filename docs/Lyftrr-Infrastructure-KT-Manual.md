@@ -560,6 +560,7 @@ The uptime and 5xx policies are the two silenced during night mode (section 6.3)
 8. **Never expose the databases** — no public IP, no Auth Proxy. Cloud SQL Studio only (a deliberate decision).
 9. **Never apply migrations to an empty database in one shot** — use historical checkpoints and seed the skills catalogue (section 6.7).
 10. **Never edit the dev VPS deploy pipeline casually** — it is the team's daily loop; changes go through the normal PR review like any other code.
+11. **Never deploy staging from a feature branch.** Run the staging workflow from `develop` only, so what passes on staging is exactly what will be merged to `main` (22-Sep-2026).
 
 ---
 
@@ -624,6 +625,9 @@ gcloud logging read 'resource.labels.service_name="lyftrr-api" AND severity>=ERR
 
 | Document | Use it for |
 |---|---|
+| `Lyftrr-System-Architecture-Arc42.md` | system architecture (arc42): context, building blocks, runtime/deployment views, decisions, risks |
+| `Lyftrr-Security-Documentation.md` | security controls, PII handling, secrets, retention, prioritised gaps |
+| `Lyftrr-Monitoring-and-Disaster-Recovery.md` | monitoring, logging, alerting/escalation, backup/restore, DR, RPO/RTO |
 | `docs/Lyftrr-Infrastructure-Handover.md` (+ PDF) | Complete resource & credential-location inventory |
 | `docs/prod-secrets-runbook.md` | Which secret feeds which service; cutover order; manual/emergency deploy pattern |
 | `docs/event-runbook.md` | High-traffic event playbook |

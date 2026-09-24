@@ -211,6 +211,8 @@ module "prod" {
     "zoho-books-organization-id" = ["api"]
     "zoho-books-gst-tax-id"      = ["api"]
     "zoho-books-igst-tax-id"     = ["api"]
+    # Exa web search used by the trajectory reflexion step (both AI services).
+    "exa-api-key" = ["ai"]
   }
   create_placeholder_versions = false
 
@@ -234,6 +236,17 @@ module "prod" {
   }
   worker_extra_env = {
     MSG91_OTP_TEMPLATE_ID = "6aab969bd5908c1ee1096802"
+  }
+  # AI services (ai + celery): Exa key + reflexion flags, enabled 23-Sep-2026.
+  ai_extra_secret_env = {
+    EXA_API_KEY = "exa-api-key"
+  }
+  ai_extra_env = {
+    TRAJECTORY_REFLEXION_ENABLED     = "true"
+    TRAJECTORY_REFLEXION_MAX_RETRIES = "3"
+    # Refine-time action authoring, same as dev (enabled 24-Sep-2026).
+    TRAJECTORY_REFINE_ACTION_AUTHORING_ENABLED = "true"
+    TRAJECTORY_REFINE_AUTHORING_BUDGET_SECONDS = "30"
   }
 
   service_deletion_protection = true

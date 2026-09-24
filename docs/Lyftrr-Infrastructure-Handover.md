@@ -150,13 +150,14 @@ own service accounts `sa-lyftrr-*-stg`, own secrets). Services: `lyftrr-{api,wor
 | `lyftrr-fcm-sa` / `lyftrr-apns-key` | api, worker (file mounts) | Push-notification credentials (FCM JSON, APNs .p8 key `X7S3BVL3UB`) |
 | `zoho-books-client-id` / `-client-secret` / `-refresh-token` / `-organization-id` / `-gst-tax-id` / `-igst-tax-id` | api | Zoho Books invoicing (OAuth app + org + tax ids), added 18-Sep-2026; referenced as `ZOHO_BOOKS_*` env on the API |
 | `msg91-auth-key` | api, worker | MSG91 phone-OTP auth key (`MSG91_AUTH_KEY`), added 21-Sep-2026; the template id `MSG91_OTP_TEMPLATE_ID` is plain env. `MSG91_DEV_STATIC_OTP` must **never** be set in prod — it bypasses OTP verification |
+| `exa-api-key` | ai, ai-celery | Exa web-search API key used by the trajectory reflexion step (added 23-Sep-2026); the flags `TRAJECTORY_REFLEXION_ENABLED` / `TRAJECTORY_REFLEXION_MAX_RETRIES` are plain env on **both** AI services |
 
 Handover snapshot: `.env.prod` at repo root (gitignored) mirrors these values with per-consumer comments —
 regenerate from Secret Manager after any rotation (the Redis URL changes at every wake that recreates Redis).
 
 ### 5.2 Secret Manager — staging
 
-Same names with `-staging` suffix (13 secrets; **no postmark**). `lyftrr-database-url-staging` /
+Same names with `-staging` suffix (17 secrets since 22-Sep-2026, incl. `msg91-auth-key`, `revenuecat-*`, `exa-api-key`; **no postmark**). `lyftrr-database-url-staging` /
 `lyftrr-redis-url-staging` are Terraform-composed; Clerk/Razorpay hold the **dev/test** keys;
 `ai-internal-api-key-staging` and `bull-board-password-staging` are freshly generated (never shared with prod).
 
@@ -174,8 +175,8 @@ Host `88.222.241.77`, repo at `/home/Lyftrr`. Credentials in `.env` files per ap
 keys, Langfuse keys, etc.; `apps/AI/.env` also sets `GEMINI_CHAT_MODEL=gemini-3.8-flash`,
 `GEMINI_FALLBACK_CHAT_MODEL=gemini-3.5-flash` and `GOOGLE_CLOUD_LOCATION=global` (3.8 Flash is global-endpoint only),
 plus the AI pipeline feature flags (milestone action authoring, role synthesis, trajectory reflexion) and the
-**Exa** web-search API key the reflexion step uses — a dev-only credential today; if the feature is promoted, the
-key goes into Secret Manager for both AI services. Deployed by
+**Exa** web-search API key the reflexion step uses (in the cloud environments the same key lives in Secret Manager as
+`exa-api-key` / `exa-api-key-staging`, attached to both AI services). Deployed by
 `deploy-develop.yml` over SSH on every `develop` push. On the VPS, `git fetch`/`pull` authenticates to
 GitHub with a **dedicated read-only deploy key** (`~/.ssh/lyftrr_deploy`, registered under the repo's
 **Deploy keys**) via a scoped SSH alias `github-lyftrr` — not any individual's personal account, so dev
@@ -254,6 +255,9 @@ staging) simply stays up; that is the accepted cost of safety.
 
 | Document | Purpose |
 |---|---|
+| `docs/Lyftrr-System-Architecture-Arc42.md` (+ PDF) | System architecture in arc42 form: context, building blocks, runtime and deployment views, decisions, risks (22-Sep-2026) |
+| `docs/Lyftrr-Security-Documentation.md` (+ PDF) | Authentication/authorisation, API security, PII handling, secrets, retention, access control, prioritised gap list |
+| `docs/Lyftrr-Monitoring-and-Disaster-Recovery.md` (+ PDF) | Monitoring, logging/tracing, alerting & escalation, backup/restore, DR procedures, RPO/RTO |
 | `docs/production-architecture-gcp.md` (+ PDF v1.2) | Approved architecture & budget |
 | `docs/current-architecture-asbuilt.md` (+ PDF) | As-built reference with sequence diagrams |
 | `docs/prod-secrets-runbook.md` | Full credential map, cutover order, env-gate cheat sheet, manual cleanup SQL |
