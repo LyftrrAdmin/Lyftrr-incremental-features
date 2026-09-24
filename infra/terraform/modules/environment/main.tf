@@ -953,7 +953,8 @@ resource "google_cloud_run_v2_job" "redis_purge" {
       }
 
       containers {
-        # Follows whatever the AI service currently runs — always a real image.
+        # Taken from the AI service at creation. Any AI image carries the redis client,
+        # so later releases are not re-synced (image is ignored below, like the migrate jobs).
         image   = google_cloud_run_v2_service.ai.template[0].containers[0].image
         command = ["python", "-c", local.redis_purge_script]
         args    = [] # patterns; empty = count the known prefixes and exit
@@ -976,7 +977,7 @@ resource "google_cloud_run_v2_job" "redis_purge" {
   }
 
   lifecycle {
-    ignore_changes = [client, client_version]
+    ignore_changes = [template[0].template[0].containers[0].image, client, client_version]
   }
 
   depends_on = [google_secret_manager_secret_version.redis_url]
