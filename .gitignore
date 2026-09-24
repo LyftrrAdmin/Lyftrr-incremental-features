@@ -85,3 +85,6 @@ start-*.bat
 
 # Personal notes/screenshots — never repo content
 my_docs/
+
+# graphify knowledge-graph output (local analysis artefact)
+graphify-out/
