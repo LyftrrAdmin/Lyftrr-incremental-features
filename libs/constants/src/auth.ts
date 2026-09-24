@@ -31,9 +31,11 @@ export const REDIRECT_PATHS = {
   SIGN_OUT:     '/',
 } as const;
 
-// Auth endpoints: 5 req/min/IP (FR-019 — uniform across all /api/auth/* routes)
+// Auth endpoints — originally 5 req/min/IP per FR-019 (uniform across all /api/auth/*
+// routes); tripled 2026-09-24 (see DRIFT-081) as a stopgap after testers hit 429s during
+// normal use. Root cause not yet confirmed — revisit FR-019's original value once fixed.
 export const RATE_LIMIT_WINDOWS = {
-  AUTH_REQUESTS_PER_MINUTE: 5,
+  AUTH_REQUESTS_PER_MINUTE: 15,
   AUTH_WINDOW_MS: 60_000,
-  LINK_CONFIRM_REQUESTS_PER_MINUTE: 3,
+  LINK_CONFIRM_REQUESTS_PER_MINUTE: 9,
 } as const;

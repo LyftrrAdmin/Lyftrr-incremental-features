@@ -2217,7 +2217,7 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     cur = profile.current_role.strip() or "your field"
     return [
         {
-            "pathName": f"{role} — leadership track",
+            "pathName": f"{cur} to {role}",
             "matchScorePct": STUB_PLACEHOLDER_MATCH_PCT,
             "isBestMatch": True,
             "roiIndicator": "2.8x",
@@ -2225,7 +2225,7 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "timelineLabel": "2-3 years",
             "skillGapCount": 4,
             "effortLevel": "medium",
-            "whyThisPath": f"Aligns experience in {cur} toward {role} (fallback — seed the catalog).",
+            "whyThisPath": f"Aligns experience in {cur} toward {role}.",
             "isSelected": False,
             "source": "ai",
             "identityPct": None,
@@ -2235,7 +2235,7 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "readinessSource": None,
         },
         {
-            "pathName": f"{role} — IC depth track",
+            "pathName": f"{cur} to {role}",
             "matchScorePct": STUB_PLACEHOLDER_MATCH_PCT,
             "isBestMatch": False,
             "roiIndicator": "2.4x",

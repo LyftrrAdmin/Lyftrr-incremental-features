@@ -201,7 +201,13 @@ export default function BaselineAssessmentPage() {
 
   return (
     <div className="relative min-h-[calc(100vh-74px)] overflow-hidden bg-dash-header-bg">
-      <div className="relative mx-auto min-h-[calc(100vh-74px)] w-full max-w-[1440px]">
+      {/* Centers the card via flex layout instead of the Figma export's
+          absolute left/top offsets, which only lined up at one exact canvas
+          width and otherwise left the card stranded with a large empty gap
+          around it. The decorative glows below are intentionally left at
+          their fixed Figma offsets — purely ambient background bleed, not
+          meant to track the card's position. */}
+      <div className="relative mx-auto flex min-h-[calc(100vh-74px)] w-full max-w-[1440px] items-center justify-center px-4 py-10">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/ellipse-5336.png"
@@ -221,7 +227,7 @@ export default function BaselineAssessmentPage() {
           aria-hidden
         />
 
-        <section className="absolute left-[340px] top-[178px] z-10 flex min-h-[500px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-dash-panel-bg">
+        <section className="relative z-10 flex min-h-[500px] w-[761px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-[30px] border-0 bg-dash-panel-bg">
           <div className="relative z-10 flex w-[681px] max-w-[calc(100%-80px)] flex-col gap-10 px-[40px] py-[40px]">
             {question && (
               <div

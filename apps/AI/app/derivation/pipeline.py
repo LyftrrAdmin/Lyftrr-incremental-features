@@ -292,6 +292,24 @@ async def derive_milestone_derivation(
     return derivation
 
 
+def has_authored_rows(milestone: dict[str, Any]) -> bool:
+    """True when a milestone already carries rows someone authored for it.
+
+    "Authored" means at least one row with a detail line or an outcome. The
+    light path produces neither, and a catalog-mapped milestone arrives with no
+    rows at all, so this is only ever true for content the refine pass wrote --
+    a stage the Riser added through Edit Roadmap, or a milestone they added to
+    an existing stage.
+    """
+    rows = milestone.get("taggedActivities") or milestone.get("tagged_activities")
+    if not isinstance(rows, list) or not rows:
+        return False
+    return any(
+        isinstance(row, dict) and (row.get("details") or row.get("gain"))
+        for row in rows
+    )
+
+
 async def enrich_milestones_payload(
     payload: dict[str, Any],
     *,
@@ -332,9 +350,28 @@ async def enrich_milestones_payload(
         milestones = stage.get("milestones") or []
         if not isinstance(milestones, list):
             continue
+        preserved = 0
         for milestone in milestones:
             if not isinstance(milestone, dict):
                 continue
+
+            # Edit Roadmap already authored this one, with detail lines and an
+            # outcome. Re-deriving would replace it, and past the detail
+            # threshold the light path below would strip both -- which is
+            # exactly why a stage the Riser added at position 3 rendered flat
+            # while stages 1 and 2 rendered correctly. The light/detailed split
+            # still governs every milestone the Riser did not just author, so a
+            # questionnaire roadmap is unaffected and a light stage that gains
+            # one new milestone keeps the rest of its rows light.
+            if has_authored_rows(milestone):
+                preserved += 1
+                personalize_tagged_activities(
+                    milestone,
+                    skill_proficiency=skill_proficiency,
+                    gap_skill_keys=gaps,
+                )
+                continue
+
             sort_order = int(milestone.get("sortOrder") or 1)
             name = str(milestone.get("name") or "").strip()
             description = str(milestone.get("description") or name).strip()
@@ -376,14 +413,25 @@ async def enrich_milestones_payload(
                 skill_proficiency=skill_proficiency,
                 gap_skill_keys=gaps,
             )
-        if light:
+        if preserved:
+            emit_json(
+                log,
+                logging.INFO,
+                "derivation.authored_rows_preserved",
+                trajectory_id=tid,
+                stage_number=stage_number,
+                preserved=preserved,
+                milestone_count=len(milestones),
+                would_have_been_light=light,
+            )
+        if light and preserved < len(milestones):
             emit_json(
                 log,
                 logging.INFO,
                 "derivation.light_stage",
                 trajectory_id=tid,
                 stage_number=stage_number,
-                milestone_count=len(milestones),
+                milestone_count=len(milestones) - preserved,
             )
 
     emit_json(

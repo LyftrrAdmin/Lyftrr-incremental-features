@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 // eslint-disable-next-line no-restricted-imports
 import { useAuth } from '@clerk/nextjs';
+import { TrajectoryGenerationModal } from '@/components/trajectory/TrajectoryGenerationModal';
 import { config } from '@/config';
 
 interface StageItem {
@@ -32,13 +33,46 @@ interface RefinementStatus {
 }
 
 interface TrajectoryResponse {
-  trajectory: Trajectory;
+  trajectory: Trajectory | null;
   userPlan: string;
 }
 
 type SkillPriority = { skill: string; priority: 'priority' | 'normal' };
 
 type ToastState = { msg: string; type: 'success' | 'error' } | null;
+
+function DragHandleIcon() {
+  return (
+    <svg viewBox="0 0 12 20" fill="none" className="h-4 w-3 shrink-0" aria-hidden>
+      {[3, 9].map((cx) =>
+        [3, 10, 17].map((cy) => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.4" fill="currentColor" />
+        )),
+      )}
+    </svg>
+  );
+}
+
+function ChevronIcon({ direction }: { direction: 'up' | 'down' }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      className={`h-3.5 w-3.5 ${direction === 'down' ? 'rotate-180' : ''}`}
+      aria-hidden
+    >
+      <path d="M4 10l4-4 4 4" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function RemoveIcon() {
+  return (
+    <svg viewBox="0 0 14 14" fill="none" className="h-3 w-3" aria-hidden>
+      <path d="M1 1l12 12M13 1L1 13" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export default function TrajectoryRefinePage() {
   const router = useRouter();
@@ -65,6 +99,11 @@ export default function TrajectoryRefinePage() {
     const ac = new AbortController();
 
     void (async () => {
+      // Clear any error left over from a previous run of this effect (e.g. a
+      // benign abort/race as `getToken`'s identity changes across renders) —
+      // otherwise a stale error can permanently mask a later successful
+      // fetch, since nothing else in this effect ever clears it (DRIFT-080).
+      setError(null);
       try {
         const token = await getToken();
         const [trajRes, refRes] = await Promise.all([
@@ -81,20 +120,28 @@ export default function TrajectoryRefinePage() {
 
         if (trajRes.ok) {
           const data = (await trajRes.json()) as TrajectoryResponse;
-          setTrajectory(data.trajectory);
-          setUserPlan(data.userPlan ?? 'discover');
-          const initialStages = data.trajectory.stages ?? [];
-          setStages(initialStages);
-          originalStageNames.current = initialStages.map(s => s.name);
-          const allSkills: SkillPriority[] = [];
-          for (const s of initialStages) {
-            for (const sk of s.skills ?? []) {
-              if (!allSkills.find(p => p.skill === sk.name)) {
-                allSkills.push({ skill: sk.name, priority: 'normal' });
+          // `trajectory` is genuinely null when no path has been selected yet
+          // (e.g. this link was reached from the paths-matches screen before
+          // committing to one) — a real, honest state, not a network failure.
+          // Surfacing it as "Could not reach the server." would be wrong.
+          if (!data.trajectory) {
+            setError('Select a trajectory before refining it.');
+          } else {
+            setTrajectory(data.trajectory);
+            setUserPlan(data.userPlan ?? 'discover');
+            const initialStages = data.trajectory.stages ?? [];
+            setStages(initialStages);
+            originalStageNames.current = initialStages.map(s => s.name);
+            const allSkills: SkillPriority[] = [];
+            for (const s of initialStages) {
+              for (const sk of s.skills ?? []) {
+                if (!allSkills.find(p => p.skill === sk.name)) {
+                  allSkills.push({ skill: sk.name, priority: 'normal' });
+                }
               }
             }
+            setSkillPriorities(allSkills);
           }
-          setSkillPriorities(allSkills);
         } else {
           const j = (await trajRes.json().catch(() => ({}))) as { error?: string };
           setError(j.error ?? 'Could not load trajectory.');
@@ -193,13 +240,21 @@ export default function TrajectoryRefinePage() {
     );
   }
 
-  async function pollUntilComplete(token: string): Promise<boolean> {
+  // Fetches a fresh token on every iteration instead of once outside the
+  // loop — 30 attempts * 2s is up to a minute of polling, which outlives a
+  // Clerk session token (~60s); a token captured once would go stale partway
+  // through and hit 401 unauthorized for the rest of the wait (same class of
+  // bug already fixed in trajectory-paths.ts/generating/roadmap-loading —
+  // this call site was missed then).
+  async function pollUntilComplete(): Promise<boolean> {
     const maxAttempts = 30;
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise(r => setTimeout(r, 2000));
       try {
+        const freshToken = await getToken();
+        if (!freshToken) continue;
         const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory/status`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${freshToken}` },
         });
         if (res.ok) {
           const data = (await res.json()) as { status: string };
@@ -245,28 +300,34 @@ export default function TrajectoryRefinePage() {
       }
 
       // Job is enqueued — poll until trajectory generation is complete
-      const ok = await pollUntilComplete(token ?? '');
+      const ok = await pollUntilComplete();
       if (!ok) {
         showToast('Generation timed out. Please check back shortly.', 'error');
         setSubmitting(false);
         return;
       }
 
-      // Fetch updated trajectory and compute stage diff before navigating
+      // Fetch updated trajectory and compute stage diff before navigating.
+      // Fresh token again here, not the one captured at the top of this
+      // function — pollUntilComplete above can run for up to a minute, long
+      // enough on its own to outlive that original token.
       try {
+        const freshToken = await getToken();
         const newRes = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/trajectory`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${freshToken}` },
         });
         if (newRes.ok) {
           const newData = (await newRes.json()) as TrajectoryResponse;
-          const oldNames = new Set(originalStageNames.current);
-          const newNames = new Set(newData.trajectory.stages.map(s => s.name));
-          const added = newData.trajectory.stages.map(s => s.name).filter(n => !oldNames.has(n));
-          const removed = originalStageNames.current.filter(n => !newNames.has(n));
-          if (added.length > 0 || removed.length > 0) {
-            setDiff({ added, removed });
-            setSubmitting(false);
-            return; // Show diff banner first; user clicks "Continue" to navigate
+          if (newData.trajectory) {
+            const oldNames = new Set(originalStageNames.current);
+            const newNames = new Set(newData.trajectory.stages.map(s => s.name));
+            const added = newData.trajectory.stages.map(s => s.name).filter(n => !oldNames.has(n));
+            const removed = originalStageNames.current.filter(n => !newNames.has(n));
+            if (added.length > 0 || removed.length > 0) {
+              setDiff({ added, removed });
+              setSubmitting(false);
+              return; // Show diff banner first; user clicks "Continue" to navigate
+            }
           }
         }
       } catch {
@@ -282,19 +343,19 @@ export default function TrajectoryRefinePage() {
 
   if (!isLoaded || loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <p className="text-sm text-zinc-400">Loading…</p>
+      <div className="flex min-h-screen items-center justify-center bg-dash-header-bg">
+        <p className="font-outfit text-sm text-dash-text-faint">Loading…</p>
       </div>
     );
   }
 
   if (error || !trajectory) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center px-6">
-        <p className="text-sm text-red-400 mb-4">{error ?? 'No trajectory found.'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-dash-header-bg px-6">
+        <p className="font-outfit text-sm text-dash-text-faint">{error ?? 'No trajectory found.'}</p>
         <button
-          onClick={() => router.push('/trajectory/options')}
-          className="px-6 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500"
+          onClick={() => router.push('/trajectory/matches')}
+          className="flex h-[46px] items-center justify-center rounded-[10px] border border-dash-outline-border px-6 font-outfit text-sm font-medium text-auth-text transition-colors hover:border-white/40"
         >
           Go Back
         </button>
@@ -309,37 +370,54 @@ export default function TrajectoryRefinePage() {
   const nextRefineAt = refinementStatus?.nextRefineAt;
 
   return (
-    <div className="px-6 py-10">
-      <div className="mx-auto max-w-5xl">
+    <div className="relative min-h-screen bg-dash-header-bg">
+      {/* Ambient shades — matches trajectory/matches & trajectory/detail */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+        <div className="absolute left-[1104px] top-[63px] h-[363px] w-[363px] rounded-full bg-dash-glow-teal-dark opacity-100 blur-[160px]" />
+        <div className="absolute left-[-65px] top-[726px] h-[553px] w-[553px] rounded-full bg-dash-glow-slate opacity-100 blur-[160px]" />
+      </div>
+
+      <div className="relative mx-auto w-full max-w-[1400px] px-4 pb-16 pt-[53px] sm:px-6 lg:px-8">
         {toast && (
-          <div className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl text-sm font-medium shadow-lg ${toast.type === 'success' ? 'bg-green-900/80 text-green-300 border border-green-700' : 'bg-red-900/80 text-red-300 border border-red-700'}`}>
+          <div
+            className={[
+              'fixed right-4 top-4 z-50 rounded-[10px] border px-4 py-3 font-outfit text-sm font-medium shadow-lg',
+              toast.type === 'success'
+                ? 'border-dash-success-green/30 bg-dash-badge-green-bg text-dash-success-green'
+                : 'border-accent-red/30 bg-accent-red/10 text-accent-red',
+            ].join(' ')}
+          >
             {toast.msg}
           </div>
         )}
 
         {submitting && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex flex-col items-center justify-center">
-            <div className="w-8 h-8 border-2 border-accent-cyan border-t-transparent rounded-full animate-spin mb-4" />
-            <p className="text-sm text-accent-cyan">Generating refined trajectory…</p>
-          </div>
+          <TrajectoryGenerationModal
+            title="Refining Your Trajectory"
+            message="Applying your changes and rebuilding your roadmap..."
+          />
         )}
 
-        <div className="flex flex-col lg:flex-row gap-6">
-          <div className="flex-1 lg:w-2/3 space-y-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h1 className="text-xl font-bold text-white mb-1">Refine Your Trajectory</h1>
-                {(userPlan === 'rise' || userPlan === 'accelerate') && (
-                  <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 rounded px-2 py-0.5">
-                    {userPlan === 'rise' ? 'Rise' : 'Accelerate'}
-                  </span>
-                )}
-              </div>
-            </div>
+        <header className="animate-fade-up mb-8 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="font-outfit text-[30px] font-medium leading-[26.97px] tracking-normal text-auth-text">
+              Refine Your Trajectory
+            </h1>
+            {(userPlan === 'rise' || userPlan === 'accelerate') && (
+              <span className="mt-3 inline-flex h-[26px] shrink-0 items-center justify-center whitespace-nowrap rounded-[8.09px] bg-dash-tag-teal-bg px-3">
+                <span className="font-outfit text-[13px] font-semibold uppercase tracking-widest text-dash-tag-teal-text">
+                  {userPlan === 'rise' ? 'Rise' : 'Accelerate'}
+                </span>
+              </span>
+            )}
+          </div>
+        </header>
 
+        <div className="flex flex-col gap-6 lg:flex-row">
+          <div className="flex-1 space-y-5 lg:w-2/3">
             {!canRefine && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-                <p className="text-sm text-amber-400">
+              <div className="animate-fade-up rounded-[16px] border border-dash-tag-gold-bg bg-dash-tag-gold-bg/60 px-5 py-4">
+                <p className="font-outfit text-sm text-dash-tag-gold-text">
                   {refRemaining === 0
                     ? 'No refinements remaining.'
                     : "You're in the cooldown period after your last refinement."}
@@ -348,44 +426,58 @@ export default function TrajectoryRefinePage() {
               </div>
             )}
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-bold text-white mb-3">AI Refinement</h2>
+            <section className="animate-fade-up rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <h2 className="font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                AI Refinement
+              </h2>
               <textarea
                 value={freeText}
                 onChange={e => setFreeText(e.target.value.slice(0, 500))}
                 placeholder="Tell the AI what to adjust…"
                 rows={4}
-                className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-4 py-3 text-sm text-white placeholder:text-zinc-600 resize-none focus:outline-none focus:border-accent-cyan"
+                className="mt-4 w-full resize-none rounded-[14px] border border-dash-input-border bg-dash-input-bg px-4 py-3 font-urbanist text-[14px] text-auth-text placeholder:text-dash-placeholder focus:border-brand-cyan focus:outline-none"
               />
-              <p className="text-right text-[10px] text-zinc-600 mt-1">{freeText.length}/500</p>
-            </div>
+              <p className="mt-1 text-right font-outfit text-[11px] text-dash-text-faint">{freeText.length}/500</p>
+            </section>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-bold text-white mb-3">Timeline</h2>
-              <div className="flex items-center gap-4">
-                <input
-                  type="range"
-                  min={36}
-                  max={120}
-                  step={6}
-                  value={timelineMonths}
-                  onChange={e => setTimelineMonths(Number(e.target.value))}
-                  className="flex-1 accent-cyan-400"
-                />
-                <span className="text-sm font-semibold text-accent-cyan w-20 text-right">
+            <section className="animate-fade-up rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <h2 className="font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                Timeline
+              </h2>
+              <div className="mt-5 flex items-center gap-4">
+                <div className="relative h-[6px] flex-1 rounded-[100px] bg-dash-slider-track">
+                  <div
+                    className="absolute h-full rounded-[100px] bg-brand-green"
+                    style={{ width: `${((timelineMonths - 36) / (120 - 36)) * 100}%` }}
+                  />
+                  <input
+                    type="range"
+                    min={36}
+                    max={120}
+                    step={6}
+                    value={timelineMonths}
+                    onChange={e => setTimelineMonths(Number(e.target.value))}
+                    className="absolute inset-0 h-full w-full appearance-none bg-transparent [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-brand-green [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-0 [&::-webkit-slider-thumb]:bg-brand-green"
+                  />
+                </div>
+                <span className="w-20 shrink-0 text-right font-outfit text-[16px] font-medium text-brand-green">
                   {Math.round(timelineMonths / 12)} years
                 </span>
               </div>
-              <div className="flex justify-between text-[10px] text-zinc-600 mt-1">
+              <div className="mt-2 flex justify-between font-outfit text-[12px] text-dash-slider-label">
                 <span>3 years</span>
                 <span>10 years</span>
               </div>
-            </div>
+            </section>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-              <h2 className="text-sm font-bold text-white mb-1">Stage Order</h2>
-              <p className="text-[10px] text-zinc-500 mb-3">Reorder, delete (min 2), or add custom stages</p>
-              <ul className="space-y-2 mb-4">
+            <section className="animate-fade-up rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <h2 className="font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                Stage Order
+              </h2>
+              <p className="mt-1 font-outfit text-[13px] text-dash-text-role">
+                Reorder, delete (min 2), or add custom stages
+              </p>
+              <ul className="mt-4 space-y-2">
                 {stages.map((stage, i) => (
                   <li
                     key={stage.id}
@@ -393,71 +485,82 @@ export default function TrajectoryRefinePage() {
                     onDragStart={() => onDragStart(i)}
                     onDragOver={e => onDragOver(e, i)}
                     onDragEnd={onDragEnd}
-                    className="flex items-center gap-3 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 cursor-grab active:cursor-grabbing active:opacity-60 transition-opacity"
+                    className="flex cursor-grab items-center gap-3 rounded-[14px] border border-dash-card-border bg-dash-commitment-tile-bg px-4 py-3 transition-opacity active:cursor-grabbing active:opacity-60"
                   >
-                    <span className="text-zinc-600 text-sm select-none">⠿</span>
-                    <span className="text-xs font-bold text-zinc-500 w-4">{i + 1}</span>
-                    <span className="text-sm text-zinc-300 flex-1 select-none">{stage.name}</span>
-                    <div className="flex gap-1 items-center">
+                    <span className="text-dash-text-role">
+                      <DragHandleIcon />
+                    </span>
+                    <span className="w-5 shrink-0 font-outfit text-[13px] font-semibold text-dash-text-faint">
+                      {i + 1}
+                    </span>
+                    <span className="flex-1 select-none font-outfit text-[14px] text-auth-text">
+                      {stage.name}
+                    </span>
+                    <div className="flex items-center gap-1">
                       <button
                         onClick={() => moveStageUp(i)}
                         disabled={i === 0}
-                        className="text-zinc-500 hover:text-white disabled:opacity-30 text-xs px-1"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-dash-text-role transition-colors hover:text-white disabled:opacity-25"
+                        aria-label="Move stage up"
                       >
-                        ↑
+                        <ChevronIcon direction="up" />
                       </button>
                       <button
                         onClick={() => moveStageDown(i)}
                         disabled={i === stages.length - 1}
-                        className="text-zinc-500 hover:text-white disabled:opacity-30 text-xs px-1"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-dash-text-role transition-colors hover:text-white disabled:opacity-25"
+                        aria-label="Move stage down"
                       >
-                        ↓
+                        <ChevronIcon direction="down" />
                       </button>
                       <button
                         onClick={() => deleteStage(i)}
                         disabled={stages.length <= 2}
                         title={stages.length <= 2 ? 'Minimum 2 stages required' : 'Remove stage'}
-                        className="text-zinc-600 hover:text-red-400 disabled:opacity-20 text-xs px-1 ml-1"
+                        className="ml-1 flex h-7 w-7 items-center justify-center rounded-full text-dash-text-role transition-colors hover:text-accent-red disabled:opacity-20"
+                        aria-label="Remove stage"
                       >
-                        ✕
+                        <RemoveIcon />
                       </button>
                     </div>
                   </li>
                 ))}
               </ul>
-              <div className="flex gap-2">
+              <div className="mt-4 flex gap-2">
                 <input
                   type="text"
                   value={newStageName}
                   onChange={e => setNewStageName(e.target.value.slice(0, 60))}
                   onKeyDown={e => e.key === 'Enter' && addCustomStage()}
                   placeholder="Add custom stage…"
-                  className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-accent-cyan"
+                  className="flex-1 rounded-[12px] border border-dash-input-border bg-dash-input-bg px-4 py-2.5 font-urbanist text-[14px] text-auth-text placeholder:text-dash-placeholder focus:border-brand-cyan focus:outline-none"
                 />
                 <button
                   onClick={addCustomStage}
                   disabled={!newStageName.trim()}
-                  className="px-3 py-2 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-30 text-white text-xs font-semibold rounded-lg"
+                  className="rounded-[12px] bg-dash-view-profile-bg px-4 py-2.5 font-outfit text-[13px] font-semibold text-dash-view-profile-text transition-colors hover:text-white disabled:opacity-30"
                 >
                   + Add
                 </button>
               </div>
-            </div>
+            </section>
 
             {skillPriorities.length > 0 && (
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5">
-                <h2 className="text-sm font-bold text-white mb-3">Skill Priorities</h2>
-                <ul className="space-y-2">
+              <section className="animate-fade-up rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <h2 className="font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                  Skill Priorities
+                </h2>
+                <ul className="mt-4 space-y-2.5">
                   {skillPriorities.map((sp) => (
                     <li key={sp.skill} className="flex items-center justify-between">
-                      <span className="text-sm text-zinc-300">{sp.skill}</span>
+                      <span className="font-outfit text-[14px] text-dash-text-body">{sp.skill}</span>
                       <button
                         onClick={() => toggleSkillPriority(sp.skill)}
                         className={[
-                          'text-xs font-semibold px-3 py-1 rounded-lg border transition-all',
+                          'rounded-[8px] px-3 py-1 font-outfit text-[12px] font-semibold transition-colors',
                           sp.priority === 'priority'
-                            ? 'bg-accent-cyan/10 border-accent-cyan/40 text-accent-cyan'
-                            : 'border-zinc-700 text-zinc-500 hover:border-zinc-500',
+                            ? 'bg-brand-green/10 text-brand-green'
+                            : 'bg-dash-option-unselected-bg text-dash-text-dim hover:text-dash-text-strong',
                         ].join(' ')}
                       >
                         {sp.priority === 'priority' ? 'Priority' : 'Normal'}
@@ -465,19 +568,23 @@ export default function TrajectoryRefinePage() {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </section>
             )}
 
             {diff && (
-              <div className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 space-y-3">
-                <p className="text-xs font-bold uppercase tracking-widest text-white">Changes from refinement</p>
+              <section className="animate-fade-up space-y-4 rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+                <p className="font-outfit text-[13px] font-semibold uppercase tracking-widest text-auth-text">
+                  Changes from refinement
+                </p>
                 {diff.added.length > 0 && (
                   <div>
-                    <p className="text-[10px] font-semibold text-green-400 uppercase tracking-wider mb-1">Stages added</p>
+                    <p className="mb-1.5 font-outfit text-[11px] font-semibold uppercase tracking-wider text-dash-success-green">
+                      Stages added
+                    </p>
                     <ul className="space-y-1">
                       {diff.added.map(n => (
-                        <li key={n} className="text-xs text-green-300 flex items-center gap-2">
-                          <span className="text-green-500">+</span>{n}
+                        <li key={n} className="flex items-center gap-2 font-outfit text-[13px] text-dash-success-green">
+                          <span>+</span>{n}
                         </li>
                       ))}
                     </ul>
@@ -485,11 +592,13 @@ export default function TrajectoryRefinePage() {
                 )}
                 {diff.removed.length > 0 && (
                   <div>
-                    <p className="text-[10px] font-semibold text-red-400 uppercase tracking-wider mb-1">Stages removed</p>
+                    <p className="mb-1.5 font-outfit text-[11px] font-semibold uppercase tracking-wider text-accent-red">
+                      Stages removed
+                    </p>
                     <ul className="space-y-1">
                       {diff.removed.map(n => (
-                        <li key={n} className="text-xs text-red-300 flex items-center gap-2">
-                          <span className="text-red-500">−</span>{n}
+                        <li key={n} className="flex items-center gap-2 font-outfit text-[13px] text-accent-red">
+                          <span>−</span>{n}
                         </li>
                       ))}
                     </ul>
@@ -497,63 +606,72 @@ export default function TrajectoryRefinePage() {
                 )}
                 <button
                   onClick={() => router.push('/trajectory/summary')}
-                  className="w-full py-2.5 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm mt-2"
+                  className="mt-2 flex h-[46px] w-full items-center justify-center gap-2.5 rounded-[10px] bg-auth-btn font-outfit text-sm font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text"
                 >
                   View Updated Roadmap →
                 </button>
-              </div>
+              </section>
             )}
 
             {!diff && (
-            <div className="flex gap-3">
-              <button
-                onClick={() => router.back()}
-                disabled={submitting}
-                className="flex-1 py-3 border border-zinc-700 text-zinc-300 rounded-xl hover:border-zinc-500 text-sm font-semibold disabled:opacity-40"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => void submitRefine()}
-                disabled={!canRefine || submitting}
-                className="flex-1 py-3 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm disabled:opacity-40"
-              >
-                Refine &amp; Generate
-              </button>
-            </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => router.back()}
+                  disabled={submitting}
+                  className="flex-1 rounded-[10px] border border-dash-outline-border py-3 font-outfit text-sm font-semibold text-auth-text transition-colors hover:border-white/40 disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void submitRefine()}
+                  disabled={!canRefine || submitting}
+                  className="flex-1 rounded-[10px] bg-auth-btn py-3 font-outfit text-sm font-medium text-white transition-colors hover:bg-white hover:text-dash-tab-active-text disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Refine &amp; Generate
+                </button>
+              </div>
             )}
           </div>
 
           <div className="lg:w-1/3">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 sticky top-[4.5rem]">
-              <h2 className="text-sm font-bold text-white mb-4">Live Preview</h2>
-              <div className="mb-4">
-                <p className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">Current Trajectory</p>
-                <p className="text-sm font-semibold text-white">{trajectory.pathName}</p>
-                <p className="text-accent-cyan text-sm font-bold">{trajectory.matchScorePct}% match</p>
+            <div className="sticky top-[4.5rem] animate-fade-up rounded-[40.46px] border-[0.67px] border-dash-card-border bg-dash-card-bg p-6 shadow-[0px_0px_20.23px_0px_rgba(0,0,0,0.08)]">
+              <h2 className="font-outfit text-[20px] font-normal leading-[26.97px] tracking-normal text-auth-text">
+                Live Preview
+              </h2>
+
+              <div className="mt-5">
+                <p className="font-outfit text-[14px] text-dash-text-role">Current Trajectory</p>
+                <p className="mt-1 font-outfit text-[16px] font-medium text-auth-text">{trajectory.pathName}</p>
+                <p className="font-outfit text-[24px] font-medium leading-tight text-brand-green">
+                  {trajectory.matchScorePct}% match
+                </p>
               </div>
-              <div className="mb-4">
-                <p className="text-[10px] text-zinc-500 uppercase tracking-wider mb-2">Stages</p>
-                <ul className="space-y-1">
+
+              <div className="mt-5 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+
+              <div className="mt-5">
+                <p className="mb-2 font-outfit text-[14px] text-dash-text-role">Stages</p>
+                <ul className="space-y-1.5">
                   {stages.map((s, i) => (
-                    <li key={s.id} className="text-xs text-zinc-400 flex gap-2">
-                      <span className="text-zinc-600">{i + 1}.</span>
+                    <li key={s.id} className="flex gap-2 font-outfit text-[13px] text-dash-text-body">
+                      <span className="text-dash-text-faint">{i + 1}.</span>
                       <span>{s.name}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-              <div className="border-t border-zinc-800 pt-3">
-                <p className="text-[10px] text-zinc-500">
-                  Refinements remaining:{' '}
-                  <span className="text-white font-semibold">
-                    {refIsUnlimited ? 'Unlimited' : `${refRemaining} of ${refTotal}`}
-                  </span>
-                  {!refIsUnlimited && refTotal > 0 && (
-                    <span className="text-zinc-600"> (per month for Rise tier)</span>
-                  )}
-                </p>
-              </div>
+
+              <div className="mt-5 h-0 w-full border-t-[0.67px] border-dash-card-divider" aria-hidden />
+
+              <p className="mt-4 font-outfit text-[13px] text-dash-text-role">
+                Refinements remaining:{' '}
+                <span className="font-semibold text-auth-text">
+                  {refIsUnlimited ? 'Unlimited' : `${refRemaining} of ${refTotal}`}
+                </span>
+                {!refIsUnlimited && refTotal > 0 && (
+                  <span className="text-dash-text-faint"> (per month for Rise tier)</span>
+                )}
+              </p>
             </div>
           </div>
         </div>

@@ -9,7 +9,6 @@ interface RealityCheckModalProps {
   resolving: boolean;
   onResolve: (choice: RealityCheckChoice) => void;
   onCancel: () => void;
-  onEditAspirations: () => void;
 }
 
 function TargetIcon() {
@@ -46,20 +45,6 @@ function FlagIcon() {
     <svg className="h-4 w-4 text-dash-tag-purple-text" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M6 21V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M6 4h13l-3 4 3 4H6" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function EditIcon() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M4 20h4l10-10-4-4L4 16v4Z"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
     </svg>
   );
 }
@@ -126,7 +111,6 @@ export function RealityCheckModal({
   resolving,
   onResolve,
   onCancel,
-  onEditAspirations,
 }: RealityCheckModalProps) {
   const [choice, setChoice] = useState<RealityCheckChoice | null>(null);
   const nearestSuggestion = nearerGoalSuggestion(realityCheck);
@@ -223,15 +207,7 @@ export function RealityCheckModal({
           </div>
         </div>
 
-        <div className="flex flex-col-reverse gap-3 rounded-b-[30px] bg-dash-footer-bg px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-11">
-          <button
-            type="button"
-            onClick={onEditAspirations}
-            className="flex h-[50px] items-center justify-center gap-2 rounded-[10px] bg-dash-view-profile-bg px-5 font-outfit text-[16px] font-medium text-white transition-opacity hover:opacity-90"
-          >
-            <EditIcon />
-            Edit my aspirations instead
-          </button>
+        <div className="flex flex-col-reverse gap-3 rounded-b-[30px] bg-dash-footer-bg px-6 py-6 sm:flex-row sm:items-center sm:justify-end sm:px-11">
           <div className="flex gap-3">
             <button
               type="button"
