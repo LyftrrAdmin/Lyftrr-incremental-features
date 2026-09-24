@@ -2203,6 +2203,55 @@ async def retrieve_merged_paths_with_context(
 STUB_PLACEHOLDER_MATCH_PCT = 60
 
 
+# Fabricated timeline/skill-gap/effort for the stub cards, bucketed by how
+# many global seniority levels (1-8 scale, see level_seniority) apart start
+# and target are. A fixed "2-3 years" is a reasonable guess for a one-level
+# bump but is flatly wrong for a multi-level jump (e.g. Associate Product
+# Manager -> Chief Product Officer, ~5-6 levels) -- confirmed live: exactly
+# that transition showed "2-3 years" / "2-4 years" on both stub cards.
+# "unknown" (either level could not be resolved) uses the "large" bucket
+# rather than a middle guess: understating how far a jump is is worse than
+# overstating it in a last-resort payload nobody measured.
+_STUB_ECONOMICS_BY_BUCKET: Dict[str, Dict[str, Tuple[Any, Any]]] = {
+    "small": {
+        "timeline": ("1-2 years", "2-3 years"),
+        "skill_gap": (3, 4),
+        "effort": ("low", "medium"),
+    },
+    "medium": {
+        "timeline": ("2-4 years", "3-5 years"),
+        "skill_gap": (4, 5),
+        "effort": ("medium", "high"),
+    },
+    "large": {
+        "timeline": ("4-7 years", "5-9 years"),
+        "skill_gap": (5, 6),
+        "effort": ("high", "high"),
+    },
+}
+
+
+def _stub_economics_bucket(profile: ProfileFields) -> str:
+    """"small" | "medium" | "large" by seniority-level distance between
+    profile.current_role and profile.target_role. See
+    ``_STUB_ECONOMICS_BY_BUCKET`` for why unresolved distance maps to "large".
+    """
+    try:
+        roles = resolve_roles_for_profile(profile)
+        start_rank = level_seniority(roles.start)
+        target_rank = level_seniority(roles.target)
+    except Exception:
+        return "large"
+    if start_rank is None or target_rank is None:
+        return "large"
+    distance = abs(target_rank - start_rank)
+    if distance <= 1:
+        return "small"
+    if distance <= 3:
+        return "medium"
+    return "large"
+
+
 def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     """Last resort when the catalog table is empty or unreadable — no ``catalogTrajectoryId``.
 
@@ -2211,10 +2260,16 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
     handle an absent score. See that constant for why it exists and when to
     remove it. All three legs are reported as ``None`` with ``matchTier``
     ``"unresolved"``, which is the truthful part of this payload: nothing here
-    was measured.
+    was measured. Timeline/skill-gap/effort are also fabricated, not
+    measured, but at least scaled to the size of the jump — see
+    ``_stub_economics_bucket``.
     """
     role = profile.target_role.strip() or "Senior IC"
     cur = profile.current_role.strip() or "your field"
+    econ = _STUB_ECONOMICS_BY_BUCKET[_stub_economics_bucket(profile)]
+    timeline_a, timeline_b = econ["timeline"]
+    gap_a, gap_b = econ["skill_gap"]
+    effort_a, effort_b = econ["effort"]
     return [
         {
             "pathName": f"{cur} to {role}",
@@ -2222,9 +2277,9 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "isBestMatch": True,
             "roiIndicator": "2.8x",
             "salaryLpa": "35-50",
-            "timelineLabel": "2-3 years",
-            "skillGapCount": 4,
-            "effortLevel": "medium",
+            "timelineLabel": timeline_a,
+            "skillGapCount": gap_a,
+            "effortLevel": effort_a,
             "whyThisPath": f"Aligns experience in {cur} toward {role}.",
             "isSelected": False,
             "source": "ai",
@@ -2240,9 +2295,9 @@ def stub_paths_from_profile(profile: ProfileFields) -> List[Dict[str, Any]]:
             "isBestMatch": False,
             "roiIndicator": "2.4x",
             "salaryLpa": "40-60",
-            "timelineLabel": "2-4 years",
-            "skillGapCount": 5,
-            "effortLevel": "high",
+            "timelineLabel": timeline_b,
+            "skillGapCount": gap_b,
+            "effortLevel": effort_b,
             "whyThisPath": "Technical leadership path with lighter people management.",
             "isSelected": False,
             "source": "ai",
