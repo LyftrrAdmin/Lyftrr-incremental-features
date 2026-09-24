@@ -467,35 +467,26 @@ async def _llm_domain_match(
             emit_json(
                 log, logging.WARNING, "reflexion.domain_judge_failed", attempt=attempt, error=str(exc)
             )
-    # Fail CLOSED (not same-domain) after exhausting the retry, not open.
-    # This used to fail open ("assume same domain") on the theory that a
-    # transient judge error shouldn't be the reason a valid candidate is
-    # dropped -- reasonable when the catalog backing this check is small and
-    # curated. It stops being reasonable against a large, uncurated remote
-    # catalog full of loosely-tagged or LLM-generated rows: there, an
-    # unverifiable candidate is exactly the kind of thing this check exists
-    # to catch, not wave through. Every caller of this function already
-    # treats "not same domain" as "drop this one candidate, not the whole
-    # request" (a nearest-goal fallback, one similar-option card, one
-    # web-search candidate), so failing closed here never blocks the Riser's
-    # actual generation -- it just means a genuinely uncertain candidate goes
-    # unshown instead of shown-but-possibly-wrong.
-    #
-    # ai-hotfix independently reached the opposite policy here (fail OPEN,
-    # "assume same domain") -- kept only its audit-logging idea (an explicit
-    # flag distinguishing "judge said same-domain" from "judge unavailable"),
-    # not its fail-open behavior. This is a real product-behavior fork
-    # between the two branches, not a mechanical merge -- flagged for
-    # manager sign-off before this reaches prod, not decided unilaterally.
+    # Fail OPEN (assume same-domain) after exhausting the retry, not closed.
+    # This was fail-closed for a while (the theory being that against a
+    # large, uncurated remote catalog an unverifiable candidate is exactly
+    # what this check exists to catch), but that was a cross-branch policy
+    # fork left for manager sign-off, not a settled decision -- manager has
+    # since confirmed fail-open: a transient judge error should not be the
+    # reason a valid candidate is dropped. Every caller of this function
+    # already treats "not same domain" as "drop this one candidate, not the
+    # whole request" (a nearest-goal fallback, one similar-option card, one
+    # web-search candidate), so this only ever risks one unverified candidate
+    # slipping through, never blocking the Riser's actual generation.
     emit_json(
         log,
         logging.WARNING,
         "reflexion.domain_judge_unavailable",
-        fail_open=False,
+        fail_open=True,
         title=title,
         target_role=target_role,
     )
-    return False
+    return True
 
 
 _SIMILAR_OPTIONS_BATCH_JUDGE_SYSTEM = """You judge, for a list of candidate career-path titles,
@@ -586,30 +577,20 @@ async def _llm_batch_domain_match(
                 attempt=attempt,
                 error=str(exc),
             )
-    # Fail CLOSED (drop every unverified candidate), not open. Previously
-    # failed open on the reasoning that an unavailable judge shouldn't be the
-    # reason every similar-option card disappears -- but against a large,
-    # uncurated remote catalog, an unverified "similar path" card is exactly
-    # the failure mode this rule exists to prevent: showing the Riser
-    # something that LOOKS related by retrieval score alone but was never
-    # actually confirmed to be. Dropping the unverified candidates here still
-    # leaves the headline/requested card (never touched by this function)
-    # fully intact, so the Riser is never left with nothing -- just fewer,
-    # more trustworthy "similar" options on a bad day for the judge.
+    # Fail OPEN (keep every unverified candidate), not closed. An unavailable
+    # judge should not be the reason every similar-option card disappears.
     #
-    # See the fail-open/fail-closed note on the single-candidate domain judge
-    # above -- same cross-branch policy fork, same resolution (kept the
-    # audit-logging idea, not the fail-open behavior), same manager sign-off
-    # flag applies here too.
+    # Same fail-open/fail-closed policy fork as the single-candidate domain
+    # judge above -- manager has confirmed fail-open here too.
     emit_json(
         log,
         logging.WARNING,
         "reflexion.similar_options_judge_unavailable",
-        fail_open=False,
+        fail_open=True,
         candidate_count=len(titles),
         target_role=target_role,
     )
-    return [False] * len(titles)
+    return [True] * len(titles)
 
 
 def _titles_effectively_equal(a: str, b: str) -> bool:
@@ -1039,29 +1020,21 @@ async def _judge_target_relatedness(
         reason = str(raw.get("reason") or "")
         return related, reason
     except Exception as exc:
-        # Fail CLOSED (treat as "not related"), not open. Previously assumed
-        # related so an unavailable judge would never block path generation --
-        # but this only ever triggers ONE bounded retry
-        # (`settings.trajectory_reflexion_max_retries`, default 1), never a
-        # hard failure, so the cost of failing closed here is at most one
-        # extra generation attempt, not a blocked request. Against a large,
-        # uncurated remote catalog, an unverified headline path is exactly
-        # the case worth spending that one retry on rather than silently
-        # trusting.
+        # Fail OPEN (treat as "related"), not closed: an unavailable judge
+        # should never be the reason path generation is blocked.
         #
-        # Same cross-branch fail-open/fail-closed fork as the two judges
-        # above -- kept develop's fail-closed behavior, kept ai-hotfix's
-        # explicit audit flag. Same manager sign-off flag applies.
+        # Same fail-open/fail-closed policy fork as the two judges above --
+        # manager has confirmed fail-open here too.
         emit_json(
             log,
             logging.WARNING,
             "reflexion.judge_failed",
             error=str(exc),
-            fail_open=False,
+            fail_open=True,
             target_role=target_role,
             path_target_title=path_target_title,
         )
-        return False, "judge_unavailable"
+        return True, "judge_unavailable"
 
 
 def _item_by_trajectory_id(
