@@ -246,7 +246,7 @@ module "prod" {
     TRAJECTORY_REFLEXION_MAX_RETRIES = "3"
     # Refine-time action authoring, same as dev (enabled 24-Sep-2026).
     TRAJECTORY_REFINE_ACTION_AUTHORING_ENABLED = "true"
-    TRAJECTORY_REFINE_AUTHORING_BUDGET_SECONDS = "30"
+    TRAJECTORY_REFINE_AUTHORING_BUDGET_SECONDS = "50"
   }
 
   service_deletion_protection = true
