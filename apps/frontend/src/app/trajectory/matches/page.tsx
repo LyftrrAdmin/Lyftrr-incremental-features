@@ -327,16 +327,6 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
               <TrajectoryCard key={path.id} path={path} index={index} />
             ))}
           </div>
-
-          <div className="mt-8 text-center">
-            <button
-              type="button"
-              onClick={() => router.push('/trajectory/refine')}
-              className="font-outfit text-sm text-dash-text-faint transition-colors hover:text-brand-cyan"
-            >
-              Not what you expected? Refine your trajectory
-            </button>
-          </div>
         </>
       )}
     </main>
