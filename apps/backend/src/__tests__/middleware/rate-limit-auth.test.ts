@@ -3,7 +3,7 @@ import express from 'express';
 import supertest from 'supertest';
 import { createRateLimitMiddleware } from '../../middleware/rate-limit';
 
-// T051: 6th auth request within 60s from same IP returns 429 with Retry-After
+// T051 (updated for DRIFT-081 3x bump): 16th auth request within 60s from same IP returns 429 with Retry-After
 
 describe('auth rate limit middleware', () => {
   let app: express.Application;
@@ -14,8 +14,8 @@ describe('auth rate limit middleware', () => {
     app.post('/api/auth/test', (_req, res) => res.json({ ok: true }));
   });
 
-  it('allows the first 5 requests within the window', async () => {
-    for (let i = 0; i < 5; i++) {
+  it('allows the first 15 requests within the window', async () => {
+    for (let i = 0; i < 15; i++) {
       const res = await supertest(app)
         .post('/api/auth/test')
         .set('X-Forwarded-For', '10.0.0.1');
@@ -23,9 +23,9 @@ describe('auth rate limit middleware', () => {
     }
   });
 
-  it('returns 429 on the 6th request within 60s from same IP', async () => {
+  it('returns 429 on the 16th request within 60s from same IP', async () => {
     const agent = supertest(app);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 15; i++) {
       await agent.post('/api/auth/test').set('X-Forwarded-For', '10.0.0.2');
     }
     const res = await agent.post('/api/auth/test').set('X-Forwarded-For', '10.0.0.2');

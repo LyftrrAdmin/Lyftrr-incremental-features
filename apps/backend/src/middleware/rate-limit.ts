@@ -29,23 +29,25 @@ function resolveClientIp(req: Request): string {
   return req.ip || 'anonymous';
 }
 
+// Points tripled 2026-09-24 (see DRIFT-081) — testers hitting 429s during normal
+// use; root cause not yet confirmed, this is a stopgap headroom bump, not a fix.
 const LIMITS = {
-  auth:             { points: 5,   duration: 60 },
-  ai:               { points: 10,  duration: 60 },
-  booking:          { points: 20,  duration: 60 },
-  'general-auth':   { points: 100, duration: 60 },
-  'general-unauth': { points: 20,  duration: 60 },
+  auth:             { points: 15,  duration: 60 },
+  ai:               { points: 30,  duration: 60 },
+  booking:          { points: 60,  duration: 60 },
+  'general-auth':   { points: 300, duration: 60 },
+  'general-unauth': { points: 60,  duration: 60 },
   /** Autocomplete — stricter than general API (per IP). */
-  'skills-search':  { points: 40,  duration: 60 },
+  'skills-search':  { points: 120, duration: 60 },
   /** Support ticket creation — request-frequency guard; the per-user open-ticket
    * quota is a separate business-rule check in the service layer, not this. */
-  'support-tickets': { points: 5,  duration: 60 },
+  'support-tickets': { points: 15,  duration: 60 },
   /** Referral link clicks — public, no auth, generous (legitimate viral sharing bursts). */
-  'referral-click':  { points: 30, duration: 60 },
+  'referral-click':  { points: 90, duration: 60 },
   /** Gamification reads (XP/badges) — authenticated, generous (polled on dashboard load). */
-  gamification:      { points: 60, duration: 60 },
+  gamification:      { points: 180, duration: 60 },
   /** IFSC bank-name autofill while typing the Add Payout Method form. */
-  'ifsc-lookup':     { points: 30, duration: 60 },
+  'ifsc-lookup':     { points: 90, duration: 60 },
 } as const;
 
 export type RateLimitCategory = keyof typeof LIMITS;

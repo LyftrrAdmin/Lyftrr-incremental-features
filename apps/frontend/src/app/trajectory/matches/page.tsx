@@ -306,7 +306,6 @@ function TrajectoryMatchesContent({ onRegenerate }: { onRegenerate: () => void }
               resolving={resolving}
               onResolve={handleResolveRealityCheck}
               onCancel={handleCancelRealityCheck}
-              onEditAspirations={() => router.push('/settings/profile/edit')}
             />
           )}
           {/* xl:grid-cols-3 always reserves 3 equal-width tracks — with fewer
