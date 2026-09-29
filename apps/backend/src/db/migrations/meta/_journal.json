@@ -582,6 +582,13 @@
       "when": 1789730196113,
       "tag": "0082_payout_reconciliation_manual_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1790675729498,
+      "tag": "0083_subscription_records_zoho_invoice",
+      "breakpoints": true
     }
   ]
 }

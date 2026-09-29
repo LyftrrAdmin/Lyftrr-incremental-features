@@ -7,13 +7,15 @@ import { eq } from 'drizzle-orm';
 import { handlePaymentCaptured, handlePaymentFailed } from '../../services/session-payment';
 import { resolveEffectivePlan } from '../../services/subscription-reconciliation.service';
 import { syncRevenueToZoho } from '../../lib/zoho-books';
+import { invoicePlanOrderPayment } from '../../services/plan-order-invoicing';
 import { plans } from '../../db/schema';
 
 export const razorpayWebhookRouter = Router();
 
 // POST /api/webhooks/razorpay
 // HMAC-validated Razorpay webhook handler.
-// Handles: subscription.activated, subscription.charged, subscription.cancelled, subscription.completed
+// Handles: subscription.activated, subscription.charged, subscription.cancelled, subscription.completed,
+// payment.captured (Lifter-session payments + Zoho invoicing of one-time plan orders), payment.failed
 razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async (req, res) => {
   const signature = req.headers['x-razorpay-signature'] as string;
   const webhookSecret = config.RAZORPAY_WEBHOOK_SECRET;
@@ -59,13 +61,23 @@ razorpayWebhookRouter.post('/', express.raw({ type: 'application/json' }), async
       const paymentId = paymentEntity['id'] as string | undefined;
       const notes = paymentEntity['notes'] as Record<string, string> | undefined;
 
-      // Only handle session payments — subscription payments have no session_payment_type note
       if (orderId && paymentId && notes?.['session_payment_type'] === 'session') {
         try {
           await handlePaymentCaptured(orderId, paymentId);
         } catch (err) {
           console.error('[razorpay-webhook] payment.captured error', { orderId, paymentId, err });
         }
+      } else if (orderId && paymentId && typeof paymentEntity['amount'] === 'number') {
+        // Not a Lifter-session payment: if it's a one-time plan order (web
+        // /create-order + /verify-payment purchase) it needs its Zoho GST
+        // invoice, which the subscription.charged path below never fires for.
+        // Anything else (no matching subscription_records row) is a no-op, and
+        // this never throws — see plan-order-invoicing.ts.
+        await invoicePlanOrderPayment({
+          razorpayOrderId: orderId,
+          razorpayPaymentId: paymentId,
+          amountPaise: paymentEntity['amount'],
+        });
       }
     }
     res.status(200).json({ received: true });
