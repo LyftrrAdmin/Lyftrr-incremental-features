@@ -48,6 +48,9 @@ const LIMITS = {
   gamification:      { points: 180, duration: 60 },
   /** IFSC bank-name autofill while typing the Add Payout Method form. */
   'ifsc-lookup':     { points: 90, duration: 60 },
+  /** Invoice PDF downloads — each one is a live Zoho Books API call, and Zoho's
+   * API limit is per organization, so keep any one client well under it. */
+  'invoice-download': { points: 20, duration: 60 },
 } as const;
 
 export type RateLimitCategory = keyof typeof LIMITS;

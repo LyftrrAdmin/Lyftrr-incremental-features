@@ -322,3 +322,57 @@ export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<Reve
 
   return { invoiceId, invoiceNumber, emailed };
 }
+
+/**
+ * Zoho could not hand back an invoice PDF we know exists (not configured,
+ * token refresh failed, network/timeout, non-2xx, or a non-PDF body). Unlike
+ * every other function in this file this one *throws*: it is a read on the
+ * user's own request path, not a best-effort side effect of a payment, so the
+ * caller must be able to tell "Zoho is down" apart from "no such invoice" and
+ * surface an honest retryable error instead of guessing.
+ */
+export class ZohoUnavailableError extends Error {
+  constructor(reason: string) {
+    super(`zoho_unavailable: ${reason}`);
+  }
+}
+
+const INVOICE_PDF_TIMEOUT_MS = 15_000;
+
+/**
+ * Downloads the Zoho-rendered PDF of an existing invoice
+ * (GET /invoices/{id}?accept=pdf). Deliberately not routed through zohoFetch:
+ * that helper parses every body as JSON and swallows failures into null.
+ */
+export async function fetchInvoicePdf(invoiceId: string): Promise<Buffer> {
+  const token = await getAccessToken().catch(() => null);
+  const organizationId = config.ZOHO_BOOKS_ORGANIZATION_ID;
+  if (!invoicingConfigured || !token || !organizationId) {
+    throw new ZohoUnavailableError('not configured or token refresh failed');
+  }
+
+  const url = new URL(`${config.ZOHO_BOOKS_API_DOMAIN}/books/v3/invoices/${encodeURIComponent(invoiceId)}`);
+  url.searchParams.set('organization_id', organizationId);
+  url.searchParams.set('accept', 'pdf');
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Zoho-oauthtoken ${token}` },
+      signal: AbortSignal.timeout(INVOICE_PDF_TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error('[zoho-books] invoice PDF fetch failed', { invoiceId, error: (err as Error).message });
+    throw new ZohoUnavailableError('request failed or timed out');
+  }
+
+  if (!res.ok) {
+    console.error('[zoho-books] invoice PDF fetch rejected', { invoiceId, status: res.status });
+    throw new ZohoUnavailableError(`status ${res.status}`);
+  }
+  if (!res.headers.get('content-type')?.toLowerCase().includes('application/pdf')) {
+    console.error('[zoho-books] invoice PDF fetch returned a non-PDF body', { invoiceId, contentType: res.headers.get('content-type') });
+    throw new ZohoUnavailableError('non-PDF response');
+  }
+  return Buffer.from(await res.arrayBuffer());
+}

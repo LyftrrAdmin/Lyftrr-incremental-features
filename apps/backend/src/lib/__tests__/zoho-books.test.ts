@@ -17,7 +17,7 @@ vi.hoisted(() => {
   });
 });
 
-import { syncRevenueToZoho } from '../zoho-books';
+import { syncRevenueToZoho, fetchInvoicePdf, ZohoUnavailableError } from '../zoho-books';
 
 interface Call { method: string; path: string; search: URLSearchParams; body: Record<string, unknown> | null }
 
@@ -134,5 +134,42 @@ describe('syncRevenueToZoho — invoice contents', () => {
       .filter((c) => c.path === '/invoices' && c.method === 'POST')
       .map((c) => (c.body as { line_items: { tax_id: string }[] }).line_items[0]?.tax_id);
     expect(taxIds).toEqual(['tax_cgst_sgst', 'tax_igst']);
+  });
+});
+
+describe('fetchInvoicePdf', () => {
+  const PDF = Buffer.from('%PDF-1.4 fake');
+  const pdfResponse = (status = 200, contentType = 'application/pdf') =>
+    new Response(status === 200 ? PDF : JSON.stringify({ message: 'no' }), { status, headers: { 'Content-Type': contentType } });
+
+  function stubZoho(invoiceResponse: () => Response | Promise<Response>) {
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+      const url = new URL(input.toString());
+      if (url.hostname === 'accounts.zoho.test') return json({ access_token: 'tok', expires_in: 3600 });
+      calls.push({ method: 'GET', path: url.pathname.replace('/books/v3', ''), search: url.searchParams, body: null });
+      return invoiceResponse();
+    }));
+  }
+
+  it("asks Zoho for the invoice's PDF rendition and returns the bytes", async () => {
+    stubZoho(() => pdfResponse());
+
+    const out = await fetchInvoicePdf('i1');
+
+    expect(out.equals(PDF)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe('/invoices/i1');
+    expect(calls[0]?.search.get('accept')).toBe('pdf');
+    expect(calls[0]?.search.get('organization_id')).toBe('org1');
+  });
+
+  it.each([
+    ['a non-2xx from Zoho', () => pdfResponse(404)],
+    ['a 200 that is not a PDF', () => pdfResponse(200, 'application/json')],
+    ['a network failure', () => { throw new TypeError('fetch failed'); }],
+  ])('throws ZohoUnavailableError on %s — never returns a stand-in', async (_label, respond) => {
+    stubZoho(respond);
+
+    await expect(fetchInvoicePdf('i1')).rejects.toBeInstanceOf(ZohoUnavailableError);
   });
 });

@@ -69,10 +69,13 @@ import {
   VideoServiceNotConfiguredError,
 } from '../services/video.service';
 import {
-  loadSessionInvoiceData,
+  resolveSessionInvoice,
   renderSessionInvoicePdf,
   InvoiceNotAvailableError,
 } from '../services/session-invoice.service';
+import { ZohoUnavailableError } from '../lib/zoho-books';
+import { sendInvoicePdf, sendInvoiceNotAvailable, sendInvoiceUnavailable } from '../lib/invoice-response';
+import { createRateLimitMiddleware } from '../middleware/rate-limit';
 import {
   submitFeedback,
   getSessionFeedback,
@@ -138,7 +141,8 @@ function handleServiceError(res: Response, err: unknown): boolean {
   if (err instanceof VideoProviderError) { res.status(502).json({ error: 'video_provider_error', message: err.message }); return true; }
   if (err instanceof SubmissionWindowClosedError) { res.status(410).json({ error: 'submission_window_closed' }); return true; }
   if (err instanceof AlreadyGaveFeedbackError) { res.status(409).json({ error: 'already_gave_feedback' }); return true; }
-  if (err instanceof InvoiceNotAvailableError) { res.status(409).json({ error: 'invoice_not_available' }); return true; }
+  if (err instanceof InvoiceNotAvailableError) { sendInvoiceNotAvailable(res, err.userMessage); return true; }
+  if (err instanceof ZohoUnavailableError) { sendInvoiceUnavailable(res); return true; }
   return false;
 }
 
@@ -185,21 +189,27 @@ sessionsRouter.get('/:id', async (req, res) => {
   }
 });
 
-// GET /api/sessions/:id/invoice — streams a real PDF invoice. 409
-// `invoice_not_available` if no captured payment exists for this session yet
-// (never returns a fabricated/blank PDF).
-sessionsRouter.get('/:id/invoice', async (req, res) => {
+// GET /api/sessions/:id/invoice — streams a real PDF invoice. The Riser gets
+// the Zoho Books GST invoice; the Lifter gets the platform session summary.
+// 409 `invoice_not_available` if no captured payment exists yet, or the Riser's
+// Zoho invoice hasn't been created yet; 503 `service_unavailable` if Zoho
+// can't serve an invoice that exists (never returns a fabricated/blank PDF).
+sessionsRouter.get('/:id/invoice', createRateLimitMiddleware('invoice-download'), async (req, res) => {
   const ctx = await authOr401(req, res);
   if (!ctx) return;
   const id = parseId(req, res);
   if (!id) return;
 
   try {
-    const data = await loadSessionInvoiceData(ctx, id);
+    const invoice = await resolveSessionInvoice(ctx, id);
+    const filename = `lyftrr-invoice-${id}.pdf`;
+    if (invoice.kind === 'zoho') {
+      sendInvoicePdf(res, filename, invoice.pdf);
+      return;
+    }
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="lyftrr-invoice-${id}.pdf"`);
-    const doc = renderSessionInvoicePdf(data);
-    doc.pipe(res);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    renderSessionInvoicePdf(invoice.data).pipe(res);
   } catch (err) {
     if (!handleServiceError(res, err)) throw err;
   }
