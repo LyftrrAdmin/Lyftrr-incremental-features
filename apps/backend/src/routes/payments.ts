@@ -7,6 +7,7 @@ function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Pro
   };
 }
 import { and, desc, eq, gt } from 'drizzle-orm';
+import { z } from 'zod';
 import { config } from '../config';
 import { getDb } from '../db';
 import { auditLogs, plans, promoCodes, subscriptionRecords, users, type PlanGateFlags } from '../db/schema';
@@ -25,6 +26,9 @@ import {
   RevenueCatApiError,
   RevenueCatNotConfiguredError,
 } from '../lib/revenuecat';
+import { fetchInvoicePdf, ZohoUnavailableError } from '../lib/zoho-books';
+import { INVOICE_MESSAGE, sendInvoicePdf, sendInvoiceNotAvailable, sendInvoiceUnavailable } from '../lib/invoice-response';
+import { createRateLimitMiddleware } from '../middleware/rate-limit';
 import { activateRevenueCatSubscription, resolvePlanSlugForEntitlement } from '../services/revenuecat-entitlement.service';
 
 // Smallest positive charge we'll ever collect for a paid plan order. A genuine
@@ -936,6 +940,7 @@ paymentsRouter.get('/billing-history', asyncRoute(async (req, res) => {
       discountAppliedInr: subscriptionRecords.discount_applied_inr,
       priceInr: plans.price_inr,
       planDisplayName: plans.display_name,
+      zohoInvoiceNumber: subscriptionRecords.zoho_invoice_number,
     })
     .from(subscriptionRecords)
     .leftJoin(plans, eq(subscriptionRecords.plan_slug, plans.slug))
@@ -950,6 +955,9 @@ paymentsRouter.get('/billing-history', asyncRoute(async (req, res) => {
       return {
         id: row.id,
         invoiceNumber: `INV-${row.id.replace(/-/g, '').slice(0, 8).toUpperCase()}`,
+        // The real Zoho Books number, once the invoice exists — null before that
+        // and for RevenueCat rows. Additive: `invoiceNumber` above is unchanged.
+        zohoInvoiceNumber: row.zohoInvoiceNumber,
         planSlug: row.planSlug,
         planTag: toBaseTier(row.planSlug),
         planDisplayName: row.planDisplayName,
@@ -961,6 +969,53 @@ paymentsRouter.get('/billing-history', asyncRoute(async (req, res) => {
       };
     }),
   });
+}));
+
+// GET /api/payments/billing-history/:id/invoice — the Zoho Books GST invoice PDF
+// for one of the caller's own Razorpay charges. 404 if the record isn't theirs;
+// 409 `invoice_not_available` if Zoho hasn't invoiced it (still in progress) or
+// it's a RevenueCat record (no customer-facing invoice exists for those);
+// 503 `service_unavailable` if Zoho can't serve an invoice that exists.
+paymentsRouter.get('/billing-history/:id/invoice', createRateLimitMiddleware('invoice-download'), asyncRoute(async (req, res) => {
+  const ctx = await authenticateTrajectoryRequest(req);
+  if (!ctx) {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+  const recordId = req.params['id'];
+  if (!z.string().uuid().safeParse(recordId).success) {
+    res.status(400).json({ error: 'invalid_record_id' });
+    return;
+  }
+
+  const db = getDb();
+  const [row] = await db
+    .select({
+      provider: subscriptionRecords.provider,
+      zohoInvoiceId: subscriptionRecords.zoho_invoice_id,
+    })
+    .from(subscriptionRecords)
+    .where(and(eq(subscriptionRecords.id, recordId as string), eq(subscriptionRecords.user_id, ctx.userId)))
+    .limit(1);
+  if (!row) {
+    res.status(404).json({ error: 'record_not_found' });
+    return;
+  }
+  if (row.provider !== 'razorpay') {
+    sendInvoiceNotAvailable(res, INVOICE_MESSAGE.noCustomerInvoice);
+    return;
+  }
+  if (!row.zohoInvoiceId) {
+    sendInvoiceNotAvailable(res, INVOICE_MESSAGE.pending);
+    return;
+  }
+
+  try {
+    sendInvoicePdf(res, `lyftrr-invoice-${recordId}.pdf`, await fetchInvoicePdf(row.zohoInvoiceId));
+  } catch (err) {
+    if (!(err instanceof ZohoUnavailableError)) throw err;
+    sendInvoiceUnavailable(res);
+  }
 }));
 
 // ---------------------------------------------------------------------------

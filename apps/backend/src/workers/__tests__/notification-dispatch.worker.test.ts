@@ -151,4 +151,25 @@ describe('processNotificationDispatchJob', () => {
 
     expect(selectFrom).not.toHaveBeenCalled();
   });
+
+  it('sends the email channel as a branded HTML email plus the plain-text fallback', async () => {
+    isEmailConfigured.mockReturnValue(true);
+    userRows = [{ email: 'riser@example.com' }];
+
+    await processNotificationDispatchJob({
+      userId: USER_ID,
+      title: 'Your session was cancelled',
+      message: 'Asha <b>cancelled</b> your session.',
+      channels: { push: false, email: true },
+    });
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const sent = sendEmail.mock.calls[0]?.[0] as { to: string; subject: string; htmlBody: string; textBody: string };
+    expect(sent.to).toBe('riser@example.com');
+    expect(sent.subject).toBe('Your session was cancelled');
+    expect(sent.htmlBody).toContain('LYFTRR');
+    expect(sent.htmlBody).toContain('Asha &lt;b&gt;cancelled&lt;/b&gt; your session.');
+    expect(sent.htmlBody).not.toContain('<b>cancelled</b>');
+    expect(sent.textBody).toBe('Asha <b>cancelled</b> your session.');
+  });
 });

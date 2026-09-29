@@ -20,6 +20,10 @@
  *     created with NO tax line (ZOHO_BOOKS_GST_TAX_ID omitted), clearly
  *     labelled in the invoice notes, for revenue reconciliation only — not
  *     represented as a customer-facing GST invoice.
+ *   - services/plan-order-invoicing.ts and services/session-invoicing.ts
+ *     (payment.captured for a one-time plan order / a Riser's session payment)
+ *     — the same taxed Razorpay invoice as the first bullet, and these two also
+ *     opt in to `emailInvoice` so Zoho emails the finished invoice to the buyer.
  *
  * One-time setup (Self Client, no user-facing OAuth):
  *   1. https://api-console.zoho.in (or .com/.eu per your Zoho DC) -> Add
@@ -153,6 +157,60 @@ export interface RevenueSyncParams {
   chargeGst?: boolean;
   /** Shows up on the invoice for whoever reconciles it later. */
   note?: string;
+  /**
+   * Have Zoho email the finished invoice (PDF attached, Zoho's default sender,
+   * our own short "payment received" subject/body) to customerEmail, via
+   * POST /invoices/{id}/email — only once
+   * the payment has been recorded, so the customer never receives an invoice
+   * showing a balance due. Opt in for customer-facing GST invoices (Razorpay)
+   * only; the no-tax RevenueCat reconciliation records must never be emailed.
+   * Note `?send=true` on invoice create is NOT a substitute: it emails the
+   * contact persons *attached to the invoice*, and we don't attach any.
+   */
+  emailInvoice?: boolean;
+  /** Customer-facing line-item name; defaults to ZOHO_BOOKS_ITEM_NAME. */
+  lineItemName?: string;
+}
+
+export interface RevenueSyncResult {
+  invoiceId: string;
+  invoiceNumber: string;
+  /** True only if emailInvoice was requested and Zoho accepted the send. */
+  emailed: boolean;
+}
+
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (v: string): string => v.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
+
+/**
+ * Zoho sends the invoice (PDF attached) from the org's default sender. We pass
+ * our own short subject/body rather than Zoho's default template on purpose:
+ * that template carries a green "PAY NOW" button and "you can also choose to
+ * pay it online" — wrong on an invoice that is already fully paid. A custom
+ * body replaces the whole template, so the button goes with it and no Zoho-side
+ * template setup is needed.
+ */
+async function emailInvoiceViaZoho(
+  invoiceId: string,
+  invoiceNumber: string,
+  customerName: string,
+  toEmail: string,
+  totalInr: number,
+): Promise<boolean> {
+  const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(totalInr);
+  const res = await zohoFetch(`/invoices/${invoiceId}/email?send_attachment=true`, {
+    method: 'POST',
+    body: JSON.stringify({
+      to_mail_ids: [toEmail],
+      subject: `Payment received — tax invoice ${invoiceNumber} from Lyftrr`,
+      body:
+        `<p>Dear ${escapeHtml(customerName)},</p>` +
+        `<p>Thank you for your payment of ${escapeHtml(amount)}. Your GST tax invoice ${escapeHtml(invoiceNumber)} ` +
+        `is attached to this email as a PDF. No further payment is due.</p>` +
+        `<p>Regards,<br/>Lyftrr</p>`,
+    }),
+  });
+  return res !== null;
 }
 
 /**
@@ -178,7 +236,7 @@ function resolveGstTaxId(placeOfSupply: string): string | undefined {
   return isInterState ? config.ZOHO_BOOKS_IGST_TAX_ID : config.ZOHO_BOOKS_GST_TAX_ID;
 }
 
-export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ invoiceId: string; invoiceNumber: string } | null> {
+export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<RevenueSyncResult | null> {
   if (!isLiveRazorpay()) {
     console.warn('[zoho-books] RAZORPAY_KEY_ID is not a live key — skipping invoice sync (Zoho has no sandbox; a test/dev payment must never create a real invoice)', { customerEmail: params.customerEmail });
     return null;
@@ -197,7 +255,7 @@ export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ in
   const placeOfSupply = params.billingState ?? config.ZOHO_BOOKS_COMPANY_STATE;
 
   const lineItem: Record<string, unknown> = {
-    name: config.ZOHO_BOOKS_ITEM_NAME,
+    name: params.lineItemName ?? config.ZOHO_BOOKS_ITEM_NAME,
     description: params.description,
     rate: params.amountInr,
     quantity: 1,
@@ -252,5 +310,69 @@ export async function syncRevenueToZoho(params: RevenueSyncParams): Promise<{ in
     console.error('[zoho-books] invoice created but recording payment failed — invoice left unpaid in Zoho', { invoiceId, invoiceNumber });
   }
 
-  return { invoiceId, invoiceNumber };
+  // Only email a settled invoice: if recording the payment failed, the customer
+  // would receive an invoice showing a balance due for money they already paid.
+  let emailed = false;
+  if (params.emailInvoice && paymentRes) {
+    emailed = await emailInvoiceViaZoho(invoiceId, invoiceNumber, params.customerName, params.customerEmail, total);
+    if (!emailed) {
+      console.error('[zoho-books] invoice created and paid but emailing it failed — send it from Zoho Books', { invoiceId, invoiceNumber });
+    }
+  }
+
+  return { invoiceId, invoiceNumber, emailed };
+}
+
+/**
+ * Zoho could not hand back an invoice PDF we know exists (not configured,
+ * token refresh failed, network/timeout, non-2xx, or a non-PDF body). Unlike
+ * every other function in this file this one *throws*: it is a read on the
+ * user's own request path, not a best-effort side effect of a payment, so the
+ * caller must be able to tell "Zoho is down" apart from "no such invoice" and
+ * surface an honest retryable error instead of guessing.
+ */
+export class ZohoUnavailableError extends Error {
+  constructor(reason: string) {
+    super(`zoho_unavailable: ${reason}`);
+  }
+}
+
+const INVOICE_PDF_TIMEOUT_MS = 15_000;
+
+/**
+ * Downloads the Zoho-rendered PDF of an existing invoice
+ * (GET /invoices/{id}?accept=pdf). Deliberately not routed through zohoFetch:
+ * that helper parses every body as JSON and swallows failures into null.
+ */
+export async function fetchInvoicePdf(invoiceId: string): Promise<Buffer> {
+  const token = await getAccessToken().catch(() => null);
+  const organizationId = config.ZOHO_BOOKS_ORGANIZATION_ID;
+  if (!invoicingConfigured || !token || !organizationId) {
+    throw new ZohoUnavailableError('not configured or token refresh failed');
+  }
+
+  const url = new URL(`${config.ZOHO_BOOKS_API_DOMAIN}/books/v3/invoices/${encodeURIComponent(invoiceId)}`);
+  url.searchParams.set('organization_id', organizationId);
+  url.searchParams.set('accept', 'pdf');
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Zoho-oauthtoken ${token}` },
+      signal: AbortSignal.timeout(INVOICE_PDF_TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error('[zoho-books] invoice PDF fetch failed', { invoiceId, error: (err as Error).message });
+    throw new ZohoUnavailableError('request failed or timed out');
+  }
+
+  if (!res.ok) {
+    console.error('[zoho-books] invoice PDF fetch rejected', { invoiceId, status: res.status });
+    throw new ZohoUnavailableError(`status ${res.status}`);
+  }
+  if (!res.headers.get('content-type')?.toLowerCase().includes('application/pdf')) {
+    console.error('[zoho-books] invoice PDF fetch returned a non-PDF body', { invoiceId, contentType: res.headers.get('content-type') });
+    throw new ZohoUnavailableError('non-PDF response');
+  }
+  return Buffer.from(await res.arrayBuffer());
 }

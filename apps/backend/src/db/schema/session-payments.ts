@@ -23,6 +23,16 @@ export const sessionPayments = pgTable('session_payments', {
   // time, so a refunded/cancelled booking (commission never earned) never
   // gets a GST figure recorded for money that was never actually kept.
   platform_fee_gst_paise: integer('platform_fee_gst_paise'),
+  // Zoho Books tax invoice issued to the Riser for the full amount paid, written
+  // by services/session-invoicing.ts once the invoice really exists in Zoho.
+  // zoho_invoicing_at is a short lease taken before calling Zoho so two paths
+  // that both fire handlePaymentCaptured (webhook + the browser verify call)
+  // can't each create an invoice; released if Zoho fails, re-takeable once
+  // stale. A paid session payment with zoho_invoice_id still null is a
+  // findable gap. Same pattern as subscription_records.zoho_invoice_id.
+  zoho_invoice_id:       text('zoho_invoice_id'),
+  zoho_invoice_number:   text('zoho_invoice_number'),
+  zoho_invoicing_at:     timestamp('zoho_invoicing_at', { withTimezone: true }),
   status:                sessionPaymentStatusEnum('status').notNull().default('created'),
   escrow_release_at:     timestamp('escrow_release_at', { withTimezone: true }),
   bullmq_job_id:         text('bullmq_job_id'),

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import { devicePushTokens, users } from '../db/schema';
 import { getEmailProvider } from '../lib/email';
+import { renderNotificationEmail } from '../lib/email/templates/notification';
 import { isPushConfigured, sendPush, PushTokenInvalidError } from '../lib/push';
 import { isFcmConfigured, sendFcmPush, FcmTokenInvalidError } from '../lib/fcm';
 import { getRedisConnection } from './redis-connection';
@@ -84,7 +85,8 @@ export async function processNotificationDispatchJob(data: NotificationDispatchJ
       const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
       if (user) {
         try {
-          await getEmailProvider().send({ to: user.email, subject: title, textBody: message });
+          const { html, text } = renderNotificationEmail(title, message);
+          await getEmailProvider().send({ to: user.email, subject: title, htmlBody: html, textBody: text });
         } catch (err) {
           console.error('[notification-dispatch-worker] email send failed', {
             userId,

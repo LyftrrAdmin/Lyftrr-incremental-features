@@ -7,6 +7,7 @@ import { shouldDeliverNotification } from './user-settings.service';
 import { isEmailEventEnabled } from '../lib/email/event-registry';
 import { enqueueTransactionalEmail } from '../workers/transactional-email.queue';
 import { buildSessionInviteIcs } from '../lib/calendar/session-invite';
+import { renderSessionBookingConfirmedEmail } from '../lib/email/templates/session-booking-confirmed';
 
 interface SessionParty {
   id: string;
@@ -127,11 +128,17 @@ export async function notifyBookingConfirmed(sessionId: string): Promise<void> {
         isEmailEventEnabled('session_booking_confirmed');
       if (!emailAllowed) continue;
 
+      const { html, text } = renderSessionBookingConfirmedEmail({
+        recipientName: party.name,
+        counterpartName,
+        offeringTitle: data.offeringTitle,
+        sessionDateIso: data.scheduledAt.toISOString(),
+      });
       await enqueueTransactionalEmail(`booking-confirmed-${sessionId}-${party.id}`, {
         to: party.email,
         subject: 'Your Lyftrr session is confirmed',
-        htmlBody: `<p>Your session (<strong>${label}</strong>) with ${counterpartName} is confirmed. A calendar invite is attached.</p>`,
-        textBody: `Your session (${label}) with ${counterpartName} is confirmed. A calendar invite is attached.`,
+        htmlBody: html,
+        textBody: text,
         attachments: [{ name: 'session.ics', content: ics, contentType: 'text/calendar; charset=utf-8; method=REQUEST' }],
         eventKey: 'session_booking_confirmed',
         sourceId: sessionId,

@@ -4,11 +4,13 @@ import { getDb } from '../db';
 import { sessions, sessionPayments, serviceOfferings, users } from '../db/schema';
 import type { TrajectoryAuthContext } from '../middleware/trajectory-auth';
 import { SessionForbiddenError, SessionNotFoundError } from './sessions.service';
+import { fetchInvoicePdf } from '../lib/zoho-books';
+import { INVOICE_MESSAGE } from '../lib/invoice-response';
 
-/** No captured payment exists yet for this session — never render a blank/
- * placeholder invoice for an unpaid or not-yet-created payment. */
+/** No invoice can be served yet — never render a blank/placeholder invoice.
+ * `userMessage` is the human-readable text sent alongside the error code. */
 export class InvoiceNotAvailableError extends Error {
-  constructor() {
+  constructor(public readonly userMessage: string = INVOICE_MESSAGE.noPayment) {
     super('invoice_not_available');
   }
 }
@@ -37,6 +39,9 @@ export interface SessionInvoiceData {
   platformFeePaise: number;
   orderId: string | null;
   paymentStatus: string;
+  riserId: string;
+  /** Zoho Books invoice for this payment; null until invoicing has run. */
+  zohoInvoiceId: string | null;
 }
 
 /**
@@ -75,6 +80,7 @@ export async function loadSessionInvoiceData(
       platform_fee_paise: sessionPayments.platform_fee_paise,
       razorpay_order_id: sessionPayments.razorpay_order_id,
       status: sessionPayments.status,
+      zoho_invoice_id: sessionPayments.zoho_invoice_id,
     })
     .from(sessionPayments)
     .where(eq(sessionPayments.session_id, sessionId))
@@ -95,7 +101,30 @@ export async function loadSessionInvoiceData(
     platformFeePaise: payment.platform_fee_paise,
     orderId: payment.razorpay_order_id,
     paymentStatus: payment.status,
+    riserId: row.riser_id,
+    zohoInvoiceId: payment.zoho_invoice_id,
   };
+}
+
+export type ResolvedSessionInvoice =
+  | { kind: 'zoho'; pdf: Buffer }
+  | { kind: 'legacy'; data: SessionInvoiceData };
+
+/**
+ * Decides which document the caller gets. The Riser is the customer on the
+ * Zoho GST invoice, so they get Zoho's PDF — or a 409 if it doesn't exist yet
+ * (never a stand-in; ZohoUnavailableError propagates for a 503). The Lifter is
+ * not the invoice's customer and must not receive the Riser's tax invoice, so
+ * they keep the platform-rendered session summary PDF.
+ */
+export async function resolveSessionInvoice(
+  ctx: TrajectoryAuthContext,
+  sessionId: string,
+): Promise<ResolvedSessionInvoice> {
+  const data = await loadSessionInvoiceData(ctx, sessionId);
+  if (data.riserId !== ctx.userId) return { kind: 'legacy', data };
+  if (!data.zohoInvoiceId) throw new InvoiceNotAvailableError(INVOICE_MESSAGE.pending);
+  return { kind: 'zoho', pdf: await fetchInvoicePdf(data.zohoInvoiceId) };
 }
 
 /**
