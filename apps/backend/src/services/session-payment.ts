@@ -16,6 +16,7 @@ import { getRazorpay } from '../lib/razorpay';
 import { createPayout, getFundAccounts } from '../lib/razorpayx';
 import { uploadPrivateObject, getSignedReadUrl, isPrivateGcsConfigured } from '../lib/gcs';
 import { dispatchNotification } from './notification-dispatch.service';
+import { invoiceSessionPayment } from './session-invoicing';
 import { enqueueTransactionalEmail } from '../workers/transactional-email.queue';
 import { renderSessionPaymentReceiptEmail } from '../lib/email/templates/session-payment-receipt';
 import {
@@ -181,6 +182,15 @@ export async function handlePaymentCaptured(
   });
 
   await sendPaymentReceiptEmail(sp.id, razorpayOrderId);
+
+  // Zoho GST tax invoice to the Riser for what they just paid. Best-effort and
+  // never throws (see session-invoicing.ts) — a Zoho problem must not affect a
+  // payment that already succeeded and was recorded above.
+  await invoiceSessionPayment({
+    sessionPaymentId: sp.id,
+    razorpayOrderId,
+    razorpayPaymentId,
+  });
 
   // If session already completed (edge case), start escrow immediately
   const [session] = await db

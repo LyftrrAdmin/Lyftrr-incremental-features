@@ -120,7 +120,7 @@ d('POST /api/webhooks/razorpay — payment.captured plan-order invoicing (integr
   });
 
   it('creates one GST invoice for a captured plan order, using the amount Razorpay captured, and records it', async () => {
-    syncMock.mockResolvedValue({ invoiceId: 'inv_1', invoiceNumber: 'INV-000001' });
+    syncMock.mockResolvedValue({ invoiceId: 'inv_1', invoiceNumber: 'INV-000001', emailed: true });
 
     const res = await post(capturedEvent({ amount: 20000 }));
 
@@ -133,13 +133,14 @@ d('POST /api/webhooks/razorpay — payment.captured plan-order invoicing (integr
       description: 'Rise Test Plan',
       billingState: 'KA',
       chargeGst: true,
+      emailInvoice: true, // Zoho emails the finished invoice to the buyer
     }));
     expect(await recordRow()).toMatchObject({ zoho_invoice_id: 'inv_1', zoho_invoice_number: 'INV-000001' });
     expect(sessionCapturedMock).not.toHaveBeenCalled();
   });
 
   it('does not create a second invoice when Razorpay delivers the same event again', async () => {
-    syncMock.mockResolvedValue({ invoiceId: 'inv_1', invoiceNumber: 'INV-000001' });
+    syncMock.mockResolvedValue({ invoiceId: 'inv_1', invoiceNumber: 'INV-000001', emailed: true });
 
     await post(capturedEvent());
     const second = await post(capturedEvent());
@@ -155,7 +156,7 @@ d('POST /api/webhooks/razorpay — payment.captured plan-order invoicing (integr
     expect(first.status).toBe(200); // a Zoho failure never changes the webhook's own response
     expect(await recordRow()).toMatchObject({ zoho_invoice_id: null, zoho_invoicing_at: null });
 
-    syncMock.mockResolvedValueOnce({ invoiceId: 'inv_2', invoiceNumber: 'INV-000002' });
+    syncMock.mockResolvedValueOnce({ invoiceId: 'inv_2', invoiceNumber: 'INV-000002', emailed: true });
     await post(capturedEvent());
 
     expect(syncMock).toHaveBeenCalledTimes(2);
@@ -187,7 +188,7 @@ d('POST /api/webhooks/razorpay — payment.captured plan-order invoicing (integr
   });
 
   it('respects a fresh invoicing lease but re-takes a stale one', async () => {
-    syncMock.mockResolvedValue({ invoiceId: 'inv_3', invoiceNumber: 'INV-000003' });
+    syncMock.mockResolvedValue({ invoiceId: 'inv_3', invoiceNumber: 'INV-000003', emailed: true });
 
     await pool.query(`UPDATE subscription_records SET zoho_invoicing_at = now() WHERE razorpay_subscription_id = $1`, [ORDER_ID]);
     await post(capturedEvent());

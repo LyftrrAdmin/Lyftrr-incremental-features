@@ -98,6 +98,7 @@ export async function invoicePlanOrderPayment(input: PlanOrderInvoiceInput): Pro
       description: plan?.display_name ?? record.plan_slug,
       billingState: record.billing_state ?? undefined,
       chargeGst: true,
+      emailInvoice: true,
       note: `Razorpay order ${razorpayOrderId} / payment ${razorpayPaymentId}`,
     });
 
