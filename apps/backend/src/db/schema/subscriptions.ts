@@ -57,6 +57,16 @@ export const subscriptionRecords = pgTable('subscription_records', {
   // Zoho invoicing existed, or on RevenueCat rows (see zoho-books.ts's
   // header comment for why those don't carry a GST line at all).
   billing_state:            text('billing_state'),
+  // Zoho Books invoice for this charge, written by
+  // services/plan-order-invoicing.ts once the invoice really exists in Zoho
+  // (never before). zoho_invoicing_at is a short lease taken before calling
+  // Zoho so two deliveries of the same Razorpay event can't both create an
+  // invoice; it's released if Zoho fails and re-takeable once stale. A settled
+  // Razorpay one-time order with zoho_invoice_id still null is therefore a
+  // findable gap, not a silent one.
+  zoho_invoice_id:          text('zoho_invoice_id'),
+  zoho_invoice_number:      text('zoho_invoice_number'),
+  zoho_invoicing_at:        timestamp('zoho_invoicing_at'),
   guarantee_start_at:       timestamp('guarantee_start_at'),   // 30-day guarantee window
   current_period_start:     timestamp('current_period_start'),
   current_period_end:       timestamp('current_period_end'),
