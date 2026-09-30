@@ -4,7 +4,7 @@ import { and, count, desc, eq, gte, lte, or, ilike, type SQL } from 'drizzle-orm
 import { alias } from 'drizzle-orm/pg-core';
 import ExcelJS from 'exceljs';
 import { getDb } from '../../db';
-import { sessionPayments, sessions, users, lifterPayouts } from '../../db/schema';
+import { sessionPayments, sessions, users, lifterPayouts, profiles } from '../../db/schema';
 import { requireAdminUser } from '../../lib/require-admin';
 import { markManualPayout } from '../../services/session-payment';
 
@@ -74,6 +74,9 @@ const RECONCILIATION_COLUMNS = {
   payout_utr:              lifterPayouts.utr,
   payout_failure_reason:   lifterPayouts.failure_reason,
   razorpayx_payout_id:     lifterPayouts.razorpayx_payout_id,
+  // Opaque RazorpayX reference (not bank/UPI details) so finance can find the
+  // Lifter's payout method in RazorpayX's own dashboard.
+  razorpayx_contact_id:    profiles.razorpayx_contact_id,
 } as const;
 
 async function fetchReconciliationRows(q: ListQuery) {
@@ -89,6 +92,7 @@ async function fetchReconciliationRows(q: ListQuery) {
       .innerJoin(risers, eq(risers.id, sessionPayments.riser_id))
       .innerJoin(lifters, eq(lifters.id, sessionPayments.lifter_id))
       .leftJoin(lifterPayouts, eq(lifterPayouts.session_payment_id, sessionPayments.id))
+      .leftJoin(profiles, eq(profiles.user_id, sessionPayments.lifter_id))
       .where(where);
 
   const [countResult, rows] = await Promise.all([
@@ -127,6 +131,98 @@ adminSessionPaymentsRouter.get(
   }),
 );
 
+/**
+ * Builds the reconciliation workbook for a filter: every matching row (not the
+ * page on screen), with the filters applied written into row 1 so a filtered
+ * export can never be mistaken for the full ledger. Shared by the export route
+ * and scripts/export-payout-reconciliation.ts so the file they produce is the
+ * same one.
+ */
+export async function buildReconciliationExport(
+  filters: Omit<ListQuery, 'page' | 'limit'>,
+): Promise<{ workbook: ExcelJS.Workbook; filenameSuffix: 'filtered' | 'full'; rowCount: number }> {
+  // Export ignores page/limit — it always fetches every row matching the
+  // filters. limit stays capped at listQuerySchema's max (200) per underlying
+  // query; this loops pages internally so a filter matching >200 rows still
+  // exports in full.
+  const EXPORT_PAGE_SIZE = 200;
+  const q: ListQuery = { ...filters, page: 1, limit: EXPORT_PAGE_SIZE };
+
+  const rows: Awaited<ReturnType<typeof fetchReconciliationRows>>['rows'] = [];
+  for (let page = 1; ; page++) {
+    const result = await fetchReconciliationRows({ ...q, page });
+    rows.push(...result.rows);
+    if (result.rows.length < EXPORT_PAGE_SIZE) break;
+  }
+
+  const filterParts: string[] = [];
+  if (q.status) filterParts.push(`status=${q.status}`);
+  if (q.from) filterParts.push(`from=${q.from.toISOString().slice(0, 10)}`);
+  if (q.to) filterParts.push(`to=${q.to.toISOString().slice(0, 10)}`);
+  if (q.search) filterParts.push(`search="${q.search}"`);
+  const filterLabel = filterParts.length > 0 ? filterParts.join(', ') : 'none — full table';
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Session Payment Reconciliation');
+
+  sheet.mergeCells('A1:N1');
+  sheet.getCell('A1').value = `Filters applied: ${filterLabel} — this is NOT the full table unless "none" is shown above.`;
+  sheet.getCell('A1').font = { italic: true, color: { argb: 'FF9A5B00' } };
+  sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3CD' } };
+
+  sheet.getRow(2).values = [
+    'Session Payment ID', 'Session Topic', 'Riser Name', 'Riser Email', 'Lifter Name', 'Lifter Email',
+    'Gross Amount (INR)', 'Platform Fee (INR)', 'Platform Fee GST (INR)', 'Lifter Payout (INR)',
+    'Session Status', 'Payout Status', 'Payout Channel', 'Payout Reference (UTR)', 'Escrow Due', 'Created At',
+    'RazorpayX Contact ID',
+  ];
+  sheet.getRow(2).font = { bold: true };
+  sheet.columns = [
+    { key: 'session_payment_id', width: 38 },
+    { key: 'session_topic', width: 28 },
+    { key: 'riser_name', width: 22 },
+    { key: 'riser_email', width: 28 },
+    { key: 'lifter_name', width: 22 },
+    { key: 'lifter_email', width: 28 },
+    { key: 'gross', width: 16 },
+    { key: 'fee', width: 16 },
+    { key: 'gst', width: 18 },
+    { key: 'payout', width: 16 },
+    { key: 'session_status', width: 16 },
+    { key: 'payout_status', width: 16 },
+    { key: 'payout_channel', width: 14 },
+    { key: 'utr', width: 24 },
+    { key: 'escrow_due', width: 20 },
+    { key: 'created_at', width: 20 },
+    { key: 'razorpayx_contact_id', width: 26 },
+  ];
+
+  for (const row of rows) {
+    const pendingOutbound = row.status !== 'released' && row.status !== 'refunded';
+    sheet.addRow([
+      row.session_payment_id,
+      row.session_topic,
+      row.riser_name,
+      row.riser_email,
+      row.lifter_name,
+      row.lifter_email,
+      row.amount_paise / 100,
+      row.platform_fee_paise / 100,
+      row.platform_fee_gst_paise != null ? row.platform_fee_gst_paise / 100 : '',
+      row.lifter_payout_paise / 100,
+      row.status,
+      row.payout_status ?? (pendingOutbound ? 'PENDING OUTBOUND' : ''),
+      row.payout_mode ?? '',
+      row.payout_utr ?? '',
+      row.escrow_release_at ?? '',
+      row.created_at,
+      row.razorpayx_contact_id ?? '',
+    ]);
+  }
+
+  return { workbook, filenameSuffix: filterParts.length > 0 ? 'filtered' : 'full', rowCount: rows.length };
+}
+
 // GET /api/admin/session-payments/export — exports exactly what GET / would
 // return for the same query params (not the full table) — the filters applied
 // are written into row 1 of the sheet and the filename, so finance never
@@ -137,88 +233,13 @@ adminSessionPaymentsRouter.get(
     const admin = await requireAdminUser(req, res);
     if (!admin) return;
 
-    // Export ignores page/limit from the query — it always fetches every row
-    // matching the filters, not just the page currently on screen. limit stays
-    // capped at listQuerySchema's max (200) per underlying query; this loops
-    // pages internally so a filter matching >200 rows still exports in full.
     const queryParse = listQuerySchema.omit({ page: true, limit: true }).safeParse(req.query);
     if (!queryParse.success) {
       res.status(400).json({ error: 'invalid_query', issues: queryParse.error.issues });
       return;
     }
-    const EXPORT_PAGE_SIZE = 200;
-    const q: ListQuery = { ...queryParse.data, page: 1, limit: EXPORT_PAGE_SIZE };
 
-    const rows: Awaited<ReturnType<typeof fetchReconciliationRows>>['rows'] = [];
-    for (let page = 1; ; page++) {
-      const result = await fetchReconciliationRows({ ...q, page });
-      rows.push(...result.rows);
-      if (result.rows.length < EXPORT_PAGE_SIZE) break;
-    }
-
-    const filterParts: string[] = [];
-    if (q.status) filterParts.push(`status=${q.status}`);
-    if (q.from) filterParts.push(`from=${q.from.toISOString().slice(0, 10)}`);
-    if (q.to) filterParts.push(`to=${q.to.toISOString().slice(0, 10)}`);
-    if (q.search) filterParts.push(`search="${q.search}"`);
-    const filterLabel = filterParts.length > 0 ? filterParts.join(', ') : 'none — full table';
-
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Session Payment Reconciliation');
-
-    sheet.mergeCells('A1:N1');
-    sheet.getCell('A1').value = `Filters applied: ${filterLabel} — this is NOT the full table unless "none" is shown above.`;
-    sheet.getCell('A1').font = { italic: true, color: { argb: 'FF9A5B00' } };
-    sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3CD' } };
-
-    sheet.getRow(2).values = [
-      'Session Payment ID', 'Session Topic', 'Riser Name', 'Riser Email', 'Lifter Name', 'Lifter Email',
-      'Gross Amount (INR)', 'Platform Fee (INR)', 'Platform Fee GST (INR)', 'Lifter Payout (INR)',
-      'Session Status', 'Payout Status', 'Payout Channel', 'Payout Reference (UTR)', 'Escrow Due', 'Created At',
-    ];
-    sheet.getRow(2).font = { bold: true };
-    sheet.columns = [
-      { key: 'session_payment_id', width: 38 },
-      { key: 'session_topic', width: 28 },
-      { key: 'riser_name', width: 22 },
-      { key: 'riser_email', width: 28 },
-      { key: 'lifter_name', width: 22 },
-      { key: 'lifter_email', width: 28 },
-      { key: 'gross', width: 16 },
-      { key: 'fee', width: 16 },
-      { key: 'gst', width: 18 },
-      { key: 'payout', width: 16 },
-      { key: 'session_status', width: 16 },
-      { key: 'payout_status', width: 16 },
-      { key: 'payout_channel', width: 14 },
-      { key: 'utr', width: 24 },
-      { key: 'escrow_due', width: 20 },
-      { key: 'created_at', width: 20 },
-    ];
-
-    for (const row of rows) {
-      const pendingOutbound = row.status !== 'released' && row.status !== 'refunded';
-      sheet.addRow([
-        row.session_payment_id,
-        row.session_topic,
-        row.riser_name,
-        row.riser_email,
-        row.lifter_name,
-        row.lifter_email,
-        row.amount_paise / 100,
-        row.platform_fee_paise / 100,
-        row.platform_fee_gst_paise != null ? row.platform_fee_gst_paise / 100 : '',
-        row.lifter_payout_paise / 100,
-        row.status,
-        row.payout_status ?? (pendingOutbound ? 'PENDING OUTBOUND' : ''),
-        row.payout_mode ?? '',
-        row.payout_utr ?? '',
-        row.escrow_release_at ?? '',
-        row.created_at,
-      ]);
-    }
-
-    const filenameSuffix = filterParts.length > 0 ? 'filtered' : 'full';
+    const { workbook, filenameSuffix } = await buildReconciliationExport(queryParse.data);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader(
       'Content-Disposition',
