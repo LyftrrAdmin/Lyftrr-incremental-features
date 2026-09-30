@@ -37,9 +37,7 @@ module "staging" {
   db_disk_autoresize     = false
   db_deletion_protection = false
   db_backups_enabled     = false
-  # Test window open (22-Sep-2026): staging SQL is awake. Put this back to "NEVER"
-  # together with the gcloud sleep so plan and cloud agree in both states.
-  db_activation_policy = "ALWAYS"
+  db_activation_policy   = "NEVER"
 
   redis_name      = "lyftrr-redis-staging"
   redis_memory_gb = 1
