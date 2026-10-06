@@ -7,10 +7,10 @@ import { useAuth, useUser } from '@clerk/nextjs';
 import { config } from '@/config';
 import { RISE_HOME_URL } from '@/lib/auth-redirect';
 import {
-  createSubscription,
-  openSubscriptionCheckout,
+  createOrder,
+  openOrderCheckout,
   validatePromoCode,
-  waitForSubscriptionActivation,
+  verifyPayment,
 } from '@/lib/razorpay-checkout';
 
 interface LivePlan {
@@ -23,6 +23,9 @@ interface LivePlan {
   razorpay_plan_id: string;
   is_active: boolean;
 }
+
+// Rate used only for the "includes GST" breakdown line; the charged amount is the GST-inclusive plan price.
+const GST_RATE = 0.18;
 
 type PaymentTab = 'upi' | 'cards' | 'netbanking' | 'wallets';
 
@@ -85,24 +88,32 @@ function CheckoutInner() {
     try {
       const token = await getToken();
       const promoCode = promoState?.valid ? promoInput.trim().toUpperCase() : undefined;
-      const { subscriptionId, planDisplayName } = await createSubscription(
-        planSlug,
-        userId,
-        token ?? undefined,
-        promoCode,
-      );
+      if (!token) throw new Error('Session expired — please sign in again.');
+      const { orderId, planDisplayName, priceInr } = await createOrder(planSlug, token, promoCode);
 
-      await openSubscriptionCheckout({
-        subscriptionId,
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
         planDisplayName,
         userName: user.fullName ?? '',
         userEmail: user.primaryEmailAddress?.emailAddress ?? '',
-        onSuccess: async () => {
-          setSuccess(true);
+        onSuccess: async (response) => {
           setActivating(true);
-          await waitForSubscriptionActivation(subscriptionId);
-          setActivating(false);
-          router.push(returnTo);
+          try {
+            // The backend confirms the payment; only then is it shown as done.
+            await verifyPayment(
+              response.razorpay_order_id ?? orderId,
+              response.razorpay_payment_id,
+              response.razorpay_signature,
+            );
+            setSuccess(true);
+            router.push(returnTo);
+          } catch {
+            setPayError('Payment received but we could not confirm your plan yet. Please do not pay again — refresh in a moment.');
+          } finally {
+            setActivating(false);
+            setPaying(false);
+          }
         },
         onDismiss: () => {
           setPaying(false);
@@ -118,9 +129,11 @@ function CheckoutInner() {
   const isAnnual = planSlug.endsWith('-yearly');
   const priceInr = plan?.price_inr ?? 0;
   const monthlyEquiv = isAnnual ? Math.round(priceInr / 12) : priceInr;
-  const gst = Math.round(priceInr * 0.18);
   const discount = promoState?.valid ? promoState.discountInr : 0;
-  const total = priceInr + gst - discount;
+  // Plan prices are GST-inclusive (create-order charges price_inr as-is), so the
+  // total is price minus discount and GST is only a breakdown of what is inside it.
+  const total = Math.max(0, priceInr - discount);
+  const gstIncluded = Math.round(total - total / (1 + GST_RATE));
 
   const tierName = planSlug.replace(/-monthly$|-yearly$/, '');
   const planLabel = `${tierName.charAt(0).toUpperCase()}${tierName.slice(1)} Plan — ${isAnnual ? 'Annual' : 'Monthly'}`;
@@ -194,10 +207,6 @@ function CheckoutInner() {
                         <span>₹{priceInr}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-zinc-400">
-                      <span>GST (18%)</span>
-                      <span>₹{gst}</span>
-                    </div>
                     {discount > 0 && (
                       <div className="flex justify-between text-green-400">
                         <span>Promo discount</span>
@@ -207,6 +216,10 @@ function CheckoutInner() {
                     <div className="flex justify-between text-white font-bold text-base border-t border-zinc-800 pt-2 mt-2">
                       <span>Total</span>
                       <span className="text-accent-cyan">₹{total.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-xs text-zinc-500">
+                      <span>Includes GST ({GST_RATE * 100}%)</span>
+                      <span>₹{gstIncluded}</span>
                     </div>
                   </div>
                 </>
@@ -307,10 +320,10 @@ function CheckoutInner() {
               ) : (
                 <button
                   onClick={() => void handlePay()}
-                  disabled={paying || plansLoading || !plan}
+                  disabled={paying || activating || plansLoading || !plan}
                   className="w-full py-3.5 bg-accent-cyan text-black font-semibold rounded-xl hover:opacity-90 text-sm disabled:opacity-40"
                 >
-                  {paying ? 'Opening payment…' : `Pay ₹${total.toLocaleString('en-IN')}`}
+                  {activating ? 'Confirming payment…' : paying ? 'Opening payment…' : `Pay ₹${total.toLocaleString('en-IN')}`}
                 </button>
               )}
             </div>
