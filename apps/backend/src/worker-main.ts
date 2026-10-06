@@ -11,6 +11,8 @@ import { scheduleSessionReliabilitySweep } from './workers/session-reliability.q
 import { startLifterMatchCacheWorker } from './workers/lifter-match-cache.worker';
 import { startSessionResponseExpiryWorker } from './workers/session-response-expiry.worker';
 import { scheduleSessionResponseExpirySweep } from './workers/session-response-expiry.queue';
+import { startSubscriptionExpiryWorker } from './workers/subscription-expiry.worker';
+import { scheduleSubscriptionExpirySweep } from './workers/subscription-expiry.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
 import { startTransactionalEmailWorker } from './workers/transactional-email.worker';
 import { startSessionReminderWorker } from './workers/session-reminder.worker';
@@ -53,6 +55,10 @@ function main() {
   workers.push(startSessionResponseExpiryWorker());
   void scheduleSessionResponseExpirySweep();
   console.log('[lyftrr-worker] session response-expiry worker started');
+
+  workers.push(startSubscriptionExpiryWorker());
+  void scheduleSubscriptionExpirySweep();
+  console.log('[lyftrr-worker] subscription expiry worker started');
 
   workers.push(startNotificationDispatchWorker() as Worker);
   console.log('[lyftrr-worker] notification dispatch worker started');
