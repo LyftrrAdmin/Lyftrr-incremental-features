@@ -6,7 +6,7 @@ import { useAuth, useUser } from '@/lib/clerk-react';
 import { planTierPresentation } from "../../config/pricing";
 import { usePlanCatalog, type PlanCatalogEntry } from "@/hooks/usePlanCatalog";
 import { AnimateIn } from "../ui/AnimateIn";
-import { createSubscription, openSubscriptionCheckout, validatePromoCode, waitForSubscriptionActivation } from "../../lib/razorpay-checkout";
+import { createOrder, openOrderCheckout, validatePromoCode, verifyPayment } from "../../lib/razorpay-checkout";
 import { RISE_HOME_URL } from "../../lib/auth-redirect";
 
 // Maps pricing tier id + billing period to the DB plan slug
@@ -27,6 +27,12 @@ function useDisplayTiers() {
   return { displayTiers, isPriceLoading: isLoading, catalogError: error, retryCatalog: retry };
 }
 
+interface PaymentProof {
+  orderId: string;
+  paymentId: string;
+  signature: string;
+}
+
 type DisplayTier = PlanCatalogEntry & ReturnType<typeof planTierPresentation>;
 
 function PricingSectionInner() {
@@ -36,19 +42,17 @@ function PricingSectionInner() {
 
   const [isAnnual, setIsAnnual] = useState(false);
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
-  const [activatingSubscriptionId, setActivatingSubscriptionId] = useState<string | null>(null);
-  // Set when the initial activation wait times out — payment succeeded on
-  // Razorpay's side but the webhook hasn't upgraded users.plan yet. We must
-  // never redirect to a "subscribed=true" page without backend-confirmed
-  // state (that's exactly how a real user ended up paid-but-shown-Discover),
-  // so this keeps the user here with an honest status instead of navigating
-  // away on a guess.
-  const [activationPending, setActivationPending] = useState<{
-    subscriptionId: string;
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  // Set when /verify-payment fails after Razorpay took the payment. The backend
+  // is the only thing that can confirm the plan is active, so we never redirect
+  // to a "subscribed=true" page on a guess (that is exactly how a real user
+  // ended up paid-but-shown-Discover) — we keep the user here with an honest
+  // status and let them re-run the same, idempotent, verification.
+  const [verificationPending, setVerificationPending] = useState<{
+    payment: PaymentProof;
     returnTo: string;
     onboarded: boolean;
   } | null>(null);
-  const [recheckingActivation, setRecheckingActivation] = useState(false);
   const [consentPending, setConsentPending] = useState<{ tierId: string; isAnnual: boolean } | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [promoState, setPromoState] = useState<{ valid: boolean; discountInr: number; label: string } | null>(null);
@@ -104,61 +108,65 @@ function PricingSectionInner() {
     handleCtaWithPromo(tierId, annual, appliedPromo);
   }
 
-  // Shared by both checkout entry points below. Polls for backend-confirmed
-  // activation; only navigates to the success page once that's true. On
-  // timeout, surfaces an honest "still confirming" state instead of guessing
-  // — never redirect to `?subscribed=true` without confirmed backend state.
-  async function confirmActivationThenNavigate(
-    subscriptionId: string,
-    returnTo: string,
-    onboarded: boolean,
-  ) {
-    setActivatingSubscriptionId(subscriptionId);
-    const isActive = await waitForSubscriptionActivation(subscriptionId);
-    setActivatingSubscriptionId(null);
-    if (isActive) {
-      setActivationPending(null);
+  // Asks the backend to verify the Razorpay payment, and only navigates to the
+  // success page once it confirms. verify-payment is idempotent, so a retry
+  // after a failure is safe and never double-activates.
+  async function verifyThenNavigate(payment: PaymentProof, returnTo: string, onboarded: boolean) {
+    setConfirmingPayment(true);
+    try {
+      await verifyPayment(payment.orderId, payment.paymentId, payment.signature);
+      setVerificationPending(null);
       router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
-    } else {
-      setActivationPending({ subscriptionId, returnTo, onboarded });
+    } catch (err) {
+      console.error("[PricingSection] payment verification error", err);
+      setVerificationPending({ payment, returnTo, onboarded });
+    } finally {
+      setConfirmingPayment(false);
     }
   }
 
-  async function handleRecheckActivation() {
-    if (!activationPending) return;
-    setRecheckingActivation(true);
-    const { subscriptionId, returnTo, onboarded } = activationPending;
-    const isActive = await waitForSubscriptionActivation(subscriptionId, 5_000);
-    setRecheckingActivation(false);
-    if (isActive) {
-      setActivationPending(null);
-      router.push(returnTo || (onboarded ? `${RISE_HOME_URL}?subscribed=true` : "/onboarding?subscribed=true"));
-    }
-    // Still not active — leave the pending notice up, nothing else to do.
+  async function handleRetryVerification() {
+    if (!verificationPending) return;
+    const { payment, returnTo, onboarded } = verificationPending;
+    await verifyThenNavigate(payment, returnTo, onboarded);
   }
 
+  // The one place a plan purchase starts: a one-time Razorpay order for a
+  // single billing period (no auto-renewing mandate), then backend
+  // verification before anything is treated as paid.
   async function handleCtaWithPromo(tierId: string, forceAnnual: boolean, promoCode?: string) {
     if (!isSignedIn || !user) return;
     const planSlug = toPlanSlug(tierId, forceAnnual);
     setLoadingTier(tierId);
+
+    // Safety timeout: if the Razorpay SDK never fires ondismiss (e.g. route
+    // change, HMR, test teardown), reset the button after 5 minutes.
     const timeoutId = setTimeout(() => setLoadingTier(null), 5 * 60 * 1000);
+
     try {
       const sessionToken = await getToken();
-      const { subscriptionId, planDisplayName } = await createSubscription(
-        planSlug,
-        user.id,
-        sessionToken ?? undefined,
-        promoCode,
-      );
-      await openSubscriptionCheckout({
-        subscriptionId,
+      if (!sessionToken) throw new Error("session_expired");
+      const { orderId, planDisplayName, priceInr } = await createOrder(planSlug, sessionToken, promoCode);
+
+      await openOrderCheckout({
+        orderId,
+        amountPaise: priceInr * 100,
         planDisplayName,
         userName:  user.fullName ?? "",
         userEmail: user.primaryEmailAddress?.emailAddress ?? "",
-        onSuccess: async () => {
+        onSuccess: async (response) => {
           clearTimeout(timeoutId);
+          setLoadingTier(null);
           const onboarded = !!user?.publicMetadata?.onboardingComplete;
-          await confirmActivationThenNavigate(subscriptionId, returnTo, onboarded);
+          await verifyThenNavigate(
+            {
+              orderId:   response.razorpay_order_id ?? orderId,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            },
+            returnTo,
+            onboarded,
+          );
         },
         onDismiss: () => {
           clearTimeout(timeoutId);
@@ -208,43 +216,7 @@ function PricingSectionInner() {
       return;
     }
 
-    setLoadingTier(tierId);
-
-    // Safety timeout: if the Razorpay SDK never fires ondismiss (e.g. route
-    // change, HMR, test teardown), reset the button after 5 minutes.
-    const timeoutId = setTimeout(() => setLoadingTier(null), 5 * 60 * 1000);
-
-    try {
-      const sessionToken = await getToken();
-      const { subscriptionId, planDisplayName } = await createSubscription(
-        planSlug,
-        user.id,
-        sessionToken ?? undefined,
-      );
-
-      await openSubscriptionCheckout({
-        subscriptionId,
-        planDisplayName,
-        userName:  user.fullName ?? "",
-        userEmail: user.primaryEmailAddress?.emailAddress ?? "",
-        onSuccess: async () => {
-          clearTimeout(timeoutId);
-          // Poll until the webhook upgrades users.plan (max 10s) before ever
-          // navigating — if it's not confirmed active yet, we show an honest
-          // pending state instead of a possibly-false "subscribed" redirect.
-          const onboarded = !!user?.publicMetadata?.onboardingComplete;
-          await confirmActivationThenNavigate(subscriptionId, returnTo, onboarded);
-        },
-        onDismiss: () => {
-          clearTimeout(timeoutId);
-          setLoadingTier(null);
-        },
-      });
-    } catch (err) {
-      clearTimeout(timeoutId);
-      console.error("[PricingSection] checkout error", err);
-      setLoadingTier(null);
-    }
+    await handleCtaWithPromo(tierId, billingIsAnnual);
   }
 
   return (
@@ -264,20 +236,20 @@ function PricingSectionInner() {
           </p>
         </AnimateIn>
 
-        {/* Payment captured, activation not yet confirmed — honest pending state,
-            never a silent "subscribed" redirect without backend confirmation. */}
-        {activationPending && (
+        {/* Payment captured, backend verification not yet confirmed — honest
+            pending state, never a silent "subscribed" redirect without it. */}
+        {verificationPending && (
           <div className="mx-auto mb-10 max-w-xl rounded-xl border border-[var(--color-dash-tag-gold-text)]/40 bg-[var(--color-dash-tag-gold-bg)] px-6 py-4 text-center">
-            <p className="text-sm font-semibold text-white">Payment received — confirming your subscription…</p>
+            <p className="text-sm font-semibold text-white">Payment received — confirming your plan…</p>
             <p className="mt-1 text-xs text-[var(--color-dash-text-body)]">
-              This can take a minute. You don&apos;t need to pay again — we&apos;ll update this automatically once it&apos;s confirmed.
+              You don&apos;t need to pay again — tap the button to confirm your plan.
             </p>
             <button
-              onClick={handleRecheckActivation}
-              disabled={recheckingActivation}
+              onClick={handleRetryVerification}
+              disabled={confirmingPayment}
               className="mt-3 rounded-lg border border-white/20 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/5 disabled:opacity-50"
             >
-              {recheckingActivation ? "Checking…" : "Check again"}
+              {confirmingPayment ? "Confirming…" : "Confirm my plan"}
             </button>
           </div>
         )}
@@ -434,7 +406,7 @@ function PricingSectionInner() {
                 {/* CTA */}
                 <button
                   onClick={() => handleCta(tier.tier)}
-                  disabled={isLoading || (!isFree && !priceReady)}
+                  disabled={isLoading || confirmingPayment || (!isFree && !priceReady)}
                   className={[
                     "w-full rounded-xl py-3 text-sm font-bold transition-all disabled:opacity-60 disabled:cursor-not-allowed",
                     tier.ctaVariant === "brand"
@@ -444,7 +416,7 @@ function PricingSectionInner() {
                       : "border border-white/20 bg-transparent text-white hover:bg-white/5",
                   ].join(" ")}
                 >
-                  {activatingSubscriptionId
+                  {confirmingPayment
                     ? "Activating…"
                     : isLoading
                     ? "Processing…"
