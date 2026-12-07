@@ -68,7 +68,7 @@ export async function runSubscriptionExpirySweep(now = new Date()): Promise<Subs
 
   const affectedUserIds = new Set([...expiredRows, ...activatedRows].map((r) => r.user_id));
   for (const userId of affectedUserIds) {
-    const effectiveTier = await resolveEffectivePlan(userId);
+    const effectiveTier = await resolveEffectivePlan(userId, now);
     await db.update(users).set({ plan: effectiveTier, updated_at: now }).where(eq(users.id, userId));
   }
 

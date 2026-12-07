@@ -30,6 +30,12 @@ export const users = pgTable('users', {
   // accountStatusEnum's comment for why a physical row delete isn't viable here.
   deleted_at:      timestamp('deleted_at'),
   deletion_reason: text('deletion_reason'),
+  // App Store / Google Play sandbox (test) purchases grant real entitlement
+  // only for accounts an admin has explicitly flagged here (App Review demo
+  // account, internal QA), unless REVENUECAT_ALLOW_SANDBOX is on for the whole
+  // environment (dev/staging). Set via POST /api/admin/users/:id/sandbox-purchases;
+  // read by subscription-reconciliation.service.ts's single entitlement rule.
+  sandbox_purchases_allowed: boolean('sandbox_purchases_allowed').notNull().default(false),
   created_at:      timestamp('created_at').notNull().defaultNow(),
   updated_at:      timestamp('updated_at').notNull().defaultNow(),
 });

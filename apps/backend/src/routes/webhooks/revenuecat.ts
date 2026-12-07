@@ -1,6 +1,6 @@
 import express, { Router } from 'express';
 import crypto from 'crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { config } from '../../config';
 import { getDb } from '../../db';
 import { subscriptionRecords, users } from '../../db/schema';
@@ -160,6 +160,29 @@ revenuecatWebhookRouter.post('/', express.raw({ type: 'application/json' }), asy
           .update(subscriptionRecords)
           .set({ status: 'expired', cancelled_at: existing.cancelled_at ?? new Date(), updated_at: new Date() })
           .where(eq(subscriptionRecords.id, existing.id));
+
+        // POST /verify-revenuecat records the same store subscription under a
+        // different key (the app's transaction id, not original_transaction_id),
+        // so this event never matched that row. When RevenueCat ends the
+        // subscription early — refund, revocation — that row's own period end
+        // is still in the future and it would keep granting the tier. Expire
+        // every other still-active copy of this user's subscription to the
+        // same plan in the same store and environment as well. (A second,
+        // genuinely separate subscription on another store account is
+        // re-activated by its next RENEWAL or the app's next verify call,
+        // both of which re-check with RevenueCat.)
+        await db
+          .update(subscriptionRecords)
+          .set({ status: 'expired', cancelled_at: existing.cancelled_at ?? new Date(), updated_at: new Date() })
+          .where(and(
+            eq(subscriptionRecords.user_id, existing.user_id),
+            eq(subscriptionRecords.provider, 'revenuecat'),
+            eq(subscriptionRecords.plan_slug, existing.plan_slug),
+            eq(subscriptionRecords.status, 'active'),
+            ne(subscriptionRecords.id, existing.id),
+            existing.store ? eq(subscriptionRecords.store, existing.store) : isNull(subscriptionRecords.store),
+            existing.environment ? eq(subscriptionRecords.environment, existing.environment) : isNull(subscriptionRecords.environment),
+          ));
 
         const effectiveTier = await resolveEffectivePlan(existing.user_id);
         await db.update(users).set({ plan: effectiveTier, updated_at: new Date() }).where(eq(users.id, existing.user_id));

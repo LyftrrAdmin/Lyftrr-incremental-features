@@ -30,6 +30,7 @@ import { fetchInvoicePdf, ZohoUnavailableError } from '../lib/zoho-books';
 import { INVOICE_MESSAGE, sendInvoicePdf, sendInvoiceNotAvailable, sendInvoiceUnavailable } from '../lib/invoice-response';
 import { createRateLimitMiddleware } from '../middleware/rate-limit';
 import { activateRevenueCatSubscription, resolvePlanSlugForEntitlement } from '../services/revenuecat-entitlement.service';
+import { resolveEntitlement } from '../services/subscription-reconciliation.service';
 
 // Smallest positive charge we'll ever collect for a paid plan order. A genuine
 // upgrade's prorated credit can cover most or nearly all of the new plan's
@@ -754,6 +755,22 @@ paymentsRouter.post('/verify-payment', asyncRoute(async (req, res) => {
   }
 }));
 
+/**
+ * Which billing rail grants the user's current tier, in the vocabulary the
+ * mobile app uses (`google_play`, not the DB's `play_store`). 'none' when no
+ * subscription grants anything — including a RevenueCat row from a store
+ * outside this integration, which the app could not send anywhere to manage.
+ */
+function billingSourceOf(
+  record: { provider: 'razorpay' | 'revenuecat'; store: 'app_store' | 'play_store' | null } | null,
+): 'razorpay' | 'app_store' | 'google_play' | 'none' {
+  if (!record) return 'none';
+  if (record.provider === 'razorpay') return 'razorpay';
+  if (record.store === 'app_store') return 'app_store';
+  if (record.store === 'play_store') return 'google_play';
+  return 'none';
+}
+
 // GET /api/payments/my-plan-status
 // Returns the authenticated user's current active plan and any queued (stacked) plan.
 // Used by pricing page to show plan state and stack info.
@@ -781,17 +798,10 @@ paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
   const [user] = await db.select().from(users).where(eq(users.clerk_id, clerkUserId)).limit(1);
   if (!user) { res.status(404).json({ error: 'user_not_found' }); return; }
 
-  const now = new Date();
-
-  const [activeRecord] = await db
-    .select()
-    .from(subscriptionRecords)
-    .where(and(
-      eq(subscriptionRecords.user_id, user.id),
-      eq(subscriptionRecords.status, 'active'),
-      gt(subscriptionRecords.current_period_end, now),
-    ))
-    .limit(1);
+  // Same rule that writes users.plan (subscription-reconciliation.service.ts),
+  // so what the apps show can never disagree with the stored plan: an expired
+  // period, a blocked sandbox purchase, or a stale renewal never shows here.
+  const { tier: effectiveTier, grantingRecord: activeRecord } = await resolveEntitlement(user.id);
 
   const [queuedRecord] = await db
     .select()
@@ -804,6 +814,12 @@ paymentsRouter.get('/my-plan-status', asyncRoute(async (req, res) => {
 
   res.json({
     plan:        user.plan,
+    // Top-level, what the mobile app reads (useEntitlements.ts): the tier the
+    // user really has now, and which rail grants it — so "Manage
+    // subscription" can send App Store / Google Play subscribers to their
+    // store's own management screen.
+    effectiveTier,
+    billingSource: billingSourceOf(activeRecord),
     active: activeRecord ? {
       planSlug:    activeRecord.plan_slug,
       periodStart: activeRecord.current_period_start,

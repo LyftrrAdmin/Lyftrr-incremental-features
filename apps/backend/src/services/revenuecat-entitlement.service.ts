@@ -9,9 +9,8 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db';
 import { plans, subscriptionRecords, users } from '../db/schema';
-import { resolveEffectivePlan } from './subscription-reconciliation.service';
+import { resolveEffectivePlan, sandboxPurchasesAllowedFor } from './subscription-reconciliation.service';
 import { syncRevenueToZoho } from '../lib/zoho-books';
-import { config } from '../config';
 
 /** `plans.slug` for the plan mapped to this RevenueCat entitlement, or null if none is configured. */
 export async function resolvePlanSlugForEntitlement(entitlementId: string | undefined | null): Promise<string | null> {
@@ -38,8 +37,10 @@ export interface ActivateRevenueCatSubscriptionParams {
 
 /**
  * Upserts the subscription_records row and, unless this is a sandbox event
- * on a backend not configured to allow sandbox (REVENUECAT_ALLOW_SANDBOX),
- * recomputes and writes the user's real effective plan across every rail.
+ * this user may not be granted (see sandboxPurchasesAllowedFor: the
+ * environment-wide REVENUECAT_ALLOW_SANDBOX, or the admin-set per-account
+ * users.sandbox_purchases_allowed), recomputes and writes the user's real
+ * effective plan across every rail.
  * Returns whether the sandbox gate skipped the entitlement write, so callers
  * can respond to the client honestly rather than claiming success.
  */
@@ -79,7 +80,12 @@ export async function activateRevenueCatSubscription(
       set: values,
     });
 
-  const skippedSandbox = params.environment === 'sandbox' && !config.REVENUECAT_ALLOW_SANDBOX;
+  const [owner] = await db
+    .select({ sandbox_purchases_allowed: users.sandbox_purchases_allowed })
+    .from(users)
+    .where(eq(users.id, params.userId))
+    .limit(1);
+  const skippedSandbox = params.environment === 'sandbox' && !(owner && sandboxPurchasesAllowedFor(owner));
   if (!skippedSandbox) {
     const effectiveTier = await resolveEffectivePlan(params.userId);
     await db.update(users).set({ plan: effectiveTier, updated_at: new Date() }).where(eq(users.id, params.userId));
@@ -90,11 +96,11 @@ export async function activateRevenueCatSubscription(
     // the buyer's local currency/USD, not INR.
     //
     // Gated on params.environment === 'production' specifically, NOT on
-    // `!skippedSandbox` above — REVENUECAT_ALLOW_SANDBOX only controls
-    // whether a sandbox purchase is allowed to grant real entitlement for
-    // testing; it must never also let a sandbox (fake) purchase create a
-    // real Zoho invoice for money that was never actually paid, even if
-    // that flag is ever accidentally left on in production.
+    // `!skippedSandbox` above — REVENUECAT_ALLOW_SANDBOX and the per-account
+    // sandbox flag only control whether a sandbox purchase is allowed to
+    // grant real entitlement for testing; they must never also let a sandbox
+    // (fake) purchase create a real Zoho invoice for money that was never
+    // actually paid.
     if (isNewPeriod && params.environment === 'production') {
       const [buyer] = await db.select().from(users).where(eq(users.id, params.userId));
       const [plan] = await db.select().from(plans).where(eq(plans.slug, params.planSlug));

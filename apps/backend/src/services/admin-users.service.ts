@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, ilike, or, SQL } from 'drizzle-orm';
 import { getDb } from '../db';
 import { users, profiles, auditLogs } from '../db/schema';
 import { syncClerkAdminMetadata } from '../lib/clerk-admin-sync';
+import { resolveEffectivePlan } from './subscription-reconciliation.service';
 
 export class UserNotFoundError extends Error {
   constructor() { super('user_not_found'); }
@@ -50,6 +51,7 @@ export interface AdminUserSummary {
   suspended_at:      string | null;
   suspended_reason:  string | null;
   suspended_by:      string | null;
+  sandbox_purchases_allowed: boolean;
   created_at:        string;
 }
 
@@ -74,6 +76,7 @@ function toSummary(row: {
   suspended_at: Date | null;
   suspended_reason: string | null;
   suspended_by: string | null;
+  sandbox_purchases_allowed: boolean;
   created_at: Date;
 }): AdminUserSummary {
   return {
@@ -89,6 +92,7 @@ function toSummary(row: {
     suspended_at:     row.suspended_at?.toISOString() ?? null,
     suspended_reason: row.suspended_reason,
     suspended_by:     row.suspended_by,
+    sandbox_purchases_allowed: row.sandbox_purchases_allowed,
     created_at:       row.created_at.toISOString(),
   };
 }
@@ -131,6 +135,7 @@ export async function searchAdminUsers(params: AdminUserSearchParams): Promise<A
         suspended_at:     users.suspended_at,
         suspended_reason: users.suspended_reason,
         suspended_by:     users.suspended_by,
+        sandbox_purchases_allowed: users.sandbox_purchases_allowed,
         created_at:       users.created_at,
       })
       .from(users)
@@ -170,6 +175,7 @@ async function loadUserRow(userId: string) {
       suspended_at:     users.suspended_at,
       suspended_reason: users.suspended_reason,
       suspended_by:     users.suspended_by,
+        sandbox_purchases_allowed: users.sandbox_purchases_allowed,
       created_at:       users.created_at,
     })
     .from(users)
@@ -254,6 +260,50 @@ export async function restoreUser(adminUserId: string, targetUserId: string): Pr
   return toSummary({ ...row, phone: existing.phone });
 }
 
+/**
+ * Allows (or stops allowing) App Store / Google Play sandbox (test) purchases
+ * to grant real entitlement on this one account — the App Review demo
+ * account, internal QA — without turning sandbox on for every user
+ * (REVENUECAT_ALLOW_SANDBOX stays off in prod). The user's plan is recomputed
+ * right away, so revoking removes any sandbox-granted tier immediately.
+ * Idempotent: setting the current value again changes nothing and writes no
+ * audit entry.
+ */
+export async function setSandboxPurchasesAllowed(
+  adminUserId: string,
+  targetUserId: string,
+  allowed: boolean,
+): Promise<AdminUserSummary> {
+  if (adminUserId === targetUserId) throw new CannotModerateSelfError();
+
+  const db = getDb();
+  const existing = await loadUserRow(targetUserId);
+  if (!existing) throw new UserNotFoundError();
+  if (existing.sandbox_purchases_allowed === allowed) return toSummary(existing);
+
+  await db
+    .update(users)
+    .set({ sandbox_purchases_allowed: allowed, updated_at: new Date() })
+    .where(eq(users.id, targetUserId));
+
+  const plan = await resolveEffectivePlan(targetUserId);
+  const [row] = await db
+    .update(users)
+    .set({ plan, updated_at: new Date() })
+    .where(eq(users.id, targetUserId))
+    .returning();
+
+  await db.insert(auditLogs).values({
+    actor_user_id: adminUserId,
+    action:        allowed ? 'USER_SANDBOX_PURCHASES_ALLOWED' : 'USER_SANDBOX_PURCHASES_REVOKED',
+    entity_type:   'users',
+    entity_id:     targetUserId,
+    metadata:      { plan_before: existing.plan, plan_after: plan },
+  });
+
+  return toSummary({ ...row, phone: existing.phone });
+}
+
 export interface AdminSummary extends AdminUserSummary {
   is_owner: boolean;
 }
@@ -296,6 +346,7 @@ export async function listAdmins(params: { search?: string; page: number; limit:
         suspended_at:     users.suspended_at,
         suspended_reason: users.suspended_reason,
         suspended_by:     users.suspended_by,
+        sandbox_purchases_allowed: users.sandbox_purchases_allowed,
         created_at:       users.created_at,
       })
       .from(users)
