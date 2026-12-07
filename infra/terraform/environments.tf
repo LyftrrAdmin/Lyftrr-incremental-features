@@ -213,6 +213,16 @@ module "prod" {
     "zoho-books-igst-tax-id"     = ["api"]
     # Exa web search used by the trajectory reflexion step (both AI services).
     "exa-api-key" = ["ai"]
+    # RevenueCat (iOS/Android in-app subscriptions). API only:
+    # - webhook secret: the RC dashboard webhook "lyftrr-backend-prod"
+    #   (https://api.lyftrr.com/api/webhooks/revenuecat, Production events only)
+    #   sends it as "Authorization: Bearer <value>". Store the bare value,
+    #   WITHOUT the "Bearer " prefix.
+    # - secret API key: RC's sk_ key, used by POST /api/payments/verify-revenuecat.
+    # REVENUECAT_ALLOW_SANDBOX is intentionally NOT set on prod: sandbox
+    # purchases grant access only to accounts an admin has explicitly flagged.
+    "revenuecat-webhook-secret" = ["api"]
+    "revenuecat-secret-api-key" = ["api"]
   }
   create_placeholder_versions = false
 
@@ -226,6 +236,8 @@ module "prod" {
     ZOHO_BOOKS_GST_TAX_ID      = "zoho-books-gst-tax-id"
     ZOHO_BOOKS_IGST_TAX_ID     = "zoho-books-igst-tax-id"
     MSG91_AUTH_KEY             = "msg91-auth-key"
+    REVENUECAT_WEBHOOK_SECRET  = "revenuecat-webhook-secret"
+    REVENUECAT_SECRET_API_KEY  = "revenuecat-secret-api-key"
   }
   worker_extra_secret_env = {
     MSG91_AUTH_KEY = "msg91-auth-key"
