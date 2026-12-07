@@ -5,6 +5,7 @@ import {
   searchAdminUsers,
   suspendUser,
   restoreUser,
+  setSandboxPurchasesAllowed,
   UserNotFoundError,
   CannotModerateSelfError,
   CannotSuspendAdminError,
@@ -123,6 +124,50 @@ adminUsersRouter.post('/:id/restore', async (req, res) => {
     }
     if (err instanceof UserNotSuspendedError) {
       res.status(409).json({ error: 'not_suspended' });
+      return;
+    }
+    res.status(500).json({ error: 'internal_error' });
+  }
+});
+
+const sandboxPurchasesBodySchema = z.object({
+  allowed: z.boolean(),
+}).strict();
+
+// POST /api/admin/users/:id/sandbox-purchases — { allowed: boolean }
+// Lets App Store / Google Play sandbox (test) purchases grant real entitlement
+// on this one account (App Review demo account, internal QA). The user's plan
+// is recomputed immediately; every change is audit-logged.
+adminUsersRouter.post('/:id/sandbox-purchases', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  if (!admin.userId) {
+    res.status(403).json({ error: 'admin_user_not_found' });
+    return;
+  }
+
+  const idParse = z.string().uuid().safeParse(req.params.id);
+  if (!idParse.success) {
+    res.status(400).json({ error: 'invalid_user_id' });
+    return;
+  }
+
+  const bodyParse = sandboxPurchasesBodySchema.safeParse(req.body ?? {});
+  if (!bodyParse.success) {
+    res.status(400).json({ error: 'validation_error', issues: bodyParse.error.issues });
+    return;
+  }
+
+  try {
+    const result = await setSandboxPurchasesAllowed(admin.userId, idParse.data, bodyParse.data.allowed);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof UserNotFoundError) {
+      res.status(404).json({ error: 'user_not_found' });
+      return;
+    }
+    if (err instanceof CannotModerateSelfError) {
+      res.status(400).json({ error: 'cannot_moderate_self' });
       return;
     }
     res.status(500).json({ error: 'internal_error' });

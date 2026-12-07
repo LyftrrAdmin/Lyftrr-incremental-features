@@ -21,6 +21,9 @@ interface AdminUser {
   suspended_at: string | null;
   suspended_reason: string | null;
   suspended_by: string | null;
+  // App Store / Google Play sandbox (test) purchases grant real access on this
+  // account — App Review demo account, internal QA. Off for everyone else.
+  sandbox_purchases_allowed: boolean;
   created_at: string;
 }
 
@@ -145,6 +148,29 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function setSandboxPurchases(id: string, allowed: boolean) {
+    setActingId(id);
+    setError(null);
+    try {
+      const token = await getToken();
+      const res = await fetch(`${config.NEXT_PUBLIC_API_URL}/api/admin/users/${id}/sandbox-purchases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ allowed }),
+      });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+        throw new Error(j.message ?? j.error ?? `Request failed (${res.status})`);
+      }
+      const updated = (await res.json()) as AdminUser;
+      setRows((prev) => prev.map((u) => (u.id === id ? updated : u)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update test purchases.');
+    } finally {
+      setActingId(null);
+    }
+  }
+
   async function restore(id: string) {
     setActingId(id);
     setError(null);
@@ -172,7 +198,8 @@ export default function AdminUsersPage() {
       <div className="mb-6">
         <h1 className="font-outfit text-2xl font-semibold text-white lg:text-[30px]">Accounts</h1>
         <p className="mt-1 font-outfit text-sm text-dash-text-faint lg:text-[18px]">
-          Search any Riser or Lifter account and suspend or restore access. Every action is audit-logged.
+          Search any Riser or Lifter account, suspend or restore access, and allow app-store test purchases for
+          review or QA accounts. Every action is audit-logged.
         </p>
       </div>
 
@@ -267,6 +294,11 @@ export default function AdminUsersPage() {
                       <span className="shrink-0 font-outfit text-[11px] uppercase tracking-wide text-dash-text-faint">
                         {u.user_type}
                       </span>
+                      {u.sandbox_purchases_allowed && (
+                        <span className="shrink-0 rounded border border-brand-cyan/30 bg-brand-cyan/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-brand-cyan">
+                          Test purchases on
+                        </span>
+                      )}
                     </div>
                     <p className="truncate font-outfit text-xs text-dash-text-quiet">
                       {u.email}{u.phone ? ` · ${u.phone}` : ''}
@@ -277,6 +309,19 @@ export default function AdminUsersPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
+                    {!u.is_admin && u.account_status !== 'deleted' && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={u.sandbox_purchases_allowed}
+                        onClick={() => void setSandboxPurchases(u.id, !u.sandbox_purchases_allowed)}
+                        disabled={busy}
+                        title="Lets App Store / Google Play sandbox (test) purchases unlock the paid plan on this account only. For the App Review demo account and internal QA."
+                        className="rounded-[10px] border border-dash-input-border px-3.5 py-2 font-outfit text-xs font-semibold text-auth-text transition-colors hover:border-brand-cyan disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {u.sandbox_purchases_allowed ? 'Stop test purchases' : 'Allow test purchases'}
+                      </button>
+                    )}
                     {u.is_admin ? (
                       <span className="font-outfit text-xs text-dash-text-quiet">Staff account</span>
                     ) : u.account_status === 'deleted' ? (
