@@ -77,15 +77,12 @@ data "google_compute_ssl_certificate" "cf_origin" {
 resource "google_compute_target_https_proxy" "lyftrr" {
   name    = "lyftrr-https-proxy"
   url_map = google_compute_url_map.lyftrr.id
-  # Prod + staging managed certs side by side (SNI selects) plus the CF origin
-  # cert. The Google-managed certs stop auto-renewing while DNS is orange-cloud
-  # (their validation needs A records pointing straight at the LB) — the CF
-  # origin cert serves the proxied traffic; the managed ones MUST be removed
-  # before their expiry (~10 Nov 2026) so an expired exact-match cert can never
-  # shadow the wildcard on SNI selection.
+  # CF origin cert only. The Google-managed certs (module.*.cert_id) cannot
+  # renew while DNS is orange-cloud (validation needs A records pointing straight
+  # at the LB), so they were detached before their 10-Nov-2026 expiry — an
+  # expired exact-match cert must never shadow the wildcard on SNI selection.
+  # Re-attach them only if DNS ever goes grey-cloud.
   ssl_certificates = [
-    module.prod.cert_id,
-    module.staging.cert_id,
     data.google_compute_ssl_certificate.cf_origin.id,
   ]
 }
