@@ -205,6 +205,26 @@ d('invoice download routes (integration)', () => {
       expect((await request(buildApp()).get(url(razorpayRecordId))).status).toBe(401);
     });
 
+    it('leaves App Store / Play sandbox (test) purchases out of billing-history; real charges stay', async () => {
+      const sandboxId = (await pool.query(
+        `INSERT INTO subscription_records (user_id, plan_slug, provider, status, environment, store, revenuecat_subscription_id)
+         VALUES ($1, 'rise-monthly', 'revenuecat', 'active', 'sandbox', 'app_store', 'it-invdl-sandbox') RETURNING id`,
+        [riserId],
+      )).rows[0].id as string;
+      const prodId = (await pool.query(
+        `INSERT INTO subscription_records (user_id, plan_slug, provider, status, environment, store, revenuecat_subscription_id)
+         VALUES ($1, 'rise-monthly', 'revenuecat', 'active', 'production', 'app_store', 'it-invdl-production') RETURNING id`,
+        [riserId],
+      )).rows[0].id as string;
+
+      const res = await request(buildApp()).get('/api/payments/billing-history').set('x-lyftrr-test-user-id', riserId);
+
+      expect(res.status).toBe(200);
+      const ids = (res.body.invoices as Array<{ id: string }>).map((inv) => inv.id);
+      expect(ids).not.toContain(sandboxId);
+      expect(ids).toEqual(expect.arrayContaining([prodId, razorpayRecordId, pendingRecordId, revenuecatRecordId]));
+    });
+
     it('adds zohoInvoiceNumber to billing-history without changing the existing invoiceNumber', async () => {
       await pool.query(`UPDATE subscription_records SET zoho_invoice_number = 'Lyftrr/42' WHERE id = $1`, [razorpayRecordId]);
 
