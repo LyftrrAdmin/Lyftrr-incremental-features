@@ -6,7 +6,7 @@ function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Pro
     fn(req, res, next).catch(next);
   };
 }
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '../config';
 import { getDb } from '../db';
@@ -960,7 +960,13 @@ paymentsRouter.get('/billing-history', asyncRoute(async (req, res) => {
     })
     .from(subscriptionRecords)
     .leftJoin(plans, eq(subscriptionRecords.plan_slug, plans.slug))
-    .where(eq(subscriptionRecords.user_id, ctx.userId))
+    .where(and(
+      eq(subscriptionRecords.user_id, ctx.userId),
+      // App Store / Google Play sandbox (test) purchases move no money and never
+      // get an invoice, so they are not billing history. Razorpay rows carry no
+      // environment (always real charges).
+      or(isNull(subscriptionRecords.environment), ne(subscriptionRecords.environment, 'sandbox')),
+    ))
     .orderBy(desc(subscriptionRecords.created_at));
 
   res.json({
