@@ -204,6 +204,64 @@ d('entitlement rule end to end: webhook, my-plan-status, admin sandbox flag (int
     expect(await storedPlan()).toBe('rise'); // the Play Store subscription still entitles
   });
 
+  // S9: the purchase's INITIAL_PURCHASE never reached this environment (the
+  // webhook was not yet sending its events), so the only row is the app's
+  // verify row, under the app's own key. RevenueCat's EXPIRATION matches no
+  // row by key — it must still end that subscription and recompute users.plan.
+  async function insertVerifyRow(key: string, store: string, environment: string, periodEnd: number) {
+    await pool.query(
+      `INSERT INTO subscription_records (user_id, plan_slug, provider, revenuecat_subscription_id, store, environment, status, current_period_start, current_period_end)
+       VALUES ($1, 'rise-monthly', 'revenuecat', $2, $3, $4, 'active', $5, $6)`,
+      [riserId, key, store, environment, new Date(periodEnd - 30 * DAY).toISOString(), new Date(periodEnd).toISOString()],
+    );
+  }
+
+  it('S9: EXPIRATION matching no row by key still moves a flagged account off a stale Rise (the 8 Dec App Review case)', async () => {
+    const expiredAt = Date.now() - 60 * 1000;
+    await pool.query(`UPDATE users SET plan = 'rise', sandbox_purchases_allowed = true WHERE id = $1`, [riserId]);
+    await insertVerifyRow(`${riserId}:ai.lyftrr.app.rise.monthly`, 'app_store', 'sandbox', expiredAt);
+
+    const res = await webhook({
+      type: 'EXPIRATION', transaction_id: 'it-ent-s9-rc-key', environment: 'SANDBOX', store: 'APP_STORE',
+      product_id: 'ai.lyftrr.app.rise.monthly', expiration_at_ms: expiredAt,
+    });
+    expect(res.status).toBe(200);
+
+    expect(await storedPlan()).toBe('discover');
+    const rows = await pool.query(`SELECT status FROM subscription_records WHERE user_id = $1`, [riserId]);
+    expect(rows.rows).toEqual([{ status: 'expired' }]);
+    expect((await myPlanStatus()).body).toMatchObject({ plan: 'discover', effectiveTier: 'discover', billingSource: 'none', active: null });
+  });
+
+  it('S9 early: EXPIRATION matching no row by key (refund/revocation) still expires the app-verification row', async () => {
+    await pool.query(`UPDATE users SET plan = 'rise' WHERE id = $1`, [riserId]);
+    await insertVerifyRow('it-ent-s9-verify-early', 'app_store', 'production', Date.now() + 29 * DAY);
+
+    await webhook({ type: 'EXPIRATION', original_transaction_id: 'it-ent-s9-rc-early', environment: 'PRODUCTION', store: 'APP_STORE' });
+
+    expect(await storedPlan()).toBe('discover');
+    const rows = await pool.query(`SELECT status FROM subscription_records WHERE user_id = $1`, [riserId]);
+    expect(rows.rows).toEqual([{ status: 'expired' }]);
+  });
+
+  it('S9 scope: EXPIRATION matching no row by key leaves subscriptions in another store or environment untouched', async () => {
+    const end = Date.now() + 29 * DAY;
+    await insertVerifyRow('it-ent-s9-ios', 'app_store', 'production', end);
+    await insertVerifyRow('it-ent-s9-play-keep', 'play_store', 'production', end);
+    await insertVerifyRow('it-ent-s9-ios-sandbox-keep', 'app_store', 'sandbox', end);
+    await pool.query(`UPDATE users SET plan = 'rise' WHERE id = $1`, [riserId]);
+
+    await webhook({ type: 'EXPIRATION', original_transaction_id: 'it-ent-s9-rc-ios', environment: 'PRODUCTION', store: 'APP_STORE' });
+
+    const rows = await pool.query(`SELECT revenuecat_subscription_id AS k, status FROM subscription_records WHERE user_id = $1 ORDER BY k`, [riserId]);
+    expect(rows.rows).toEqual([
+      { k: 'it-ent-s9-ios', status: 'expired' },
+      { k: 'it-ent-s9-ios-sandbox-keep', status: 'active' },
+      { k: 'it-ent-s9-play-keep', status: 'active' },
+    ]);
+    expect(await storedPlan()).toBe('rise'); // the Play Store subscription still entitles
+  });
+
   it('S8: a late RENEWAL for a period that already ended does not re-grant Rise', async () => {
     await webhook({ type: 'INITIAL_PURCHASE', original_transaction_id: 'it-ent-s8', environment: 'PRODUCTION', store: 'APP_STORE',
       purchased_at_ms: Date.now() - 31 * DAY, expiration_at_ms: Date.now() - DAY });
