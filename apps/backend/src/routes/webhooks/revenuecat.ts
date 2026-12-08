@@ -49,6 +49,11 @@ function subscriptionKey(event: RevenueCatWebhookEvent): string | null {
   return event.original_transaction_id ?? event.transaction_id ?? null;
 }
 
+/** The event's entitlement — prefer the array, fall back to the legacy singular field. */
+function entitlementIdOf(event: RevenueCatWebhookEvent): string | undefined {
+  return event.entitlement_ids?.[0] ?? event.entitlement_id ?? undefined;
+}
+
 // POST /api/webhooks/revenuecat
 // Bearer-secret-authenticated (RC's own auth model — a static shared secret
 // configured in the RC dashboard, not an HMAC computed from the body like
@@ -115,7 +120,7 @@ revenuecatWebhookRouter.post('/', express.raw({ type: 'application/json' }), asy
       case 'UNCANCELLATION':
       case 'PRODUCT_CHANGE': {
         const key = subscriptionKey(event);
-        const entitlementId = event.entitlement_ids?.[0] ?? event.entitlement_id ?? undefined;
+        const entitlementId = entitlementIdOf(event);
         const planSlug = await resolvePlanSlugForEntitlement(entitlementId);
         if (!key || !planSlug) {
           console.error('[revenuecat-webhook] cannot resolve subscription key or plan_slug', { type: event.type, entitlementId, key });
@@ -147,45 +152,64 @@ revenuecatWebhookRouter.post('/', express.raw({ type: 'application/json' }), asy
       }
 
       case 'EXPIRATION': {
+        const now = new Date();
         const key = subscriptionKey(event);
-        if (!key) break;
-        const [existing] = await db
-          .select()
-          .from(subscriptionRecords)
-          .where(and(eq(subscriptionRecords.revenuecat_subscription_id, key), eq(subscriptionRecords.provider, 'revenuecat')))
-          .limit(1);
-        if (!existing) break;
+        const [existing] = key
+          ? await db
+            .select()
+            .from(subscriptionRecords)
+            .where(and(eq(subscriptionRecords.revenuecat_subscription_id, key), eq(subscriptionRecords.provider, 'revenuecat')))
+            .limit(1)
+          : [];
 
-        await db
-          .update(subscriptionRecords)
-          .set({ status: 'expired', cancelled_at: existing.cancelled_at ?? new Date(), updated_at: new Date() })
-          .where(eq(subscriptionRecords.id, existing.id));
+        if (existing) {
+          await db
+            .update(subscriptionRecords)
+            .set({ status: 'expired', cancelled_at: existing.cancelled_at ?? now, updated_at: now })
+            .where(eq(subscriptionRecords.id, existing.id));
+        }
 
         // POST /verify-revenuecat records the same store subscription under a
         // different key (the app's transaction id, not original_transaction_id),
-        // so this event never matched that row. When RevenueCat ends the
+        // so this event never matches that row. When RevenueCat ends the
         // subscription early — refund, revocation — that row's own period end
         // is still in the future and it would keep granting the tier. Expire
-        // every other still-active copy of this user's subscription to the
-        // same plan in the same store and environment as well. (A second,
-        // genuinely separate subscription on another store account is
-        // re-activated by its next RENEWAL or the app's next verify call,
-        // both of which re-check with RevenueCat.)
-        await db
-          .update(subscriptionRecords)
-          .set({ status: 'expired', cancelled_at: existing.cancelled_at ?? new Date(), updated_at: new Date() })
-          .where(and(
-            eq(subscriptionRecords.user_id, existing.user_id),
-            eq(subscriptionRecords.provider, 'revenuecat'),
-            eq(subscriptionRecords.plan_slug, existing.plan_slug),
-            eq(subscriptionRecords.status, 'active'),
-            ne(subscriptionRecords.id, existing.id),
-            existing.store ? eq(subscriptionRecords.store, existing.store) : isNull(subscriptionRecords.store),
-            existing.environment ? eq(subscriptionRecords.environment, existing.environment) : isNull(subscriptionRecords.environment),
-          ));
+        // every still-active copy of this user's subscription to the same plan
+        // in the same store and environment as well. (A second, genuinely
+        // separate subscription on another store account is re-activated by
+        // its next RENEWAL or the app's next verify call, both of which
+        // re-check with RevenueCat.)
+        //
+        // There may be no row under RevenueCat's key at all: the purchase's
+        // INITIAL_PURCHASE never reached this environment (for example, the
+        // webhook was not yet sending that environment's events), so only the
+        // app's verify row exists. Then the subscription is identified from
+        // the event itself — its user, entitlement, store and environment.
+        const ownerId = existing?.user_id ?? user.id;
+        const planSlug = existing?.plan_slug ?? await resolvePlanSlugForEntitlement(entitlementIdOf(event));
+        const store = existing ? existing.store : mapStore(event.store);
+        const recordEnvironment = existing ? existing.environment : environment;
+        if (planSlug) {
+          await db
+            .update(subscriptionRecords)
+            .set({ status: 'expired', cancelled_at: existing?.cancelled_at ?? now, updated_at: now })
+            .where(and(
+              eq(subscriptionRecords.user_id, ownerId),
+              eq(subscriptionRecords.provider, 'revenuecat'),
+              eq(subscriptionRecords.plan_slug, planSlug),
+              eq(subscriptionRecords.status, 'active'),
+              existing ? ne(subscriptionRecords.id, existing.id) : undefined,
+              store ? eq(subscriptionRecords.store, store) : isNull(subscriptionRecords.store),
+              recordEnvironment ? eq(subscriptionRecords.environment, recordEnvironment) : isNull(subscriptionRecords.environment),
+            ));
+        }
 
-        const effectiveTier = await resolveEffectivePlan(existing.user_id);
-        await db.update(users).set({ plan: effectiveTier, updated_at: new Date() }).where(eq(users.id, existing.user_id));
+        // Always recompute, even when no row matched: an EXPIRATION that
+        // changes no row must still bring users.plan back in line with the
+        // entitlement rule (a verify row whose period has already ended
+        // grants nothing, but users.plan would otherwise keep the old tier).
+        const effectiveTier = await resolveEffectivePlan(ownerId);
+        await db.update(users).set({ plan: effectiveTier, updated_at: now }).where(eq(users.id, ownerId));
         break;
       }
 
