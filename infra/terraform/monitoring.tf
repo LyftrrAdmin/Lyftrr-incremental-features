@@ -8,6 +8,7 @@ variable "alert_emails" {
     "santosh.pal@lyftrr.com",
     "jiten.sharma@lyftrr.com",
     "infra@lyftrr.com",
+    "purushotham.putta@lyftrr.com",
   ]
 }
 
@@ -216,4 +217,11 @@ resource "google_monitoring_alert_policy" "job_failures" {
       }
     }
   }
+}
+
+# Channel created with the Monitoring API on 11-Dec-2026 (a full apply would have
+# woken staging). Delete this block after the next full apply has imported it.
+import {
+  to = google_monitoring_notification_channel.email["purushotham.putta@lyftrr.com"]
+  id = "projects/lyftrr-492808/notificationChannels/10419139484237885881"
 }
