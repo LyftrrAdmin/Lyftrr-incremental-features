@@ -16,6 +16,7 @@ const NAV_LINKS = [
   { label: 'Verification', href: '/admin/verification' },
   { label: 'Accounts', href: '/admin/users' },
   { label: 'Disputes', href: '/admin/disputes' },
+  { label: 'Feed', href: '/admin/feed-moderation' },
   { label: 'Payouts', href: '/admin/payout-reconciliation' },
   // { label: 'Promo Codes', href: '/admin/promo-codes' },
   { label: 'Skills', href: '/admin/skills' },

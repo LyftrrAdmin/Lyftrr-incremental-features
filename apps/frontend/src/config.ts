@@ -28,6 +28,9 @@ const FrontendConfigSchema = z.object({
   // 2FA (TwoFactorPanel) is unaffected by this flag's meaning changing — it
   // still runs on Clerk's own second-factor SMS regardless.
   NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  NEXT_PUBLIC_FEED_MOCK:              z.enum(['true', 'false']).default('false').transform((v) => v === 'true').optional(),
+  // Comma list of feed sections that stay FAKE while the rest use the real API (see lib/feed-api.ts).
+  NEXT_PUBLIC_FEED_MOCK_SECTIONS:     z.string().optional(),
   NODE_ENV:                           z.enum(['development', 'test', 'production']).default('development'),
   // Server-side only — never exposed to the client bundle (no NEXT_PUBLIC_ prefix).
   // Optional so client-side imports of config.ts don't fail validation.
@@ -45,6 +48,8 @@ export const config = FrontendConfigSchema.parse({
   NEXT_PUBLIC_APP_URL:                 process.env.NEXT_PUBLIC_APP_URL,
   NEXT_PUBLIC_RAZORPAY_KEY_ID:         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
   NEXT_PUBLIC_ENABLE_PHONE_LOGIN:      process.env.NEXT_PUBLIC_ENABLE_PHONE_LOGIN,
+  NEXT_PUBLIC_FEED_MOCK:               process.env.NEXT_PUBLIC_FEED_MOCK,
+  NEXT_PUBLIC_FEED_MOCK_SECTIONS:      process.env.NEXT_PUBLIC_FEED_MOCK_SECTIONS,
   NODE_ENV:                            process.env.NODE_ENV,
   CLERK_SECRET_KEY:                    process.env.CLERK_SECRET_KEY,
 });

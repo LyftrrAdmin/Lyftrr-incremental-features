@@ -18,10 +18,8 @@ const NAV_LINKS: { label: string; href: string | null }[] = [
   { label: 'Dashboard', href: RISER_HOME_URL },
   { label: 'Rise', href: RISE_HOME_URL },
   { label: 'Connect', href: '/connect-lifter' },
-  // Feeds hidden for now — re-enable by uncommenting below. Was a null-href
-  // "Coming Soon" popup item since no backend route exists yet, mirroring
-  // LifterTopBar's identical treatment before this was hidden.
-  // { label: 'Feeds', href: null },
+  { label: 'Feeds', href: '/feeds' },
+  { label: 'Webinars', href: '/webinars' },
   { label: 'Sessions', href: '/sessions/upcoming' },
 ];
 
@@ -59,6 +57,8 @@ function navIsActive(pathname: string, href: string) {
     );
   }
   if (href === '/connect-lifter') return pathname.startsWith('/connect') || pathname.startsWith('/lifter');
+  if (href === '/feeds') return pathname.startsWith('/feeds');
+  if (href === '/webinars') return pathname.startsWith('/webinars') || pathname.startsWith('/host-webinar') || pathname.startsWith('/my-webinars');
   if (href === '/sessions/upcoming') {
     return pathname.startsWith('/sessions/upcoming') || pathname.startsWith('/sessions/completed');
   }
@@ -69,7 +69,7 @@ function NavUnderline() {
   return (
     <span
       aria-hidden
-      className="brand-gradient-bg pointer-events-none absolute -bottom-2 left-0 h-[3px] w-full rounded-sm"
+      className="brand-gradient-bg pointer-events-none absolute -bottom-[6px] left-1/2 h-[5px] w-[calc(100%+28px)] -translate-x-1/2 rounded-b-full"
     />
   );
 }
@@ -115,7 +115,7 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
                 <Link
                   key={link.label}
                   href={link.href}
-                  className={`relative font-outfit text-sm font-medium transition-colors ${
+                  className={`relative flex h-[73px] items-center font-outfit text-sm font-medium transition-colors ${
                     active ? 'brand-gradient-text font-semibold' : 'text-text-secondary hover:text-text-primary'
                   }`}
                 >
