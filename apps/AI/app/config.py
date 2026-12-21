@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     # AI Studio's "https://generativelanguage.googleapis.com/v1beta/openai")
     # is auto-detected; set this only for anything else unusual.
     openai_compatible_chat_path: Optional[str] = None
+    # Fallback behind a non-Vertex primary (LLM_CHAT_PROVIDER=openai_compatible).
+    # "vertex" = once the primary is rate-limited or unavailable after its own
+    # retries, the same call goes to Vertex Gemini (GEMINI_CHAT_MODEL, then
+    # GEMINI_FALLBACK_CHAT_MODEL). Empty = no fallback (previous behaviour).
+    # Requires the Vertex settings (GOOGLE_CLOUD_PROJECT/LOCATION + credentials).
+    llm_chat_fallback_provider: str = Field(
+        default="", validation_alias="LLM_CHAT_FALLBACK_PROVIDER"
+    )
     # Service-account JSON for Vertex / ADC — optional if using gcloud application-default login
     google_application_credentials: Optional[str] = Field(
         default=None,

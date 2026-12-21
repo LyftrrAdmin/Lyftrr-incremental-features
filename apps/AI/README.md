@@ -1351,3 +1351,19 @@ See **`apps/AI/.env.example`** for full list. Key flags for **product path retri
 **Movement classification** (vertical / horizontal / lateral / unknown) is automatic from resolved profile roles — no env flag. Structured log events: `taxonomy.lookup`, `movement.classified`, `hybrid.rrf`, `bff.fallback_gate`, `bff.llm_fallback`, `bff.milestones.fallback`.
 
 Other common vars: `TRAJECTORY_RAG_MIN_RANK`, `RAG_TOON_TOKEN_STATS`, embedding/chat providers, GCP / Vertex, Redis/Celery for background RAG jobs.
+
+### Chat via OpenRouter with a Gemini fallback
+
+Any OpenAI-compatible host can be the primary chat model, with Vertex Gemini behind it. Embeddings stay on Vertex (`LLM_EMBEDDING_PROVIDER=vertex`).
+
+| Variable | Example | Purpose |
+|----------|---------|---------|
+| `LLM_CHAT_PROVIDER` | `openai_compatible` | Primary chat model is an OpenAI-compatible host |
+| `OPENAI_COMPATIBLE_BASE_URL` | `https://openrouter.ai/api` | No trailing `/v1` — the client appends `/v1/chat/completions` |
+| `OPENAI_COMPATIBLE_MODEL` | `deepseek/deepseek-v4.1-flash` | Model slug on the host |
+| `OPENAI_COMPATIBLE_API_KEY` | *(secret)* | Host API key |
+| `LLM_CHAT_FALLBACK_PROVIDER` | `vertex` | On rate limit / unavailability after retries, the same call goes to `GEMINI_CHAT_MODEL`, then `GEMINI_FALLBACK_CHAT_MODEL`. Empty = no fallback |
+
+**Privacy:** every request to an `openrouter.ai` URL is sent with `provider: {"zdr": true, "data_collection": "deny"}` — routing is restricted to Zero Data Retention endpoints that do not collect prompts. This is enforced in code, not configurable. If no such endpoint can serve the model, OpenRouter rejects the call and the Gemini fallback answers. Also restrict the account itself in OpenRouter → Settings → Privacy.
+
+**Fallback triggers** (after the shared `LLM_RETRY_*` backoff on 408/429/5xx/timeouts): rate limit (429), no eligible provider (404/503), out of credits (402), bad key or guardrail block (401/403), model down (502), timeout, and errors OpenRouter reports inside a `200` body. A malformed request (400/422) is **not** retried on Gemini. Each fallback logs `llm.fallback primary=… fallback=… reason=…`.
