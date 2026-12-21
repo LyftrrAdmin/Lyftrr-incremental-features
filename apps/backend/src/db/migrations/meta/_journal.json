@@ -603,6 +603,34 @@
       "when": 1796620890763,
       "tag": "0085_users_sandbox_purchases_allowed",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796624490763,
+      "tag": "0086_feed_audit_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796628090763,
+      "tag": "0087_feed_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796631690763,
+      "tag": "0088_feed_moderation_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796635290763,
+      "tag": "0089_webinars",
+      "breakpoints": true
     }
   ]
 }

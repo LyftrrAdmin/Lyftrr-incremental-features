@@ -222,6 +222,12 @@ export const auditActionEnum = pgEnum('audit_action', [
   // Admin confirmed a lifter payout was paid outside RazorPayX (e.g. direct
   // bank transfer) while RAZORPAYX_PAYOUTS_PAUSED is on — see markManualPayout.
   'PAYOUT_MARKED_MANUAL',
+  // Feed: moderation trail for posts/articles/comments (entity_type says which)
+  'CONTENT_REMOVED',
+  'CONTENT_RESTORED',
+  'CONTENT_AUTO_HIDDEN',
+  'CONTENT_REPORT_RESOLVED',
+  'ARTICLE_PUBLISHED',
 ]);
 
 export const sessionPaymentStatusEnum = pgEnum('session_payment_status', [
