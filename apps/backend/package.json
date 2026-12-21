@@ -36,6 +36,8 @@
     "postmark": "^5.1.0",
     "rate-limiter-flexible": "^11.0.1",
     "razorpay": "^2.9.6",
+    "sanitize-html": "^2.18.2",
+    "sharp": "^0.34.5",
     "svix": "^1.96.1",
     "zod": "^4.3.6"
   },
@@ -47,6 +49,7 @@
     "@types/pdfkit": "^0.13.9",
     "@types/pg": "^8.11.10",
     "@types/pino-http": "^5.8.4",
+    "@types/sanitize-html": "^2.16.2",
     "@types/supertest": "^7.2.0",
     "@vitest/coverage-v8": "^4.1.4",
     "supertest": "^7.2.2",

@@ -19,6 +19,13 @@ import { startSessionReminderWorker } from './workers/session-reminder.worker';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
+import { startMediaScanWorker } from './workers/media-scan.worker';
+import { startScheduledPostPublishWorker } from './workers/scheduled-post-publish.worker';
+import { scheduleScheduledPostSweep } from './workers/scheduled-post-publish.queue';
+import { startWebinarSweepWorker } from './workers/webinar-sweep.worker';
+import { scheduleWebinarSweep } from './workers/webinar-sweep.queue';
+import { startShareAttributionWorker } from './workers/share-attribution.worker';
+import { startContentModerationWorker } from './workers/content-moderation.worker';
 import { closeDb } from './db';
 import { closeRedisClient } from './lib/redis';
 
@@ -77,6 +84,16 @@ function main() {
 
   workers.push(startBaselineAnchorWorker() as Worker);
   console.log('[lyftrr-worker] baseline anchor worker started');
+
+  workers.push(startMediaScanWorker() as Worker);
+  workers.push(startScheduledPostPublishWorker() as Worker);
+  // Repeatable safety sweep: the database is the source of truth for scheduled posts (Redis Basic is not persistent).
+  void scheduleScheduledPostSweep();
+  workers.push(startShareAttributionWorker() as Worker);
+  workers.push(startContentModerationWorker() as Worker);
+  workers.push(startWebinarSweepWorker() as Worker);
+  void scheduleWebinarSweep();
+  console.log('[lyftrr-worker] feed workers started');
 
   const server = http.createServer((req, res) => {
     if (req.url === '/health' || req.url === '/') {

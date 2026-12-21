@@ -50,6 +50,11 @@ import { getLifterMatchCacheQueue } from './workers/lifter-match-cache.queue';
 import { startRoleResolutionWorker } from './workers/role-resolution.worker';
 import { getRoleResolutionQueue } from './workers/role-resolution.queue';
 import { startBaselineAnchorWorker } from './workers/baseline-anchor.worker';
+import { startMediaScanWorker } from './workers/media-scan.worker';
+import { startScheduledPostPublishWorker } from './workers/scheduled-post-publish.worker';
+import { scheduleScheduledPostSweep } from './workers/scheduled-post-publish.queue';
+import { startShareAttributionWorker } from './workers/share-attribution.worker';
+import { startContentModerationWorker } from './workers/content-moderation.worker';
 import { getBaselineAnchorQueue } from './workers/baseline-anchor.queue';
 import { startNotificationDispatchWorker } from './workers/notification-dispatch.worker';
 import { startTransactionalEmailWorker } from './workers/transactional-email.worker';
@@ -57,6 +62,18 @@ import { startSessionReminderWorker } from './workers/session-reminder.worker';
 import { getNotificationDispatchQueue } from './workers/notification-dispatch.queue';
 import { startPeerMatchCacheWorker } from './workers/peer-match-cache.worker';
 import { gamificationRouter } from './routes/gamification';
+import { feedRouter } from './routes/feed';
+import { postsRouter } from './routes/posts';
+import { commentsRouter } from './routes/comments';
+import { bookmarksRouter } from './routes/bookmarks';
+import { mediaRouter } from './routes/media';
+import { articlesRouter } from './routes/articles';
+import { adminContentReportsRouter } from './routes/admin/content-reports';
+import { adminFeedModerationRouter } from './routes/admin/feed-moderation';
+import { adminWebinarsRouter } from './routes/admin/webinars';
+import { webinarsRouter } from './routes/webinars';
+import { startWebinarSweepWorker } from './workers/webinar-sweep.worker';
+import { scheduleWebinarSweep } from './workers/webinar-sweep.queue';
 import { getPeerMatchCacheQueue } from './workers/peer-match-cache.queue';
 import { callbackRouter } from './routes/auth/callback';
 import { linkedinConnectRouter } from './routes/auth/linkedin-connect';
@@ -152,7 +169,8 @@ app.use(
     // Browsers only expose a small default allowlist of RESPONSE headers to JS on a
     // cross-origin request — anything custom (like the session-refresh signal) needs
     // to be listed here explicitly, or authedFetch's response.headers.get() sees nothing.
-    exposedHeaders: [SESSION_REFRESH_HEADER],
+    // Retry-After: the Feed UI shows "try again in N seconds" on 429s and can only read it if exposed.
+    exposedHeaders: [SESSION_REFRESH_HEADER, 'Retry-After'],
   }),
 );
 app.use(express.json());
@@ -200,6 +218,16 @@ app.use('/api/admin/referrals', adminReferralsRouter);
 app.use('/api/referrals', referralsRouter);
 app.use('/api/admin/reputation-config', adminReputationConfigRouter);
 app.use('/api/gamification', gamificationRouter);
+app.use('/api/feed', feedRouter);
+app.use('/api/posts', postsRouter);
+app.use('/api/comments', commentsRouter);
+app.use('/api/bookmarks', bookmarksRouter);
+app.use('/api/media', mediaRouter);
+app.use('/api/articles', articlesRouter);
+app.use('/api/admin/reports', adminContentReportsRouter);
+app.use('/api/admin/feed', adminFeedModerationRouter);
+app.use('/api/admin/webinars', adminWebinarsRouter);
+app.use('/api/webinars', webinarsRouter);
 
 // Catch-all for async route errors that call next(err) or bubble up unhandled.
 // Must be defined with 4 args so Express recognises it as an error handler.
@@ -368,6 +396,19 @@ async function bootstrap() {
         '[lyftrr-api] lifter match cache worker failed to start (Redis may not be running)',
         err,
       );
+    }
+
+    try {
+      startMediaScanWorker();
+      startScheduledPostPublishWorker();
+      void scheduleScheduledPostSweep();
+      startShareAttributionWorker();
+      startContentModerationWorker();
+      startWebinarSweepWorker();
+      void scheduleWebinarSweep();
+      console.log('[lyftrr-api] feed workers started');
+    } catch (err) {
+      console.warn('[lyftrr-api] feed workers failed to start (Redis may not be running)', err);
     }
 
     try {

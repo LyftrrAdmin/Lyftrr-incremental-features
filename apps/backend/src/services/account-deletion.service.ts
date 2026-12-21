@@ -63,6 +63,15 @@ export async function deleteOwnAccount(
     metadata: reason ? { reason, self_serve: true } : { self_serve: true },
   });
 
+  // Feed: take down the user's posts/comments and withdraw their reactions. Best-effort - the
+  // account_status flip above already hides everything they authored from every feed query.
+  try {
+    const { handleAccountDeletion } = await import('./moderation.service');
+    await handleAccountDeletion(userId);
+  } catch (err) {
+    console.error('[account-deletion] feed cleanup failed', err);
+  }
+
   // Best-effort defense in depth: lock the Clerk-side account so a still-valid
   // session token can't keep working and future sign-in attempts are blocked
   // at Clerk itself too. The DB-side account_status flip above is the actual
