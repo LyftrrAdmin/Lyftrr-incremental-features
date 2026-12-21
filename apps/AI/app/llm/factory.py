@@ -111,58 +111,89 @@ def _get_default_chat_provider() -> ChatProvider:
             model=model,
             api_key=s.openai_compatible_api_key,
             chat_path=(s.openai_compatible_chat_path or "").strip() or None,
+            **_retry_kwargs(s),
         )
-    elif p in ("vertex", "vertex_gemini", "gemini"):
-        project = (s.google_cloud_project or "").strip()
-        location = (s.google_cloud_location or "").strip()
-        if not project:
-            raise ValueError(
-                "Vertex AI requires GOOGLE_CLOUD_PROJECT (GCP project ID). "
-                "Set LLM_CHAT_PROVIDER=vertex and configure project/location."
-            )
-        if not location:
-            raise ValueError(
-                "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
-            )
-        primary_model = (s.gemini_chat_model or "gemini-3.8-flash").strip()
-        fallback_model = (s.gemini_fallback_chat_model or "").strip()
-        retry_kwargs = dict(
-            max_retries=s.llm_retry_max_attempts,
-            retry_initial_delay_s=s.llm_retry_initial_delay_s,
-            retry_max_delay_s=s.llm_retry_max_delay_s,
-            retry_multiplier=s.llm_retry_multiplier,
-        )
-        primary_provider = VertexGeminiChatProvider(
-            project=project,
-            location=location,
-            model=primary_model,
-            **retry_kwargs,
-        )
-        if fallback_model and fallback_model != primary_model:
-            # GCP retry guidance: exhaust backoff against the primary model
-            # first (handled inside VertexGeminiChatProvider); only once
-            # that's still rate-limited do we shed the request onto a
-            # secondary model instead of failing it.
-            fallback_provider = VertexGeminiChatProvider(
-                project=project,
-                location=location,
-                model=fallback_model,
-                **retry_kwargs,
-            )
-            # Trace each real model, not the chain: the Langfuse generation
-            # must carry the model that actually answered (primary or
-            # fallback). Wrapping FallbackChatProvider itself records the
-            # wrapper's class name as the model and loses per-model cost.
+        fallback_choice = (s.llm_chat_fallback_provider or "").strip().lower()
+        if fallback_choice:
+            if fallback_choice not in ("vertex", "vertex_gemini", "gemini"):
+                raise ValueError(
+                    f"LLM_CHAT_FALLBACK_PROVIDER={fallback_choice!r} is not supported "
+                    "(only 'vertex', which uses GEMINI_CHAT_MODEL / "
+                    "GEMINI_FALLBACK_CHAT_MODEL)"
+                )
+            # The non-Vertex primary has already retried internally; once it is
+            # rate-limited or unavailable (e.g. no Zero Data Retention endpoint
+            # on OpenRouter, out of credits), the same call goes to the Vertex
+            # Gemini chain. Each real model is traced individually (see below).
+            vertex_chain = _build_vertex_chat_chain(s)
             return FallbackChatProvider(
-                maybe_wrap_traced_chat(primary_provider),
-                maybe_wrap_traced_chat(fallback_provider),
-                primary_model=primary_model,
-                fallback_model=fallback_model,
+                maybe_wrap_traced_chat(provider),
+                vertex_chain,
+                primary_model=model,
+                fallback_model=(s.gemini_chat_model or "gemini-3.8-flash").strip(),
             )
-        provider = primary_provider
+    elif p in ("vertex", "vertex_gemini", "gemini"):
+        return _build_vertex_chat_chain(s)
     else:
         raise NotImplementedError(f"Chat provider not implemented: {p}")
     return maybe_wrap_traced_chat(provider)
+
+
+def _retry_kwargs(s) -> dict:
+    return dict(
+        max_retries=s.llm_retry_max_attempts,
+        retry_initial_delay_s=s.llm_retry_initial_delay_s,
+        retry_max_delay_s=s.llm_retry_max_delay_s,
+        retry_multiplier=s.llm_retry_multiplier,
+    )
+
+
+def _build_vertex_chat_chain(s) -> ChatProvider:
+    """Vertex Gemini primary (GEMINI_CHAT_MODEL), optionally backed by
+    GEMINI_FALLBACK_CHAT_MODEL. Returned already traced — callers must not
+    wrap the result again."""
+    project = (s.google_cloud_project or "").strip()
+    location = (s.google_cloud_location or "").strip()
+    if not project:
+        raise ValueError(
+            "Vertex AI requires GOOGLE_CLOUD_PROJECT (GCP project ID). "
+            "Set LLM_CHAT_PROVIDER=vertex and configure project/location."
+        )
+    if not location:
+        raise ValueError(
+            "Vertex AI requires GOOGLE_CLOUD_LOCATION (e.g. us-central1)."
+        )
+    primary_model = (s.gemini_chat_model or "gemini-3.8-flash").strip()
+    fallback_model = (s.gemini_fallback_chat_model or "").strip()
+    retry_kwargs = _retry_kwargs(s)
+    primary_provider = VertexGeminiChatProvider(
+        project=project,
+        location=location,
+        model=primary_model,
+        **retry_kwargs,
+    )
+    if fallback_model and fallback_model != primary_model:
+        # GCP retry guidance: exhaust backoff against the primary model
+        # first (handled inside VertexGeminiChatProvider); only once
+        # that's still rate-limited do we shed the request onto a
+        # secondary model instead of failing it.
+        fallback_provider = VertexGeminiChatProvider(
+            project=project,
+            location=location,
+            model=fallback_model,
+            **retry_kwargs,
+        )
+        # Trace each real model, not the chain: the Langfuse generation
+        # must carry the model that actually answered (primary or
+        # fallback). Wrapping FallbackChatProvider itself records the
+        # wrapper's class name as the model and loses per-model cost.
+        return FallbackChatProvider(
+            maybe_wrap_traced_chat(primary_provider),
+            maybe_wrap_traced_chat(fallback_provider),
+            primary_model=primary_model,
+            fallback_model=fallback_model,
+        )
+    return maybe_wrap_traced_chat(primary_provider)
 
 
 # Back-compat: existing call sites (rag_job_runner's per-event-loop cache reset,
