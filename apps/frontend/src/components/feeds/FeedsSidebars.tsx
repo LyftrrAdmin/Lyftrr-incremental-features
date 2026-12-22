@@ -18,6 +18,7 @@ import {
 } from '@/lib/feed-api';
 import { formatCount } from '@/lib/feed-formatters';
 import { sendConnectRequest, ConnectRequestError } from '@/lib/peer-connect';
+import { IncomingRequestsCard } from '@/components/connections/IncomingRequestsCard';
 import {
   MOCK_SUGGESTIONS as DEMO_SUGGESTIONS,
   MOCK_SAVED_ARTICLES as DEMO_SAVED_ARTICLES,
@@ -524,6 +525,7 @@ export function FeedsRightSidebar({
 
   return (
     <div className="flex flex-col gap-6 lg:sticky lg:top-[97px]">
+      <IncomingRequestsCard />
       <section className="overflow-hidden rounded-[24px] border border-white/[0.08] bg-dash-panel-bg/85 shadow-[0px_0px_15px_0px_rgba(0,0,0,0.08)] backdrop-blur-sm">
         {/* Header */}
         <div className="flex items-center gap-2 border-b border-white/[0.08] bg-feeds-header-band-bg/90 p-5">

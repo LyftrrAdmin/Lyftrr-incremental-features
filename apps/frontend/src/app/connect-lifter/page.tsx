@@ -8,6 +8,7 @@ import { DashboardTopBar } from '@/components/ui/DashboardTopBar';
 import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
+import { RiserConnectPanel } from '@/components/connections/RiserConnectPanel';
 import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
@@ -239,8 +240,15 @@ function ConnectLifterContent() {
   // means it's already correct in the very render where `isLifter` becomes true.
   // `manualTab` stays null until the viewer explicitly clicks a tab, at which
   // point their choice overrides the derived default for the rest of the visit.
-  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(null);
+  // ?tab=risers|lifters (e.g. links from /connections) preselects a tab.
+  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(() => {
+    const t = searchParams.get('tab');
+    return t === 'risers' || t === 'lifters' ? t : null;
+  });
   const activeTab: 'lifters' | 'risers' = manualTab ?? (isLifter ? 'risers' : 'lifters');
+  // A Riser on the Risers tab gets peer discovery + their connect requests;
+  // the Lifter search box and filters below don't apply to it.
+  const riserPeersView = activeTab === 'risers' && !isLifter;
 
   // The Lifters tab shows Risers' own competitors — a Lifter should never see
   // that content, so the redirect only fires while a Lifter is actually on the
@@ -436,6 +444,7 @@ function ConnectLifterContent() {
           </button>
         </div>
 
+        {!riserPeersView && (
         <div className="mt-6 flex h-[69px] items-center gap-3 rounded-[12px] border border-dash-input-border bg-dash-input-bg px-6">
           <SearchIcon />
           <input
@@ -446,8 +455,10 @@ function ConnectLifterContent() {
             className="h-full flex-1 border-0 bg-transparent font-outfit text-[16px] text-dash-placeholder outline-none placeholder:text-dash-placeholder focus:ring-0"
           />
         </div>
+        )}
 
         <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
+          {!riserPeersView && (
           <aside className="w-full shrink-0 rounded-[20px] bg-dash-input-bg p-6 lg:w-[300px]">
             <h2 className="font-urbanist text-xl font-bold text-white">Filters</h2>
             {/* D89: filters that can never return anything (planGated — the
@@ -565,6 +576,7 @@ function ConnectLifterContent() {
             </button>
             </fieldset>
           </aside>
+          )}
 
           <div className="min-w-0 flex-1">
             {activeTab === 'lifters' ? (
@@ -676,15 +688,28 @@ function ConnectLifterContent() {
                 )}
               </>
             ) : !isLifter ? (
-              // Recommended Risers is a Lifter-facing discovery feed (the backend
-              // resolves the caller as a Lifter) — a Riser who taps this tab out of
-              // curiosity still gets a neutral placeholder rather than a 403.
-              <div className="flex flex-col items-center justify-center rounded-[20px] border border-dash-card-border bg-dash-card-bg py-24">
-                <p className="font-outfit text-lg font-medium text-auth-text">Risers coming soon</p>
-                <p className="mt-2 font-outfit text-sm text-dash-text-quiet">
-                  Connect with professionals at a similar career stage.
-                </p>
-              </div>
+              // Riser viewers: peer discovery (GET /api/peer-connect/peers) plus their
+              // incoming/sent requests and connections. Recommended Risers below is
+              // the Lifter-facing feed and stays Lifter-only.
+              !isLoaded ? (
+                <div className="flex justify-center py-24">
+                  <p className="font-outfit text-sm text-dash-text-quiet">Loading…</p>
+                </div>
+              ) : !isSignedIn ? (
+                <div className="flex justify-center py-24">
+                  <p className="font-outfit text-sm text-dash-text-quiet">Sign in to connect with Risers.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-5">
+                    <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Risers</h2>
+                    <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                      Connect with professionals at a similar career stage.
+                    </p>
+                  </div>
+                  <RiserConnectPanel />
+                </>
+              )
             ) : (
               <>
                 <div>

@@ -34,7 +34,41 @@ export interface PeerMessagesResponse {
   totalPages: number;
 }
 
+/** A compatible Riser from GET /api/peer-connect/peers (scored by the peer-match service). */
+export interface PeerCard {
+  peer_id:          string;
+  name:             string;
+  avatar_url:       string | null;
+  current_role:     string | null;
+  current_company:  string | null;
+  industry:         string | null;
+  years_experience: string | null;
+  match_score:      number | null;
+}
+
+export interface ListPeersResponse {
+  peers:      PeerCard[];
+  total:      number;
+  page:       number;
+  limit:      number;
+  totalPages: number;
+}
+
 const BASE = `${config.NEXT_PUBLIC_API_URL}/api/peer-connect`;
+
+/** Riser-only (403 riser_only for a Lifter-only account). */
+export async function fetchPeers(
+  query: { page?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<ListPeersResponse> {
+  const params = new URLSearchParams();
+  params.set('page', String(query.page ?? 1));
+  params.set('limit', String(query.limit ?? 12));
+  const res = await authedFetch(`${BASE}/peers?${params.toString()}`, { signal });
+  if (res.status === 401) throw new Error('unauthorized');
+  if (!res.ok) throw new Error(`peers_${res.status}`);
+  return res.json() as Promise<ListPeersResponse>;
+}
 
 /** Thrown for a non-2xx response. `connectionStatus` carries the existing
  * pair's status when the backend rejected the request as a duplicate
