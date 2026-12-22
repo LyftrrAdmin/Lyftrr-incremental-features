@@ -9,6 +9,7 @@ import { LifterTopBar } from '@/components/ui/LifterTopBar';
 import { LifterCard, type LifterData } from '@/components/ui/LifterCard';
 import { RecommendedRiserCard } from '@/components/ui/RecommendedRiserCard';
 import { RiserConnectPanel } from '@/components/connections/RiserConnectPanel';
+import type { RiserConnectView } from '@/lib/peer-connect';
 import { LIFTER_HOME_URL, RISER_HOME_URL } from '@/lib/auth-redirect';
 import { useRedirectAwayIfWrongRole } from '@/hooks/useRedirectAwayIfWrongRole';
 import { fetchLifters, type ExperienceBand, type LifterCard as ApiLifterCard } from '@/lib/connect';
@@ -240,15 +241,25 @@ function ConnectLifterContent() {
   // means it's already correct in the very render where `isLifter` becomes true.
   // `manualTab` stays null until the viewer explicitly clicks a tab, at which
   // point their choice overrides the derived default for the rest of the visit.
-  // ?tab=risers|lifters (e.g. links from /connections) preselects a tab.
-  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(() => {
-    const t = searchParams.get('tab');
-    return t === 'risers' || t === 'lifters' ? t : null;
-  });
+  // ?tab=risers|lifters preselects a tab; with tab=risers, ?view=requests|sent|connected
+  // opens that sub-tab (links from notifications and the Feed requests card).
+  const tabParam = searchParams.get('tab');
+  const [manualTab, setManualTab] = useState<'lifters' | 'risers' | null>(
+    tabParam === 'risers' || tabParam === 'lifters' ? tabParam : null,
+  );
+  // Follow a new ?tab= when navigating to this page while already on it (e.g. a notification click).
+  const [seenTabParam, setSeenTabParam] = useState(tabParam);
+  if (tabParam !== seenTabParam) {
+    setSeenTabParam(tabParam);
+    if (tabParam === 'risers' || tabParam === 'lifters') setManualTab(tabParam);
+  }
   const activeTab: 'lifters' | 'risers' = manualTab ?? (isLifter ? 'risers' : 'lifters');
   // A Riser on the Risers tab gets peer discovery + their connect requests;
   // the Lifter search box and filters below don't apply to it.
   const riserPeersView = activeTab === 'risers' && !isLifter;
+  const viewParam = searchParams.get('view');
+  const riserView: RiserConnectView =
+    viewParam === 'requests' || viewParam === 'sent' || viewParam === 'connected' ? viewParam : 'discover';
 
   // The Lifters tab shows Risers' own competitors — a Lifter should never see
   // that content, so the redirect only fires while a Lifter is actually on the
@@ -701,13 +712,22 @@ function ConnectLifterContent() {
                 </div>
               ) : (
                 <>
-                  <div className="mb-5">
-                    <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Risers</h2>
-                    <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
-                      Connect with professionals at a similar career stage.
-                    </p>
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <h2 className="font-outfit text-xl font-semibold text-auth-text lg:text-2xl">Risers</h2>
+                      <p className="mt-1 font-outfit text-sm text-dash-text-quiet lg:text-[16px]">
+                        Connect with professionals at a similar career stage.
+                      </p>
+                    </div>
+                    <Link
+                      href="/messages"
+                      className="inline-flex h-[40px] items-center justify-center rounded-[10px] border border-dash-input-border px-4 font-outfit text-sm font-medium text-dash-text-body transition-colors hover:border-brand-cyan"
+                    >
+                      Messages
+                    </Link>
                   </div>
-                  <RiserConnectPanel />
+                  {/* keyed so a notification click while already here switches to the linked sub-tab */}
+                  <RiserConnectPanel key={riserView} initialView={riserView} />
                 </>
               )
             ) : (

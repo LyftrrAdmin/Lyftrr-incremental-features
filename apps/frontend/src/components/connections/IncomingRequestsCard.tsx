@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
 import { useConnectRequests } from '@/hooks/useConnectRequests';
+import { riserConnectHref } from '@/lib/peer-connect';
 
 const MAX_SHOWN = 3;
 
@@ -27,7 +28,7 @@ export function IncomingRequestsCard() {
         <h2 className="font-outfit text-[16px] font-normal text-auth-text">
           Connection requests <span className="text-dash-text-quiet">({state.incoming.length})</span>
         </h2>
-        <Link href="/connections?tab=requests" className="font-outfit text-xs text-dash-link-teal hover:text-white">
+        <Link href={riserConnectHref('requests')} className="font-outfit text-xs text-dash-link-teal hover:text-white">
           See all
         </Link>
       </div>

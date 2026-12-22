@@ -56,6 +56,17 @@ export interface ListPeersResponse {
 
 const BASE = `${config.NEXT_PUBLIC_API_URL}/api/peer-connect`;
 
+/** The one place people manage Riser connections: Connect > Risers, optionally on a sub-tab. */
+export type RiserConnectView = 'discover' | 'requests' | 'sent' | 'connected';
+export function riserConnectHref(view: RiserConnectView = 'discover'): string {
+  return view === 'discover' ? '/connect-lifter?tab=risers' : `/connect-lifter?tab=risers&view=${view}`;
+}
+
+/** Messages, opened on one conversation when a connection id is given. */
+export function messagesHref(connectionId?: string): string {
+  return connectionId ? `/messages?c=${encodeURIComponent(connectionId)}` : '/messages';
+}
+
 /** Riser-only (403 riser_only for a Lifter-only account). */
 export async function fetchPeers(
   query: { page?: number; limit?: number } = {},

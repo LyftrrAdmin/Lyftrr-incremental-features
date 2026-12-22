@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { authedFetch } from '@/lib/authed-fetch';
+import { riserConnectHref } from '@/lib/peer-connect';
 
 export interface NotificationView {
   id:         string;
@@ -55,9 +56,9 @@ export async function markAllNotificationsRead(signal?: AbortSignal): Promise<{ 
 export function notificationHref(n: NotificationView): string | null {
   switch (n.type) {
     case 'peer_connect_request_received':
-      return '/connections?tab=requests';
+      return riserConnectHref('requests');
     case 'peer_connect_request_accepted':
-      return '/connections?tab=connected';
+      return riserConnectHref('connected');
     default:
       return null;
   }

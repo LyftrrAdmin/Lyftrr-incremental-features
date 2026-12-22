@@ -17,7 +17,7 @@ import {
   type LifterSuggestion,
 } from '@/lib/feed-api';
 import { formatCount } from '@/lib/feed-formatters';
-import { sendConnectRequest, ConnectRequestError } from '@/lib/peer-connect';
+import { sendConnectRequest, ConnectRequestError, riserConnectHref } from '@/lib/peer-connect';
 import { IncomingRequestsCard } from '@/components/connections/IncomingRequestsCard';
 import {
   MOCK_SUGGESTIONS as DEMO_SUGGESTIONS,
@@ -308,7 +308,7 @@ export function PersonSuggestionRow({
         </Link>
       ) : status === 'pending_received' ? (
         <Link
-          href="/connections?tab=requests"
+          href={riserConnectHref('requests')}
           className="inline-flex h-[28px] min-w-[88px] shrink-0 items-center justify-center rounded-[7px] bg-auth-btn px-3 font-outfit text-xs font-normal text-white transition-opacity hover:opacity-90"
         >
           Respond

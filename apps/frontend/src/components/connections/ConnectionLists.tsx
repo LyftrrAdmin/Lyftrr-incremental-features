@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Avatar } from '@/components/ui/Avatar';
-import { EmptyState, panelCls, primaryBtn } from '@/components/webinars/webinar-ui';
+import { panelCls } from '@/components/webinars/webinar-ui';
 import type { ConnectRequestsState } from '@/hooks/useConnectRequests';
-import type { ConnectRequestView } from '@/lib/peer-connect';
+import { messagesHref, type ConnectRequestView } from '@/lib/peer-connect';
 
 export const smallPrimary =
   'inline-flex h-[34px] min-w-[84px] items-center justify-center rounded-[9px] bg-auth-btn px-4 font-outfit text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50';
@@ -21,8 +21,11 @@ export function sinceLabel(iso: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-export function messageHref(connection: ConnectRequestView): string {
-  return `/messages?c=${encodeURIComponent(connection.id)}`;
+/** Case-insensitive match of a search query against any of the given fields. */
+export function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((f) => f?.toLowerCase().includes(q));
 }
 
 export function PersonRow({
@@ -65,21 +68,34 @@ export function RespondButtons({ state, request }: { state: ConnectRequestsState
   );
 }
 
-const findPeopleAction = (href: string) => <Link href={href} className={primaryBtn}>Find people to connect with</Link>;
+export function MessageButton({ connection }: { connection: ConnectRequestView }) {
+  return (
+    <Link href={messagesHref(connection.id)} className={smallPrimary}>
+      Message
+    </Link>
+  );
+}
 
-export function RequestsList({ state, findPeopleHref = '/connect-lifter?tab=risers' }: { state: ConnectRequestsState; findPeopleHref?: string }) {
+export function ListEmpty({ title, body }: { title: string; body: string }) {
+  return (
+    <div className={`${panelCls} flex flex-col items-center px-6 py-14 text-center`}>
+      <p className="font-outfit text-lg font-semibold text-white">{title}</p>
+      <p className="mt-1 max-w-[420px] font-outfit text-sm text-dash-text-quiet">{body}</p>
+    </div>
+  );
+}
+
+const noMatch = <ListEmpty title="No one matches your search" body="Try a different name." />;
+
+export function RequestsList({ state, query = '' }: { state: ConnectRequestsState; query?: string }) {
   if (state.incoming.length === 0) {
-    return (
-      <EmptyState
-        title="No pending requests"
-        body="When someone sends you a connect request, it shows up here for you to accept or decline."
-        action={findPeopleAction(findPeopleHref)}
-      />
-    );
+    return <ListEmpty title="No pending requests" body="When someone sends you a connect request, it shows up here for you to accept or decline." />;
   }
+  const rows = state.incoming.filter((r) => matchesQuery(query, r.other_user.name));
+  if (rows.length === 0) return noMatch;
   return (
     <ul className={panelCls}>
-      {state.incoming.map((r) => (
+      {rows.map((r) => (
         <PersonRow
           key={r.id}
           name={r.other_user.name}
@@ -92,19 +108,15 @@ export function RequestsList({ state, findPeopleHref = '/connect-lifter?tab=rise
   );
 }
 
-export function SentList({ state, findPeopleHref = '/connect-lifter?tab=risers' }: { state: ConnectRequestsState; findPeopleHref?: string }) {
+export function SentList({ state, query = '' }: { state: ConnectRequestsState; query?: string }) {
   if (state.outgoing.length === 0) {
-    return (
-      <EmptyState
-        title="No sent requests waiting"
-        body="Requests you send stay here until the other person responds."
-        action={findPeopleAction(findPeopleHref)}
-      />
-    );
+    return <ListEmpty title="No sent requests waiting" body="Requests you send stay here until the other person responds." />;
   }
+  const rows = state.outgoing.filter((r) => matchesQuery(query, r.other_user.name));
+  if (rows.length === 0) return noMatch;
   return (
     <ul className={panelCls}>
-      {state.outgoing.map((r) => (
+      {rows.map((r) => (
         <PersonRow
           key={r.id}
           name={r.other_user.name}
@@ -117,25 +129,21 @@ export function SentList({ state, findPeopleHref = '/connect-lifter?tab=risers' 
   );
 }
 
-export function ConnectedList({ state, findPeopleHref = '/connect-lifter?tab=risers' }: { state: ConnectRequestsState; findPeopleHref?: string }) {
+export function ConnectedList({ state, query = '' }: { state: ConnectRequestsState; query?: string }) {
   if (state.connected.length === 0) {
-    return (
-      <EmptyState
-        title="No connections yet"
-        body="Accepted requests appear here, and you can message your connections."
-        action={findPeopleAction(findPeopleHref)}
-      />
-    );
+    return <ListEmpty title="No connections yet" body="Accepted requests appear here, and you can message your connections." />;
   }
+  const rows = state.connected.filter((c) => matchesQuery(query, c.other_user.name));
+  if (rows.length === 0) return noMatch;
   return (
     <ul className={panelCls}>
-      {state.connected.map((c) => (
+      {rows.map((c) => (
         <PersonRow
           key={c.id}
           name={c.other_user.name}
           avatarUrl={c.other_user.avatar_url}
           meta={c.responded_at ? `Connected ${sinceLabel(c.responded_at)}` : 'Connected'}
-          actions={<Link href={messageHref(c)} className={smallPrimary}>Message</Link>}
+          actions={<MessageButton connection={c} />}
         />
       ))}
     </ul>

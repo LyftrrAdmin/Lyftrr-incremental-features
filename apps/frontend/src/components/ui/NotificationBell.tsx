@@ -120,7 +120,7 @@ export function NotificationBell() {
   }
 
   // Marks it read and, for notification types with a destination (e.g. a
-  // connect request -> /connections), opens that page.
+  // connect request -> Connect > Risers > Requests), opens that page.
   function handleClick(n: NotificationView) {
     void handleMarkRead(n.id);
     const href = notificationHref(n);

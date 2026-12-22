@@ -1,12 +1,11 @@
-import type { Metadata } from 'next';
-import { ConnectionsPage, type ConnectionsTab } from '@/components/connections/ConnectionsPage';
+import { redirect } from 'next/navigation';
+import { riserConnectHref, type RiserConnectView } from '@/lib/peer-connect';
 
-export const metadata: Metadata = { title: 'Connections — LYFTRR' };
-
-const TABS: ConnectionsTab[] = ['requests', 'sent', 'connected'];
+// Connections now live on Connect > Risers. Kept as a redirect so older
+// links and notifications (/connections?tab=requests|sent|connected) still land in the right place.
+const VIEWS: RiserConnectView[] = ['requests', 'sent', 'connected'];
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
-  const initialTab = TABS.includes(tab as ConnectionsTab) ? (tab as ConnectionsTab) : 'requests';
-  return <ConnectionsPage initialTab={initialTab} />;
+  redirect(riserConnectHref(VIEWS.includes(tab as RiserConnectView) ? (tab as RiserConnectView) : 'requests'));
 }
