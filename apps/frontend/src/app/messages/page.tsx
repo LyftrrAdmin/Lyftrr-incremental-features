@@ -79,7 +79,10 @@ export default function MessagesPage() {
         const res = await fetchConnections(ac.signal);
         if (ac.signal.aborted) return;
         setConnections(res.connections);
-        setSelectedId((prev) => prev ?? res.connections[0]?.id ?? null);
+        // ?c=<connectionId> (from the Connections page's "Message" button) opens that conversation.
+        const wanted = new URLSearchParams(window.location.search).get('c');
+        const preselect = wanted && res.connections.some((c) => c.id === wanted) ? wanted : null;
+        setSelectedId((prev) => prev ?? preselect ?? res.connections[0]?.id ?? null);
       } catch {
         if (ac.signal.aborted) return;
         setConnectionsError('Could not load connections.');

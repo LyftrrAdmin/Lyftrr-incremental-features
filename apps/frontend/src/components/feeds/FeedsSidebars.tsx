@@ -307,7 +307,7 @@ export function PersonSuggestionRow({
         </Link>
       ) : status === 'pending_received' ? (
         <Link
-          href="/connect-lifter"
+          href="/connections?tab=requests"
           className="inline-flex h-[28px] min-w-[88px] shrink-0 items-center justify-center rounded-[7px] bg-auth-btn px-3 font-outfit text-xs font-normal text-white transition-opacity hover:opacity-90"
         >
           Respond

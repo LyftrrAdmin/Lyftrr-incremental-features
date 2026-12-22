@@ -51,6 +51,18 @@ export async function markAllNotificationsRead(signal?: AbortSignal): Promise<{ 
   return res.json() as Promise<{ marked_count: number }>;
 }
 
+/** Where clicking a notification should take the user, or null to just mark it read. */
+export function notificationHref(n: NotificationView): string | null {
+  switch (n.type) {
+    case 'peer_connect_request_received':
+      return '/connections?tab=requests';
+    case 'peer_connect_request_accepted':
+      return '/connections?tab=connected';
+    default:
+      return null;
+  }
+}
+
 /** Human-readable fallback for a notification's body — every dispatched type
  * includes a `message` in its payload (see notification-dispatch.service.ts),
  * but older/unknown types fall back to a generic label. */

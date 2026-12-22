@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { config } from '@/config';
 import { clerkBearer } from '@/lib/clerk-token';
 import { fetchSse } from '@/lib/fetch-sse';
@@ -8,6 +9,7 @@ import {
   fetchNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  notificationHref,
   notificationMessage,
   type NotificationView,
 } from '@/lib/notifications';
@@ -31,6 +33,7 @@ function timeAgo(iso: string): string {
  * since a missed live event just means the badge is stale until next open).
  */
 export function NotificationBell() {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -116,6 +119,17 @@ export function NotificationBell() {
     }
   }
 
+  // Marks it read and, for notification types with a destination (e.g. a
+  // connect request -> /connections), opens that page.
+  function handleClick(n: NotificationView) {
+    void handleMarkRead(n.id);
+    const href = notificationHref(n);
+    if (href) {
+      setOpen(false);
+      router.push(href);
+    }
+  }
+
   async function handleMarkAllRead() {
     const previousNotifications = notifications;
     const previousUnread = unreadCount;
@@ -175,7 +189,7 @@ export function NotificationBell() {
                 <button
                   key={n.id}
                   type="button"
-                  onClick={() => void handleMarkRead(n.id)}
+                  onClick={() => handleClick(n)}
                   className={`flex w-full items-start gap-2 border-b border-dash-card-divider px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-dash-card-bg ${
                     n.read_at ? '' : 'bg-dash-tag-blue-bg/20'
                   }`}
