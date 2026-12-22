@@ -1,27 +1,10 @@
 import Redis from 'ioredis';
 import { config } from '../config';
 import type { TrajectoryGenerationSse, TrajectoryUpdatesSse } from '../contracts/trajectory';
+import { parseRedisUrl } from '../lib/redis-url';
 
-export function parseRedisUrl(url: string): {
-  host: string;
-  port: number;
-  password?: string;
-  db?: number;
-} {
-  try {
-    const u = new URL(url);
-    const dbPath = u.pathname.replace(/^\//, '');
-    const db = dbPath ? parseInt(dbPath, 10) : 0;
-    return {
-      host: u.hostname,
-      port: parseInt(u.port || '6379', 10),
-      password: u.password || undefined,
-      db: Number.isNaN(db) ? 0 : db,
-    };
-  } catch {
-    return { host: 'localhost', port: 6379, db: 0 };
-  }
-}
+// Re-exported for existing importers (notification-redis.ts).
+export { parseRedisUrl };
 
 /** Generation SSE (``GET /api/trajectory/events``) — doc: ``trajectory:events:{userId}``. */
 export function trajectoryGenChannel(userId: string): string {
@@ -39,10 +22,7 @@ export function getTrajectoryRedisPublisher(): Redis {
   if (!publisher) {
     const o = parseRedisUrl(config.REDIS_URL);
     publisher = new Redis({
-      host: o.host,
-      port: o.port,
-      password: o.password,
-      db: o.db ?? 0,
+      ...o,
       maxRetriesPerRequest: null,
     });
     // ioredis emits 'error' events; without a listener Node treats them as
@@ -73,10 +53,7 @@ export async function publishTrajectoryUpd(
 export function createTrajectoryGenSubscriber(): Redis {
   const o = parseRedisUrl(config.REDIS_URL);
   const sub = new Redis({
-    host: o.host,
-    port: o.port,
-    password: o.password,
-    db: o.db ?? 0,
+    ...o,
     maxRetriesPerRequest: null,
   });
   // SSE subscribers are disconnected when the client closes the stream, which

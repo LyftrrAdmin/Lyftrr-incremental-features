@@ -13,10 +13,7 @@ export function getNotificationRedisPublisher(): Redis {
   if (!publisher) {
     const o = parseRedisUrl(config.REDIS_URL);
     publisher = new Redis({
-      host: o.host,
-      port: o.port,
-      password: o.password,
-      db: o.db ?? 0,
+      ...o,
       maxRetriesPerRequest: null,
     });
     publisher.on('error', (err: Error) => {
@@ -34,10 +31,7 @@ export async function publishNotification(userId: string, payload: unknown): Pro
 export function createNotificationSubscriber(): Redis {
   const o = parseRedisUrl(config.REDIS_URL);
   const sub = new Redis({
-    host: o.host,
-    port: o.port,
-    password: o.password,
-    db: o.db ?? 0,
+    ...o,
     maxRetriesPerRequest: null,
   });
   sub.on('error', (err: Error) => {

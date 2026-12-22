@@ -134,6 +134,32 @@ export const NOTIFICATION_TYPES = {
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPES;
 
+/** Upper bound on each Redis step (SSE publish, queue add) in dispatchNotification. */
+const REDIS_STEP_TIMEOUT_MS = 3_000;
+
+/**
+ * Runs a Redis side effect without letting it hold up the caller. Our Redis
+ * clients use `maxRetriesPerRequest: null` (BullMQ's requirement), so while
+ * Redis is unreachable a command waits forever instead of failing — and the
+ * caller's HTTP request (send message, connect, accept, …) would never get a
+ * response even though its DB write already succeeded. The in-app row is the
+ * source of truth (the client also polls), so a missed publish or enqueue is
+ * logged, not thrown.
+ */
+async function bestEffort(label: string, step: () => Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${REDIS_STEP_TIMEOUT_MS}ms`)), REDIS_STEP_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([step(), timeout]);
+  } catch (err) {
+    console.warn(`[notification-dispatch] ${label} skipped:`, err instanceof Error ? err.message : err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface DispatchNotificationInput {
   userId:  string;
   type:    NotificationType;
@@ -179,23 +205,26 @@ export async function dispatchNotification(input: DispatchNotificationInput): Pr
       .values({ user_id: userId, type, category, payload })
       .returning();
     if (row) {
-      await publishNotification(userId, {
-        id:         row.id,
-        type:       row.type,
-        category:   row.category,
-        payload:    row.payload,
-        created_at: row.created_at.toISOString(),
-      });
+      await bestEffort(`publish ${type}`, () =>
+        publishNotification(userId, {
+          id:         row.id,
+          type:       row.type,
+          category:   row.category,
+          payload:    row.payload,
+          created_at: row.created_at.toISOString(),
+        }),
+      );
     }
   }
 
   if (pushEnabled || emailEnabled) {
-    const queue = getNotificationDispatchQueue();
-    await queue.add('dispatch', {
-      userId,
-      title,
-      message:  payload.message,
-      channels: { push: pushEnabled, email: emailEnabled },
-    });
+    await bestEffort(`enqueue ${type}`, () =>
+      getNotificationDispatchQueue().add('dispatch', {
+        userId,
+        title,
+        message:  payload.message,
+        channels: { push: pushEnabled, email: emailEnabled },
+      }),
+    );
   }
 }

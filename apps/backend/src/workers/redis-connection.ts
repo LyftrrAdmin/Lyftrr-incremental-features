@@ -1,4 +1,5 @@
 import type { ConnectionOptions } from 'bullmq';
+import { parseRedisUrl } from '../lib/redis-url';
 
 /**
  * Shared BullMQ Redis connection config, derived from REDIS_URL. Falls back to
@@ -11,16 +12,8 @@ import type { ConnectionOptions } from 'bullmq';
  * and reconnecting cleanly. Harmless for Queue (producer) connections too.
  */
 export function getRedisConnection(): ConnectionOptions {
+  // Same parsing as the pub/sub clients, so username, TLS (rediss://) and the
+  // db index from the URL are all honoured. (The db index was previously ignored here.)
   const redisUrl = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
-  try {
-    const url = new URL(redisUrl);
-    return {
-      host: url.hostname,
-      port: parseInt(url.port || '6379', 10),
-      password: url.password || undefined,
-      maxRetriesPerRequest: null,
-    };
-  } catch {
-    return { host: 'localhost', port: 6379, maxRetriesPerRequest: null };
-  }
+  return { ...parseRedisUrl(redisUrl), maxRetriesPerRequest: null };
 }
