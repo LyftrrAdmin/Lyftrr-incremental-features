@@ -1,8 +1,5 @@
-import { notFound } from 'next/navigation';
-// import { CreateArticlePage } from '@/components/feeds/CreateArticlePage';
+import { redirect } from 'next/navigation';
 
-// See feeds-all/page.tsx — same orphaned, not-built Feeds cluster (D97).
 export default function CreateArticleRoute() {
-  notFound();
-  // return <CreateArticlePage />;
+  redirect('/feeds/articles/new');
 }

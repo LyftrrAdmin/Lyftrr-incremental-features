@@ -96,7 +96,8 @@ export function NotificationBell() {
         // case (see this effect's comment above) — the bell just keeps
         // showing whatever `load()` fetched on mount. Log for visibility,
         // never let it surface as an unhandled rejection / crash the page.
-        console.error('[NotificationBell] SSE connection failed', err);
+        // console.warn (not error): Next's dev overlay pops a red crash screen on console.error.
+        console.warn('[NotificationBell] SSE connection failed', err);
       }
     })();
     return () => ac.abort();
@@ -135,9 +136,9 @@ export function NotificationBell() {
         onClick={() => setOpen((o) => !o)}
         aria-label="Notifications"
         aria-expanded={open}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full bg-elevated text-text-primary transition-colors hover:bg-surface"
+        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-elevated/80 text-text-primary shadow-[inset_0_1px_2px_rgba(255,255,255,0.12)] transition-colors hover:bg-surface"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-4 w-4">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
         </svg>
         {unreadCount > 0 && (

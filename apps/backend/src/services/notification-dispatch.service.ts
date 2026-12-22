@@ -46,6 +46,50 @@ export const NOTIFICATION_TYPES = {
     category: 'communityActivity' as NotificationCategory,
     title:    'New message',
   },
+  feed_post_liked: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'New likes on your post',
+  },
+  feed_post_commented: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'New comment on your post',
+  },
+  feed_comment_replied: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'New reply to your comment',
+  },
+  feed_comment_liked: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Someone liked your comment',
+  },
+  feed_post_shared: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Your post was shared',
+  },
+  feed_post_published: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Your post is live',
+  },
+  feed_report_outcome: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Update on your report',
+  },
+  webinar_registered: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    "You're registered",
+  },
+  webinar_reminder: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Webinar reminder',
+  },
+  webinar_update: {
+    category: 'systemAlerts' as NotificationCategory,
+    title:    'Webinar update',
+  },
+  webinar_followup: {
+    category: 'communityActivity' as NotificationCategory,
+    title:    'Thanks for joining',
+  },
   verification_rejected: {
     category: 'systemAlerts' as NotificationCategory,
     title:    'Your Lyftrr Lifter application was not approved',

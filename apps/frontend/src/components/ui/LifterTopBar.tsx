@@ -23,10 +23,10 @@ const NAV_LINKS: { label: string; href: string | null }[] = [
   // from here would land back on Riser-mode content and the Riser topbar,
   // since Clerk's userType is just "both" with no notion of "right now".
   { label: 'Connect', href: '/connect-lifter?role=lifter' },
-  // Feeds hidden for now — re-enable by uncommenting below. Was a null-href
-  // "Coming Soon" popup item since no backend route exists yet, mirroring
-  // DashboardTopBar's identical treatment before this was hidden.
-  // { label: 'Feeds', href: null },
+  // ?role=lifter keeps the Lifter header on the shared /feeds page (same reason as Connect above).
+  { label: 'Feeds', href: '/feeds?role=lifter' },
+  // ?role=lifter keeps the Lifter header on the shared /webinars pages.
+  { label: 'Webinars', href: '/webinars?role=lifter' },
   { label: 'My Risers', href: '/dashboard-lifter/risers' },
   { label: 'Payments', href: '/dashboard-lifter/payments' },
 ];
@@ -39,7 +39,18 @@ function navIsActive(pathname: string, href: string) {
   if (hrefPath === '/dashboard-lifter/sessions-upcoming') {
     return pathname.startsWith('/dashboard-lifter/sessions-upcoming') || pathname.startsWith('/dashboard-lifter/session-completed');
   }
+  if (hrefPath === '/feeds') return pathname.startsWith('/feeds');
+  if (hrefPath === '/webinars') return pathname.startsWith('/webinars') || pathname.startsWith('/host-webinar') || pathname.startsWith('/my-webinars');
   return pathname === hrefPath;
+}
+
+function NavUnderline() {
+  return (
+    <span
+      aria-hidden
+      className="brand-gradient-bg pointer-events-none absolute -bottom-[6px] left-1/2 h-[5px] w-[calc(100%+28px)] -translate-x-1/2 rounded-b-full"
+    />
+  );
 }
 
 // Lifter-facing pages ship here as they're added (Offerings, ...).
@@ -84,11 +95,12 @@ export function LifterTopBar() {
               <Link
                 key={link.label}
                 href={link.href}
-                className={`relative font-outfit text-sm font-medium transition-colors ${
+                className={`relative flex h-[73px] items-center font-outfit text-sm font-medium transition-colors ${
                   active ? 'brand-gradient-text font-semibold' : 'text-text-secondary hover:text-text-primary'
                 }`}
               >
                 {link.label}
+                {active && <NavUnderline />}
               </Link>
             );
           })}

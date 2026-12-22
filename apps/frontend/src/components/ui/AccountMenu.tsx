@@ -15,7 +15,7 @@ export function AccountMenuSkeleton() {
   return (
     <div
       aria-hidden
-      className="flex h-9 animate-pulse items-center gap-1.5 rounded-lg bg-elevated py-1.5 pl-1.5 pr-4"
+      className="flex h-10 animate-pulse items-center gap-2 rounded-full bg-elevated py-1 pl-1.5 pr-4"
     >
       <div className="h-6 w-6 rounded-full bg-white/10" />
       <div className="hidden h-3.5 w-16 rounded bg-white/10 sm:block" />
@@ -64,14 +64,14 @@ export function AccountMenu({
         onClick={() => setOpen((o) => !o)}
         aria-label="Account menu"
         aria-expanded={open}
-        className="brand-gradient-bg flex items-center gap-1.5 rounded-lg py-1.5 pl-1.5 pr-4 transition-opacity hover:opacity-90"
+        className="brand-gradient-bg flex h-10 items-center gap-2 rounded-full py-1 pl-1.5 pr-4 transition-opacity hover:opacity-90"
       >
         <Avatar name={displayName} src={user?.imageUrl} size="sm" />
-        <span className="hidden max-w-[100px] truncate font-outfit text-sm font-medium text-white sm:block">
+        <span className="hidden max-w-[110px] truncate font-outfit text-sm font-medium text-white sm:block">
           {displayName}
         </span>
-        <svg viewBox="0 0 8 4" fill="none" className={`h-1.5 w-2 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden>
-          <path d="M1 1L4 3L7 1" stroke="#FFFFFF" strokeWidth={1.33} strokeLinecap="round" strokeLinejoin="round" />
+        <svg viewBox="0 0 12 7" fill="none" className={`h-2 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden>
+          <path d="M1.5 1.25L6 5.5L10.5 1.25" stroke="#FFFFFF" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
 

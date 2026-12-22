@@ -156,6 +156,47 @@ const BackendConfigSchema = z.object({
   /** Private GCS bucket (no allUsers IAM binding) for user-submitted attachments served via
    * short-lived signed URLs, e.g. support ticket attachments. Omit to disable attachment upload. */
   GCS_PRIVATE_BUCKET: z.string().optional(),
+  // ── Feed (posts / articles / comments) ─────────────────────────────────
+  /** Only verified Lifters (verification_status.status = 'approved') may write articles. */
+  FEED_ARTICLES_VERIFIED_LIFTERS_ONLY: z
+    .string()
+    .optional()
+    .transform((v) => v !== 'false'),
+  /** Reports (distinct reporters) at which a post/comment is auto-hidden pending admin review. */
+  FEED_REPORT_HIDE_THRESHOLD: z.coerce.number().int().positive().default(3),
+  /** Max non-draft posts+articles one user may create per rolling hour. */
+  FEED_POSTS_PER_HOUR: z.coerce.number().int().positive().default(10),
+  FEED_MAX_IMAGES_PER_POST: z.coerce.number().int().positive().default(4),
+  FEED_MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(5242880),
+  /** Lifetime of a signed image-upload URL. */
+  FEED_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  /** Public web origin used for canonical/share URLs of articles. */
+  FEED_PUBLIC_BASE_URL: z.string().default('https://lyftrr.com'),
+  /** Optional rule-based text-safety check run by the content-moderation worker (never blocks posting). */
+  FEED_MODERATION_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  /** Seconds between scheduled-post safety sweeps (database is the source of truth). */
+  FEED_SCHEDULE_SWEEP_SECONDS: z.coerce.number().int().positive().default(60),
+  /** Anti-spam: accounts younger than this many days are "new" (0 disables the new-account rules). */
+  FEED_NEW_ACCOUNT_DAYS: z.coerce.number().int().min(0).default(3),
+  /** New (unverified) accounts may publish at most this many posts per rolling 24h. */
+  FEED_NEW_ACCOUNT_POSTS_PER_DAY: z.coerce.number().int().positive().default(3),
+  /** Max links in one post or comment (articles are exempt from the count but still blocklist-checked). */
+  FEED_MAX_LINKS_PER_POST: z.coerce.number().int().min(0).default(3),
+  /** Webinars: only verified Lifters (and admins) may host. `false` opens hosting to every user. */
+  WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** Paid webinars need checkout (not built yet). Keep false until payments are wired in. */
+  WEBINAR_PAID_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Registered people can open the join link this many minutes before the start. */
+  WEBINAR_JOIN_EARLY_MINUTES: z.coerce.number().int().min(0).max(120).default(15),
+  /** Max published upcoming webinars per host at a time (spam guard). */
+  WEBINAR_MAX_UPCOMING_PER_HOST: z.coerce.number().int().positive().default(5),
+  /** Seconds between reminder / follow-up sweeps. */
+  WEBINAR_SWEEP_SECONDS: z.coerce.number().int().positive().default(60),
+  /** Salt for hashing share-link visitors (no raw IP/UA stored). */
+  FEED_VISITOR_HASH_SALT: z.string().default('lyftrr-feed'),
   // LinkedIn OAuth (authorization-code flow, separate from Clerk's own OIDC connection) —
   // used to fetch and save a Lifter's real profile URL during onboarding. Requires the
   // `r_profile_basicinfo` scope on the LinkedIn app; LINKEDIN_REDIRECT_URI must exactly match

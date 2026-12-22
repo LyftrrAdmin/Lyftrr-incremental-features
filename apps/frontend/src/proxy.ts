@@ -11,6 +11,8 @@ const isPublicRoute = createRouteMatcher([
   '/auth(.*)',        // OAuth provider selection, error, link-account screens
   '/sso-callback(.*)',
   '/r/(.*)',          // referral link redirector — clicked by signed-out visitors
+  '/a/(.*)',          // public article page — server-rendered, no auth required
+  '/webinars(.*)',    // public webinar pages (browse, detail, guest join link) — shareable, signed-out visitors may register
   '/status',          // system health / db-status page — no auth required
   '/terms(.*)',       // legal pages — linked from the pre-auth Register screen
   '/privacy(.*)',

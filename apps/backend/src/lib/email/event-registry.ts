@@ -39,6 +39,20 @@ export const EMAIL_EVENT_REGISTRY = {
   password_removed:              { enabled: true },
   primary_email_address_changed: { enabled: true },
   sign_in_from_new_device:       { enabled: true },
+  // Feed notifications are in-app / push only — never email.
+  feed_post_liked:               { enabled: false },
+  feed_post_commented:           { enabled: false },
+  feed_comment_replied:          { enabled: false },
+  feed_comment_liked:            { enabled: false },
+  feed_post_shared:              { enabled: false },
+  feed_post_published:           { enabled: false },
+  feed_report_outcome:           { enabled: false },
+  // Webinar notifications are in-app / push only for now (e-mail templates are a later step).
+  webinar_registered:            { enabled: false },
+  webinar_reminder:              { enabled: false },
+  webinar_update:                { enabled: false },
+  webinar_followup:              { enabled: false },
+
 } as const;
 
 export type EmailEventKey = keyof typeof EMAIL_EVENT_REGISTRY;
