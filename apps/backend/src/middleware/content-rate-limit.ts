@@ -14,6 +14,8 @@ export const CONTENT_LIMITS = {
   impression: { points: 60, duration: 60 },
   upload: { points: 20, duration: 3600 },
   webinar_create: { points: 10, duration: 3600 },
+  /** Each one creates a real Teams meeting + calendar invite in the organiser mailbox. */
+  webinar_teams_link: { points: 10, duration: 3600 },
   /** Keyed on user id, or the visitor IP for off-platform (guest) registrations. */
   webinar_register: { points: 20, duration: 3600 },
 } as const;

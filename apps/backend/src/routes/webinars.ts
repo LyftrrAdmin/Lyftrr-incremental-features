@@ -3,8 +3,10 @@ import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { enforceContentLimit } from '../middleware/content-rate-limit';
 import { authOr401, clientIp, parseOr400, sendError, uuidParam } from '../services/feed-common';
 import {
-  cancelWebinarSchema, createWebinarSchema, joinWebinarSchema, listWebinarsQuerySchema, mineQuerySchema, registerWebinarSchema, updateWebinarSchema,
+  cancelWebinarSchema, createWebinarSchema, joinWebinarSchema, listWebinarsQuerySchema, mineQuerySchema, registerWebinarSchema, teamsLinkSchema,
+  updateWebinarSchema,
 } from '../contracts/webinars';
+import { generateTeamsLink, teamsLinkAvailable } from '../services/webinar-teams.service';
 import {
   calendarFile, cancelWebinar, createWebinar, getRegistrationByToken, getWebinarBySlug, getWebinarForHost, hostPermission, joinWebinar, listMine,
   listRegistrants, listWebinars, publishWebinar, registerForWebinar, unregisterFromWebinar, updateWebinar,
@@ -69,12 +71,27 @@ webinarsRouter.get('/registration/:token', async (req, res) => {
 
 // ── signed-in ─────────────────────────────────────────────────────────────
 
-// GET /api/webinars/permissions -> { can_host, reason }
+// GET /api/webinars/permissions -> { can_host, reason, teams_link_available }
 webinarsRouter.get('/permissions', async (req, res) => {
   try {
     const ctx = await authOr401(req, res);
     if (!ctx) return;
-    res.json(await hostPermission(ctx.userId, ctx.userType));
+    res.json({ ...(await hostPermission(ctx.userId, ctx.userType)), teams_link_available: teamsLinkAvailable() });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// POST /api/webinars/teams-link {title, starts_at, duration_minutes} -> { join_url, invited_email }
+// Creates a Teams meeting (organiser: TEAMS_ORGANIZER_UPN) with the caller as required attendee.
+webinarsRouter.post('/teams-link', async (req, res) => {
+  try {
+    const ctx = await authOr401(req, res);
+    if (!ctx) return;
+    const body = parseOr400(teamsLinkSchema, req.body, res);
+    if (!body) return;
+    if (!(await enforceContentLimit(res, 'webinar_teams_link', ctx.userId))) return;
+    res.status(201).json(await generateTeamsLink(ctx.userId, ctx.userType, body));
   } catch (err) {
     sendError(res, err);
   }

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  cancelWebinar, createWebinar, fetchHostPermission, getHostWebinar, listRegistrants, publishWebinar, updateWebinar, webinarErrorMessage,
+  cancelWebinar, createWebinar, fetchHostPermission, generateTeamsLink, getHostWebinar, listRegistrants, publishWebinar, updateWebinar,
+  webinarErrorMessage,
   type HostWebinarView, type Registrant,
 } from '@/lib/webinar-api';
 import {
@@ -51,6 +52,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 export function HostWebinarPage({ id }: { id?: string }) {
   const router = useRouter();
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [teamsAvailable, setTeamsAvailable] = useState(false);
   const [w, setW] = useState<HostWebinarView | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +88,11 @@ export function HostWebinarPage({ id }: { id?: string }) {
   useEffect(() => {
     let alive = true;
     fetchHostPermission()
-      .then((p) => alive && setAllowed(p.can_host))
+      .then((p) => {
+        if (!alive) return;
+        setAllowed(p.can_host);
+        setTeamsAvailable(Boolean(p.teams_link_available));
+      })
       .catch(() => alive && setAllowed(false));
     return () => {
       alive = false;
@@ -153,6 +159,23 @@ export function HostWebinarPage({ id }: { id?: string }) {
     allow_external: allowExternal,
     tags: parseTags(tagsRaw),
   });
+
+  const createTeamsLink = () => {
+    if (title.trim().length < 5) {
+      setError('Add a title (at least 5 characters) before generating the Teams link.');
+      return Promise.resolve();
+    }
+    if (!startsAt || new Date(startsAt).getTime() <= Date.now()) {
+      setError('Pick a start date and time in the future before generating the Teams link.');
+      return Promise.resolve();
+    }
+    if (joinUrl.trim() && !window.confirm('Replace the current join link with a new Teams meeting?')) return Promise.resolve();
+    return run(async () => {
+      const r = await generateTeamsLink({ title: title.trim(), starts_at: new Date(startsAt).toISOString(), duration_minutes: duration });
+      setJoinUrl(r.join_url);
+      setNotice(`Teams meeting created. A calendar invite was sent to ${r.invited_email}. Save the webinar to keep this link.`);
+    });
+  };
 
   const save = (e?: FormEvent) => {
     e?.preventDefault();
@@ -273,7 +296,9 @@ export function HostWebinarPage({ id }: { id?: string }) {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      {/* The side column only has content (status, recording, registrations) once the webinar exists;
+          a new webinar's form uses the full width, like the webinars list. */}
+      <div className={`grid gap-6 lg:items-start ${w ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
         <form onSubmit={save} className={`${panelCls} flex flex-col gap-5 p-6 sm:p-8`}>
           <Field label="Title">
             <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={locked} maxLength={150} className={inputCls} placeholder="e.g. SQL window functions in one hour" />
@@ -301,8 +326,20 @@ export function HostWebinarPage({ id }: { id?: string }) {
               <input value="Free" disabled className={inputCls} readOnly />
             </Field>
           </div>
-          <Field label="Join link" hint="Your Zoom, Google Meet or other meeting link. Lyftrr only shows it to registered people, shortly before the start.">
-            <input value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} disabled={locked} maxLength={500} className={inputCls} placeholder="https://meet.google.com/abc-defg-hij" />
+          <Field
+            label="Join link"
+            hint={teamsAvailable
+              ? 'Generate a Microsoft Teams meeting (you get the calendar invite), or paste your own Zoom / Google Meet link. Lyftrr only shows it to registered people, shortly before the start.'
+              : 'Your Zoom, Google Meet or other meeting link. Lyftrr only shows it to registered people, shortly before the start.'}
+          >
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} disabled={locked} maxLength={500} className={`${inputCls} min-w-0 flex-1`} placeholder="https://meet.google.com/abc-defg-hij" />
+              {teamsAvailable && !locked && (
+                <button type="button" disabled={busy} onClick={() => void createTeamsLink()} className={`${ghostBtn} shrink-0`}>
+                  {busy ? 'Working…' : 'Generate Teams link'}
+                </button>
+              )}
+            </div>
           </Field>
           <Field label="Topics" hint="Up to 5, separated by commas. They help match the webinar to people's skills, e.g. sql, data analysis.">
             <input value={tagsRaw} onChange={(e) => setTagsRaw(e.target.value)} disabled={locked} className={inputCls} placeholder="sql, analytics" />
@@ -337,7 +374,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
           )}
         </form>
 
-        <aside className="flex flex-col gap-5 lg:sticky lg:top-[97px]">
+        {w && <aside className="flex flex-col gap-5 lg:sticky lg:top-[97px]">
           {w && (
             <section className={`${panelCls} flex flex-col gap-3 p-5`}>
               <p className="font-outfit text-sm font-semibold text-white">Status</p>
@@ -401,7 +438,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
               )}
             </section>
           )}
-        </aside>
+        </aside>}
       </div>
     </PageShell>
   );

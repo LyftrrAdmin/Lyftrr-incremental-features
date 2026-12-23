@@ -29,6 +29,17 @@ export const createWebinarSchema = z
   })
   .strict();
 
+/** Generate a Teams meeting link from the (possibly unsaved) host form. */
+export const teamsLinkSchema = z
+  .object({
+    title: z.string().trim().min(5).max(150),
+    starts_at: z.string().datetime({ offset: true }),
+    duration_minutes: z.number().int().min(15).max(480),
+  })
+  .strict();
+
+export type TeamsLinkInput = z.infer<typeof teamsLinkSchema>;
+
 export const updateWebinarSchema = z
   .object({
     title: z.string().trim().min(5).max(150).optional(),

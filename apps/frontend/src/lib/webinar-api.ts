@@ -128,6 +128,10 @@ const MESSAGES: Record<string, string> = {
   blocked_link: 'One of your links is not allowed (shortened or blocked link).',
   slug_unavailable: 'Could not create a public link. Please try again.',
   rate_limited: 'Too many attempts. Please wait a little and try again.',
+  teams_unavailable: 'Teams links are not set up yet. Paste a meeting link instead.',
+  teams_link_failed: 'Could not create the Teams meeting. Please try again, or paste a meeting link instead.',
+  start_in_past: 'Pick a start time in the future first.',
+  host_email_missing: 'Your account has no email address, so we cannot send you the Teams invite.',
 };
 
 export function webinarErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
@@ -214,8 +218,13 @@ export async function getGuestRegistration(token: string): Promise<GuestRegistra
 // Hosting
 // ==========================================
 
-export async function fetchHostPermission(): Promise<{ can_host: boolean; reason: string | null }> {
+export async function fetchHostPermission(): Promise<{ can_host: boolean; reason: string | null; teams_link_available?: boolean }> {
   return parse(await viewerFetch(`${base()}/permissions`));
+}
+
+/** Creates a Teams meeting for the webinar being set up; the host gets a calendar invite as a required attendee. */
+export async function generateTeamsLink(input: { title: string; starts_at: string; duration_minutes: number }): Promise<{ join_url: string; invited_email: string }> {
+  return parse(await viewerFetch(`${base()}/teams-link`, jsonBody(input)));
 }
 
 export async function listMyWebinars(role: 'hosting' | 'registered'): Promise<{ items: WebinarView[] }> {

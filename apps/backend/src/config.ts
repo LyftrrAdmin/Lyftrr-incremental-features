@@ -20,6 +20,13 @@ const BackendConfigSchema = z.object({
   HMS_TEMPLATE_ID: z.string().optional(),
   HMS_WEBHOOK_SECRET: z.string().optional(),
   HMS_WEBHOOK_HEADER_NAME: z.string().default('x-hms-webhook-secret'),
+  // Microsoft Graph (Entra app, client-credentials) — webinar hosts can generate a Teams
+  // meeting link. Feature is off unless tenant, client id and secret are all set.
+  MS_GRAPH_TENANT_ID: z.string().optional(),
+  MS_GRAPH_CLIENT_ID: z.string().optional(),
+  MS_GRAPH_CLIENT_SECRET: z.string().optional(),
+  /** Mailbox that organises every generated Teams meeting (needs a Teams + Exchange licence). */
+  TEAMS_ORGANIZER_UPN: z.string().email().default('infra@lyftrr.ai'),
   // RazorPayX — same key pair as Razorpay; account number is the source balance for payouts
   RAZORPAYX_ACCOUNT_NUMBER: z.string().optional(),
   RAZORPAYX_WEBHOOK_SECRET: z.string().optional(),
