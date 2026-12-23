@@ -6,6 +6,7 @@ import { clerkBearer } from '@/lib/clerk-token';
 // ==========================================
 
 export type WebinarPhase = 'draft' | 'cancelled' | 'upcoming' | 'live' | 'ended';
+export type VideoProvider = 'external' | 'lyftrr';
 
 export interface WebinarHost {
   id: string;
@@ -31,6 +32,8 @@ export interface WebinarView {
   registered_count: number;
   attended_count: number;
   allow_external: boolean;
+  /** 'lyftrr' = built-in video room on Lyftrr; 'external' = host's own meeting link. */
+  video_provider: VideoProvider;
   hidden: boolean;
   has_recording: boolean;
   recording_url: string | null;
@@ -84,6 +87,7 @@ export interface WebinarInput {
   duration_minutes: number;
   capacity?: number | undefined;
   join_url?: string | undefined;
+  video_provider: VideoProvider;
   allow_external: boolean;
   tags: string[];
 }
@@ -108,7 +112,8 @@ export class WebinarApiError extends Error {
 const MESSAGES: Record<string, string> = {
   unauthorized: 'Please sign in to continue.',
   login_required: 'The host only allows signed-in members to register. Please sign in.',
-  hosting_lifters_only: 'Hosting webinars is available to verified Lifters.',
+  hosting_lifters_only: 'Only Lifters can host webinars. As a Riser you can register for and watch any webinar.',
+  hosting_requires_verification: 'Hosting webinars opens once your Lifter profile is verified.',
   webinar_full: 'This webinar is full.',
   webinar_ended: 'This webinar has already ended.',
   webinar_cancelled: 'This webinar was cancelled.',
@@ -131,6 +136,9 @@ const MESSAGES: Record<string, string> = {
   teams_unavailable: 'Teams links are not set up yet. Paste a meeting link instead.',
   teams_link_failed: 'Could not create the Teams meeting. Please try again, or paste a meeting link instead.',
   start_in_past: 'Pick a start time in the future first.',
+  lyftrr_video_unavailable: 'Built-in Lyftrr video is not set up yet. Use a meeting link instead.',
+  video_room_failed: 'Could not open the webinar room. Please try again in a moment.',
+  not_a_lyftrr_webinar: 'This webinar uses an external meeting link.',
   host_email_missing: 'Your account has no email address, so we cannot send you the Teams invite.',
 };
 
@@ -210,6 +218,28 @@ export async function joinWebinar(id: string, token?: string): Promise<{ join_ur
   return parse(await viewerFetch(`${base()}/${id}/join`, jsonBody(token ? { token } : {})));
 }
 
+/**
+ * Sends the person to wherever the webinar happens: built-in webinars answer
+ * with a Lyftrr path ("/webinars/room/…") opened in this tab; external links
+ * (Zoom, Meet, Teams) open in a new tab.
+ */
+export function openJoinTarget(joinUrl: string): void {
+  if (joinUrl.startsWith('/')) window.location.assign(joinUrl);
+  else window.open(joinUrl, '_blank', 'noopener,noreferrer');
+}
+
+export interface WebinarRoomPass {
+  auth_token: string;
+  role: 'host' | 'attendee';
+  user_name: string;
+  webinar: { id: string; title: string; slug: string | null; starts_at: string; ends_at: string; host_name: string };
+}
+
+/** 100ms pass for the built-in room (host, signed-in registrant, or guest with their private token). */
+export async function getWebinarRoomPass(id: string, token?: string): Promise<WebinarRoomPass> {
+  return parse(await viewerFetch(`${base()}/${id}/room`, jsonBody(token ? { token } : {})));
+}
+
 export async function getGuestRegistration(token: string): Promise<GuestRegistrationView> {
   return parse(await viewerFetch(`${base()}/registration/${encodeURIComponent(token)}`));
 }
@@ -218,7 +248,12 @@ export async function getGuestRegistration(token: string): Promise<GuestRegistra
 // Hosting
 // ==========================================
 
-export async function fetchHostPermission(): Promise<{ can_host: boolean; reason: string | null; teams_link_available?: boolean }> {
+export async function fetchHostPermission(): Promise<{
+  can_host: boolean;
+  reason: string | null;
+  teams_link_available?: boolean;
+  lyftrr_video_available?: boolean;
+}> {
   return parse(await viewerFetch(`${base()}/permissions`));
 }
 
@@ -248,6 +283,7 @@ export interface WebinarPatch {
   tags?: string[];
   capacity?: number | null;
   join_url?: string | null;
+  video_provider?: VideoProvider;
   recording_url?: string | null;
 }
 

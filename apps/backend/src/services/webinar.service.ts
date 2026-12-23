@@ -11,6 +11,7 @@ import {
 import { assertContentAllowed } from './feed-guard';
 import { mapTagsToSkills, writeAudit } from './post.service';
 import { notifyUser } from './feed-notify';
+import { VideoProviderError, VideoServiceNotConfiguredError, createAuthToken, createHmsRoomNamed, disableHmsRoom, hmsConfigured } from './video.service';
 import type { CreateWebinarInput, UpdateWebinarInput } from '../contracts/webinars';
 
 type WebinarRow = typeof webinars.$inferSelect;
@@ -47,18 +48,37 @@ async function isAdminUser(userId: string): Promise<boolean> {
   return Boolean(u?.a);
 }
 
-/** Who may host: admins always; otherwise approved Lifters (or anyone when WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY=false). */
+/**
+ * Who may host: admins always; otherwise Lifters only (Risers can only watch),
+ * and only verified Lifters while WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY=true.
+ */
 export async function hostPermission(userId: string, userType: string): Promise<{ can_host: boolean; reason: string | null }> {
   if (await isAdminUser(userId)) return { can_host: true, reason: null };
-  if (!config.WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY) return { can_host: true, reason: null };
+  // Risers only watch webinars; hosting is always a Lifter thing. The flag below only decides
+  // whether that Lifter must also be verified.
   if (userType !== 'lifter' && userType !== 'both') return { can_host: false, reason: 'hosting_lifters_only' };
+  if (!config.WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY) return { can_host: true, reason: null };
   const [v] = await getDb().select({ status: verificationStatus.status }).from(verificationStatus).where(eq(verificationStatus.user_id, userId)).limit(1);
-  return v?.status === 'approved' ? { can_host: true, reason: null } : { can_host: false, reason: 'hosting_lifters_only' };
+  return v?.status === 'approved' ? { can_host: true, reason: null } : { can_host: false, reason: 'hosting_requires_verification' };
 }
 
 async function assertCanHost(userId: string, userType: string): Promise<void> {
   const p = await hostPermission(userId, userType);
   if (!p.can_host) throw forbidden(p.reason ?? 'forbidden');
+}
+
+/** Built-in webinar video needs the 100ms keys plus a webinar template (roles: host, speaker, attendee). */
+export function lyftrrVideoAvailable(): boolean {
+  return hmsConfigured() && Boolean(config.HMS_WEBINAR_TEMPLATE_ID);
+}
+
+function checkProvider(provider: string | undefined): void {
+  if (provider === 'lyftrr' && !lyftrrVideoAvailable()) throw badRequest('lyftrr_video_unavailable');
+}
+
+/** Somewhere to send people at join time: the built-in room, or the host's own link. */
+function hasJoinTarget(w: Pick<WebinarRow, 'video_provider' | 'join_url'>): boolean {
+  return w.video_provider === 'lyftrr' || Boolean(w.join_url);
 }
 
 function checkPrice(price: number): void {
@@ -95,6 +115,8 @@ export interface WebinarView {
   registered_count: number;
   attended_count: number;
   allow_external: boolean;
+  /** 'lyftrr' = built-in video room on Lyftrr; 'external' = host's own meeting link. */
+  video_provider: 'external' | 'lyftrr';
   hidden: boolean;
   has_recording: boolean;
   /** Only for the host, admins and registered people. */
@@ -164,6 +186,7 @@ async function loadViews(ids: string[], viewerId: string | null): Promise<Webina
       registered_count: w.registered_count,
       attended_count: w.attended_count,
       allow_external: w.allow_external,
+      video_provider: w.video_provider === 'lyftrr' ? 'lyftrr' : 'external',
       hidden: w.hidden_at !== null,
       has_recording: Boolean(w.recording_url),
       recording_url: canSeeRecording ? w.recording_url : null,
@@ -174,7 +197,7 @@ async function loadViews(ids: string[], viewerId: string | null): Promise<Webina
         is_host: isHost,
         registered: Boolean(reg),
         attended: Boolean(reg?.attended_at),
-        can_join: w.status === 'published' && Boolean(w.join_url) && (Boolean(reg) || isHost) && now >= win.opens && now <= win.closes,
+        can_join: w.status === 'published' && hasJoinTarget(w) && (Boolean(reg) || isHost) && now >= win.opens && now <= win.closes,
         join_opens_at: win.opens.toISOString(),
       },
     };
@@ -187,6 +210,7 @@ async function loadViews(ids: string[], viewerId: string | null): Promise<Webina
 export async function createWebinar(userId: string, userType: string, input: CreateWebinarInput): Promise<WebinarView> {
   await assertCanHost(userId, userType);
   checkPrice(input.price_paise);
+  checkProvider(input.video_provider);
   const startsAt = new Date(input.starts_at);
   if (startsAt.getTime() < Date.now() + MIN_LEAD_MS) throw badRequest('invalid_start_time');
   await assertContentAllowed(userId, `${input.title}\n${input.description}\n${input.join_url ?? ''}`, 'article');
@@ -202,6 +226,7 @@ export async function createWebinar(userId: string, userType: string, input: Cre
       capacity: input.capacity ?? null,
       price_paise: input.price_paise,
       join_url: input.join_url ?? null,
+      video_provider: input.video_provider,
       allow_external: input.allow_external,
     })
     .returning({ id: webinars.id });
@@ -234,6 +259,10 @@ export async function updateWebinar(userId: string, id: string, input: UpdateWeb
   if (input.description !== undefined) patch.description = input.description;
   if (input.allow_external !== undefined) patch.allow_external = input.allow_external;
   if (input.join_url !== undefined) patch.join_url = input.join_url;
+  if (input.video_provider !== undefined) {
+    checkProvider(input.video_provider);
+    patch.video_provider = input.video_provider;
+  }
   if (input.recording_url !== undefined) patch.recording_url = input.recording_url;
   if (input.duration_minutes !== undefined) patch.duration_minutes = input.duration_minutes;
 
@@ -275,9 +304,10 @@ export async function publishWebinar(userId: string, userType: string, id: strin
   if (w.status === 'published') return (await loadViews([id], userId))[0]!;
   if (w.status === 'cancelled') throw conflict('webinar_cancelled');
   await assertCanHost(userId, userType);
-  if (!w.join_url) throw badRequest('join_url_required');
+  if (!hasJoinTarget(w)) throw badRequest('join_url_required');
+  checkProvider(w.video_provider);
   if (w.starts_at.getTime() < Date.now() + MIN_LEAD_MS) throw badRequest('invalid_start_time');
-  await assertContentAllowed(userId, `${w.title}\n${w.description}\n${w.join_url}`, 'article');
+  await assertContentAllowed(userId, `${w.title}\n${w.description}\n${w.join_url ?? ''}`, 'article');
 
   const [{ n }] = (await getDb().execute(sql`
     SELECT count(*)::int AS n FROM webinars
@@ -311,6 +341,11 @@ export async function cancelWebinar(actorId: string | null, id: string, reason: 
   if (w.status === 'cancelled') return { id, status: 'cancelled' };
   if (phaseOf(w) === 'ended') throw conflict('webinar_ended');
   await db.update(webinars).set({ status: 'cancelled', cancelled_reason: reason, updated_at: new Date() }).where(eq(webinars.id, id));
+  if (w.hms_room_id) {
+    // Closes the built-in room so nobody can still get in. Best effort: the webinar is already cancelled.
+    await disableHmsRoom(w.hms_room_id, new Date()).catch((err: unknown) =>
+      console.warn('[webinar] could not disable 100ms room on cancel:', err instanceof Error ? err.message : err));
+  }
   if (w.status === 'published') {
     await notifyRegistrants(id, 'webinar_update', `"${w.title}" was cancelled: ${reason}`, { webinar_id: id, slug: w.slug });
   }
@@ -478,30 +513,125 @@ export async function unregisterFromWebinar(webinarId: string, viewerId: string 
   return { cancelled: true };
 }
 
-/** Reveals the private join link inside the join window and records attendance (once per registration). */
-export async function joinWebinar(webinarId: string, viewerId: string | null, token?: string) {
-  const db = getDb();
-  const [w] = await db.select().from(webinars).where(eq(webinars.id, webinarId)).limit(1);
+/**
+ * Everything both join paths check: the webinar is live for joining, and the
+ * caller is the host or holds an active registration (signed in, or a guest's
+ * private token), inside the join window.
+ */
+async function authorizeJoin(webinarId: string, viewerId: string | null, token: string | undefined) {
+  const [w] = await getDb().select().from(webinars).where(eq(webinars.id, webinarId)).limit(1);
   if (!w || w.status !== 'published' || (w.hidden_at && w.host_id !== viewerId)) throw notFound('webinar_not_found');
   const isHost = viewerId === w.host_id;
   const reg = isHost ? null : await findRegistration(webinarId, viewerId, token);
   if (!isHost && (!reg || reg.status !== 'registered')) throw forbidden('not_registered');
-  if (!w.join_url) throw conflict('join_link_not_set');
+  if (!hasJoinTarget(w)) throw conflict('join_link_not_set');
 
   const win = joinWindow(w);
   const now = new Date();
   if (now < win.opens) throw new FeedError(403, 'join_not_open', { opens_at: win.opens.toISOString() });
   if (now > win.closes) throw conflict('webinar_ended');
+  return { w, isHost, reg, win, now };
+}
 
-  if (reg && !reg.attended_at) {
-    const marked = await db
-      .update(webinarRegistrations)
-      .set({ attended_at: now })
-      .where(and(eq(webinarRegistrations.id, reg.id), sql`${webinarRegistrations.attended_at} IS NULL`))
-      .returning({ id: webinarRegistrations.id });
-    if (marked.length > 0) await db.execute(sql`UPDATE webinars SET attended_count = attended_count + 1 WHERE id = ${webinarId}`);
+/** Records attendance once per registration. */
+async function markAttended(webinarId: string, reg: { id: string; attended_at: Date | null } | null, now: Date): Promise<void> {
+  if (!reg || reg.attended_at) return;
+  const db = getDb();
+  const marked = await db
+    .update(webinarRegistrations)
+    .set({ attended_at: now })
+    .where(and(eq(webinarRegistrations.id, reg.id), sql`${webinarRegistrations.attended_at} IS NULL`))
+    .returning({ id: webinarRegistrations.id });
+  if (marked.length > 0) await db.execute(sql`UPDATE webinars SET attended_count = attended_count + 1 WHERE id = ${webinarId}`);
+}
+
+/** Lyftrr-relative path of the built-in room; guests carry their private token so the room can authorise them. */
+function roomPath(webinarId: string, token: string | undefined): string {
+  return `/webinars/room/${webinarId}${token ? `?t=${encodeURIComponent(token)}` : ''}`;
+}
+
+/**
+ * Reveals where to join inside the join window and records attendance. For
+ * built-in ('lyftrr') webinars `join_url` is a Lyftrr path (starts with "/");
+ * the client navigates there instead of opening a new tab.
+ */
+export async function joinWebinar(webinarId: string, viewerId: string | null, token?: string) {
+  const { w, reg, now } = await authorizeJoin(webinarId, viewerId, token);
+  await markAttended(webinarId, reg, now);
+  return { join_url: w.video_provider === 'lyftrr' ? roomPath(webinarId, token) : w.join_url! };
+}
+
+/** 100ms roles the webinar template must define. */
+export const WEBINAR_ROLES = { host: 'host', speaker: 'speaker', attendee: 'attendee' } as const;
+
+async function ensureWebinarRoom(w: WebinarRow, now: Date): Promise<string> {
+  if (w.hms_room_id) return w.hms_room_id;
+  const created = await createHmsRoomNamed({
+    name: `lyftrr-webinar-${w.id}`,
+    description: `LYFTRR webinar ${w.id}`,
+    templateId: config.HMS_WEBINAR_TEMPLATE_ID,
+    now,
+  });
+  // First writer wins if two people join at the same moment; everyone then uses the stored room.
+  const db = getDb();
+  const [won] = await db
+    .update(webinars)
+    .set({ hms_room_id: created })
+    .where(and(eq(webinars.id, w.id), sql`${webinars.hms_room_id} IS NULL`))
+    .returning({ id: webinars.hms_room_id });
+  if (won?.id) return won.id;
+  const [cur] = await db.select({ id: webinars.hms_room_id }).from(webinars).where(eq(webinars.id, w.id)).limit(1);
+  return cur?.id ?? created;
+}
+
+export interface WebinarRoomPass {
+  auth_token: string;
+  role: 'host' | 'attendee';
+  user_name: string;
+  webinar: { id: string; title: string; slug: string | null; starts_at: string; ends_at: string; host_name: string };
+}
+
+/**
+ * A 100ms pass for the built-in webinar room: the host joins as `host`,
+ * registered people (members or guests via their private token) as `attendee`
+ * (watch, chat, raise hand; the host can bring them up as `speaker`).
+ */
+export async function getWebinarRoomPass(webinarId: string, viewerId: string | null, token?: string): Promise<WebinarRoomPass> {
+  const { w, isHost, reg, win, now } = await authorizeJoin(webinarId, viewerId, token);
+  if (w.video_provider !== 'lyftrr') throw conflict('not_a_lyftrr_webinar');
+  if (!lyftrrVideoAvailable()) throw new FeedError(503, 'lyftrr_video_unavailable');
+
+  let roomId: string;
+  try {
+    roomId = await ensureWebinarRoom(w, now);
+  } catch (err) {
+    if (err instanceof VideoProviderError || err instanceof VideoServiceNotConfiguredError) {
+      console.error('[webinar] 100ms room setup failed:', err.message);
+      throw new FeedError(502, 'video_room_failed');
+    }
+    throw err;
   }
-  return { join_url: w.join_url };
+
+  const [host] = await getDb().select({ name: users.name }).from(users).where(eq(users.id, w.host_id)).limit(1);
+  const hostName = host?.name ?? 'Host';
+  const role = isHost ? WEBINAR_ROLES.host : WEBINAR_ROLES.attendee;
+  const authToken = createAuthToken({
+    roomId,
+    // Guests have no Lyftrr account: identify them by registration so 100ms sees one stable id per person.
+    userId: viewerId ?? `guest-${reg!.id}`,
+    role,
+    canJoinFrom: win.opens,
+    canJoinUntil: win.closes,
+    now,
+  });
+  await markAttended(webinarId, reg, now);
+
+  return {
+    auth_token: authToken,
+    role,
+    user_name: isHost ? hostName : reg!.name,
+    webinar: { id: w.id, title: w.title, slug: w.slug, starts_at: w.starts_at.toISOString(), ends_at: endsAt(w).toISOString(), host_name: hostName },
+  };
 }
 
 /** Guest confirmation / join page: resolves a registration by its private token. */
@@ -516,7 +646,7 @@ export async function getRegistrationByToken(token: string) {
   return {
     registration: { id: r.id, name: r.name, status: r.status, attended: r.attended_at !== null },
     webinar: { ...view, recording_url: r.status === 'registered' ? w.recording_url : null },
-    can_join: r.status === 'registered' && w.status === 'published' && Boolean(w.join_url) && now >= win.opens && now <= win.closes,
+    can_join: r.status === 'registered' && w.status === 'published' && hasJoinTarget(w) && now >= win.opens && now <= win.closes,
   };
 }
 

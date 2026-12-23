@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   cancelWebinar, createWebinar, fetchHostPermission, generateTeamsLink, getHostWebinar, listRegistrants, publishWebinar, updateWebinar,
   webinarErrorMessage,
-  type HostWebinarView, type Registrant,
+  type HostWebinarView, type Registrant, type VideoProvider,
 } from '@/lib/webinar-api';
 import {
   EmptyState, ErrorBanner, PageShell, PhaseBadge, Pill, ghostBtn, inputCls, panelCls, primaryBtn,
@@ -53,6 +53,8 @@ export function HostWebinarPage({ id }: { id?: string }) {
   const router = useRouter();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [teamsAvailable, setTeamsAvailable] = useState(false);
+  const [lyftrrVideoAvailable, setLyftrrVideoAvailable] = useState(false);
+  const [provider, setProvider] = useState<VideoProvider>('external');
   const [w, setW] = useState<HostWebinarView | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
     setDuration(v.duration_minutes);
     setCapacity(v.capacity === null ? '' : String(v.capacity));
     setJoinUrl(v.join_url ?? '');
+    setProvider(v.video_provider);
     setTagsRaw(v.tags.map((t) => t.tag).join(', '));
     setAllowExternal(v.allow_external);
     setRecordingUrl(v.recording_url ?? '');
@@ -92,12 +95,15 @@ export function HostWebinarPage({ id }: { id?: string }) {
         if (!alive) return;
         setAllowed(p.can_host);
         setTeamsAvailable(Boolean(p.teams_link_available));
+        setLyftrrVideoAvailable(Boolean(p.lyftrr_video_available));
+        // New webinars default to the built-in room when it is set up; existing ones keep their saved choice.
+        if (!id && p.lyftrr_video_available) setProvider('lyftrr');
       })
       .catch(() => alive && setAllowed(false));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [id]);
 
   useEffect(() => {
     if (!id) return;
@@ -134,9 +140,9 @@ export function HostWebinarPage({ id }: { id?: string }) {
     if (!startsAt) p.push('Pick a start date and time.');
     else if (!locked && new Date(startsAt).getTime() < Date.now() + 15 * 60_000) p.push('Start time must be at least 15 minutes from now.');
     if (capacity && (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > 5000)) p.push('Capacity must be a whole number between 1 and 5000, or empty for unlimited.');
-    if (joinUrl && !isHttps(joinUrl.trim())) p.push('The join link must start with https://');
+    if (provider === 'external' && joinUrl && !isHttps(joinUrl.trim())) p.push('The join link must start with https://');
     return p;
-  }, [title, description, startsAt, capacity, joinUrl, locked]);
+  }, [title, description, startsAt, capacity, joinUrl, locked, provider]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -158,7 +164,11 @@ export function HostWebinarPage({ id }: { id?: string }) {
     duration_minutes: duration,
     allow_external: allowExternal,
     tags: parseTags(tagsRaw),
+    video_provider: provider,
   });
+
+  /** Built-in webinars have no external link; drop any half-typed one so it can't leak into invites. */
+  const linkForSave = () => (provider === 'external' ? joinUrl.trim() || null : null);
 
   const createTeamsLink = () => {
     if (title.trim().length < 5) {
@@ -188,7 +198,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
         const created = await createWebinar({
           ...payload(),
           ...(capacity ? { capacity: Number(capacity) } : {}),
-          ...(joinUrl.trim() ? { join_url: joinUrl.trim() } : {}),
+          ...(linkForSave() ? { join_url: linkForSave()! } : {}),
         });
         router.replace(`/host-webinar/${created.id}`);
         return;
@@ -196,7 +206,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
       await updateWebinar(w.id, {
         ...payload(),
         capacity: capacity ? Number(capacity) : null,
-        join_url: joinUrl.trim() || null,
+        join_url: linkForSave(),
       });
       fill(await getHostWebinar(w.id));
       setNotice('Saved.');
@@ -209,12 +219,12 @@ export function HostWebinarPage({ id }: { id?: string }) {
       setError(problems[0]!);
       return Promise.resolve();
     }
-    if (!joinUrl.trim()) {
+    if (provider === 'external' && !joinUrl.trim()) {
       setError('Add the join link (Zoom, Google Meet, etc.) before publishing.');
       return Promise.resolve();
     }
     return run(async () => {
-      await updateWebinar(w.id, { ...payload(), capacity: capacity ? Number(capacity) : null, join_url: joinUrl.trim() });
+      await updateWebinar(w.id, { ...payload(), capacity: capacity ? Number(capacity) : null, join_url: linkForSave() });
       await publishWebinar(w.id);
       fill(await getHostWebinar(w.id));
       setNotice('Published. Your webinar is live on Lyftrr and ready to share.');
@@ -326,7 +336,39 @@ export function HostWebinarPage({ id }: { id?: string }) {
               <input value="Free" disabled className={inputCls} readOnly />
             </Field>
           </div>
-          <Field
+          {(lyftrrVideoAvailable || provider === 'lyftrr') && (
+            <fieldset className="font-outfit text-sm text-dash-text-body">
+              <legend className="mb-1.5 block font-medium text-auth-text">Where will it happen?</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {([
+                  ['lyftrr', 'On Lyftrr', 'Built-in video room. You present with camera, mic and screen share; attendees watch, chat and raise a hand. Nothing to install.'],
+                  ['external', 'Meeting link', 'Use your own Zoom, Google Meet or Microsoft Teams meeting.'],
+                ] as const).map(([value, label, body]) => (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer gap-3 rounded-[14px] border p-4 transition-colors ${
+                      provider === value ? 'border-brand-cyan/60 bg-brand-cyan/10' : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+                    } ${locked ? 'pointer-events-none opacity-60' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="video_provider"
+                      value={value}
+                      checked={provider === value}
+                      onChange={() => setProvider(value)}
+                      disabled={locked || (value === 'lyftrr' && !lyftrrVideoAvailable)}
+                      className="mt-1 h-4 w-4 accent-brand-cyan"
+                    />
+                    <span>
+                      <span className="block font-medium text-auth-text">{label}</span>
+                      <span className="text-xs text-dash-text-quiet">{body}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {provider === 'external' && <Field
             label="Join link"
             hint={teamsAvailable
               ? 'Generate a Microsoft Teams meeting (you get the calendar invite), or paste your own Zoom / Google Meet link. Lyftrr only shows it to registered people, shortly before the start.'
@@ -340,7 +382,7 @@ export function HostWebinarPage({ id }: { id?: string }) {
                 </button>
               )}
             </div>
-          </Field>
+          </Field>}
           <Field label="Topics" hint="Up to 5, separated by commas. They help match the webinar to people's skills, e.g. sql, data analysis.">
             <input value={tagsRaw} onChange={(e) => setTagsRaw(e.target.value)} disabled={locked} className={inputCls} placeholder="sql, analytics" />
           </Field>

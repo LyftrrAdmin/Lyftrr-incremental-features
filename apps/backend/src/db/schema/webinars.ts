@@ -22,6 +22,10 @@ export const webinars = pgTable(
     price_paise: integer('price_paise').notNull().default(0),
     capacity: integer('capacity'),
     join_url: text('join_url'),
+    /** 'external' = host's own Zoom/Meet/Teams link in join_url; 'lyftrr' = built-in 100ms room. */
+    video_provider: text('video_provider').notNull().default('external'),
+    /** 100ms room for 'lyftrr' webinars, created on first join. */
+    hms_room_id: text('hms_room_id'),
     recording_url: text('recording_url'),
     allow_external: boolean('allow_external').notNull().default(true),
     registered_count: integer('registered_count').notNull().default(0),
@@ -38,6 +42,7 @@ export const webinars = pgTable(
     check('webinars_duration_check', sql`${t.duration_minutes} BETWEEN 15 AND 480`),
     check('webinars_price_check', sql`${t.price_paise} >= 0`),
     check('webinars_capacity_check', sql`${t.capacity} IS NULL OR ${t.capacity} > 0`),
+    check('webinars_video_provider_check', sql`${t.video_provider} IN ('external','lyftrr')`),
     index('webinars_status_starts_idx').on(t.status, t.starts_at),
     index('webinars_host_idx').on(t.host_id, t.starts_at.desc()),
   ],

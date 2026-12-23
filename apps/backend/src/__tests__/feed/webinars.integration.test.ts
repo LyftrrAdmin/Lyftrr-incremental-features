@@ -105,11 +105,11 @@ describe.skipIf(!HAS_DB)('webinars (integration)', () => {
   });
 
   it('only verified Lifters (and admins) may host', async () => {
-    expect((await as('host').get('/api/webinars/permissions')).body).toEqual({ can_host: true, reason: null, teams_link_available: false });
+    expect((await as('host').get('/api/webinars/permissions')).body).toEqual({ can_host: true, reason: null, teams_link_available: false, lyftrr_video_available: false });
     expect((await as('admin').get('/api/webinars/permissions')).body.can_host).toBe(true);
-    for (const u of ['riser', 'pending']) {
+    for (const [u, reason] of [['riser', 'hosting_lifters_only'], ['pending', 'hosting_requires_verification']] as const) {
       const p = await as(u).get('/api/webinars/permissions');
-      expect(p.body).toEqual({ can_host: false, reason: 'hosting_lifters_only' });
+      expect(p.body).toMatchObject({ can_host: false, reason });
       expect((await as(u).post('/api/webinars', body())).status).toBe(403);
     }
     expect((await as(null).get('/api/webinars/permissions')).status).toBe(401);

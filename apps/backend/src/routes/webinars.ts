@@ -8,8 +8,9 @@ import {
 } from '../contracts/webinars';
 import { generateTeamsLink, teamsLinkAvailable } from '../services/webinar-teams.service';
 import {
-  calendarFile, cancelWebinar, createWebinar, getRegistrationByToken, getWebinarBySlug, getWebinarForHost, hostPermission, joinWebinar, listMine,
-  listRegistrants, listWebinars, publishWebinar, registerForWebinar, unregisterFromWebinar, updateWebinar,
+  calendarFile, cancelWebinar, createWebinar, getRegistrationByToken, getWebinarBySlug, getWebinarForHost, getWebinarRoomPass, hostPermission,
+  joinWebinar, listMine, listRegistrants, listWebinars, lyftrrVideoAvailable, publishWebinar, registerForWebinar, unregisterFromWebinar,
+  updateWebinar,
 } from '../services/webinar.service';
 
 export const webinarsRouter = Router();
@@ -76,7 +77,11 @@ webinarsRouter.get('/permissions', async (req, res) => {
   try {
     const ctx = await authOr401(req, res);
     if (!ctx) return;
-    res.json({ ...(await hostPermission(ctx.userId, ctx.userType)), teams_link_available: teamsLinkAvailable() });
+    res.json({
+      ...(await hostPermission(ctx.userId, ctx.userType)),
+      teams_link_available: teamsLinkAvailable(),
+      lyftrr_video_available: lyftrrVideoAvailable(),
+    });
   } catch (err) {
     sendError(res, err);
   }
@@ -214,6 +219,20 @@ webinarsRouter.post('/:id/join', async (req, res) => {
     const viewer = await optionalViewer(req);
     res.set('Cache-Control', 'no-store');
     res.json(await joinWebinar(req.params['id']!, viewer?.userId ?? null, body.token));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// POST /api/webinars/:id/room  body {} when signed in, or { token } for guests
+//   -> 100ms pass for the built-in room { auth_token, role, user_name, webinar } inside the join window
+webinarsRouter.post('/:id/room', async (req, res) => {
+  try {
+    const body = parseOr400(joinWebinarSchema, req.body, res);
+    if (!body) return;
+    const viewer = await optionalViewer(req);
+    res.set('Cache-Control', 'no-store');
+    res.json(await getWebinarRoomPass(req.params['id']!, viewer?.userId ?? null, body.token));
   } catch (err) {
     sendError(res, err);
   }

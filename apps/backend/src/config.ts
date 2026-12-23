@@ -20,6 +20,8 @@ const BackendConfigSchema = z.object({
   HMS_TEMPLATE_ID: z.string().optional(),
   HMS_WEBHOOK_SECRET: z.string().optional(),
   HMS_WEBHOOK_HEADER_NAME: z.string().default('x-hms-webhook-secret'),
+  /** 100ms template for webinar rooms (roles: host, speaker, attendee). Built-in webinar video is off until set. */
+  HMS_WEBINAR_TEMPLATE_ID: z.string().optional(),
   // Microsoft Graph (Entra app, client-credentials) — webinar hosts can generate a Teams
   // meeting link. Feature is off unless tenant, client id and secret are all set.
   MS_GRAPH_TENANT_ID: z.string().optional(),
@@ -192,7 +194,7 @@ const BackendConfigSchema = z.object({
   FEED_NEW_ACCOUNT_POSTS_PER_DAY: z.coerce.number().int().positive().default(3),
   /** Max links in one post or comment (articles are exempt from the count but still blocklist-checked). */
   FEED_MAX_LINKS_PER_POST: z.coerce.number().int().min(0).default(3),
-  /** Webinars: only verified Lifters (and admins) may host. `false` opens hosting to every user. */
+  /** Webinars: Lifters (and admins) host; Risers can only watch. `true` = Lifter must also be verified; `false` = any Lifter. */
   WEBINAR_HOSTS_VERIFIED_LIFTERS_ONLY: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   /** Paid webinars need checkout (not built yet). Keep false until payments are wired in. */
   WEBINAR_PAID_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),

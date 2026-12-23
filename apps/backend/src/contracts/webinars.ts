@@ -15,6 +15,8 @@ const httpsUrl = z
 
 const tags = z.array(z.string().trim().min(1).max(40)).max(5);
 
+const videoProvider = z.enum(['external', 'lyftrr']);
+
 export const createWebinarSchema = z
   .object({
     title: z.string().trim().min(5).max(150),
@@ -24,6 +26,8 @@ export const createWebinarSchema = z
     capacity: z.number().int().min(1).max(5000).optional(),
     price_paise: z.number().int().min(0).max(10_000_000).default(0),
     join_url: httpsUrl.optional(),
+    /** 'lyftrr' = built-in 100ms room (no join_url needed); 'external' = host's own link. */
+    video_provider: videoProvider.default('external'),
     allow_external: z.boolean().default(true),
     tags: tags.default([]),
   })
@@ -49,6 +53,7 @@ export const updateWebinarSchema = z
     capacity: z.number().int().min(1).max(5000).nullable().optional(),
     price_paise: z.number().int().min(0).max(10_000_000).optional(),
     join_url: httpsUrl.nullable().optional(),
+    video_provider: videoProvider.optional(),
     recording_url: httpsUrl.nullable().optional(),
     allow_external: z.boolean().optional(),
     tags: tags.optional(),

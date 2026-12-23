@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useUser } from '@/lib/clerk-react';
 import {
-  calendarUrl, getGuestRegistration, getWebinarBySlug, joinWebinar, registerForWebinar, unregisterFromWebinar, webinarErrorMessage,
+  calendarUrl, getGuestRegistration, getWebinarBySlug, joinWebinar, openJoinTarget, registerForWebinar, unregisterFromWebinar, webinarErrorMessage,
   WebinarApiError, type WebinarView,
 } from '@/lib/webinar-api';
 import {
@@ -159,7 +159,7 @@ export function WebinarDetailPage({ slug }: { slug: string }) {
   const onJoin = () =>
     run(async () => {
       const { join_url } = await joinWebinar(w.id, guestToken ?? undefined);
-      window.open(join_url, '_blank', 'noopener,noreferrer');
+      openJoinTarget(join_url);
     });
 
   const copyLink = async () => {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  calendarUrl, getGuestRegistration, joinWebinar, unregisterFromWebinar, webinarErrorMessage, type GuestRegistrationView,
+  calendarUrl, getGuestRegistration, joinWebinar, openJoinTarget, unregisterFromWebinar, webinarErrorMessage, type GuestRegistrationView,
 } from '@/lib/webinar-api';
 import {
   EmptyState, ErrorBanner, HostLine, PageShell, PhaseBadge, countdownLabel, formatDuration, formatWhen, ghostBtn, panelCls, primaryBtn, useNow,
@@ -88,7 +88,7 @@ export function GuestJoinPage({ token }: { token: string }) {
               <button
                 type="button"
                 disabled={busy || !canJoin}
-                onClick={() => void run(async () => { const r = await joinWebinar(w.id, token); window.open(r.join_url, '_blank', 'noopener,noreferrer'); })}
+                onClick={() => void run(async () => { const r = await joinWebinar(w.id, token); openJoinTarget(r.join_url); })}
                 className={primaryBtn}
               >
                 {canJoin ? (busy ? 'Opening…' : 'Join webinar') : `Join opens in ${countdownLabel(w.viewer.join_opens_at, now)}`}

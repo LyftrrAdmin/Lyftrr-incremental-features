@@ -104,10 +104,20 @@ function createManagementToken(now: Date): string {
   );
 }
 
-function createAuthToken(input: {
+/** True when the 100ms API keys are set (rooms can be created and joined). */
+export function hmsConfigured(): boolean {
+  return Boolean(config.HMS_ACCESS_KEY && config.HMS_SECRET);
+}
+
+/**
+ * Signed 100ms app token for one person in one room. `role` must exist in the
+ * room's template ('lifter'/'riser' for sessions, 'host'/'speaker'/'attendee'
+ * for webinars). Valid only between canJoinFrom and canJoinUntil.
+ */
+export function createAuthToken(input: {
   roomId: string;
   userId: string;
-  role: 'lifter' | 'riser';
+  role: string;
   canJoinFrom: Date;
   canJoinUntil: Date;
   now: Date;
@@ -142,12 +152,19 @@ function mapsUniqueViolation(err: unknown): boolean {
 }
 
 async function createHmsRoom(sessionId: string, now: Date): Promise<string> {
-  const hms = requireHmsConfig();
-  const body: Record<string, string> = {
+  return createHmsRoomNamed({
     name: roomNameForSession(sessionId),
     description: `LYFTRR coaching session ${sessionId}`,
-  };
-  if (hms.templateId) body['template_id'] = hms.templateId;
+    templateId: requireHmsConfig().templateId,
+    now,
+  });
+}
+
+/** Creates a 100ms room from a template and returns its id. */
+export async function createHmsRoomNamed(input: { name: string; description: string; templateId?: string | undefined; now: Date }): Promise<string> {
+  const { now } = input;
+  const body: Record<string, string> = { name: input.name, description: input.description };
+  if (input.templateId) body['template_id'] = input.templateId;
 
   const res = await fetch(`${HMS_API_BASE}/rooms`, {
     method: 'POST',
@@ -194,7 +211,7 @@ async function checkRecordingEnabled(roomId: string, now: Date): Promise<boolean
   }
 }
 
-async function disableHmsRoom(roomId: string, now: Date): Promise<void> {
+export async function disableHmsRoom(roomId: string, now: Date): Promise<void> {
   const res = await fetch(`${HMS_API_BASE}/rooms/${encodeURIComponent(roomId)}`, {
     method: 'POST',
     headers: {
