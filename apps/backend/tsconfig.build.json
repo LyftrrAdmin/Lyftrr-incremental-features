@@ -3,9 +3,9 @@
   "compilerOptions": {
     "rootDir": "./src",
     "paths": {
-      "@lyftrr/auth": ["dist/libs/auth"],
-      "@lyftrr/types": ["dist/libs/types"],
-      "@lyftrr/constants": ["dist/libs/constants"]
+      "@lyftrr/auth": ["../../dist/libs/auth"],
+      "@lyftrr/types": ["../../dist/libs/types"],
+      "@lyftrr/constants": ["../../dist/libs/constants"]
     }
   },
   "exclude": [

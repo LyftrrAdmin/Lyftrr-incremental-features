@@ -70,7 +70,7 @@ function selectChain(rows: unknown[]) {
 function makeMockDb(hasConsent = true) {
   // Shared across all inserts so the draft-retention test can read the FIRST
   // onConflictDoUpdate call (profiles). Verification chains .returning() off it.
-  const onConflictDoUpdate = vi.fn(() => ({
+  const onConflictDoUpdate = vi.fn((_conflict: { set: Record<string, unknown> }) => ({
     returning: vi.fn(() => thenable([{ user_id: 'user-1', status: 'pending' }])),
     then: (resolve: (v: undefined) => void) => resolve(undefined),
   }));
