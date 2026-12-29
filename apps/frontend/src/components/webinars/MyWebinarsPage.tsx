@@ -72,7 +72,7 @@ export function MyWebinarsPage() {
 
       <ErrorBanner message={error} />
       {loading ? (
-        <div className="grid gap-4 lg:grid-cols-2">{Array.from({ length: 2 }).map((_, i) => <CardSkeleton key={i} />)}</div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 2 }).map((_, i) => <CardSkeleton key={i} />)}</div>
       ) : items.length === 0 && !error ? (
         <EmptyState
           title={tab === 'registered' ? 'You have not registered for any webinar yet' : 'You are not hosting any webinar yet'}
@@ -80,7 +80,7 @@ export function MyWebinarsPage() {
           action={tab === 'registered' ? <Link href="/webinars" className={primaryBtn}>Browse webinars</Link> : <Link href="/host-webinar" className={primaryBtn}>Host a webinar</Link>}
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((w) => (
             <WebinarCard key={w.id} w={w} hostView={tab === 'hosting'} />
           ))}

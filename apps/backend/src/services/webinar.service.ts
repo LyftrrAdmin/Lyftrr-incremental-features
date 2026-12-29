@@ -122,7 +122,18 @@ export interface WebinarView {
   /** Only for the host, admins and registered people. */
   recording_url: string | null;
   cancelled_reason: string | null;
-  host: { id: string; name: string; avatar_url: string | null; headline: string | null };
+  /** Public profile details the host filled in; shown on the webinar card to anyone, signed in or not. */
+  host: {
+    id: string;
+    name: string;
+    avatar_url: string | null;
+    headline: string | null;
+    /** Career experience band, e.g. '6-10' (years). */
+    experience: string | null;
+    industry: string | null;
+    bio: string | null;
+    skills: string[];
+  };
   tags: Array<{ tag: string; skill_key: string | null }>;
   viewer: {
     is_host: boolean;
@@ -143,6 +154,10 @@ async function loadViews(ids: string[], viewerId: string | null): Promise<Webina
       host_avatar: users.avatar_url,
       host_role: profiles.current_role,
       host_company: profiles.current_company,
+      host_experience: profiles.years_experience,
+      host_industry: profiles.industry,
+      host_bio: profiles.bio,
+      host_skills: profiles.skills,
     })
     .from(webinars)
     .innerJoin(users, eq(users.id, webinars.host_id))
@@ -191,7 +206,16 @@ async function loadViews(ids: string[], viewerId: string | null): Promise<Webina
       has_recording: Boolean(w.recording_url),
       recording_url: canSeeRecording ? w.recording_url : null,
       cancelled_reason: w.status === 'cancelled' ? w.cancelled_reason : null,
-      host: { id: w.host_id, name: r.host_name, avatar_url: r.host_avatar, headline },
+      host: {
+        id: w.host_id,
+        name: r.host_name,
+        avatar_url: r.host_avatar,
+        headline,
+        experience: r.host_experience,
+        industry: r.host_industry,
+        bio: r.host_bio?.trim() || null,
+        skills: (r.host_skills as string[] | null) ?? [],
+      },
       tags: tags.filter((t) => t.webinar_id === id).map((t) => ({ tag: t.tag, skill_key: t.skill_key })),
       viewer: {
         is_host: isHost,

@@ -17,7 +17,7 @@ Base path `/api/webinars`. Errors are `{ "error": "<code>" }`. Dates are ISO-860
 | Request | Notes |
 |---|---|
 | `GET /api/webinars?phase=upcoming\|past&q=&tag=&cursor=&limit=12` | published, not hidden, not cancelled. `upcoming` = not yet ended |
-| `GET /api/webinars/s/:slug` | detail. Never contains `join_url`. `recording_url` only for registered people, the host and admins; `has_recording` is public |
+| `GET /api/webinars/s/:slug` | detail. `host` carries name, photo, headline, experience band, industry, bio and skills (public, no contact details). Never contains `join_url`. `recording_url` only for registered people, the host and admins; `has_recording` is public |
 | `GET /api/webinars/s/:slug/calendar.ics` | calendar file |
 | `GET /api/webinars/registration/:token` | a guest's personal page data (`registration`, `webinar`, `can_join`) |
 | `POST /api/webinars/:id/register` `{}` or `{ name, email, ref? }` | signed-in: `{}`. Guest: name + email (needs `allow_external`). Idempotent. 409 `webinar_full` / `webinar_ended` / `webinar_cancelled`. Rate-limited (20/h per user or visitor IP). Returns `{ registration: { id, status, join_token, is_guest }, webinar }` |

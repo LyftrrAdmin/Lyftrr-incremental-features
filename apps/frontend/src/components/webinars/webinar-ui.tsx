@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useUser } from '@/lib/clerk-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { FeedsTopBar } from '@/components/feeds/FeedsTopBar';
+import { humanizeTag } from '@/lib/connect';
 import type { WebinarPhase, WebinarView } from '@/lib/webinar-api';
 
 // ── time helpers (always shown in the viewer's own time zone) ─────────────
@@ -76,7 +77,7 @@ export function Pill({ children, tone = 'grey' }: { children: ReactNode; tone?: 
     teal: 'border-brand-cyan/30 bg-brand-cyan/10 text-brand-cyan',
     gold: 'border-dash-badge-gold/30 bg-dash-badge-gold/10 text-dash-badge-gold',
   }[tone];
-  return <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-outfit text-[11px] font-medium ${cls}`}>{children}</span>;
+  return <span className={`inline-flex max-w-full items-center rounded-full border px-2.5 py-0.5 font-outfit text-[11px] font-medium [overflow-wrap:anywhere] ${cls}`}>{children}</span>;
 }
 
 export const panelCls =
@@ -102,48 +103,102 @@ export function HostLine({ host, size = 'md' }: { host: WebinarView['host']; siz
 
 // ── cards ─────────────────────────────────────────────────────────────────
 
-/** One webinar in a list. The whole card is a link to the public detail page. */
+/** Label over value, used for the fact row at the foot of a card. */
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="font-outfit text-[11px] text-dash-text-quiet">{label}</dt>
+      <dd className="truncate font-outfit text-sm font-medium text-auth-text">{value}</dd>
+    </div>
+  );
+}
+
+const MAX_HOST_SKILLS = 4;
+
+/** One webinar in a list: the session, then who is hosting it. The whole card is a link. */
 export function WebinarCard({ w, hostView = false }: { w: WebinarView; hostView?: boolean }) {
   const { month, day } = dateParts(w.starts_at);
   const href = hostView ? `/host-webinar/${w.id}` : `/webinars/${w.slug}`;
   const full = w.seats_left === 0;
+  const { host } = w;
+  const background = [
+    host.experience ? `${host.experience} yrs experience` : null,
+    host.industry ? humanizeTag(host.industry) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const skills = host.skills ?? [];
+  const missing = w.viewer.is_host
+    ? [!host.experience && 'experience', !host.bio && 'summary'].filter(Boolean).join(' and ')
+    : '';
   return (
-    <Link
-      href={href}
-      className={`${panelCls} group flex gap-4 p-4 transition-colors hover:border-brand-cyan/40 sm:gap-5 sm:p-5`}
-    >
-      <div className="flex h-[72px] w-[64px] shrink-0 flex-col items-center justify-center rounded-[16px] bg-dash-icon-bg/60 ring-1 ring-white/10">
-        <span className="brand-gradient-text font-outfit text-[11px] font-semibold tracking-wider">{month}</span>
-        <span className="font-outfit text-[26px] font-semibold leading-none text-white">{day}</span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
+    <Link href={href} className={`${panelCls} group flex h-full min-w-0 flex-col p-5 transition-colors hover:border-brand-cyan/40`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex h-[72px] w-[64px] shrink-0 flex-col items-center justify-center rounded-[16px] bg-dash-icon-bg/60 ring-1 ring-white/10">
+          <span className="brand-gradient-text font-outfit text-[11px] font-semibold tracking-wider">{month}</span>
+          <span className="font-outfit text-[26px] font-semibold leading-none text-white">{day}</span>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <PhaseBadge phase={w.phase} />
           {w.viewer.registered && <Pill tone="green">Registered</Pill>}
           {w.viewer.is_host && !hostView && <Pill tone="teal">You&apos;re hosting</Pill>}
           {w.phase === 'upcoming' && full && !w.viewer.registered && <Pill tone="gold">Full</Pill>}
         </div>
-        <h3 className="mt-2 line-clamp-2 font-outfit text-[17px] font-semibold leading-snug text-white group-hover:text-brand-cyan">{w.title}</h3>
-        <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
-          {formatWhen(w.starts_at)} · {formatDuration(w.duration_minutes)}
-        </p>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <HostLine host={w.host} size="sm" />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {w.tags.slice(0, 3).map((t) => (
-              <Pill key={t.tag}>#{t.tag}</Pill>
-            ))}
-            <Pill tone="green">{w.is_free ? 'Free' : `₹${(w.price_paise / 100).toLocaleString('en-IN')}`}</Pill>
-            {hostView && <Pill>{w.registered_count} registered</Pill>}
+      </div>
+
+      <h3 className="mt-4 line-clamp-2 break-words font-outfit text-[17px] font-semibold leading-snug text-white group-hover:text-brand-cyan">{w.title}</h3>
+      <p className="mt-1 font-outfit text-xs text-dash-text-quiet">
+        {formatWhen(w.starts_at)} · {formatDuration(w.duration_minutes)}
+      </p>
+      <p className="mt-3 line-clamp-4 break-words font-outfit text-sm text-dash-text-body">{w.description}</p>
+      {w.tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {w.tags.map((t) => (
+            <Pill key={t.tag}>#{t.tag}</Pill>
+          ))}
+        </div>
+      )}
+
+      <section aria-label="Host" className="mt-4 border-t border-white/10 pt-4">
+        <p className="mb-2 font-outfit text-[11px] font-semibold uppercase tracking-wider text-dash-text-quiet">Hosted by</p>
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar name={host.name} src={host.avatar_url ?? undefined} size="md" className="shrink-0 ring-1 ring-accent-cyan/60" />
+          <div className="min-w-0">
+            <p className="break-words font-outfit text-sm font-medium text-auth-text">{host.name}</p>
+            {host.headline && <p className="break-words font-outfit text-xs text-dash-text-quiet">{host.headline}</p>}
           </div>
         </div>
+        {background && <p className="mt-2 font-outfit text-xs text-brand-cyan">{background}</p>}
+        {host.bio && <p className="mt-2 line-clamp-3 break-words font-outfit text-xs text-dash-text-quiet">{host.bio}</p>}
+        {skills.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {skills.slice(0, MAX_HOST_SKILLS).map((skill) => (
+              <Pill key={skill} tone="teal">{humanizeTag(skill)}</Pill>
+            ))}
+            {skills.length > MAX_HOST_SKILLS && <Pill>+{skills.length - MAX_HOST_SKILLS} more</Pill>}
+          </div>
+        )}
+        {missing && (
+          <p className="mt-2 font-outfit text-xs text-dash-badge-gold">Add your {missing} in your profile settings to show it here.</p>
+        )}
+      </section>
+
+      <div className="mt-auto pt-4">
+        <dl className="grid grid-cols-3 gap-2 border-t border-white/10 pt-4">
+          <Fact label="Price" value={w.is_free ? 'Free' : `₹${(w.price_paise / 100).toLocaleString('en-IN')}`} />
+          <Fact label="Seats left" value={w.seats_left === null ? 'Open' : String(w.seats_left)} />
+          <Fact label="Registered" value={String(w.registered_count)} />
+        </dl>
+        <span className="mt-4 flex h-[40px] items-center justify-center rounded-[12px] border border-brand-cyan/50 bg-white/[0.06] font-outfit text-sm font-medium text-dash-text-body transition-colors group-hover:border-brand-cyan">
+          {hostView ? 'Manage webinar' : 'View details'}
+        </span>
       </div>
     </Link>
   );
 }
 
 export function CardSkeleton() {
-  return <div className={`${panelCls} h-[148px] animate-pulse`} />;
+  return <div className={`${panelCls} h-[520px] animate-pulse`} />;
 }
 
 // ── header: signed-in members get the normal role-aware menu, visitors a simple public bar ──

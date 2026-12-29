@@ -160,6 +160,23 @@ describe.skipIf(!HAS_DB)('webinars (integration)', () => {
     expect((await as(null).get('/api/webinars?limit=0')).status).toBe(400);
   });
 
+  it('shows the host profile on the public list, without contact details', async () => {
+    await pool.query(
+      `INSERT INTO profiles (user_id, "current_role", current_company, years_experience, industry, bio, skills)
+       VALUES ($1,'Data Lead','Acme','6-10','TECH','  I teach SQL.  ',$2)
+       ON CONFLICT (user_id) DO UPDATE SET "current_role" = 'Data Lead', current_company = 'Acme',
+         years_experience = '6-10', industry = 'TECH', bio = '  I teach SQL.  ', skills = $2`,
+      [ids['host'], JSON.stringify(['sql', 'data_analysis'])],
+    );
+    const { slug } = await mkPublished('host', { title: `Host details ${RUN}` });
+    const res = await request(app).get(`/api/webinars/s/${slug}`);
+    expect(res.status).toBe(200);
+    expect(res.body.host).toEqual({
+      id: ids['host'], name: 'Web host', avatar_url: null, headline: 'Data Lead, Acme',
+      experience: '6-10', industry: 'TECH', bio: 'I teach SQL.', skills: ['sql', 'data_analysis'],
+    });
+  });
+
   it('registers signed-in users and guests, is idempotent, and enforces capacity', async () => {
     const w = await mkPublished('host', { title: `Capacity test session ${RUN}`, capacity: 2 });
 

@@ -13,6 +13,10 @@ export interface WebinarHost {
   name: string;
   avatar_url: string | null;
   headline: string | null;
+  experience?: string | null;
+  industry?: string | null;
+  bio?: string | null;
+  skills?: string[];
 }
 
 export interface WebinarView {
