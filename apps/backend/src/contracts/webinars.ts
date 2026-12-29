@@ -75,6 +75,11 @@ export const mineQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+/** Per list (webinar people, journey people) on GET /api/webinars/people. */
+export const peopleQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(20).default(9),
+});
+
 export const registerWebinarSchema = z
   .object({
     /** Required only for off-platform (signed-out) registrations. */

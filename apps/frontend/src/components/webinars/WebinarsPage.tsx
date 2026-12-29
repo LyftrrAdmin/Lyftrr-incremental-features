@@ -9,6 +9,7 @@ import {
 import {
   CardSkeleton, EmptyState, ErrorBanner, PageShell, WebinarCard, ghostBtn, inputCls, primaryBtn,
 } from './webinar-ui';
+import { PeopleToConnect } from './PeopleToConnect';
 
 type Phase = 'upcoming' | 'past';
 
@@ -149,6 +150,8 @@ export function WebinarsPage() {
           )}
         </>
       )}
+
+      {isSignedIn && <PeopleToConnect />}
     </PageShell>
   );
 }

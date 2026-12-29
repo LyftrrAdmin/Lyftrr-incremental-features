@@ -245,6 +245,44 @@ export async function getGuestRegistration(token: string): Promise<GuestRegistra
 }
 
 // ==========================================
+// People to connect with (signed-in)
+// ==========================================
+
+export interface NetworkPerson {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  current_role: string | null;
+  current_company: string | null;
+  industry: string | null;
+  years_experience: string | null;
+  bio: string | null;
+  skills: string[];
+  shared_skills: string[];
+  same_industry: boolean;
+  shared_target_role: string | null;
+  connections_count: number;
+  match_score: number;
+  connect_status: 'none' | 'pending_sent' | 'pending_received';
+  can_connect: boolean;
+  has_lifter_profile: boolean;
+  webinar: {
+    kind: 'registered_for_yours' | 'your_host' | 'co_attendee' | 'upcoming_host';
+    webinar_title: string;
+    webinar_slug: string | null;
+  } | null;
+}
+
+export interface WebinarPeople {
+  webinar_people: NetworkPerson[];
+  journey_people: NetworkPerson[];
+}
+
+export async function fetchWebinarPeople(limit = 9): Promise<WebinarPeople> {
+  return parse(await viewerFetch(`${base()}/people?limit=${limit}`));
+}
+
+// ==========================================
 // Hosting
 // ==========================================
 

@@ -3,7 +3,7 @@ import { authenticateTrajectoryRequest } from '../middleware/trajectory-auth';
 import { enforceContentLimit } from '../middleware/content-rate-limit';
 import { authOr401, clientIp, parseOr400, sendError, uuidParam } from '../services/feed-common';
 import {
-  cancelWebinarSchema, createWebinarSchema, joinWebinarSchema, listWebinarsQuerySchema, mineQuerySchema, registerWebinarSchema, teamsLinkSchema,
+  cancelWebinarSchema, createWebinarSchema, joinWebinarSchema, listWebinarsQuerySchema, mineQuerySchema, peopleQuerySchema, registerWebinarSchema, teamsLinkSchema,
   updateWebinarSchema,
 } from '../contracts/webinars';
 import { generateTeamsLink, teamsLinkAvailable } from '../services/webinar-teams.service';
@@ -12,6 +12,7 @@ import {
   joinWebinar, listMine, listRegistrants, listWebinars, lyftrrVideoAvailable, publishWebinar, registerForWebinar, unregisterFromWebinar,
   updateWebinar,
 } from '../services/webinar.service';
+import { getWebinarPeople } from '../services/webinar-people.service';
 
 export const webinarsRouter = Router();
 webinarsRouter.param('id', uuidParam);
@@ -82,6 +83,20 @@ webinarsRouter.get('/permissions', async (req, res) => {
       teams_link_available: teamsLinkAvailable(),
       lyftrr_video_available: lyftrrVideoAvailable(),
     });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// GET /api/webinars/people?limit= -> { webinar_people, journey_people }
+// People the viewer can connect with: from their webinars, then from similar career journeys.
+webinarsRouter.get('/people', async (req, res) => {
+  try {
+    const ctx = await authOr401(req, res);
+    if (!ctx) return;
+    const q = parseOr400(peopleQuerySchema, req.query, res, 'query');
+    if (!q) return;
+    res.json(await getWebinarPeople(ctx, q.limit));
   } catch (err) {
     sendError(res, err);
   }

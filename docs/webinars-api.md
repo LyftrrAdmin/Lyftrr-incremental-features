@@ -27,6 +27,7 @@ Base path `/api/webinars`. Errors are `{ "error": "<code>" }`. Dates are ISO-860
 ## Signed-in
 | Request | Notes |
 |---|---|
+| `GET /api/webinars/people?limit=9` (1-20, per list) | `{ webinar_people, journey_people }` for the right-hand column. `webinar_people`: registrants of webinars you host, hosts and fellow registrants of webinars you registered for, and hosts of other upcoming webinars (guests are never listed). `journey_people` (Risers only): Connect peer matches that have an occupation. Connected and declined people are left out. No email or phone is returned |
 | `GET /api/webinars/permissions` | `{ can_host, reason }`; reason `hosting_lifters_only` |
 | `GET /api/webinars/mine?role=registered\|hosting` | |
 | `POST /api/webinars` | create draft. `{ title 5-150, description 20-5000, starts_at, duration_minutes 15-480, capacity?, join_url? (https), allow_external, tags<=5 }`. `price_paise > 0` is rejected (`paid_webinars_unavailable`) |
