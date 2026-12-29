@@ -161,11 +161,14 @@ function makeResolveDb(options: {
   realityCheckRow: { id: string; payload: unknown } | undefined;
   careerTrajectory?: { id: string; status: string; generation_id: string | null };
   activeJob?: { id: string };
+  /** `nearer_goal` reads the profile (none here) before it looks for a running job. */
+  readsProfile?: boolean;
 }) {
-  const { realityCheckRow, careerTrajectory, activeJob } = options;
+  const { realityCheckRow, careerTrajectory, activeJob, readsProfile } = options;
 
   const selectResults: unknown[][] = [
     realityCheckRow ? [realityCheckRow] : [],
+    ...(readsProfile ? [[]] : []),
     careerTrajectory ? [careerTrajectory] : [],
     activeJob ? [activeJob] : [],
     [],
@@ -245,7 +248,7 @@ describe('resolveRealityCheck', () => {
     );
   });
 
-  it('recommended_path: softens target_timeline only, no regeneration', async () => {
+  it('recommended_path: softens target_timeline and regenerates the paths', async () => {
     const rawUuid = '11111111-2222-3333-4444-555555555555';
     const db = makeResolveDb({
       realityCheckRow: { id: 'row-1', payload: VALID_REALITY_CHECK },
@@ -260,7 +263,7 @@ describe('resolveRealityCheck', () => {
       'recommended_path',
     );
 
-    expect(result).toEqual({ regenerating: false });
+    expect(result).toEqual({ regenerating: true, generationId: expect.any(String) });
     expect(patchUserProfile).toHaveBeenCalledWith('user-1', {
       targetTimeline: VALID_REALITY_CHECK.typicalTimelineLabel,
     });
@@ -272,6 +275,7 @@ describe('resolveRealityCheck', () => {
   it('nearer_goal: adopts the nearest suggestion and triggers a fresh regeneration', async () => {
     const rawUuid = '11111111-2222-3333-4444-555555555555';
     const db = makeResolveDb({
+      readsProfile: true,
       realityCheckRow: { id: 'row-1', payload: VALID_REALITY_CHECK },
       careerTrajectory: { id: 'traj-1', status: 'ready', generation_id: rawUuid },
     });
@@ -309,6 +313,7 @@ describe('resolveRealityCheck', () => {
     // resolution regardless of whether anything is actually running.
     const rawUuid = '11111111-2222-3333-4444-555555555555';
     const db = makeResolveDb({
+      readsProfile: true,
       realityCheckRow: { id: 'row-1', payload: VALID_REALITY_CHECK },
       careerTrajectory: { id: 'traj-1', status: 'generating', generation_id: rawUuid },
       activeJob: { id: 'job-1' },
@@ -335,6 +340,7 @@ describe('resolveRealityCheck', () => {
       suggestedNearTermTargets: [],
     };
     const db = makeResolveDb({
+      readsProfile: true,
       realityCheckRow: { id: 'row-1', payload: payloadWithoutSuggestions },
       careerTrajectory: { id: 'traj-1', status: 'generating', generation_id: rawUuid },
     });
@@ -363,6 +369,7 @@ describe('resolveRealityCheck', () => {
       suggestedNearTermTargets: [],
     };
     const db = makeResolveDb({
+      readsProfile: true,
       realityCheckRow: { id: 'row-1', payload: payloadWithoutSuggestions },
     });
     const { getDb } = await import('../../db');

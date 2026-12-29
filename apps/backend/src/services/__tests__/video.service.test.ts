@@ -33,6 +33,13 @@ vi.mock('../reputation.service', () => ({
   refreshReputationScore: (...args: unknown[]) => refreshReputationScore(...args),
 }));
 
+const notifyFeedbackRequested = vi.fn().mockResolvedValue(undefined);
+vi.mock('../session-lifecycle-notifications', () => ({
+  notifyBookingConfirmed: vi.fn().mockResolvedValue(undefined),
+  notifyCancelled: vi.fn().mockResolvedValue(undefined),
+  notifyFeedbackRequested: (...args: unknown[]) => notifyFeedbackRequested(...args),
+}));
+
 import { computeJoinWindow, handleHmsWebhookEvent, cancelSessionAndDisableRoom } from '../video.service';
 
 function sessionRow(overrides: Record<string, unknown> = {}) {
@@ -201,7 +208,28 @@ describe('video.service', () => {
   });
 
   describe('session_ended', () => {
+    // A live session whose scheduled end (09:00 + 30 min) is before the 10:00 webhook.
+    const overdueSession = () =>
+      sessionRow({
+        status: 'IN_PROGRESS',
+        scheduled_at: new Date('2026-07-06T09:00:00Z'),
+        duration_minutes: 30,
+      });
+
+    it('leaves the session open when the room empties before the scheduled end', async () => {
+      selectRows = [overdueSession()];
+
+      await handleHmsWebhookEvent(
+        { event: 'session_ended', payload: { room: { id: 'room-123' } } },
+        new Date('2026-07-06T09:20:00Z'),
+      );
+
+      expect(update).not.toHaveBeenCalled();
+      expect(handleSessionCompleted).not.toHaveBeenCalled();
+    });
+
     it('marks session ended webhooks as handled', async () => {
+      selectRows = [overdueSession()];
       const result = await handleHmsWebhookEvent(
         { event: 'session_ended', payload: { room: { id: 'room-123' } } },
         new Date('2026-07-06T10:00:00Z'),
@@ -213,6 +241,7 @@ describe('video.service', () => {
     });
 
     it('starts escrow when the session_ended webhook completes a session', async () => {
+      selectRows = [overdueSession()];
       returning.mockResolvedValue([{ id: 'session-1' }]);
 
       await handleHmsWebhookEvent(
@@ -224,6 +253,7 @@ describe('video.service', () => {
     });
 
     it('does not start escrow when no session was completed (duplicate delivery)', async () => {
+      selectRows = [overdueSession()];
       returning.mockResolvedValue([]);
 
       await handleHmsWebhookEvent(
