@@ -89,10 +89,10 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
-      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         <Link href={RISER_HOME_URL} className="flex shrink-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[26px] w-auto object-contain" />
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[20px] w-auto object-contain sm:h-[26px]" />
         </Link>
 
         {!hideNav && (
@@ -127,8 +127,12 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
           </nav>
         )}
 
-        <div className="flex shrink-0 items-center gap-3">
-          {!hideNav && isBoth && <DashboardRoleSwitch active="riser" />}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          {!hideNav && isBoth && (
+            <div className="hidden min-[375px]:block">
+              <DashboardRoleSwitch active="riser" />
+            </div>
+          )}
           <NotificationBell />
           {isLoaded ? (
             <AccountMenu displayName={displayName} settingsHref={SETTINGS_HOME_URL} />
@@ -143,6 +147,11 @@ export function DashboardTopBar({ hideNav = false }: { hideNav?: boolean } = {})
 
       {!hideNav && (
         <MobileNavOverlay open={mobileNavOpen} onClose={() => setMobileNavOpen(false)}>
+          {isBoth && (
+            <div className="flex px-4 py-3 min-[375px]:hidden">
+              <DashboardRoleSwitch active="riser" />
+            </div>
+          )}
           {NAV_LINKS.map((link) => {
             const active = link.href !== null && navIsActive(pathname, link.href);
             return (

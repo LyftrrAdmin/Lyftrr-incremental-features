@@ -16,7 +16,7 @@ export function DashboardRoleSwitch({ active }: { active: 'riser' | 'lifter' }) 
         href={RISER_HOME_URL}
         role="tab"
         aria-selected={active === 'riser'}
-        className={`rounded-full px-3 py-1 font-outfit text-xs font-semibold transition-colors ${
+        className={`rounded-full px-2 py-1 font-outfit text-[11px] sm:px-3 sm:text-xs font-semibold transition-colors ${
           active === 'riser' ? 'brand-gradient-bg text-black' : 'text-text-secondary hover:text-text-primary'
         }`}
       >
@@ -26,7 +26,7 @@ export function DashboardRoleSwitch({ active }: { active: 'riser' | 'lifter' }) 
         href={LIFTER_HOME_URL}
         role="tab"
         aria-selected={active === 'lifter'}
-        className={`rounded-full px-3 py-1 font-outfit text-xs font-semibold transition-colors ${
+        className={`rounded-full px-2 py-1 font-outfit text-[11px] sm:px-3 sm:text-xs font-semibold transition-colors ${
           active === 'lifter' ? 'brand-gradient-bg text-black' : 'text-text-secondary hover:text-text-primary'
         }`}
       >

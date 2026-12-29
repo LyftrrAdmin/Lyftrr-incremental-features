@@ -69,10 +69,10 @@ export function LifterTopBar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
-      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         <Link href={LIFTER_HOME_URL} className="flex shrink-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[26px] w-auto object-contain" />
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[20px] w-auto object-contain sm:h-[26px]" />
         </Link>
 
         <nav className="hidden items-center gap-8 lg:flex" aria-label="Main">
@@ -106,8 +106,12 @@ export function LifterTopBar() {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-3">
-          {isBoth && <DashboardRoleSwitch active="lifter" />}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          {isBoth && (
+            <div className="hidden min-[375px]:block">
+              <DashboardRoleSwitch active="lifter" />
+            </div>
+          )}
           <NotificationBell />
           {isLoaded ? (
             // ?role=lifter carries current-role context into the shared
@@ -121,6 +125,11 @@ export function LifterTopBar() {
       </div>
 
       <MobileNavOverlay open={mobileNavOpen} onClose={() => setMobileNavOpen(false)}>
+        {isBoth && (
+          <div className="flex px-4 py-3 min-[375px]:hidden">
+            <DashboardRoleSwitch active="lifter" />
+          </div>
+        )}
         {NAV_LINKS.map((link) => {
           const active = link.href !== null && !!pathname && navIsActive(pathname, link.href);
           return (

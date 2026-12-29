@@ -15,7 +15,7 @@ export function AccountMenuSkeleton() {
   return (
     <div
       aria-hidden
-      className="flex h-10 animate-pulse items-center gap-2 rounded-full bg-elevated py-1 pl-1.5 pr-4"
+      className="flex h-10 animate-pulse items-center gap-1.5 rounded-full bg-elevated py-1 pl-1 pr-2.5 sm:gap-2 sm:pl-1.5 sm:pr-4"
     >
       <div className="h-6 w-6 rounded-full bg-white/10" />
       <div className="hidden h-3.5 w-16 rounded bg-white/10 sm:block" />
@@ -64,7 +64,7 @@ export function AccountMenu({
         onClick={() => setOpen((o) => !o)}
         aria-label="Account menu"
         aria-expanded={open}
-        className="brand-gradient-bg flex h-10 items-center gap-2 rounded-full py-1 pl-1.5 pr-4 transition-opacity hover:opacity-90"
+        className="brand-gradient-bg flex h-10 items-center gap-1.5 rounded-full py-1 pl-1 pr-2.5 transition-opacity hover:opacity-90 sm:gap-2 sm:pl-1.5 sm:pr-4"
       >
         <Avatar name={displayName} src={user?.imageUrl} size="sm" />
         <span className="hidden max-w-[110px] truncate font-outfit text-sm font-medium text-white sm:block">

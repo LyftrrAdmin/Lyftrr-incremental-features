@@ -46,10 +46,10 @@ export function AdminTopBar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-divider bg-dash-header-bg">
-      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[73px] max-w-[1600px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
         <Link href={ADMIN_HOME_URL} className="flex shrink-0 items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[26px] w-auto object-contain" />
+          <img src="/images/lyftrr-wordmark-tm.png" alt="LYFTRR" className="h-[20px] w-auto object-contain sm:h-[26px]" />
           <span className="ml-1 rounded-md bg-dash-badge-purple px-2 py-0.5 font-outfit text-xs font-semibold text-white">
             Admin
           </span>
@@ -73,7 +73,7 @@ export function AdminTopBar() {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           {isLoaded ? (
             <AccountMenu displayName={displayName} signOutRedirectUrl="/" />
           ) : (

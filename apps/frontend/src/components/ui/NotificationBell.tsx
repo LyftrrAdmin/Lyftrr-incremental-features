@@ -150,7 +150,7 @@ export function NotificationBell() {
         onClick={() => setOpen((o) => !o)}
         aria-label="Notifications"
         aria-expanded={open}
-        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-elevated/80 text-text-primary shadow-[inset_0_1px_2px_rgba(255,255,255,0.12)] transition-colors hover:bg-surface"
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10 border border-white/20 bg-elevated/80 text-text-primary shadow-[inset_0_1px_2px_rgba(255,255,255,0.12)] transition-colors hover:bg-surface"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="h-[18px] w-[18px]">
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.59 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
@@ -163,7 +163,8 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[360px] rounded-xl border-[0.5px] border-dash-panel-border bg-dash-panel-bg shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
+        // Phones: pinned to the screen edges, since a 360px panel hung off the bell runs off the left side.
+        <div className="fixed inset-x-3 top-[68px] z-50 rounded-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[360px] border-[0.5px] border-dash-panel-border bg-dash-panel-bg shadow-[0_0_15px_0_rgba(0,0,0,0.08)]">
           <div className="flex items-center justify-between border-b border-dash-card-divider px-4 py-3">
             <p className="font-outfit text-sm font-semibold text-white">Notifications</p>
             {unreadCount > 0 && (
